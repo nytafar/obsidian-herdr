@@ -53,6 +53,7 @@ import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
 import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
 import { tabConnectionStatus, type TabConnectionStatus } from './connectionStatus';
+import { addSwitchButton } from './surfaceSwitch';
 
 /** Timers on the window: this is view code, with no Node behind it. */
 const WINDOW_TIMERS: HcTimers = {
@@ -265,6 +266,11 @@ export interface MobileNativeOptions {
 	sessionSettings?: () => SessionSettingsSender | null;
 	/** Shows the terminal in this tab instead. */
 	showTerminal: () => void;
+	/**
+	 * Puts a switch to the terminal in the prompt box's strip, beside Send,
+	 * within thumb reach; left out, the header's switch is the only one.
+	 */
+	bottomSwitch?: boolean;
 	leaf: () => WorkspaceLeaf | null;
 	notify?: (message: string) => void;
 	/** Whether a person is in front of the tab, for sharing `herdr.seen`; left out, it is never shared. */
@@ -317,6 +323,8 @@ export class MobileNativeSurface implements SessionSurface {
 	private container: HTMLElement | null = null;
 	private surface: NativePaneSurface | null = null;
 	private messageEl: HTMLElement | null = null;
+	/** Takes the strip's switch out again; null while there is none. */
+	private switchOff: (() => void) | null = null;
 	/** The connection strip over the view (`./connectionStatus.ts`); empty while connected. */
 	private statusEl: HTMLElement | null = null;
 	/** What the strip shows, so it is redrawn only when that changes. */
@@ -432,6 +440,19 @@ export class MobileNativeSurface implements SessionSurface {
 		});
 		this.surface = surface;
 		void surface.attach(container);
+		// The box is built by the time `attach` first yields: nothing in it
+		// waits before the prompt box is mounted.
+		const controls = options.bottomSwitch ? container.querySelector<HTMLElement>('.herdr-native-prompt-controls') : null;
+		if (controls) {
+			// Before Stop and Send, which stay at the strip's end.
+			this.switchOff = addSwitchButton(
+				controls,
+				'terminal',
+				() => options.showTerminal(),
+				['clickable-icon', 'herdr-mobile-switch-bottom'],
+				true,
+			);
+		}
 	}
 
 	/**
@@ -446,6 +467,8 @@ export class MobileNativeSurface implements SessionSurface {
 	}
 
 	private detachSurface(): void {
+		this.switchOff?.();
+		this.switchOff = null;
 		const surface = this.surface;
 		this.surface = null;
 		if (surface) void surface.detach();
@@ -517,10 +540,15 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		prompt: mobilePromptSource({ app: context.app, paneId: context.paneId, native, senders, cwd, remoteVaultPath }),
 		// The tab's own switch, as the header button does it.
 		showTerminal: () => {
+			if (context.switchSurface) {
+				context.switchSurface();
+				return;
+			}
 			if (!leaf) return;
 			const state = leaf.getViewState();
 			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
 		},
+		bottomSwitch: context.switchSurface !== undefined,
 		leaf: () => leaf,
 		presence: DOCUMENT_PRESENCE,
 		...(context.onChange

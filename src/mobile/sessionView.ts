@@ -10,10 +10,11 @@
 import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type { MobileConnection } from './connection';
 import { layoutLines } from './layoutProbe';
+import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
 
-export type SessionSurfaceKind = 'native' | 'terminal';
+export type { SessionSurfaceKind } from './surfaceSwitch';
 
 /** The leaf's saved state: which agent, and which surface is in front. */
 export interface SessionViewState {
@@ -39,6 +40,8 @@ export interface SessionSurfaceContext {
 	 * release. Left out where nothing is listened to (a test).
 	 */
 	onChange?: (listener: () => void) => () => void;
+	/** Shows the other surface in this tab, for a switch of the surface's own. */
+	switchSurface?: () => void;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -61,11 +64,6 @@ export interface SessionViewHost {
 	/** Opens the agent sheet over this tab, to look at or switch to another agent. */
 	showAgents(): void;
 }
-
-const SURFACE_ICON: Record<SessionSurfaceKind, string> = {
-	native: 'message-square',
-	terminal: 'terminal',
-};
 
 function parseState(state: unknown): SessionViewState {
 	const record = (state ?? {}) as Partial<Record<keyof SessionViewState, unknown>>;
@@ -125,11 +123,7 @@ export class MobileSessionView extends ItemView {
 		this.contentEl.addClass('herdr-mobile-session');
 		// Actions are added right to left: the sheet's button ends up outermost.
 		this.addAction('bot', 'Show agents', () => this.host.showAgents());
-		this.switchButton = this.addAction('terminal', 'Switch view', () => {
-			this.state = { ...this.state, surface: this.state.surface === 'native' ? 'terminal' : 'native' };
-			this.remount();
-			this.app.workspace.requestSaveLayout();
-		});
+		this.switchButton = this.addAction(SURFACE_ICON.terminal, 'Show terminal', () => this.switchTo());
 		// A new connection (another relay address) replaces the client a
 		// surface holds; a state change on the same one is the surface's own.
 		this.register(
@@ -214,6 +208,19 @@ export class MobileSessionView extends ItemView {
 		(this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
 	}
 
+	/** Shows `to` in this tab, the other surface when left out, and keeps the choice. */
+	switchTo(to: SessionSurfaceKind = otherSurface(this.state.surface)): void {
+		if (to === this.state.surface) return;
+		this.state = { ...this.state, surface: to };
+		this.remount();
+		this.app.workspace.requestSaveLayout();
+	}
+
+	/** Which surface is in front. */
+	get surfaceKind(): SessionSurfaceKind {
+		return this.state.surface;
+	}
+
 	private showProbe(): void {
 		if (this.probeTimer !== null) return;
 		this.drawProbe();
@@ -247,7 +254,7 @@ export class MobileSessionView extends ItemView {
 		this.unmount();
 		const { paneId, surface } = this.state;
 		// The button shows the surface it switches to.
-		this.switchButton?.setAttribute('aria-label', surface === 'native' ? 'Show terminal' : 'Show native view');
+		if (this.switchButton) drawSwitch(this.switchButton, otherSurface(surface));
 		const connection = this.host.connection();
 		if (!paneId || !connection) {
 			this.contentEl.createDiv({
@@ -264,6 +271,7 @@ export class MobileSessionView extends ItemView {
 			connection,
 			owner: this,
 			onChange: (listener) => this.host.onChange(listener),
+			switchSurface: () => this.switchTo(),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 	}

@@ -289,6 +289,8 @@ export interface KeyBarHandlers {
 	latch: ModifierLatch;
 	setTimeout(callback: () => void, ms: number): number;
 	clearTimeout(handle: number): void;
+	/** Adds what the tab puts at the bar's end (the switch to the native view); returns its teardown. */
+	extra?: (bar: HTMLElement) => () => void;
 }
 
 /**
@@ -348,6 +350,7 @@ export function buildKeyBar(container: HTMLElement, handlers: KeyBarHandlers): (
 	};
 	showLatch(handlers.latch.state);
 	releases.push(handlers.latch.onChange(showLatch));
+	if (handlers.extra) releases.push(handlers.extra(bar));
 	return () => {
 		stopRepeat();
 		for (const release of releases.splice(0)) release();
