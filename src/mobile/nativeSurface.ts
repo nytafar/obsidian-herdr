@@ -1,15 +1,239 @@
 /**
- * The native view of an agent on mobile. A placeholder until it is built: the
- * shell in `sessionView.ts` mounts whatever this factory returns.
+ * The native view of an agent on mobile (ADR-0012, ADR-0006): the desktop's
+ * own native surface (`../native/surface.ts`), its session model, turn
+ * renderer and prompt box, over the mobile connection instead of a runtime
+ * kind.
+ *
+ * What a herdr-core runtime over SSH gives the desktop view, this gives it
+ * from the relay: the session is the label the Claude session hook writes on
+ * the terminal (`../hc/sessionWatcher.ts`), and the transcript is read on the
+ * host with `file.read` over the same connection
+ * (`../hc/transcriptSource.ts`), kicked by the terminal's events and polled
+ * while the agent works. Rotation (`/clear`, `--resume`) is the label written
+ * again, which the model follows. A reconnect after Obsidian was frozen in
+ * the background is a new snapshot, which reads every open file again.
+ *
+ * Left out, because they need this device's files or settings mobile does not
+ * keep: the `/` and `@` suggestions, the prompt queue (a prompt typed while
+ * the agent works goes at once, and Claude takes it in as a steer), and the
+ * table of contents.
  */
-import type { SessionSurfaceFactory } from './sessionView';
+import { Notice, type App, type WorkspaceLeaf } from 'obsidian';
+import type { HcScope } from '../hc/scope';
+import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
+import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
+import { LABEL_SEEN } from '../hc/model';
+import type { HcTimers } from '../hc/client';
+import { linkSourcePath } from '../native/noteLinks';
+import type { KeySender, PromptSender } from '../native/promptSender';
+import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
+import type { SessionWatcher } from '../native/sessionWatcher';
+import { NativePaneSurface } from '../native/surface';
+import { normalizeToolGroupPresentation } from '../native/toolCalls';
+import type { MobileConnection } from './connection';
+import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
 
-export const createNativeSurface: SessionSurfaceFactory = () => ({
-	mount(container) {
-		container.createDiv({
-			cls: 'herdr-mobile-session-empty',
-			text: 'The native view is not built for mobile yet.',
+/** Timers on the window: this is view code, with no Node behind it. */
+const WINDOW_TIMERS: HcTimers = {
+	set: (callback, ms) => window.setTimeout(callback, ms),
+	clear: (handle) => window.clearTimeout(handle as number),
+};
+
+/** What every native tab on one connection shares: one watcher, one source, one model per pane. */
+export interface ConnectionNative {
+	watcher: SessionWatcher;
+	models: SessionModels;
+}
+
+/** The parts of a connection the native view reads. */
+export interface NativeConnection {
+	client: HcFileReader;
+	scope: HcScope;
+}
+
+/**
+ * The watcher, the transcript source and the session models over one
+ * connection. `home` is empty: a session is only ever read from the path its
+ * label names, and this device has no home folder the host would know.
+ */
+export function connectionNative(connection: NativeConnection, timers: HcTimers = WINDOW_TIMERS): ConnectionNative {
+	const { client, scope } = connection;
+	const watcher = hcSessionWatcher(scope, {
+		writeSeen: (address, turn) =>
+			client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
+	});
+	const source = new HcTranscriptSource({ request: (method, params) => client.request(method, params) }, scope, {
+		timers,
+	});
+	const models = new SessionModelRegistry({
+		watcher: () => watcher,
+		source: () => source,
+		home: '',
+		subagentTimers: timers,
+	});
+	return { watcher, models };
+}
+
+/** Per connection, so two tabs on one agent read its transcript once. */
+const shared = new WeakMap<object, ConnectionNative>();
+
+function nativeOf(connection: MobileConnection): ConnectionNative {
+	let native = shared.get(connection);
+	if (!native) {
+		native = connectionNative(connection);
+		shared.set(connection, native);
+	}
+	return native;
+}
+
+/** Why the agent cannot be shown here, in words for this device; null when it can. */
+export function unavailableText(reason: string): string {
+	if (reason === NATIVE_NO_LABEL_REASON) {
+		return 'This Claude has not labelled its terminal with its session, so its conversation cannot be found. Install the Claude session hook on the host from Gjetr on a desktop (Install or remove the Claude session hook), then start or resume the agent.';
+	}
+	return `The native view cannot show this agent: ${reason}.`;
+}
+
+/** Until prompts go from this device, the prompt box says why it is shut. */
+export const READ_ONLY_REASON = 'Sending from this device is not built yet';
+
+const READ_ONLY_SENDER: PromptSender = {
+	send: () => Promise.reject(new Error(READ_ONLY_REASON)),
+	blocked: () => READ_ONLY_REASON,
+};
+
+const NO_KEYS: KeySender = {
+	sendKeys: () => Promise.reject(new Error(READ_ONLY_REASON)),
+};
+
+/** What {@link MobileNativeSurface} is built from; the context, narrowed, so a test builds one. */
+export interface MobileNativeOptions {
+	app: App;
+	paneId: string;
+	/** The runtime the agent is on, which is what a session model is keyed by beside the pane. */
+	endpointId: string;
+	native: ConnectionNative;
+	/** The vault's root on the host, which the agent's paths are under. */
+	remoteVaultPath: () => string;
+	/** The agent's folder on the host, for links relative to it. */
+	cwd: () => string;
+	sender: PromptSender;
+	keySender: KeySender;
+	/** Shows the terminal in this tab instead. */
+	showTerminal: () => void;
+	leaf: () => WorkspaceLeaf | null;
+	notify?: (message: string) => void;
+}
+
+/**
+ * The native view of one agent, or why it cannot be shown. It follows the
+ * terminal's availability as hc reports it: a Claude that labels its
+ * terminal brings the view, one that exits or hands the terminal to another
+ * program takes it away again, and the tab says why.
+ */
+export class MobileNativeSurface implements SessionSurface {
+	private container: HTMLElement | null = null;
+	private surface: NativePaneSurface | null = null;
+	private messageEl: HTMLElement | null = null;
+	private offs: (() => void)[] = [];
+
+	constructor(private readonly options: MobileNativeOptions) {}
+
+	mount(container: HTMLElement): void {
+		this.container = container;
+		const { watcher } = this.options.native;
+		const mine = (paneId: string): void => {
+			if (paneId === this.options.paneId) this.update();
+		};
+		this.offs.push(watcher.onAvailability?.(mine) ?? (() => undefined), watcher.onMembership(mine));
+		this.update();
+	}
+
+	unmount(): void {
+		for (const off of this.offs) off();
+		this.offs = [];
+		this.showMessage(null);
+		this.detachSurface();
+		this.container = null;
+	}
+
+	/** Whether the native view is up now, rather than a message; for tests. */
+	get showing(): boolean {
+		return this.surface !== null;
+	}
+
+	private update(): void {
+		const container = this.container;
+		if (!container) return;
+		const reason = this.options.native.watcher.unavailable?.(this.options.paneId) ?? null;
+		if (reason) {
+			this.detachSurface();
+			this.showMessage(unavailableText(reason));
+			return;
+		}
+		this.showMessage(null);
+		if (!this.surface) this.attachSurface(container);
+	}
+
+	private attachSurface(container: HTMLElement): void {
+		const { options } = this;
+		const surface = new NativePaneSurface({
+			app: options.app,
+			identity: { paneId: options.paneId, endpointId: options.endpointId, mode: 'control' },
+			// The desktop's strip under the view; a phone has no room for it.
+			onStatus: () => undefined,
+			models: options.native.models,
+			sender: options.sender,
+			keySender: options.keySender,
+			openInTerminal: () => options.showTerminal(),
+			// Nothing is answered unasked from a device that keeps no settings.
+			autoTrustFolders: () => false,
+			presentation: () => normalizeToolGroupPresentation(undefined),
+			vaultPath: () => options.remoteVaultPath(),
+			linkSourcePath: () => linkSourcePath(options.cwd(), options.remoteVaultPath()),
+			leaf: options.leaf,
+			notify: (message) => (options.notify ? options.notify(message) : new Notice(message)),
 		});
-	},
-	unmount() {},
-});
+		this.surface = surface;
+		void surface.attach(container);
+	}
+
+	private detachSurface(): void {
+		const surface = this.surface;
+		this.surface = null;
+		if (surface) void surface.detach();
+	}
+
+	private showMessage(text: string | null): void {
+		this.messageEl?.remove();
+		this.messageEl = null;
+		if (text === null || !this.container) return;
+		const el = this.container.createDiv({ cls: ['herdr-mobile-session-empty', 'herdr-mobile-native-unavailable'] });
+		el.createDiv({ text });
+		const button = el.createEl('button', { cls: 'herdr-mobile-native-terminal', text: 'Show terminal' });
+		button.addEventListener('click', () => this.options.showTerminal());
+		this.messageEl = el;
+	}
+}
+
+export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
+	const { connection, owner } = context;
+	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
+	return new MobileNativeSurface({
+		app: context.app,
+		paneId: context.paneId,
+		endpointId: connection.runtime.id,
+		native: nativeOf(connection),
+		remoteVaultPath: () => connection.runtime.remoteVaultPath,
+		cwd: () => connection.scope.get(context.paneId)?.cwd ?? '',
+		sender: READ_ONLY_SENDER,
+		keySender: NO_KEYS,
+		// The tab's own switch, as the header button does it.
+		showTerminal: () => {
+			if (!leaf) return;
+			const state = leaf.getViewState();
+			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
+		},
+		leaf: () => leaf,
+	});
+};

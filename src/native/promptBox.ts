@@ -167,9 +167,18 @@ export interface ImageFile {
 	arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-/** The bytes of a file, base64. */
-async function fileBase64(file: ImageFile): Promise<string> {
-	return Buffer.from(await file.arrayBuffer()).toString('base64');
+/**
+ * The bytes of a file, base64. Through `btoa`, which desktop and mobile both
+ * have, and not `Buffer`, which mobile does not (ADR-0012); a chunk at a
+ * time, since a spread of megabytes overflows the call stack.
+ */
+export async function fileBase64(file: Pick<ImageFile, 'arrayBuffer'>): Promise<string> {
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	let binary = '';
+	for (let at = 0; at < bytes.length; at += 0x8000) {
+		binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+	}
+	return btoa(binary);
 }
 
 /** What a paste or drop event carries, narrowed to what the box reads. */

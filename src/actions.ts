@@ -20,7 +20,7 @@
 import { lastPathSegment, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
-import { HerdrError } from './herdr/client';
+import { HerdrError } from './herdr/error';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
 import type { StartAgentOptions } from './runtime/kind';
 import type { PaneView } from './native/renderMode';
