@@ -162,9 +162,27 @@ export function isCurrentModel(model: SessionInfo['model'], choice: SettingChoic
 
 /** What the model picker shows, full and short (the first word, for a narrow view). */
 export function modelText(model: SessionInfo['model']): { full: string; short: string } {
-	const full = model?.label || model?.id || '';
+	// A label that is only the id again says no more than the id does.
+	const label = model?.label && model.label !== model.id ? model.label : '';
+	const full = label || claudeModelName(model?.label || model?.id || '');
 	if (!full) return { full: UNKNOWN_VALUE, short: UNKNOWN_VALUE };
 	return { full, short: full.split(/\s+/)[0] ?? full };
+}
+
+/**
+ * A Claude model id as Claude names the model, for when the transcript holds
+ * the id but not the label: `claude-opus-5-5` is "Opus 5.5",
+ * `claude-sonnet-4-5-20250929` is "Sonnet 4.5", `claude-haiku-4` is "Haiku 4".
+ * The label is read where a `/model` line set it, which a transcript opened
+ * at its tail may not have loaded. Any other id is shown as it is.
+ */
+export function claudeModelName(id: string): string {
+	const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(id);
+	if (!match) return id;
+	const [, family = '', major = '', minor, wide] = match;
+	const version = minor === undefined ? major : `${major}.${minor}`;
+	const name = `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`;
+	return wide ? `${name} (1M context)` : name;
 }
 
 /**

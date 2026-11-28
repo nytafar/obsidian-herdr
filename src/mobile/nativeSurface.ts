@@ -20,18 +20,32 @@
  * remote vault path. The session bar's pickers drive the agent's own on its
  * screen (`../native/screenSettings.ts`), as desktop's herdr-core kind does.
  *
- * Left out: the prompt queue (a prompt typed while the agent works goes at
- * once, and Claude takes it in as a steer), and the table of contents.
+ * A prompt typed while the agent works is queued as on desktop
+ * (`../native/promptQueue.ts`), one queue per pane on the connection, sent
+ * through the same delivering sender, so a row in flight when the socket
+ * dropped fails rather than going twice. The rows are kept on this device
+ * (`./queueStore.ts`) across Obsidian being ended in the background.
+ *
+ * The table of contents is a modal (`./tocModal.ts`), from the tab's menu.
+ * The prompt box has an attach button for the device's image picker, and a
+ * photo is scaled to 2048 px a side and encoded again before it goes
+ * (`../native/imageScale.ts`), as pasted images go: `terminal.put`.
  */
-import { Notice, type App, type WorkspaceLeaf } from 'obsidian';
+import { Notice, type App, type Menu, type WorkspaceLeaf } from 'obsidian';
+import { TocModal } from './tocModal';
+import { canvasCodec, fitImage } from '../native/imageScale';
 import type { HcScope } from '../hc/scope';
 import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
 import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
 import { LABEL_SEEN } from '../hc/model';
-import type { HcTimers } from '../hc/client';
+import type { HcClient, HcTimers } from '../hc/client';
+import { clearTimer, setTimer } from '../hostTimers';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
-import { gatePromptSender } from '../native/paneGate';
+import { gatePromptSender, onPaneGateChange } from '../native/paneGate';
+import { PromptQueues, type PromptQueueSource, type QueueStore, type QueueTimers } from '../native/promptQueue';
+import { NO_CONNECTION_MESSAGE, PromptHeldBack } from '../native/promptSender';
+import { deviceQueueStore } from './queueStore';
 import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { agentFormat, type AgentFormat } from '../agents/format';
 import { defaultAgentFormat } from '../agents/catalog';
@@ -46,7 +60,12 @@ import { deviceCommandUsage, saveDeviceCommandUsed } from './device';
 import { ScreenAnswerer } from '../native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
-import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
+import {
+	SessionModelRegistry,
+	type SessionHandleOf,
+	type SessionModels,
+	type SessionModelView,
+} from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import { NativePaneSurface, type ReadingPosition } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
@@ -59,6 +78,12 @@ import { addSwitchButton } from './surfaceSwitch';
 const WINDOW_TIMERS: HcTimers = {
 	set: (callback, ms) => window.setTimeout(callback, ms),
 	clear: (handle) => window.clearTimeout(handle as number),
+};
+
+/** The host's timers (the window's on a phone), for a surface not given its own. */
+const HOST_TIMERS: HcTimers = {
+	set: (callback, ms) => setTimer(callback, ms),
+	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
 };
 
 /** What every native tab on one connection shares: one watcher, one source, one model per pane. */
@@ -92,6 +117,8 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
 		source: () => source,
 		home: '',
 		subagentTimers: timers,
+		// A switch to the terminal and back, or a look at a note, reads nothing again.
+		timers,
 	});
 	return { watcher, models };
 }
@@ -100,16 +127,74 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
  * Per connection, so two tabs on one agent read its transcript once, and a
  * prompt one of them lost in flight is known to the other.
  */
-const shared = new WeakMap<MobileConnection, { native: ConnectionNative; senders: ConnectionSenders }>();
+const shared = new WeakMap<MobileConnection, SharedNative>();
 
-function sharedOf(connection: MobileConnection): { native: ConnectionNative; senders: ConnectionSenders } {
+/** What every native tab on one connection shares. */
+interface SharedNative {
+	native: ConnectionNative;
+	senders: ConnectionSenders;
+	queues: PromptQueues;
+}
+
+function sharedOf(connection: MobileConnection, app: App): SharedNative {
 	let entry = shared.get(connection);
 	if (!entry) {
 		const native = connectionNative(connection);
-		entry = { native, senders: connectionSenders(() => connection.client, native, connection.runtime.id) };
+		const senders = connectionSenders(() => connection.client, native, connection.runtime.id);
+		const queues = connectionQueues({
+			native,
+			sender: senders.sender,
+			client: connection.client,
+			store: deviceQueueStore(app),
+		});
+		entry = { native, senders, queues };
 		shared.set(connection, entry);
+		// Its holds and its timers go with the connection; its rows stay on the device.
+		connection.onDispose(() => queues.dispose());
 	}
 	return entry;
+}
+
+/**
+ * The prompt queues of one connection, as desktop's (#159), with two things
+ * a phone adds: the rows are kept in `store`, and a row is held back, not
+ * failed, while the client is not connected, and tried again the moment it
+ * is. A row that went out on a live connection and lost it on the way fails
+ * with the delivering sender's `MAYBE_SENT`, and waits for the user.
+ */
+export function connectionQueues(options: {
+	native: ConnectionNative;
+	sender: PromptSender;
+	client: Pick<HcClient, 'state' | 'on'>;
+	store?: QueueStore;
+	timers?: QueueTimers;
+	notify?: (message: string) => void;
+}): PromptQueues {
+	const { client, sender } = options;
+	const held: PromptSender = {
+		...sender,
+		send: (paneId, text, images, sendOptions) => {
+			if (sendOptions?.held && client.state !== 'connected') {
+				return Promise.reject(new PromptHeldBack(NO_CONNECTION_MESSAGE));
+			}
+			return sender.send(paneId, text, images, sendOptions);
+		},
+	};
+	return new PromptQueues({
+		models: options.native.models,
+		sender: () => held,
+		...(options.store ? { store: options.store } : {}),
+		...(options.timers ? { timers: options.timers } : {}),
+		notify: options.notify ?? ((message) => new Notice(message)),
+		gateChanges: (listener) => {
+			const offGate = onPaneGateChange(listener);
+			const offConnected = client.on('connected', listener);
+			return () => {
+				offGate();
+				offConnected();
+			};
+		},
+	});
 }
 
 /** Why the agent cannot be shown here, in words for this device; null when it can. */
@@ -260,6 +345,8 @@ export interface MobileNativeOptions {
 	keySender: KeySender;
 	/** The waiting card's answers on the screen (ADR-0009); left out, the card only describes the block. */
 	screen?: () => ScreenAnswering | null;
+	/** The connection's prompt queues; left out, a prompt typed while the agent works goes at once. */
+	queues?: PromptQueueSource;
 	/** What the prompt box's `/` and `@` suggest reads; left out, the box suggests nothing. */
 	prompt?: Omit<PromptSuggestOptions, 'app'>;
 	/** The session bar's pickers; left out, the bar only reads. */
@@ -273,7 +360,10 @@ export interface MobileNativeOptions {
 	bottomSwitch?: boolean;
 	leaf: () => WorkspaceLeaf | null;
 	notify?: (message: string) => void;
-	/** Whether a person is in front of the tab, for sharing `herdr.seen`; left out, it is never shared. */
+	/**
+	 * Whether a person is in front of the tab, for sharing `herdr.seen` and
+	 * for pausing the transcript's tail while nobody is; left out, neither.
+	 */
 	presence?: Presence;
 	/** The connection while it is not up, for the strip over the view; left out, no strip. */
 	connection?: {
@@ -283,7 +373,17 @@ export interface MobileNativeOptions {
 		/** Dials again now, for the strip's button. */
 		reconnect(): void;
 	};
+	/** What the wait before pausing a tab nobody looks at runs on; the window's when left out. */
+	timers?: HcTimers;
 }
+
+/**
+ * How long a tab nobody looks at (behind another tab, or the app in the
+ * background) keeps its transcript's tail polling, as the terminal keeps
+ * its session (`./terminalSurface.ts`): a glance at a note and back costs
+ * nothing, and a tab left behind stops reading over the connection.
+ */
+export const NATIVE_HIDDEN_GRACE_MS = 30_000;
 
 /**
  * Whether a person is in front of a view (herdr-app's "looking",
@@ -334,8 +434,30 @@ export class MobileNativeSurface implements SessionSurface {
 	private offs: (() => void)[] = [];
 	/** What the watcher was last told about this tab. */
 	private looking = false;
+	/** The session models the surface holds, so a tab nobody looks at can pause them. */
+	private readonly handles = new Set<SessionHandleOf<SessionModelView>>();
+	/** The models handed to the native surface: the connection's, with each hold tracked. */
+	private readonly models: SessionModels;
+	/** Whether the tab's tails are paused: nobody has looked for {@link NATIVE_HIDDEN_GRACE_MS}. */
+	private paused = false;
+	private awayTimer: unknown = null;
 
-	constructor(private readonly options: MobileNativeOptions) {}
+	constructor(private readonly options: MobileNativeOptions) {
+		this.models = {
+			acquire: (endpointId, paneId) => {
+				const handle = options.native.models.acquire(endpointId, paneId);
+				this.handles.add(handle);
+				if (this.paused) handle.pause?.();
+				return {
+					...handle,
+					release: () => {
+						this.handles.delete(handle);
+						handle.release();
+					},
+				};
+			},
+		};
+	}
 
 	mount(container: HTMLElement): void {
 		this.container = container;
@@ -352,10 +474,15 @@ export class MobileNativeSurface implements SessionSurface {
 		};
 		this.offs.push(watcher.onAvailability?.(mine) ?? (() => undefined), watcher.onMembership(mine));
 		const presence = this.options.presence;
-		if (presence && watcher.looking) {
+		if (presence) {
 			// Seen as on desktop: the core's `herdr.seen` label is raised to the
-			// turn while the tab is in front, which turns a done row idle everywhere.
-			const look = (): void => this.look(presence.looking(container));
+			// turn while the tab is in front, which turns a done row idle
+			// everywhere. And a tab nobody looks at stops polling its transcript.
+			const look = (): void => {
+				const looking = presence.looking(container);
+				if (watcher.looking) this.look(looking);
+				this.away(!looking);
+			};
 			this.offs.push(presence.watch(container, look));
 			look();
 		}
@@ -365,6 +492,8 @@ export class MobileNativeSurface implements SessionSurface {
 	unmount(): void {
 		for (const off of this.offs) off();
 		this.offs = [];
+		this.clearAway();
+		this.paused = false;
 		this.look(false);
 		this.showMessage(null);
 		this.detachSurface();
@@ -391,6 +520,63 @@ export class MobileNativeSurface implements SessionSurface {
 			const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Reconnect' });
 			button.addEventListener('click', () => link.reconnect());
 		}
+	}
+
+	/**
+	 * Nobody looks at the tab (`away`), or somebody does again. Away for
+	 * {@link NATIVE_HIDDEN_GRACE_MS}, its models' tails pause and its
+	 * subagents stop being followed; looked at again, they read at once.
+	 */
+	private away(away: boolean): void {
+		if (!away) {
+			this.clearAway();
+			if (!this.paused) return;
+			this.paused = false;
+			for (const handle of this.handles) handle.resume?.();
+			void this.surface?.setVisible(true);
+			return;
+		}
+		if (this.paused || this.awayTimer !== null) return;
+		const timers = this.options.timers ?? HOST_TIMERS;
+		this.awayTimer = timers.set(() => {
+			this.awayTimer = null;
+			this.paused = true;
+			for (const handle of this.handles) handle.pause?.();
+			void this.surface?.setVisible(false);
+		}, NATIVE_HIDDEN_GRACE_MS);
+	}
+
+	private clearAway(): void {
+		if (this.awayTimer === null) return;
+		(this.options.timers ?? HOST_TIMERS).clear(this.awayTimer);
+		this.awayTimer = null;
+	}
+
+	/** The tab's menu: the table of contents, while the native view is up. */
+	onMenu(menu: Menu): void {
+		if (!this.surface) return;
+		menu.addItem((item) =>
+			item
+				.setTitle('Table of contents')
+				.setIcon('list')
+				.onClick(() => this.openToc()),
+		);
+	}
+
+	/** Opens the table of contents over the tab. */
+	openToc(): void {
+		new TocModal(this.options.app, {
+			models: this.models,
+			endpointId: this.options.endpointId,
+			paneId: this.options.paneId,
+			onPick: (turnId, heading) => this.pickTurn(turnId, heading),
+		}).open();
+	}
+
+	/** Brings a turn, or one heading of it, into view: a row of the table of contents was tapped. */
+	pickTurn(turnId: string, heading?: number): void {
+		if (heading === undefined) this.surface?.scrollToTurn(turnId);
+		else this.surface?.scrollToHeading(turnId, heading);
 	}
 
 	/** Tells the watcher whether this tab is looked at, once per change. */
@@ -442,7 +628,8 @@ export class MobileNativeSurface implements SessionSurface {
 	}
 
 	private attachSurface(container: HTMLElement): void {
-		const { options } = this;
+		// The connection's models, each hold tracked so an unwatched tab pauses them.
+		const options = { ...this.options, native: { ...this.options.native, models: this.models } };
 		const surface = new NativePaneSurface({
 			app: options.app,
 			identity: { paneId: options.paneId, endpointId: options.endpointId, mode: 'control' },
@@ -453,6 +640,12 @@ export class MobileNativeSurface implements SessionSurface {
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
 			...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
+			...(options.queues ? { queues: options.queues } : {}),
+			// A phone's way to attach a photo, made fit to send first.
+			images: {
+				imagePicker: true,
+				prepareImage: (file) => fitImage(file, canvasCodec(container.ownerDocument)),
+			},
 			...(options.prompt ? { onPromptInput: (inputEl: HTMLTextAreaElement) => this.suggest(inputEl) } : {}),
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.
@@ -464,7 +657,10 @@ export class MobileNativeSurface implements SessionSurface {
 			notify: (message) => (options.notify ? options.notify(message) : new Notice(message)),
 		});
 		this.surface = surface;
-		void surface.attach(container);
+		void surface.attach(container).then(() => {
+			// Attached while nobody looks (the view came back behind another tab).
+			if (this.paused && this.surface === surface) void surface.setVisible(false);
+		});
 		if (this.pendingPosition) surface.restoreReadingPosition(this.pendingPosition);
 		this.pendingPosition = null;
 		// The box is built by the time `attach` first yields: nothing in it
@@ -550,7 +746,7 @@ export function mobilePromptSource(options: {
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
 	const { connection, owner } = context;
 	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
-	const { native, senders } = sharedOf(connection);
+	const { native, senders, queues } = sharedOf(connection, context.app);
 	const remoteVaultPath = (): string => connection.runtime.remoteVaultPath;
 	const cwd = (): string => connection.scope.get(context.paneId)?.cwd ?? '';
 	return new MobileNativeSurface({
@@ -562,6 +758,7 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		cwd,
 		sender: senders.sender,
 		keySender: senders.keySender,
+		queues,
 		screen: () => senders.screen(context.paneId),
 		sessionSettings: () => senders.sessionSettings(context.paneId),
 		prompt: mobilePromptSource({ app: context.app, paneId: context.paneId, native, senders, cwd, remoteVaultPath }),

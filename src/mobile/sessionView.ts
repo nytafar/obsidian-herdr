@@ -55,6 +55,8 @@ export interface SessionSurface {
 	/** Where the reader is, where the surface keeps a position; null while it follows the end. */
 	readingPosition?(): ReadingPosition | null;
 	restoreReadingPosition?(position: ReadingPosition): void;
+	/** Adds the surface's own entries to the tab's menu, while it is mounted. */
+	onMenu?(menu: Menu): void;
 }
 
 /**
@@ -238,6 +240,7 @@ export class MobileSessionView extends ItemView {
 					.onClick(() => moves.stepTurn(1)),
 			);
 		}
+		this.surface?.onMenu?.(menu);
 		menu.addItem((item) =>
 			item
 				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')

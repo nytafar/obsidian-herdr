@@ -32,9 +32,13 @@
  * {@link PromptQueues}: they outlive a view's detach and a reconnect, and a
  * rotation (`/clear`) keeps them, since they are what the user still means
  * to say. While a queue has rows it holds the pane's session model itself, so
- * status keeps arriving and rows keep going out with no view open. A plugin
- * reload drops them, like the draft in the prompt box: what has not been sent
- * is a draft.
+ * status keeps arriving and rows keep going out with no view open. On
+ * desktop a plugin reload drops them, like the draft in the prompt box: what
+ * has not been sent is a draft. Mobile, where the OS ends a backgrounded
+ * Obsidian at will, keeps them on the device ({@link QueueStore},
+ * `../mobile/queueStore.ts`): a queue is restored when its pane is first
+ * asked for, and a row that was on its way when Obsidian ended comes back
+ * failed, for the user to check, never sent again by itself.
  *
  * No `obsidian` import: the rows are drawn by `./queueRows.ts`.
  */
@@ -49,7 +53,7 @@ import {
 	type PromptSendOptions,
 } from './promptSender';
 import type { SessionHandleOf, SessionModels, SessionModelView, Unsubscribe } from './sessionModel';
-import { clearTimer, setTimer } from '../timers';
+import { clearTimer, setTimer } from '../hostTimers';
 import { onPaneGateChange } from './paneGate';
 
 /** One prompt the plugin holds for a pane. */
@@ -62,6 +66,28 @@ export interface QueuedPrompt {
 	/** Why the last hand-over failed; such a row waits for the user. Null otherwise. */
 	readonly error: string | null;
 }
+
+/** A row as a {@link QueueStore} keeps it. */
+export interface StoredPrompt {
+	text: string;
+	images: readonly PromptImage[];
+	/** Why it waits for the user, or null for a row that goes in order. */
+	error: string | null;
+}
+
+/**
+ * Where a platform keeps queued rows beyond memory, per runtime and pane
+ * (mobile: the device's local storage). Saved on every change of a queue's
+ * rows, read once when the queue is first asked for.
+ */
+export interface QueueStore {
+	load(endpointId: string, paneId: string): StoredPrompt[];
+	save(endpointId: string, paneId: string, rows: readonly QueuedPrompt[]): void;
+}
+
+/** What a restored row that was on its way says: it may have arrived. */
+export const RESTORED_IN_FLIGHT =
+	'It was being sent when Obsidian closed, so Claude may have it already. Check the conversation, then send it now or discard it';
 
 /** How long a handed-over row waits for its turn to start before the next may go. */
 export const TURN_GRACE_MS = 10_000;
@@ -159,6 +185,28 @@ export class PaneQueue {
 		this.changed();
 		this.pump();
 		return row;
+	}
+
+	/**
+	 * Puts back rows a {@link QueueStore} kept, oldest first, after any held
+	 * now. A row with an error waits for the user, as a failed one does.
+	 */
+	restore(rows: readonly StoredPrompt[]): void {
+		if (!rows.length) return;
+		const wasEmpty = this.list.length === 0;
+		const restored = rows.map(
+			(row): QueuedPrompt => ({
+				id: String(this.nextId++),
+				text: row.text,
+				images: [...row.images],
+				sending: false,
+				error: row.error,
+			}),
+		);
+		this.list = [...this.list, ...restored];
+		if (wasEmpty) this.options.onHolding?.(true);
+		this.changed();
+		this.pump();
 	}
 
 	/** Drops a row that is not being sent. True when it was dropped. */
@@ -339,6 +387,8 @@ export interface PromptQueuesOptions {
 	turnGraceMs?: number;
 	/** Listens for the pane gate opening or shutting; the plugin's gate by default. */
 	gateChanges?: (listener: () => void) => () => void;
+	/** Where rows are kept beyond memory; left out (desktop), a reload drops them. */
+	store?: QueueStore;
 }
 
 /** The registry key of a pane on a runtime; a newline is in neither id. */
@@ -390,6 +440,12 @@ export class PromptQueues implements PromptQueueSource {
 			},
 		});
 		this.queues.set(key, { queue, release });
+		const store = this.options.store;
+		if (store) {
+			// Restored before listening, so what was kept is not written back as it loads.
+			queue.restore(store.load(endpointId, paneId));
+			queue.on(() => store.save(endpointId, paneId, queue.rows));
+		}
 		return queue;
 	}
 

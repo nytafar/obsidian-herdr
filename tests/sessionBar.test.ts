@@ -32,6 +32,7 @@ import {
 	isCurrentMode,
 	isCurrentModel,
 	modelText,
+	claudeModelName,
 	NO_AGENT_REASON,
 	NO_CHOICES_REASON,
 	NO_SENDER_REASON,
@@ -679,6 +680,13 @@ describe('session settings helpers (#161)', () => {
 		expect(isCurrentModel(undefined, opus)).toBe(false);
 		expect(modelText(undefined)).toEqual({ full: '—', short: '—' });
 		expect(modelText({ id: 'claude-haiku-5-5', label: 'Haiku 5.5' })).toEqual({ full: 'Haiku 5.5', short: 'Haiku' });
+		// No label, or the id as the label (a transcript opened at its tail): Claude's own name for it.
+		expect(modelText({ id: 'claude-opus-5-5', label: 'claude-opus-5-5' }).full).toBe('Opus 5.5');
+		expect(modelText({ id: 'claude-opus-5-5', label: '' }).full).toBe('Opus 5.5');
+		expect(claudeModelName('claude-sonnet-4-5-20250929')).toBe('Sonnet 4.5');
+		expect(claudeModelName('claude-haiku-4')).toBe('Haiku 4');
+		expect(claudeModelName('claude-opus-4-6[1m]')).toBe('Opus 4.6 (1M context)');
+		expect(claudeModelName('gpt-5')).toBe('gpt-5');
 	});
 
 	it('takes default and manual for one mode, and shows Claude’s effort glyphs', () => {
