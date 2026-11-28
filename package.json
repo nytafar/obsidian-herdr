@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-herdr",
-	"version": "0.8.0-beta.7",
+	"version": "0.8.0-beta.8",
 	"description": "Herdr agents and terminals inside Obsidian",
 	"main": "main.js",
 	"type": "module",
