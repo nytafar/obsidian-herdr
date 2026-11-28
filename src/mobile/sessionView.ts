@@ -52,6 +52,8 @@ export interface SessionViewHost {
 	surfaces: Record<SessionSurfaceKind, SessionSurfaceFactory>;
 	/** What the tab is called for an agent. */
 	agentName(paneId: string): string;
+	/** Opens the agent sheet over this tab, to look at or switch to another agent. */
+	showAgents(): void;
 }
 
 const SURFACE_ICON: Record<SessionSurfaceKind, string> = {
@@ -105,6 +107,8 @@ export class MobileSessionView extends ItemView {
 
 	onOpen(): Promise<void> {
 		this.contentEl.addClass('herdr-mobile-session');
+		// Actions are added right to left: the sheet's button ends up outermost.
+		this.addAction('bot', 'Show agents', () => this.host.showAgents());
 		this.switchButton = this.addAction('terminal', 'Switch view', () => {
 			this.state = { ...this.state, surface: this.state.surface === 'native' ? 'terminal' : 'native' };
 			this.remount();
