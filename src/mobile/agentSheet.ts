@@ -162,6 +162,16 @@ export class AgentSheet extends Modal {
 		});
 		setIcon(order, 'arrow-down-up');
 		order.addEventListener('click', (event) => this.showListMenu(event, model.listOptions));
+		// Set once and rarely changed: an icon beside the sort, not a row of its own.
+		const settings = head.createEl('button', {
+			cls: 'clickable-icon herdr-agent-sheet-settings',
+			attr: { type: 'button', 'aria-label': 'Connection settings' },
+		});
+		setIcon(settings, 'settings');
+		settings.addEventListener('click', () => {
+			this.editingAddress = true;
+			this.render();
+		});
 
 		if (model.agents.length === 0 && model.connected) {
 			contentEl.createDiv({ cls: 'herdr-agent-sheet-empty', text: 'No agents are running here.' });
@@ -177,12 +187,6 @@ export class AgentSheet extends Modal {
 		for (const group of groups) this.renderGroup(list, group);
 		// A live update rebuilds the rows; the reader keeps their place.
 		list.scrollTop = scrolled;
-		new Setting(contentEl).addButton((button) =>
-			button.setButtonText('Connection settings').onClick(() => {
-				this.editingAddress = true;
-				this.render();
-			}),
-		);
 	}
 
 	private renderGroup(parent: HTMLElement, group: RowGroup): void {
