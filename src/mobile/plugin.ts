@@ -36,7 +36,7 @@ import {
 	type SessionViewState,
 } from './sessionView';
 import { createTerminalSurface } from './terminalSurface';
-import { agentDisplayName } from '../views/rowModel';
+import { sessionTitle } from './sessionTitle';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
 
@@ -149,8 +149,8 @@ export default class GjetrMobilePlugin extends Plugin {
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
 					showAgents: () => this.showAgents(),
 					agentName: (paneId) => {
-						const agent = this.connection?.scope.get(paneId);
-						return agent ? agentDisplayName(agent) : paneId;
+						const scope = this.connection?.scope;
+						return sessionTitle(paneId, scope?.get(paneId), scope?.terminal(paneId));
 					},
 				}),
 		);
