@@ -7,8 +7,9 @@
  * `terminalSurface.ts`), built from a {@link SessionSurfaceFactory}, so the
  * two can be worked on apart.
  */
-import { ItemView, type App, type Component, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type { MobileConnection } from './connection';
+import { layoutLines } from './layoutProbe';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
 
@@ -75,6 +76,11 @@ export class MobileSessionView extends ItemView {
 	/** The connection the mounted surface was built on; a different one means a remount. */
 	private mountedOn: MobileConnection | null = null;
 	private switchButton: HTMLElement | null = null;
+	/** The layout numbers over the tab, while they are asked for (`layoutProbe.ts`). */
+	private probeEl: HTMLElement | null = null;
+	private probeTimer: number | null = null;
+	/** The tab's title as last drawn, to redraw the header only when the agent's name changes. */
+	private shownTitle = '';
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -119,15 +125,105 @@ export class MobileSessionView extends ItemView {
 		this.register(
 			this.host.onChange(() => {
 				if (this.host.connection() !== this.mountedOn) this.remount();
+				this.refreshTitle();
 			}),
 		);
+		this.guardScroll();
 		this.remount();
 		return Promise.resolve();
 	}
 
 	onClose(): Promise<void> {
+		this.hideProbe();
 		this.unmount();
 		return Promise.resolve();
+	}
+
+	onPaneMenu(menu: Menu, source: string): void {
+		super.onPaneMenu(menu, source);
+		menu.addItem((item) =>
+			item
+				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')
+				.setIcon('ruler')
+				.onClick(() => (this.probeTimer === null ? this.showProbe() : this.hideProbe())),
+		);
+	}
+
+	/**
+	 * Puts back any box in the tab that has no scrollbar but was scrolled.
+	 * Focusing a text box while the soft keyboard comes up makes the WebView
+	 * scroll the box into view, and it picks the nearest box that can be
+	 * scrolled by code, scrollbar or not: xterm's hidden input scrolled the
+	 * terminal host by a third of the screen, and once the terminal had
+	 * refitted nothing scrolled it back, so the session sat shifted off the
+	 * screen. The turns and xterm's viewport, which do scroll, are left alone.
+	 * Scroll events do not bubble, so one listener in the capture phase sees
+	 * them all.
+	 */
+	private guardScroll(): void {
+		const putBack = (el: HTMLElement): void => {
+			if (el.scrollTop === 0 && el.scrollLeft === 0) return;
+			const overflow = el.win.getComputedStyle(el).overflowY;
+			if (el === this.contentEl || overflow === 'hidden' || overflow === 'clip' || overflow === 'visible') {
+				el.scrollTop = 0;
+				el.scrollLeft = 0;
+			}
+		};
+		this.registerDomEvent(
+			this.contentEl,
+			'scroll',
+			(event) => {
+				if (event.target instanceof HTMLElement) putBack(event.target);
+			},
+			{ capture: true },
+		);
+		// The leaf's own box above the tab, which Obsidian never scrolls either.
+		const leafContent = this.contentEl.parentElement;
+		if (leafContent) {
+			this.registerDomEvent(leafContent, 'scroll', () => {
+				leafContent.scrollTop = 0;
+			});
+		}
+		const win = this.contentEl.win;
+		this.registerDomEvent(win, 'scroll', () => {
+			if (win.scrollY !== 0 && this.app.workspace.getActiveViewOfType(MobileSessionView) === this) {
+				win.scrollTo(0, 0);
+			}
+		});
+	}
+
+	/** Redraws the tab's header once the agent's name is known or changes. */
+	private refreshTitle(): void {
+		const title = this.getDisplayText();
+		if (title === this.shownTitle) return;
+		this.shownTitle = title;
+		// The view's own header (the only one a phone shows), then the tab's.
+		// Neither is in the typings: `updateHeader` redraws only the tab, and
+		// the header's title is the view's `titleEl`.
+		(this as unknown as { titleEl?: HTMLElement }).titleEl?.setText(title);
+		(this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
+	}
+
+	private showProbe(): void {
+		if (this.probeTimer !== null) return;
+		this.drawProbe();
+		// The keyboard moving is what is being looked at, so this follows it
+		// closely; it runs only while the numbers are shown.
+		this.probeTimer = this.registerInterval(this.contentEl.win.setInterval(() => this.drawProbe(), 300));
+	}
+
+	private hideProbe(): void {
+		if (this.probeTimer !== null) this.contentEl.win.clearInterval(this.probeTimer);
+		this.probeTimer = null;
+		this.probeEl?.remove();
+		this.probeEl = null;
+	}
+
+	private drawProbe(): void {
+		if (!this.probeEl || !this.probeEl.isConnected) {
+			this.probeEl = this.contentEl.createDiv({ cls: 'herdr-mobile-layout-probe' });
+		}
+		this.probeEl.setText(layoutLines({ window: this.contentEl.win, contentEl: this.contentEl }).join('\n'));
 	}
 
 	private unmount(): void {
@@ -150,6 +246,7 @@ export class MobileSessionView extends ItemView {
 			});
 			return;
 		}
+		this.refreshTitle();
 		this.mountedOn = connection;
 		this.surface = this.host.surfaces[surface]({ app: this.app, paneId, connection, owner: this });
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
