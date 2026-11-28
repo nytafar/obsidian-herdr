@@ -41,7 +41,7 @@
  */
 
 import { sessionLabelOf } from '../sessionHook/label';
-import { clearTimer, setTimer } from '../timers';
+import { clearTimer, setTimer } from '../hostTimers';
 import type { HcTimers } from './client';
 import { HcError } from './connection';
 import type { HcTerminal } from './model';

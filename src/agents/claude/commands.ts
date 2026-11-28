@@ -38,9 +38,8 @@
  * namespaces, precedence and frontmatter rules are this module's either way.
  */
 
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import * as nodePath from 'node:path';
-import { homedir } from 'node:os';
+import type * as nodePath from 'node:path';
+import { nodeFs, nodeOs, nodePath as localPath } from '../../nodeOnDemand';
 import {
 	byPrecedence,
 	CATALOG_TTL_MS,
@@ -193,7 +192,7 @@ export function pluginInstallPathsIn(configDir: string, fs: CatalogFs): string[]
  */
 export function loadCommandCatalog(options: CommandCatalogOptions): CatalogEntry[] {
 	const fs = options.fs ?? localCatalogFs;
-	const configDir = options.configDir ?? fs.path.join(options.home ?? homedir(), '.claude');
+	const configDir = options.configDir ?? fs.path.join(options.home ?? nodeOs().homedir(), '.claude');
 	const found: CatalogEntry[] = [];
 	for (const root of projectCommandRoots(options.cwd, fs)) found.push(...entriesUnder(root, 'project', fs));
 	if (configDir !== '') {
@@ -326,17 +325,20 @@ function childNames(fs: CatalogFs, dir: string): string[] {
 
 /** This machine's files, with this machine's path rules. */
 export const localCatalogFs: CatalogFs = {
-	path: nodePath,
+	// Node's, required on first use: only the desktop half reads this machine's files.
+	get path() {
+		return localPath();
+	},
 	readdir: (dir) => {
 		try {
-			return readdirSync(dir);
+			return nodeFs().readdirSync(dir);
 		} catch {
 			return [];
 		}
 	},
 	exists: (path) => {
 		try {
-			statSync(path);
+			nodeFs().statSync(path);
 			return true;
 		} catch {
 			return false;
@@ -344,21 +346,21 @@ export const localCatalogFs: CatalogFs = {
 	},
 	isDirectory: (path) => {
 		try {
-			return statSync(path).isDirectory();
+			return nodeFs().statSync(path).isDirectory();
 		} catch {
 			return false;
 		}
 	},
 	realpath: (path) => {
 		try {
-			return realpathSync(path);
+			return nodeFs().realpathSync(path);
 		} catch {
 			return null;
 		}
 	},
 	readFile: (path) => {
 		try {
-			return readFileSync(path, 'utf8');
+			return nodeFs().readFileSync(path, 'utf8');
 		} catch {
 			return null;
 		}

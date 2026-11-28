@@ -66,7 +66,7 @@ import type { PendingRequest } from './pendingRequest';
 import { SubagentFollower, type SubagentTimers, type SubagentTranscript } from './subagents';
 import { agentFormat, type AgentFormat, type PlanReader } from '../agents/format';
 import { DEFAULT_AGENT_KIND } from '../agents/catalog';
-import { clearTimer, setTimer } from '../timers';
+import { clearTimer, setTimer } from '../hostTimers';
 import type { AgentStatus } from '../herdr/types.gen';
 
 export type { BlockKind, PaneSnapshot, SessionWatcher, Unsubscribe } from './sessionWatcher';
