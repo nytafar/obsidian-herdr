@@ -196,6 +196,18 @@ runtime's connection and kept for a few seconds. A remote that
 does not answer within 3 seconds, or cannot be read, offers only Claude's
 built-in commands until it does; it never offers this machine's commands.
 
+## On mobile
+
+On a phone or tablet, tapping an agent in the agent sheet opens its session
+in the native view, the same renderer as on desktop, over the relay
+(ADR-0012). As on an SSH herdr-core runtime, the session comes from the
+Claude session hook's label and the transcript is read on the host with
+`file.read`; `/clear` and `--resume` are followed, and a reconnect after the
+app was in the background reads the session again. An agent whose terminal
+carries no session label, or that runs no Claude, shows why, with **Show
+terminal**. The `/` and `@` suggestions, the prompt queue and the table of
+contents are not on mobile.
+
 ## On Claude run by Obsidian
 
 Agents of this runtime are Claude processes the plugin runs itself

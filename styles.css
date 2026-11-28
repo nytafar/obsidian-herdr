@@ -2674,4 +2674,22 @@ button.herdr-native-session-context {
 	background-color: var(--interactive-accent);
 	color: var(--text-on-accent);
 	box-shadow: inset 0 -3px 0 var(--text-on-accent);
+
+/*
+ * The native view on mobile: it takes the surface's height rather than its
+ * own 100%, so its turns are the one scroller between the header and the
+ * prompt box, and the box stays above the keyboard.
+ */
+.herdr-mobile-surface > .herdr-native-view {
+	flex: 1;
+	height: auto;
+	min-height: 0;
+	padding: var(--size-4-2) var(--size-4-3) 0;
+}
+
+.herdr-mobile-native-unavailable {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-3);
 }

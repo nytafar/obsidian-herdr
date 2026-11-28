@@ -28,7 +28,7 @@
 import type { AgentFormat, SubagentRef } from '../agents/format';
 import type { ConversationState, SubagentProgress, TextEntry, ToolEntry } from './conversation';
 import type { TranscriptSource, TranscriptStream } from './transcriptSource';
-import { clearTimer, setTimer } from '../timers';
+import { clearTimer, setTimer } from '../hostTimers';
 
 /** The most bytes one look at a subagent's transcript reads. */
 export const SUBAGENT_READ_BUDGET = 1024 * 1024;

@@ -30,7 +30,7 @@
  */
 
 import { PromptHeldBack, type PromptSender } from './promptSender';
-import { setTimer } from '../timers';
+import { setTimer } from '../hostTimers';
 
 /** Why a settings change cannot start: another one on the same pane. */
 export const BUSY_REASON = 'Another change is on its way to this pane.';

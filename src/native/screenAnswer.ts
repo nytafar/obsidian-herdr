@@ -60,7 +60,7 @@ import {
 } from '../agents/screenDialog';
 import type { PendingQuestion } from './pendingRequest';
 import { screenTextIssue, type ScreenAccess, type ScreenKey } from './screenAccess';
-import { setTimer } from '../timers';
+import { setTimer } from '../hostTimers';
 
 // ------------------------------------------------------------------- inputs
 
