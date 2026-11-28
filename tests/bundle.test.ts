@@ -28,7 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { compileFunction } from 'node:vm';
+import { compileFunction, runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import esbuild from 'esbuild';
 import * as obsidianStub from 'obsidian';
@@ -208,6 +208,33 @@ describe('the loading split in the production bundle', () => {
 		});
 		expect(exported.half).toBe('mobile');
 		expect([...new Set(required)]).toEqual(['obsidian']);
+	});
+
+	it('loads on mobile where Node’s globals do not exist either', () => {
+		// A fresh context has the language's own globals and nothing of Node's:
+		// no `process`, no `Buffer`, no `require` but the one handed in. What a
+		// WebView has and the bundle may touch at load is added by hand.
+		const module = { exports: {} as { default?: { half?: string } } };
+		const sandbox: Record<string, unknown> = {
+			module,
+			exports: module.exports,
+			require: (id: string): unknown => {
+				if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true } };
+				throw new Error(`the mobile half required "${id}"`);
+			},
+			console,
+			setTimeout,
+			clearTimeout,
+			TextEncoder,
+			TextDecoder,
+			URL,
+			navigator: { userAgent: 'test' },
+			document: {},
+		};
+		sandbox.window = sandbox;
+		sandbox.self = sandbox;
+		runInNewContext(bundle, sandbox);
+		expect(module.exports.default?.half).toBe('mobile');
 	});
 
 	it('loads the desktop half on desktop, and only there is Node required', () => {
