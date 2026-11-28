@@ -256,6 +256,84 @@ describe('the loading split in the production bundle', () => {
 	});
 });
 
+/**
+ * What loading the mobile half evaluates (survey backlog 14). esbuild wraps
+ * every ES module in `var init_<name> = __esm({ "<path>"() { init_a(); … } })`
+ * and starts a module's own imports as bare `init_x();` statements at the top
+ * of its body; a module reached through a `require()` is started where that
+ * call is, as `(init_x(), __toCommonJS(x_exports))`, and a CommonJS package
+ * such as xterm.js is `require_x()`. Built unminified so the names survive,
+ * with the production options otherwise. The eager closure of the mobile
+ * plugin is what runs when Obsidian loads it on a phone.
+ */
+describe('what the mobile half evaluates at load', () => {
+	let dir: string;
+	let bundle: string;
+
+	beforeAll(async () => {
+		dir = await mkdtemp(path.join(tmpdir(), 'herdr-bundle-lazy-'));
+		const outfile = path.join(dir, 'main.js');
+		await esbuild.build({
+			...buildOptions({ prod: true, outfile }),
+			minify: false,
+			absWorkingDir: ROOT,
+			logLevel: 'silent',
+		});
+		bundle = await readFile(outfile, 'utf8');
+	}, 120_000);
+
+	afterAll(async () => {
+		if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+	});
+
+	/** Each wrapped module's name, and the modules its body starts eagerly. */
+	function eagerImports(): Map<string, string[]> {
+		const modules = new Map<string, string[]>();
+		const starts = [...bundle.matchAll(/^var (init_\w+) = __esm\(\{$/gm)];
+		starts.forEach((start, index) => {
+			const from = start.index ?? 0;
+			const to = starts[index + 1]?.index ?? bundle.length;
+			const body = bundle.slice(from, to);
+			const name = start[1] ?? '';
+			modules.set(
+				name,
+				[...body.matchAll(/^\s+(init_\w+)\(\);$/gm)].map((call) => call[1] ?? '').filter((call) => call !== name),
+			);
+		});
+		return modules;
+	}
+
+	function closure(root: string): Set<string> {
+		const modules = eagerImports();
+		const seen = new Set<string>();
+		const queue = [root];
+		while (queue.length > 0) {
+			const next = queue.pop() ?? '';
+			if (seen.has(next)) continue;
+			seen.add(next);
+			queue.push(...(modules.get(next) ?? []));
+		}
+		return seen;
+	}
+
+	it('finds the mobile plugin and the terminal surface in the bundle', () => {
+		const modules = eagerImports();
+		expect(modules.has('init_plugin')).toBe(true);
+		expect(modules.has('init_terminalSurface')).toBe(true);
+		// The surface does start the renderer once it is required.
+		expect(closure('init_terminalSurface').has('init_xtermJs')).toBe(true);
+	});
+
+	it('starts neither the terminal surface nor the xterm.js renderer', () => {
+		const eager = closure('init_plugin');
+		expect(eager.has('init_lazyTerminal')).toBe(true);
+		expect(eager.has('init_terminalSurface')).toBe(false);
+		expect(eager.has('init_xtermJs')).toBe(false);
+		expect(eager.has('init_paneTerminal')).toBe(false);
+		expect(bundle).toContain('init_terminalSurface(), __toCommonJS(terminalSurface_exports)');
+	});
+});
+
 describe('the ghostty-web transform', () => {
 	it('refuses a module that does not inline exactly one wasm data URL', () => {
 		expect(() => rewriteGhosttyWeb('const a = 1;')).toThrow(
