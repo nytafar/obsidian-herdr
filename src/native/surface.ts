@@ -120,6 +120,8 @@ export interface NativePaneSurfaceOptions {
 	 * agent is asked through the prompt (the format's `contextCommand`).
 	 */
 	contextUsage?: () => ContextUsageReader | null;
+	/** One picker for the model and the effort (`SessionBarOptions.combineModelEffort`), for a narrow screen. */
+	combineModelEffort?: boolean;
 	/** How a failure reaches the user. Defaults to an Obsidian notice. */
 	notify?: (message: string) => void;
 	/**
@@ -394,6 +396,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			sendCommand: (paneId, text) => this.options.sender.send(paneId, text),
 			sendBlocked: (paneId) => this.options.sender.blocked?.(paneId) ?? null,
 			notify: (message) => this.notify(message),
+			combineModelEffort: this.options.combineModelEffort === true,
 			// Claude's own words on both buttons (#169).
 			confirm: (question) =>
 				this.options.confirmSetting
