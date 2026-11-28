@@ -38,10 +38,12 @@ import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess }
 import { screenSettingsSender } from '../native/screenSettings';
 import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
-import { HcError, type HcMismatch, type HcSpawn } from '../hc/connection';
+import { type HcMismatch, type HcSpawn } from '../hc/connection';
 import { spawnHcProcess } from '../hc/spawnProcess';
 import { HcTerminalSession } from '../hc/terminalSession';
-import { HERDR_APP_DOC, LABEL_SEEN, parseSpaces } from '../hc/model';
+import { HERDR_APP_DOC, LABEL_SEEN } from '../hc/model';
+import { loadSpaces } from '../hc/spaces';
+import { clearTimer, setTimer } from '../timers';
 import { HcScope } from '../hc/scope';
 import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
@@ -54,7 +56,13 @@ import type { SessionWatcher } from '../native/sessionWatcher';
 import type { RuntimeConfig } from '../runtimes';
 import { HERDR_CORE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
 
-export { HERDR_APP_DOC };
+export { HERDR_APP_DOC, loadSpaces };
+
+/** Node's timers for the client's redial and stall clocks: a hidden window does not throttle them. */
+const NODE_TIMERS: HcTimers = {
+	set: (callback, ms) => setTimer(callback, ms),
+	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+};
 
 export interface HerdrCoreKindHost {
 	/** Colon-separated PATH additions from the settings, read per attempt. */
@@ -81,27 +89,6 @@ export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunn
 /** What `discover` reports for a target; herdr's status fields stay empty. */
 function discovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
 	return { binary, status: null, identity: null, socketPath: '', error };
-}
-
-/**
- * Reads the `herdr-app` spaces into the scope. A core without the document,
- * or too old for `doc.get`, has no spaces, which leaves the cwd rule; only a
- * lost connection is an error.
- */
-export async function loadSpaces(
-	client: Pick<HcClient, 'request'>,
-	scope: Pick<HcScope, 'setSpaces'>,
-	retired: () => boolean,
-): Promise<void> {
-	let value: unknown = null;
-	try {
-		const doc = await client.request<{ value?: unknown } | null>('doc.get', { name: HERDR_APP_DOC });
-		value = doc?.value ?? null;
-	} catch (error) {
-		if (!(error instanceof HcError)) throw error;
-	}
-	if (retired()) return;
-	scope.setSpaces(parseSpaces(value));
 }
 
 /** The transport line as the settings tab shows it. */
@@ -231,7 +218,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					argv,
 					env: host.spawnEnv(),
 					spawn: host.spawn ?? spawnHcProcess,
-					timers: host.timers,
+					timers: host.timers ?? NODE_TIMERS,
 					onMismatch: (mismatch) => host.onMismatch(mismatch, runtime),
 				});
 			},

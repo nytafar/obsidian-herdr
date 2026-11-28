@@ -6,16 +6,29 @@
  * plugin, and nothing it imports may need them at load: the lint rule for this
  * folder and the bundle test hold that line.
  *
- * This first step only proves the loading split: the half loads, and the agent
- * sheet opens from the ribbon menu and from a command. It reads and writes no
- * settings, so a synced `data.json` is left exactly as desktop wrote it.
+ * It reaches the same herdr-core runtime entries desktop wrote (kind
+ * herdr-core, target ssh), through a relay on the host whose address this
+ * device keeps for itself. `data.json` is read and never written here, so a
+ * synced file is left exactly as desktop wrote it.
  */
-import { Plugin } from 'obsidian';
-import { AgentSheet } from './agentSheet';
+import { Notice, Plugin } from 'obsidian';
+import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
+import { AgentSheet, type AgentSheetModel } from './agentSheet';
+import { MobileConnection } from './connection';
+import { deviceActiveRuntime, relayAddress, relayUrl, saveRelayAddress } from './device';
+
+/** The runtimes mobile can reach: a core on a host, where a relay can run. */
+function reachable(settings: RuntimeSettings): RuntimeConfig[] {
+	return settings.runtimes.filter((runtime) => runtime.kind === 'herdr-core' && runtime.target === 'ssh');
+}
 
 export default class GjetrMobilePlugin extends Plugin {
 	/** Which half this class is; the bundle test reads it, since minifying renames the class. */
 	static readonly half = 'mobile';
+
+	private runtime: RuntimeConfig | null = null;
+	private connection: MobileConnection | null = null;
+	private readonly listeners = new Set<() => void>();
 
 	onload(): void {
 		// On a phone the ribbon is the menu behind the last button of the
@@ -28,9 +41,86 @@ export default class GjetrMobilePlugin extends Plugin {
 			name: 'Show agents',
 			callback: () => this.showAgents(),
 		});
+		this.app.workspace.onLayoutReady(() => void this.start());
+	}
+
+	onunload(): void {
+		this.connection?.dispose();
+		this.connection = null;
+	}
+
+	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
+	private async start(): Promise<void> {
+		const settings = migrateRuntimes((await this.loadData()) as unknown);
+		const candidates = reachable(settings);
+		// This device's own choice, else the vault's, else the first that fits.
+		const wanted = [deviceActiveRuntime(this.app), settings.activeRuntime];
+		this.runtime =
+			wanted.map((id) => candidates.find((runtime) => runtime.id === id)).find((runtime) => runtime) ??
+			candidates.at(0) ??
+			null;
+		this.connect();
+	}
+
+	private connect(): void {
+		this.connection?.dispose();
+		this.connection = null;
+		const runtime = this.runtime;
+		if (runtime) {
+			const url = relayUrl(relayAddress(this.app, runtime.id));
+			if (url !== null) {
+				this.connection = new MobileConnection({
+					runtime,
+					url,
+					vaultName: this.app.vault.getName(),
+					onChange: () => this.changed(),
+				});
+				this.connection.start();
+			}
+		}
+		this.changed();
+	}
+
+	private changed(): void {
+		for (const listener of this.listeners) listener();
+	}
+
+	private model(): AgentSheetModel {
+		const runtime = this.runtime;
+		const connection = this.connection;
+		const address = runtime ? relayAddress(this.app, runtime.id) : '';
+		let status = 'Not connected';
+		if (connection) {
+			if (connection.state === 'connected') status = connection.scopeLabel ?? 'Connected';
+			else if (connection.error) status = `Not connected: ${connection.error.message}`;
+			else status = 'Connecting…';
+		} else if (address.length > 0) {
+			status = 'The relay address is not a web address.';
+		}
+		return {
+			runtimeName: runtime ? runtimeDisplayName(runtime) : null,
+			relayAddress: address,
+			status,
+			connected: connection?.state === 'connected',
+			agents: connection?.agents() ?? [],
+		};
 	}
 
 	private showAgents(): void {
-		new AgentSheet(this.app).open();
+		new AgentSheet(this.app, {
+			model: () => this.model(),
+			setRelayAddress: (address) => {
+				if (!this.runtime) return;
+				if (address.trim().length > 0 && relayUrl(address) === null) {
+					new Notice('That is not a web address.');
+				}
+				saveRelayAddress(this.app, this.runtime.id, address);
+				this.connect();
+			},
+			onChange: (listener) => {
+				this.listeners.add(listener);
+				return () => this.listeners.delete(listener);
+			},
+		}).open();
 	}
 }
