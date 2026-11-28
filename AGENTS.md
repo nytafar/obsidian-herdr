@@ -39,6 +39,10 @@ plugin) holds general plugin conventions.
   load: a lint rule covers the folder and `tests/bundle.test.ts` loads the
   built bundle as mobile under a `require` that throws. No regex lookbehind
   anywhere: it is a syntax error on older iOS and would stop the bundle loading.
+  Code both halves share takes its timers from `src/hostTimers.ts` (the
+  desktop-only `src/timers.ts` points them at Node's when it loads) and reaches
+  Node-only calls on first use through `src/nodeOnDemand.ts`, never with a
+  top-level `node:*` import.
 - No code from Whip (KaminariOS/whip, AGPL). Read it for behaviour only.
 - Obsidian guidelines are rules: `this.app` never global `app`; `registerEvent`,
   `registerDomEvent`, `registerInterval` for everything that must be torn down;
