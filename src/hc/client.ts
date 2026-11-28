@@ -22,6 +22,7 @@
 import {
 	HcConnection,
 	type HcHello,
+	type HcEnv,
 	type HcMismatch,
 	type HcSpawn,
 } from './connection';
@@ -64,8 +65,8 @@ const defaultTimers: HcTimers = {
 export interface HcClientOptions {
 	/** `hc connect`, or the `ssh -T … connect` line. */
 	argv: readonly string[];
-	env?: NodeJS.ProcessEnv;
-	spawn?: HcSpawn;
+	env?: HcEnv;
+	spawn: HcSpawn;
 	timers?: HcTimers;
 	/** Called once per client when the core speaks another generation. */
 	onMismatch?: (mismatch: HcMismatch) => void;
