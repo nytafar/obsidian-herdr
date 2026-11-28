@@ -21,6 +21,7 @@ import {
 	connectionSenders,
 	MobileNativeSurface,
 	mobilePromptSource,
+	NATIVE_HIDDEN_GRACE_MS,
 	notWorkingReason,
 	unavailableText,
 	type ConnectionNative,
@@ -242,6 +243,76 @@ describe('the native view on mobile', () => {
 		el.find('herdr-native-prompt-input').value = 'Also the tests';
 		el.find('herdr-native-prompt-send').dispatch('click');
 		await vi.waitFor(() => expect(calls.filter((call) => call.method === 'terminal.send')).toHaveLength(2));
+		surface.unmount();
+	});
+});
+
+describe('a native tab nobody looks at', () => {
+	function presence() {
+		let looking = true;
+		let changed: () => void = () => {};
+		return {
+			presence: {
+				looking: () => looking,
+				watch: (_el: HTMLElement, onChange: () => void) => {
+					changed = onChange;
+					return () => {
+						changed = () => {};
+					};
+				},
+			},
+			set: (value: boolean) => {
+				looking = value;
+				changed();
+			},
+		};
+	}
+
+	it('stops polling its transcript 30 s after it lost its box, and reads at once when it is back', async () => {
+		const files = new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]);
+		const { native, calls, fire } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], files);
+		const away = manualTimers();
+		const look = presence();
+		const { surface } = mount(native, 't1', NO_SENDERS, { presence: look.presence, timers: away.timers });
+		const reads = (): number => calls.filter((call) => call.method === 'file.read').length;
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(0));
+
+		look.set(false);
+		// Within the grace it still follows.
+		let before = reads();
+		fire(15_000);
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+		away.fire(NATIVE_HIDDEN_GRACE_MS);
+		await Promise.resolve();
+		before = reads();
+		fire(15_000);
+		fire(2000);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(reads()).toBe(before);
+
+		files.set(PATH_1, `${files.get(PATH_1) ?? ''}${transcript('Again', 'Back.', 'u2')}`);
+		look.set(true);
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+		// And it polls again.
+		before = reads();
+		fire(15_000);
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+		surface.unmount();
+	});
+
+	it('does not pause a tab looked at again within the grace', async () => {
+		const files = new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]);
+		const { native, calls, fire } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], files);
+		const away = manualTimers();
+		const look = presence();
+		const { surface } = mount(native, 't1', NO_SENDERS, { presence: look.presence, timers: away.timers });
+		await vi.waitFor(() => expect(calls.some((call) => call.method === 'file.read')).toBe(true));
+		look.set(false);
+		look.set(true);
+		away.fire(NATIVE_HIDDEN_GRACE_MS);
+		const before = calls.length;
+		fire(15_000);
+		await vi.waitFor(() => expect(calls.length).toBeGreaterThan(before));
 		surface.unmount();
 	});
 });
