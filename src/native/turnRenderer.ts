@@ -522,6 +522,16 @@ export class TurnRenderer {
 		return null;
 	}
 
+	/** The ids of the earliest `count` turns drawn, in order. */
+	firstTurnIds(count: number): string[] {
+		const ids: string[] = [];
+		for (const id of this.turns.keys()) {
+			if (ids.length >= count) break;
+			ids.push(id);
+		}
+		return ids;
+	}
+
 	/**
 	 * Draws one turn into its own element, which is created on first sight and
 	 * reused afterwards: a turn that grows while Claude writes keeps its place
