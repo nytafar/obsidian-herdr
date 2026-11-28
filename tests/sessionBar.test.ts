@@ -348,6 +348,45 @@ describe('the session bar in the native surface (#161)', () => {
 		expect(sender.calls).toEqual(['model w4:p1 sonnet session', 'effort w4:p1 high session', 'mode w4:p1 acceptEdits']);
 	});
 
+	it('puts the permission mode in the rounded style\'s + menu, after attaching images (Lasse, 2026-11-28)', async () => {
+		const model = new FakeModel();
+		const sender = new FakeSender();
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		model.read(LINES.slice(0, 3));
+		// Rounded is the default: + is there on desktop too, and opens a menu.
+		const plus = el.find('herdr-native-prompt-attach');
+		expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+		plus.dispatch('click', { clientX: 5, clientY: 6 });
+		await settle();
+		const menu = Menu.shown[0];
+		expect(menu?.items.map((item) => item.title)).toEqual([
+			'Attach images',
+			'Permission mode',
+			'Manual',
+			'Accept edits',
+			'Plan',
+			'Auto',
+			"Don't ask",
+		]);
+		expect(menu?.items.find((item) => item.checked)?.title).toBe('Manual');
+		expect(menu?.position).toEqual({ x: 5, y: 6 });
+		menu?.items[5]?.click?.();
+		await settle();
+		expect(sender.calls).toEqual(['mode w4:p1 auto']);
+	});
+
+	it('disables the + menu\'s modes with the reason when no sender can set them', async () => {
+		const model = new FakeModel();
+		const { surface, el, host } = surfaceOn(model, null);
+		await surface.attach(host);
+		model.read(LINES.slice(0, 3));
+		el.find('herdr-native-prompt-attach').dispatch('click', {});
+		await settle();
+		// No sender: only attaching images, as the mode cannot be read or set.
+		expect(Menu.shown[0]?.items.map((item) => item.title)).toEqual(['Attach images']);
+	});
+
 	it('joins the model and the effort in one picker on a narrow screen, with what a pick applies to', async () => {
 		const model = new FakeModel();
 		const sender = new FakeSender();
@@ -597,7 +636,8 @@ describe('the pane gate in the view (review of #169)', () => {
 		reason = null;
 		model.emit();
 		expect(send.disabled).toBe(false);
-		expect(send.getAttribute('aria-label')).toBeNull();
+		// The rounded default's Send is an icon alone, its word the label.
+		expect(send.getAttribute('aria-label')).toBe('Send');
 		expect(readout.disabled).toBe(false);
 		expect(note.hasClass('herdr-is-hidden')).toBe(true);
 		input.dispatch('keydown', { key: 'Enter', preventDefault: () => {} });

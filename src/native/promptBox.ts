@@ -85,7 +85,7 @@
  * every listener goes through a `Component` that is unloaded on `destroy`.
  */
 
-import { Component, Notice, setIcon } from 'obsidian';
+import { Component, Menu, Notice, setIcon } from 'obsidian';
 import {
 	DEFAULT_PROMPT_BOX_STYLE,
 	iconsOnly,
@@ -165,6 +165,13 @@ export interface PromptBoxOptions {
 	 * button.
 	 */
 	imagePicker?: boolean;
+	/**
+	 * What else the rounded style's `+` offers besides attaching images: the
+	 * session bar's permission mode, which has no pill of its own in that
+	 * style. Asked per click, since a kind may read the agent first; it
+	 * resolves to what adds its items to the menu, or null for nothing.
+	 */
+	plusItems?: () => Promise<((menu: Menu) => void) | null>;
 	/**
 	 * Makes a pasted, dropped or picked file fit to send before the box's own
 	 * checks: a phone photo scaled down and encoded again
@@ -386,7 +393,10 @@ export class PromptBox {
 		this.barSlotEl = toolbar.createDiv({ cls: 'herdr-native-prompt-bar-slot' });
 		const controls = toolbar.createDiv({ cls: 'herdr-native-prompt-controls' });
 		this.hintEl = null;
-		if (this.options.imagePicker) this.mountPicker(controls);
+		// The rounded style always has its `+` (its menu holds the mode too);
+		// the other styles show attach only where the device needs a picker.
+		if (this.options.imagePicker || this.options.plusItems) this.mountPicker(controls);
+		root.toggleClass('herdr-has-image-picker', this.options.imagePicker === true);
 		// An icon and words: the floating style shows the icon alone, and the
 		// aria label says what it does.
 		if (this.options.sender.interrupt) {
@@ -491,14 +501,13 @@ export class PromptBox {
 		this.attachIconEl = attachEl.createSpan({ cls: 'herdr-native-prompt-icon' });
 		this.fileEl = fileEl;
 		this.attachEl = attachEl;
-		this.component.registerDomEvent(attachEl, 'click', () => {
+		this.component.registerDomEvent(attachEl, 'click', (event: MouseEvent) => {
 			if (this.standingIn) return;
-			const reason = this.imagesRefused();
-			if (reason) {
-				this.notify(imagesRefusedMessage(reason));
+			if (this.boxStyle === 'rounded') {
+				void this.openPlusMenu(event);
 				return;
 			}
-			fileEl.click();
+			this.pickImages();
 		});
 		this.component.registerDomEvent(fileEl, 'change', () => {
 			const files = Array.from(fileEl.files ?? []) as ImageFile[];
@@ -506,6 +515,36 @@ export class PromptBox {
 			fileEl.value = '';
 			if (files.length) void this.attachImages(files);
 		});
+	}
+
+	/** Opens the device's image picker, or says why no image may be attached now. */
+	private pickImages(): void {
+		const reason = this.imagesRefused();
+		if (reason) {
+			this.notify(imagesRefusedMessage(reason));
+			return;
+		}
+		this.fileEl?.click();
+	}
+
+	/**
+	 * The rounded style's `+`: attaching images, then what
+	 * {@link PromptBoxOptions.plusItems} adds (the permission mode).
+	 */
+	private async openPlusMenu(event: MouseEvent): Promise<void> {
+		const at = { x: event.clientX, y: event.clientY };
+		const more = (await this.options.plusItems?.()) ?? null;
+		if (!this.rootEl) return;
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setSection('herdr-attach')
+				.setTitle('Attach images')
+				.setIcon('image-plus')
+				.onClick(() => this.pickImages()),
+		);
+		more?.(menu);
+		menu.showAtPosition(at);
 	}
 
 	/** Drops the box and every listener on it. Idempotent. */
@@ -555,6 +594,10 @@ export class PromptBox {
 			this.attachIconEl.empty();
 			setIcon(this.attachIconEl, attach);
 			this.drawnIcons.attach = attach;
+			// The rounded `+` opens a menu (images and the permission mode); elsewhere it opens the picker.
+			this.attachEl?.setAttr('aria-label', rounded ? 'Attach images or change the permission mode' : 'Attach images');
+			if (rounded) this.attachEl?.setAttr('aria-haspopup', 'menu');
+			else this.attachEl?.removeAttribute('aria-haspopup');
 		}
 	}
 

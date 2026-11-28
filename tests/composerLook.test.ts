@@ -15,12 +15,13 @@ import {
 import { contextReadout } from '../src/native/sessionSettings';
 
 describe('composer look: the settings', () => {
-	it('reads the three box styles, and anything else as divided', () => {
+	it('reads the four box styles, and anything else as rounded', () => {
 		expect(normalizePromptBoxStyle('divided')).toBe('divided');
 		expect(normalizePromptBoxStyle('joined')).toBe('joined');
 		expect(normalizePromptBoxStyle('floating')).toBe('floating');
-		expect(normalizePromptBoxStyle('round')).toBe('divided');
-		expect(normalizePromptBoxStyle(undefined)).toBe('divided');
+		expect(normalizePromptBoxStyle('rounded')).toBe('rounded');
+		expect(normalizePromptBoxStyle('round')).toBe('rounded');
+		expect(normalizePromptBoxStyle(undefined)).toBe('rounded');
 	});
 
 	it('reads the two readouts, and anything else as detail', () => {

@@ -548,6 +548,48 @@ export class SessionBar {
 		this.showMenu(picker, sender, at);
 	}
 
+	/**
+	 * The mode picker's menu as a section of another menu: the rounded
+	 * style's `+`, which stands in for the mode pill it hides. Read as the
+	 * picker reads it, the agent's footer first where the kind can, so the
+	 * check is on the mode the agent shows now. Null when the format offers
+	 * no modes; disabled items, with the reason as the label, when the mode
+	 * cannot be changed now.
+	 */
+	async modeMenuSection(): Promise<((menu: Menu) => void) | null> {
+		const sender = this.options.sender();
+		const picker = this.pickers.get('mode');
+		if (!sender || !picker || !this.rootEl) return null;
+		if (sender.readMode && !picker.busy && this.block('mode') === null) {
+			await this.readFooter(sender, this.options.paneId());
+		}
+		const choices = this.choices('mode');
+		if (!this.rootEl || !choices.length) return null;
+		const reason = picker.busy ? null : this.block('mode');
+		const disabled = picker.busy || reason !== null;
+		const scope = sender.scopes[0] ?? 'session';
+		return (menu) => {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-mode')
+					.setTitle(reason ? `${SETTING_NAMES.mode}: ${reason}` : SETTING_NAMES.mode)
+					.setIsLabel(true),
+			);
+			for (const choice of choices) {
+				menu.addItem((item) =>
+					item
+						.setSection('herdr-mode')
+						.setTitle(choice.label)
+						.setChecked(this.isCurrent('mode', choice))
+						.setDisabled(disabled)
+						.onClick(() => {
+							void this.pick('mode', choice.value, scope);
+						}),
+				);
+			}
+		};
+	}
+
 	/** Whether `picker` is the one for both the model and the effort. */
 	private isCombined(picker: Picker): boolean {
 		return this.options.combineModelEffort === true && picker.setting === 'model';

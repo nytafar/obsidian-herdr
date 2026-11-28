@@ -7,14 +7,17 @@
  * readout, Stop and Send — and the readout carries both its forms, so a
  * change of setting swaps a class and draws nothing again.
  *
- * - **Divided** (default): the strip has its own background and a rule above it.
+ * - **Divided**: the strip has its own background and a rule above it.
  * - **Joined**: one surface; the strip is the box's last row.
  * - **Floating**: raised over the transcript with the theme's shadow and a
  *   fade above it; Send and Stop are icon buttons with the theme's own
  *   button radius (Lasse, 2026-11-07: not round, as the mockup had them).
- * - **Rounded**: one rounded card as in Claude's phone app (Lasse,
- *   2026-11-28): attach as a round `+` at the left, the pickers as pills,
- *   Stop and Send round at the right, Send an arrow in the accent colour.
+ * - **Rounded** (default, Lasse 2026-11-28: "slippes som default der og"):
+ *   one rounded card as in Claude's phone app (Lasse, 2026-11-28). A round
+ *   `+` leads the row and opens a menu with attaching images and the
+ *   permission mode, which has no pill of its own here; the model is a
+ *   pill; Stop and Send round at the right, Send an arrow in the accent.
+ *   A stored choice of another style stays as it is.
  *
  * The readout is **Detail** (`46k / 200k · 23%`, default) or **Gauge** (a
  * small ring with the percentage, the token count in the tooltip). With no
@@ -47,7 +50,7 @@ export const CONTEXT_READOUT_STYLE_LABELS: Readonly<Record<ContextReadoutStyle, 
 	gauge: 'Gauge',
 };
 
-export const DEFAULT_PROMPT_BOX_STYLE: PromptBoxStyle = 'divided';
+export const DEFAULT_PROMPT_BOX_STYLE: PromptBoxStyle = 'rounded';
 export const DEFAULT_CONTEXT_READOUT_STYLE: ContextReadoutStyle = 'detail';
 
 /** A stored or hand-edited value read as a box style; anything else is the default. */
