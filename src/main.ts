@@ -53,6 +53,7 @@ import { EndpointResolver } from './runtime/endpoints';
 import { createHerdrKind } from './runtime/herdrKind';
 import { createHerdrCoreKind } from './runtime/herdrCoreKind';
 import { createClaudeKind } from './runtime/claudeKind';
+import { activeRuntimeHere, saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
 import { normalizeClaudeSessions } from './claude/agents';
 import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
@@ -525,7 +526,8 @@ export default class HerdrPlugin extends Plugin {
 			defaultView: renderMode.defaultView,
 			terminalEngine: renderMode.terminalEngine,
 			runtimes: runtimes.runtimes,
-			activeRuntime: runtimes.activeRuntime,
+			// This device's own choice wins over the synced one (ADR-0012).
+			activeRuntime: activeRuntimeHere(this.app, runtimes.activeRuntime, runtimes.runtimes),
 			notifications: {
 				...DEFAULT_SETTINGS.notifications,
 				...stored?.notifications,
@@ -600,6 +602,9 @@ export default class HerdrPlugin extends Plugin {
 	async switchRuntime(id: string): Promise<void> {
 		if (!runtimeById(this.settings, id)) return;
 		this.settings.activeRuntime = id;
+		// The choice is this device's; `data.json` keeps it only as the starting
+		// point for a device that has not chosen yet (ADR-0012).
+		saveDeviceActiveRuntime(this.app, id);
 		await this.saveSettings();
 		this.refreshRuntimes();
 		// The tab's runtime list is read when its definitions are (the Active mark).

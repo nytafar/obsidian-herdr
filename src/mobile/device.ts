@@ -1,12 +1,12 @@
 /**
- * What this device alone knows (ADR-0012): the relay address per runtime, and
- * which runtime is active here. Kept with Obsidian's per-vault local storage,
- * never in `data.json`, which a vault sync carries to other devices.
+ * What this device alone knows about reaching a runtime (ADR-0012): the relay
+ * address per runtime. Kept with Obsidian's per-vault local storage, never in
+ * `data.json`, which a vault sync carries to other devices. Which runtime is
+ * active here is in `src/deviceState.ts`, shared with desktop.
  */
 import type { App } from 'obsidian';
 
 const RELAY_KEY = 'gjetr-relay:';
-const ACTIVE_RUNTIME_KEY = 'gjetr-active-runtime';
 
 function storedString(app: App, key: string): string {
 	const value: unknown = app.loadLocalStorage(key);
@@ -21,15 +21,6 @@ export function relayAddress(app: App, runtimeId: string): string {
 export function saveRelayAddress(app: App, runtimeId: string, address: string): void {
 	const trimmed = address.trim();
 	app.saveLocalStorage(RELAY_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
-}
-
-/** The runtime chosen on this device; empty until one is. */
-export function deviceActiveRuntime(app: App): string {
-	return storedString(app, ACTIVE_RUNTIME_KEY);
-}
-
-export function saveDeviceActiveRuntime(app: App, runtimeId: string): void {
-	app.saveLocalStorage(ACTIVE_RUNTIME_KEY, runtimeId.length > 0 ? runtimeId : null);
 }
 
 /**

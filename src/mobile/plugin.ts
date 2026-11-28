@@ -15,7 +15,8 @@ import { Notice, Plugin } from 'obsidian';
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { AgentSheet, type AgentSheetModel } from './agentSheet';
 import { MobileConnection } from './connection';
-import { deviceActiveRuntime, relayAddress, relayUrl, saveRelayAddress } from './device';
+import { deviceActiveRuntime } from '../deviceState';
+import { relayAddress, relayUrl, saveRelayAddress } from './device';
 import { createNativeSurface } from './nativeSurface';
 import {
 	MOBILE_SESSION_VIEW_TYPE,
