@@ -23,6 +23,53 @@ export function saveRelayAddress(app: App, runtimeId: string, address: string): 
 	app.saveLocalStorage(RELAY_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
 }
 
+const VAULT_FOLDER_KEY = 'gjetr-host-vault:';
+
+/**
+ * The vault's folder on the host as this device was told it, for a runtime
+ * that names none (the built-in one of a phone with no synced settings);
+ * empty when none.
+ */
+export function hostVaultFolder(app: App, runtimeId: string): string {
+	return storedString(app, VAULT_FOLDER_KEY + runtimeId);
+}
+
+export function saveHostVaultFolder(app: App, runtimeId: string, folder: string): void {
+	const trimmed = folder.trim().replace(/\/+$/, '');
+	app.saveLocalStorage(VAULT_FOLDER_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
+}
+
+/**
+ * The runtime a connection is built with: the synced one, and where it names
+ * no vault path on the host, the folder this device was given. Everything
+ * downstream reads `remoteVaultPath` (starting here, note links, mentions).
+ */
+export function withHostVaultFolder<R extends { remoteVaultPath: string }>(runtime: R, folder: string): R {
+	if (runtime.remoteVaultPath.trim() || !folder.trim()) return runtime;
+	return { ...runtime, remoteVaultPath: folder.trim() };
+}
+
+const LIST_KEY = 'gjetr-sheet-list';
+
+/**
+ * How this device groups and sorts the agent sheet, as last chosen there;
+ * null when it never chose, and the synced settings decide. Not in
+ * `data.json`, which the mobile half never writes.
+ */
+export function storedListOptions(app: App): unknown {
+	const value = storedString(app, LIST_KEY);
+	if (!value) return null;
+	try {
+		return JSON.parse(value) as unknown;
+	} catch {
+		return null;
+	}
+}
+
+export function saveListOptions(app: App, options: { groupBy: string; sort: string }): void {
+	app.saveLocalStorage(LIST_KEY, JSON.stringify({ groupBy: options.groupBy, sort: options.sort }));
+}
+
 /**
  * The WebSocket URL for a relay address as typed: `wss://` and `ws://` as they
  * are, `https://` and `http://` (what `tailscale serve` prints) mapped to

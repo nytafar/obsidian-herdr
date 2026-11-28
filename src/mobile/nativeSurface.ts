@@ -201,7 +201,37 @@ export interface MobileNativeOptions {
 	showTerminal: () => void;
 	leaf: () => WorkspaceLeaf | null;
 	notify?: (message: string) => void;
+	/** Whether a person is in front of the tab, for sharing `herdr.seen`; left out, it is never shared. */
+	presence?: Presence;
 }
+
+/**
+ * Whether a person is in front of a view (herdr-app's "looking",
+ * `docs/labels.md`), and when that may have changed. On a phone that is the
+ * app in front and the tab drawn: a tab behind another one has no box.
+ */
+export interface Presence {
+	looking(container: HTMLElement): boolean;
+	/** Calls `changed` whenever {@link looking} may answer otherwise; returns the release. */
+	watch(container: HTMLElement, changed: () => void): () => void;
+}
+
+/** The document's visibility and the container's box, as the terminal surface reads them. */
+export const DOCUMENT_PRESENCE: Presence = {
+	looking: (container) =>
+		container.ownerDocument.visibilityState === 'visible' &&
+		(container.clientWidth > 0 || container.clientHeight > 0),
+	watch: (container, changed) => {
+		const doc = container.ownerDocument;
+		doc.addEventListener('visibilitychange', changed);
+		const observer = new ResizeObserver(() => changed());
+		observer.observe(container);
+		return () => {
+			doc.removeEventListener('visibilitychange', changed);
+			observer.disconnect();
+		};
+	},
+};
 
 /**
  * The native view of one agent, or why it cannot be shown. It follows the
@@ -214,6 +244,8 @@ export class MobileNativeSurface implements SessionSurface {
 	private surface: NativePaneSurface | null = null;
 	private messageEl: HTMLElement | null = null;
 	private offs: (() => void)[] = [];
+	/** What the watcher was last told about this tab. */
+	private looking = false;
 
 	constructor(private readonly options: MobileNativeOptions) {}
 
@@ -224,15 +256,31 @@ export class MobileNativeSurface implements SessionSurface {
 			if (paneId === this.options.paneId) this.update();
 		};
 		this.offs.push(watcher.onAvailability?.(mine) ?? (() => undefined), watcher.onMembership(mine));
+		const presence = this.options.presence;
+		if (presence && watcher.looking) {
+			// Seen as on desktop: the core's `herdr.seen` label is raised to the
+			// turn while the tab is in front, which turns a done row idle everywhere.
+			const look = (): void => this.look(presence.looking(container));
+			this.offs.push(presence.watch(container, look));
+			look();
+		}
 		this.update();
 	}
 
 	unmount(): void {
 		for (const off of this.offs) off();
 		this.offs = [];
+		this.look(false);
 		this.showMessage(null);
 		this.detachSurface();
 		this.container = null;
+	}
+
+	/** Tells the watcher whether this tab is looked at, once per change. */
+	private look(looking: boolean): void {
+		if (this.looking === looking) return;
+		this.looking = looking;
+		this.options.native.watcher.looking?.(this.options.paneId, this, looking);
 	}
 
 	/** Whether the native view is up now, rather than a message; for tests. */
@@ -316,5 +364,6 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
 		},
 		leaf: () => leaf,
+		presence: DOCUMENT_PRESENCE,
 	});
 };

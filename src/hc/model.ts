@@ -75,6 +75,13 @@ export interface HcTerminal {
 	turn: number;
 	title: string;
 	parent: string | null;
+	/**
+	 * When the status last changed, in the core's clock (`status_ms`), as the
+	 * snapshot gave it. Events do not carry it, so it is only as fresh as the
+	 * last snapshot: the mobile sheet's "recent" order reads it for terminals
+	 * that have not moved since.
+	 */
+	statusMs?: number;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -137,6 +144,7 @@ export function parseTerminal(value: unknown): HcTerminal | null {
 		turn: typeof source.turn === 'number' ? source.turn : 0,
 		title: str(source.title),
 		parent: typeof source.parent === 'string' ? source.parent : null,
+		...(typeof source.status_ms === 'number' ? { statusMs: source.status_ms } : {}),
 	};
 }
 
