@@ -42,6 +42,19 @@
  * (#98), which uses the enter to pick a suggestion. Neither is a plugin hotkey:
  * everything is a listener on this element (Obsidian guidelines).
  *
+ * **On a touch screen Return is a newline** (as in the phone apps of the chat
+ * services): a soft keyboard has no shift+enter, so with Enter-sends there
+ * would be no way to write a second line. The primary pointer decides it, read
+ * at the keystroke (`(pointer: coarse)`), so a desktop with a mouse is as
+ * above; there, Send sends, and a hardware keyboard's mod+enter still does.
+ * A keystroke with key code 229 is an input method's too: WebKit and Android
+ * keyboards can send the committing enter after `compositionend`.
+ *
+ * **A tap on Send or Stop keeps the text area's focus**: a touch press that
+ * moved the focus to the button would put the soft keyboard away, the view
+ * would grow under the finger and the button move before the click lands.
+ * Only a touch or pen press is held back; a mouse behaves as it always did.
+ *
  * The box grows with what is typed through CSS alone (`field-sizing: content`
  * between a min and a max height in `styles.css`): no height is ever measured
  * or written here. A drag on the text area's own resizer is the browser
@@ -132,6 +145,18 @@ export interface PromptBoxOptions {
 	 * bytes; a test passes a fake.
 	 */
 	readFile?: (file: ImageFile) => Promise<string>;
+	/**
+	 * Whether the primary pointer is a finger (`(pointer: coarse)`), read at
+	 * each keystroke: there Return is a newline. Defaults to asking the text
+	 * area's window; a test passes its answer.
+	 */
+	coarsePointer?: () => boolean;
+}
+
+/** Whether the window `el` is in has a coarse primary pointer: a finger. */
+function coarsePointerAt(el: HTMLElement): boolean {
+	const win = el.ownerDocument?.defaultView;
+	return win?.matchMedia?.('(pointer: coarse)').matches ?? false;
 }
 
 /** What the box reads of a pasted or dropped file: a browser `File`, narrowed. */
@@ -202,17 +227,32 @@ export type PromptInputAttachment = PromptInputHandle | (() => void) | void;
  * Enter sends (#103). Shift+enter is the text area's newline, and an enter that
  * an input method is composing with belongs to the input method (#49) — neither
  * reaches this box at all. Mod+enter stays a send, whatever else is held.
+ *
+ * With a coarse pointer (`touch`) a plain enter is the newline: only mod+enter
+ * sends, and the Send button does. Key code 229 is an input method's enter.
  */
-export function isSendKey(event: {
-	key: string;
-	shiftKey?: boolean;
-	ctrlKey?: boolean;
-	metaKey?: boolean;
-	isComposing?: boolean;
-}): boolean {
-	if (event.key !== 'Enter' || event.isComposing) return false;
+export function isSendKey(
+	event: {
+		key: string;
+		shiftKey?: boolean;
+		ctrlKey?: boolean;
+		metaKey?: boolean;
+		isComposing?: boolean;
+		keyCode?: number;
+	},
+	touch = false,
+): boolean {
+	if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return false;
 	if (event.ctrlKey || event.metaKey) return true;
-	return !event.shiftKey;
+	return !touch && !event.shiftKey;
+}
+
+/**
+ * Whether a press on Send or Stop should leave the focus where it is: a touch
+ * or pen press while the text area has it, so the soft keyboard stays up.
+ */
+export function keepsTypingFocus(pointerType: string | undefined, inputFocused: boolean): boolean {
+	return inputFocused && pointerType !== undefined && pointerType !== '' && pointerType !== 'mouse';
 }
 
 /**
@@ -274,6 +314,8 @@ export class PromptBox {
 	private status: AgentStatus = 'unknown';
 	/** True from the moment a send starts until herdr has answered it. */
 	private sending = false;
+	/** Whether the text area has the focus, from its own focus and blur. */
+	private inputFocused = false;
 
 	constructor(options: PromptBoxOptions) {
 		this.options = options;
@@ -323,11 +365,26 @@ export class PromptBox {
 		this.component.registerDomEvent(buttonEl, 'click', () => {
 			void this.send();
 		});
+		// A touch press on Send or Stop leaves the focus in the text area, so
+		// the soft keyboard stays up and the button stays under the finger.
+		this.component.registerDomEvent(inputEl, 'focus', () => {
+			this.inputFocused = true;
+		});
+		this.component.registerDomEvent(inputEl, 'blur', () => {
+			this.inputFocused = false;
+		});
+		for (const pressed of [buttonEl, this.stopEl]) {
+			if (!pressed) continue;
+			this.component.registerDomEvent(pressed, 'pointerdown', (event: PointerEvent) => {
+				if (keepsTypingFocus(event.pointerType, this.inputFocused)) event.preventDefault();
+			});
+		}
+		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
 		this.component.registerDomEvent(inputEl, 'keydown', (event: KeyboardEvent) => {
 			// The popover owns the enter while it is open: it picks a suggestion
 			// with it (#98), and the prompt is not finished yet.
 			if (this.attachment?.isShowing?.()) return;
-			if (!isSendKey(event)) return;
+			if (event.key !== 'Enter' || !isSendKey(event, coarse())) return;
 			event.preventDefault();
 			void this.send();
 		});
