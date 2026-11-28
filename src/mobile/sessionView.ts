@@ -89,6 +89,11 @@ export class MobileSessionView extends ItemView {
 		super(leaf);
 	}
 
+	/** The agent this tab shows; empty while none is chosen. */
+	get paneId(): string {
+		return this.state.paneId;
+	}
+
 	getViewType(): string {
 		return MOBILE_SESSION_VIEW_TYPE;
 	}

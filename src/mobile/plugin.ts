@@ -24,7 +24,8 @@ import {
 	saveRelayAddress,
 	withHostVaultFolder,
 } from './device';
-import { addNavbarAgentsButton } from './navbarButton';
+import { addNavbarAgentsButton, type NavbarAgentsButton } from './navbarButton';
+import { AgentAlerts, agentBadge } from './agentAlerts';
 import { addNewTabAgentAction } from './newTabAction';
 import { createNativeSurface } from './nativeSurface';
 import {
@@ -72,6 +73,26 @@ export default class GjetrMobilePlugin extends Plugin {
 	private readonly listeners = new Set<() => void>();
 	/** The synced settings as read at load; the mobile half never writes them. */
 	private synced: HerdrSettings = DEFAULT_SETTINGS;
+	/**
+	 * The agent sheet while it is open. A modal is not a view: it outlives the
+	 * plugin unless it is closed, and one left open by an update would be
+	 * bound to the instance that is gone.
+	 */
+	private sheet: AgentSheet | null = null;
+	/** The navigation bar's agents button, for its count; null before load. */
+	private navbar: NavbarAgentsButton | null = null;
+	/** Notices on blocked and done (`./agentAlerts.ts`), over the connection's scope. */
+	private readonly alerts = new AgentAlerts({
+		settings: () => this.synced.notifications,
+		inFront: (paneId) => this.inFront(paneId),
+		showNotice: (message, onTap) => {
+			const notice = new Notice(message);
+			// Obsidian hides a notice on a tap; this one opens its agent too.
+			notice.containerEl.addEventListener('click', onTap);
+		},
+		openAgent: (paneId) => void this.openAgent(paneId),
+		now: () => Date.now(),
+	});
 	/** The sheet's row menu and the file menu's entries (`./agentMenus.ts`). */
 	private readonly agents = new MobileAgents({
 		app: this.app,
@@ -106,7 +127,7 @@ export default class GjetrMobilePlugin extends Plugin {
 			name: 'New agent',
 			callback: () => void this.startDefaultAgent(),
 		});
-		addNavbarAgentsButton(this, () => this.showAgents());
+		this.navbar = addNavbarAgentsButton(this, () => this.showAgents());
 		// The + in the navigation bar opens an empty tab; New agent starts in it.
 		addNewTabAgentAction(this, (leaf) => void this.startDefaultAgent(leaf));
 		this.registerView(
@@ -136,6 +157,9 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.sheet?.close();
+		this.sheet = null;
+		this.alerts.stop();
 		this.connection?.dispose();
 		this.connection = null;
 	}
@@ -157,6 +181,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	private connect(): void {
+		this.alerts.stop();
 		this.connection?.dispose();
 		this.connection = null;
 		// A runtime that names no vault path on the host takes the one this device was given.
@@ -169,13 +194,21 @@ export default class GjetrMobilePlugin extends Plugin {
 				vaultName: this.app.vault.getName(),
 				onChange: () => this.changed(),
 			});
+			this.alerts.watch(this.connection.scope, runtime.id);
 			this.connection.start();
 		}
 		this.changed();
 	}
 
 	private changed(): void {
+		this.navbar?.setBadge(agentBadge(this.connection?.agents() ?? []));
 		for (const listener of this.listeners) listener();
+	}
+
+	/** Whether the agent's session tab is the one in front, with the app in front: no notice then. */
+	private inFront(paneId: string): boolean {
+		if (document.visibilityState !== 'visible') return false;
+		return this.app.workspace.getActiveViewOfType(MobileSessionView)?.paneId === paneId;
 	}
 
 	private onChange(listener: () => void): () => void {
@@ -242,7 +275,9 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	private showAgents(): void {
-		new AgentSheet(this.app, {
+		// One sheet at a time: a second tap shows the same agents again.
+		this.sheet?.close();
+		const sheet = new AgentSheet(this.app, {
 			model: () => this.model(),
 			setRelayAddress: (address) => {
 				if (address.trim().length > 0 && relayUrl(address) === null) {
@@ -268,6 +303,11 @@ export default class GjetrMobilePlugin extends Plugin {
 			startAgent: () => void this.startDefaultAgent(),
 			showStartMenu: (at, closeSheet) => void this.agents.showStartMenu(at, closeSheet),
 			onChange: (listener) => this.onChange(listener),
-		}).open();
+			onClosed: () => {
+				if (this.sheet === sheet) this.sheet = null;
+			},
+		});
+		this.sheet = sheet;
+		sheet.open();
 	}
 }
