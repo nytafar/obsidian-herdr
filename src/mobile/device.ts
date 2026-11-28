@@ -23,6 +23,27 @@ export function saveRelayAddress(app: App, runtimeId: string, address: string): 
 	app.saveLocalStorage(RELAY_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
 }
 
+const LIST_KEY = 'gjetr-sheet-list';
+
+/**
+ * How this device groups and sorts the agent sheet, as last chosen there;
+ * null when it never chose, and the synced settings decide. Not in
+ * `data.json`, which the mobile half never writes.
+ */
+export function storedListOptions(app: App): unknown {
+	const value = storedString(app, LIST_KEY);
+	if (!value) return null;
+	try {
+		return JSON.parse(value) as unknown;
+	} catch {
+		return null;
+	}
+}
+
+export function saveListOptions(app: App, options: { groupBy: string; sort: string }): void {
+	app.saveLocalStorage(LIST_KEY, JSON.stringify({ groupBy: options.groupBy, sort: options.sort }));
+}
+
 /**
  * The WebSocket URL for a relay address as typed: `wss://` and `ws://` as they
  * are, `https://` and `http://` (what `tailscale serve` prints) mapped to

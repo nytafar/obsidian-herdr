@@ -27,6 +27,8 @@ import {
 } from './sessionView';
 import { createTerminalSurface } from './terminalSurface';
 import { agentDisplayName } from '../views/rowModel';
+import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
+import { MobileAgents, mobileSettings } from './agentMenus';
 
 /** The runtimes mobile can reach: a core on a host, where a relay can run. */
 function reachable(settings: RuntimeSettings): RuntimeConfig[] {
@@ -60,6 +62,16 @@ export default class GjetrMobilePlugin extends Plugin {
 	private candidates: RuntimeConfig[] = [];
 	private connection: MobileConnection | null = null;
 	private readonly listeners = new Set<() => void>();
+	/** The synced settings as read at load; the mobile half never writes them. */
+	private synced: HerdrSettings = DEFAULT_SETTINGS;
+	/** The sheet's row menu and the file menu's entries (`./agentMenus.ts`). */
+	private readonly agents = new MobileAgents({
+		app: this.app,
+		connection: () => this.connection,
+		settings: () => this.synced,
+		openAgent: (paneId, surface) => this.openAgent(paneId, surface),
+		changed: () => this.changed(),
+	});
 
 	onload(): void {
 		// On a phone the ribbon is the menu behind the last button of the
@@ -93,7 +105,10 @@ export default class GjetrMobilePlugin extends Plugin {
 			if (document.visibilityState === 'visible') this.connection?.resumed();
 		});
 		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
-		this.app.workspace.onLayoutReady(() => void this.start());
+		this.app.workspace.onLayoutReady(() => {
+			this.agents.register(this);
+			void this.start();
+		});
 	}
 
 	onunload(): void {
@@ -103,7 +118,9 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
 	private async start(): Promise<void> {
-		const settings = migrateRuntimes((await this.loadData()) as unknown);
+		const stored = (await this.loadData()) as unknown;
+		this.synced = mobileSettings(stored);
+		const settings = migrateRuntimes(stored);
 		const candidates = reachable(settings);
 		this.candidates = candidates;
 		// This device's own choice, else the vault's, else the first that fits.
@@ -182,6 +199,9 @@ export default class GjetrMobilePlugin extends Plugin {
 			status,
 			connected: connection?.state === 'connected',
 			agents: connection?.agents() ?? [],
+			tabLabels: this.agents.tabLabels(),
+			vaultPath: this.agents.vaultPath(),
+			listOptions: this.agents.listOptions(),
 		};
 	}
 
@@ -203,6 +223,8 @@ export default class GjetrMobilePlugin extends Plugin {
 				this.connect();
 			},
 			openAgent: (paneId) => void this.openAgent(paneId),
+			showRowMenu: (paneId, at, closeSheet) => this.agents.showRowMenu(paneId, at, closeSheet),
+			setListOptions: (options) => this.agents.setListOptions(options),
 			onChange: (listener) => this.onChange(listener),
 		}).open();
 	}
