@@ -48,7 +48,7 @@ import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
 import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
-import { NativePaneSurface } from '../native/surface';
+import { NativePaneSurface, type ReadingPosition } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
 import type { ConversationMoves, SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
@@ -323,6 +323,8 @@ export class MobileNativeSurface implements SessionSurface {
 	private container: HTMLElement | null = null;
 	private surface: NativePaneSurface | null = null;
 	private messageEl: HTMLElement | null = null;
+	/** A reading position given before the view was up; null for none. */
+	private pendingPosition: ReadingPosition | null = null;
 	/** Takes the strip's switch out again; null while there is none. */
 	private switchOff: (() => void) | null = null;
 	/** The connection strip over the view (`./connectionStatus.ts`); empty while connected. */
@@ -398,6 +400,17 @@ export class MobileNativeSurface implements SessionSurface {
 		this.options.native.watcher.looking?.(this.options.paneId, this, looking);
 	}
 
+	/** Where the reader is in the conversation; null while it follows the end. */
+	readingPosition(): ReadingPosition | null {
+		return this.surface ? this.surface.readingPosition() : this.pendingPosition;
+	}
+
+	/** Goes back to where the reader was, once the conversation is drawn. */
+	restoreReadingPosition(position: ReadingPosition): void {
+		if (this.surface) this.surface.restoreReadingPosition(position);
+		else this.pendingPosition = position;
+	}
+
 	/** Find, the turns and the prompt box, while the view is up (desktop #145). */
 	conversation(): ConversationMoves | null {
 		const surface = this.surface;
@@ -452,6 +465,8 @@ export class MobileNativeSurface implements SessionSurface {
 		});
 		this.surface = surface;
 		void surface.attach(container);
+		if (this.pendingPosition) surface.restoreReadingPosition(this.pendingPosition);
+		this.pendingPosition = null;
 		// The box is built by the time `attach` first yields: nothing in it
 		// waits before the prompt box is mounted.
 		const controls = options.bottomSwitch ? container.querySelector<HTMLElement>('.herdr-native-prompt-controls') : null;

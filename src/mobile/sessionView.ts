@@ -9,6 +9,7 @@
  */
 import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { PANE_VIEW_NAMES } from '../native/renderMode';
+import type { ReadingPosition } from '../native/surface';
 import type { MobileConnection } from './connection';
 import { layoutLines } from './layoutProbe';
 import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
@@ -51,6 +52,26 @@ export interface SessionSurface {
 	unmount(): void;
 	/** The conversation's own moves, where the surface shows one; null while it shows none. */
 	conversation?(): ConversationMoves | null;
+	/** Where the reader is, where the surface keeps a position; null while it follows the end. */
+	readingPosition?(): ReadingPosition | null;
+	restoreReadingPosition?(position: ReadingPosition): void;
+}
+
+/**
+ * Where the reader was in each agent's conversation when its tab last
+ * showed it, for as long as the plugin runs (ovis item 8). A phone shows one
+ * tab at a time: opening a note in the tab, or the terminal, puts the native
+ * view away, and coming back should not jump to the end. Obsidian's history
+ * carries the same through the tab's ephemeral state on Back.
+ */
+const readingPositions = new Map<string, ReadingPosition>();
+
+/** A reading position read back from Obsidian's history, or null when it is not one. */
+export function parseReadingPosition(value: unknown): ReadingPosition | null {
+	const record = (value ?? {}) as Partial<Record<keyof ReadingPosition, unknown>>;
+	if (typeof record.turnId !== 'string' || record.turnId === '') return null;
+	if (typeof record.offset !== 'number' || !Number.isFinite(record.offset)) return null;
+	return { turnId: record.turnId, offset: record.offset };
 }
 
 /** What the tab's menu and the commands do in a conversation (desktop #145). */
@@ -101,6 +122,8 @@ export class MobileSessionView extends ItemView {
 	private surface: SessionSurface | null = null;
 	/** The connection the mounted surface was built on; a different one means a remount. */
 	private mountedOn: MobileConnection | null = null;
+	/** Runtime and pane of the mounted surface, which its reading position is kept under. */
+	private mountedKey: string | null = null;
 	private switchButton: HTMLElement | null = null;
 	/** The layout numbers over the tab, while they are asked for (`layoutProbe.ts`). */
 	private probeEl: HTMLElement | null = null;
@@ -130,6 +153,18 @@ export class MobileSessionView extends ItemView {
 
 	getIcon(): string {
 		return SURFACE_ICON[this.state.surface];
+	}
+
+	getEphemeralState(): Record<string, unknown> {
+		const state = super.getEphemeralState();
+		const reading = this.surface?.readingPosition?.() ?? null;
+		return reading ? { ...state, reading } : state;
+	}
+
+	setEphemeralState(state: unknown): void {
+		super.setEphemeralState(state);
+		const reading = parseReadingPosition((state as { reading?: unknown } | null)?.reading);
+		if (reading) this.surface?.restoreReadingPosition?.(reading);
 	}
 
 	getState(): Record<string, unknown> {
@@ -326,6 +361,15 @@ export class MobileSessionView extends ItemView {
 	}
 
 	private unmount(): void {
+		// The key of what was mounted: a new state is already in place when a
+		// change of agent remounts.
+		const key = this.mountedKey;
+		this.mountedKey = null;
+		if (key && this.surface?.readingPosition) {
+			const reading = this.surface.readingPosition();
+			if (reading) readingPositions.set(key, reading);
+			else readingPositions.delete(key);
+		}
 		this.surface?.unmount();
 		this.surface = null;
 		this.mountedOn = null;
@@ -356,5 +400,9 @@ export class MobileSessionView extends ItemView {
 			switchSurface: () => this.switchTo(),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
+		const key = `${connection.runtime.id}\n${paneId}`;
+		this.mountedKey = key;
+		const reading = readingPositions.get(key);
+		if (reading) this.surface.restoreReadingPosition?.(reading);
 	}
 }
