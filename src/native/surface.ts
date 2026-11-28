@@ -34,6 +34,7 @@ import type { KeySender, PromptSender } from './promptSender';
 import { SessionBar } from './sessionBar';
 import type { ComposerLook } from './composerLook';
 import { watchBottomStack } from './bottomStack';
+import { SessionHeader } from './sessionHeader';
 import { onPaneGateChange } from './paneGate';
 import type { SessionSettingsSender, SettingQuestion } from './sessionSettings';
 import { ConfirmModal } from '../views/modals';
@@ -249,6 +250,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private gateOff: (() => void) | null = null;
 	/** What the model does not hold, above the first turn (#152); null while detached. */
 	private earlierBar: EarlierTurnsBar | null = null;
+	/** The TUI-like header at the top of the transcript; null until attached. */
+	private header: SessionHeader | null = null;
 	/** The surface's own listeners: the scroll, the links, the line width. */
 	private readonly component = new Component();
 	/**
@@ -354,6 +357,9 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		});
 		this.rootEl = root;
 		this.component.load();
+		// The session's header goes first of all, then the earlier-turns bar;
+		// neither is cleared with the turns.
+		this.header = new SessionHeader(sizerEl);
 		// First in the sizer, before any turn is drawn, and never cleared with them.
 		this.earlierBar = new EarlierTurnsBar(sizerEl, {
 			component: this.component,
@@ -448,6 +454,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.lines = null;
 		this.todo = null;
 		this.earlierBar = null;
+		this.header = null;
 	}
 
 	/**
@@ -945,6 +952,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	 */
 	private updateSessionBar(status = this.model?.agentStatus ?? 'unknown'): void {
 		const model = this.model;
+		this.header?.update(model?.sessionInfo ?? {}, model?.format?.agent, model?.format?.name);
 		this.sessionBar?.update({
 			info: model?.sessionInfo ?? {},
 			status,

@@ -42,8 +42,18 @@ function live(lines: string[]): TranscriptState {
 const SETTINGS = fixtureLines('session-settings');
 
 /** The session info after the fixture's lines up to and including line `index` (0-based). */
+/**
+ * The settings fields alone: every line also names its Claude Code version,
+ * folder and branch (the header's fields, `tests/sessionHeader.test.ts`),
+ * which these expectations are not about.
+ */
+function settingsOf(info: SessionInfo): SessionInfo {
+	const { agentVersion: _version, cwd: _cwd, gitBranch: _branch, ...settings } = info;
+	return settings;
+}
+
 function infoAt(index: number): SessionInfo {
-	return CLAUDE_FORMAT.sessionInfo(cold(SETTINGS.slice(0, index + 1)));
+	return settingsOf(CLAUDE_FORMAT.sessionInfo(cold(SETTINGS.slice(0, index + 1))));
 }
 
 const OPUS = { id: 'claude-opus-5-5', label: 'Opus 5.5' };
@@ -122,7 +132,8 @@ describe('session info from a 2.1.318 transcript (#160)', () => {
 	it('reads the same whether the file comes at once or a line at a time', () => {
 		const whole = CLAUDE_FORMAT.sessionInfo(cold(SETTINGS));
 		expect(CLAUDE_FORMAT.sessionInfo(live(SETTINGS))).toEqual(whole);
-		expect(whole).toEqual({
+		expect(whole.agentVersion).toBe('2.1.318');
+		expect(settingsOf(whole)).toEqual({
 			permissionMode: 'acceptEdits',
 			model: SONNET,
 			effort: 'high',
