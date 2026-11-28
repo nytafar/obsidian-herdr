@@ -88,6 +88,7 @@
 import { Component, Notice, setIcon } from 'obsidian';
 import {
 	DEFAULT_PROMPT_BOX_STYLE,
+	iconsOnly,
 	PROMPT_BOX_STYLE_CLASSES,
 	promptBoxStyleClass,
 	type PromptBoxStyle,
@@ -128,8 +129,10 @@ export function promptBoxState(status: AgentStatus): PromptBoxState {
 export interface PromptBoxOptions {
 	/** The pane to prompt, read per send: a tab can be pointed at another. */
 	paneId: () => string;
-	/** The Send button's icon, where a style shows it; `arrow-up` when left out. */
+	/** The Send button's icon, where a style shows it; `arrow-up` when left out. The rounded style always shows `arrow-up`. */
 	sendIcon?: string;
+	/** Stop and Send show their icons alone in every style (a phone's narrow strip), so their words are the aria label. */
+	iconsOnly?: boolean;
 	sender: PromptSender;
 	/**
 	 * The pane's queue (#159), read per send: a prompt it holds becomes a row
@@ -299,9 +302,14 @@ export function remainingDraft(current: string, sent: string): string {
  * floating style shows the icon alone. Null for none, where the button's
  * own words say it.
  */
-export function sendButtonLabel(words: string, blocked: string | null, style: PromptBoxStyle): string | null {
+export function sendButtonLabel(
+	words: string,
+	blocked: string | null,
+	style: PromptBoxStyle,
+	alwaysIcons = false,
+): string | null {
 	if (blocked) return blocked;
-	return style === 'floating' ? words : null;
+	return alwaysIcons || iconsOnly(style) ? words : null;
 }
 
 /** What a failed send says, with herdr's own message in the tail. */
@@ -319,6 +327,10 @@ export class PromptBox {
 	private buttonEl: HTMLButtonElement | null = null;
 	/** The send button's words, beside its icon (#173). */
 	private buttonLabelEl: HTMLElement | null = null;
+	/** Send's and attach's icons, which the style picks (`drawIcons`). */
+	private sendIconEl: HTMLElement | null = null;
+	private attachIconEl: HTMLElement | null = null;
+	private readonly drawnIcons: { send?: string; attach?: string } = {};
 	/** Stop, for a sender that can interrupt (ADR-0007); null otherwise. */
 	private stopEl: HTMLButtonElement | null = null;
 	private hintEl: HTMLElement | null = null;
@@ -387,11 +399,12 @@ export class PromptBox {
 			});
 		}
 		const buttonEl = controls.createEl('button', { cls: ['herdr-native-prompt-send', 'mod-cta'] });
-		setIcon(buttonEl.createSpan({ cls: 'herdr-native-prompt-icon' }), this.options.sendIcon ?? 'arrow-up');
+		this.sendIconEl = buttonEl.createSpan({ cls: 'herdr-native-prompt-icon' });
 		this.buttonLabelEl = buttonEl.createSpan({ cls: 'herdr-native-prompt-label', text: 'Send' });
 		this.rootEl = root;
 		this.inputEl = inputEl;
 		this.buttonEl = buttonEl;
+		this.drawIcons();
 		this.component.registerDomEvent(buttonEl, 'click', () => {
 			void this.send();
 		});
@@ -475,7 +488,7 @@ export class PromptBox {
 			cls: 'herdr-native-prompt-attach',
 			attr: { 'aria-label': 'Attach images' },
 		});
-		setIcon(attachEl.createSpan({ cls: 'herdr-native-prompt-icon' }), 'image-plus');
+		this.attachIconEl = attachEl.createSpan({ cls: 'herdr-native-prompt-icon' });
 		this.fileEl = fileEl;
 		this.attachEl = attachEl;
 		this.component.registerDomEvent(attachEl, 'click', () => {
@@ -525,12 +538,33 @@ export class PromptBox {
 		return this.barSlotEl;
 	}
 
+	/**
+	 * Send's and attach's icons for the style: the rounded style is Claude's
+	 * phone app's, an arrow to send and a plus to attach.
+	 */
+	private drawIcons(): void {
+		const rounded = this.boxStyle === 'rounded';
+		const send = rounded ? 'arrow-up' : (this.options.sendIcon ?? 'arrow-up');
+		const attach = rounded ? 'plus' : 'image-plus';
+		if (this.sendIconEl && this.drawnIcons.send !== send) {
+			this.sendIconEl.empty();
+			setIcon(this.sendIconEl, send);
+			this.drawnIcons.send = send;
+		}
+		if (this.attachIconEl && this.drawnIcons.attach !== attach) {
+			this.attachIconEl.empty();
+			setIcon(this.attachIconEl, attach);
+			this.drawnIcons.attach = attach;
+		}
+	}
+
 	/** The box style setting changed (#173): one class swapped, nothing drawn again. */
 	setStyle(style: PromptBoxStyle): void {
 		this.boxStyle = style;
 		const root = this.rootEl;
 		if (!root) return;
 		for (const cls of PROMPT_BOX_STYLE_CLASSES) root.toggleClass(cls, cls === promptBoxStyleClass(style));
+		this.drawIcons();
 		// The floating style shows icons alone, which then need their words.
 		this.render();
 	}
@@ -800,7 +834,7 @@ export class PromptBox {
 		const stopEl = this.stopEl;
 		if (stopEl) {
 			stopEl.toggleClass('herdr-is-hidden', this.status !== 'working');
-			const label = sendButtonLabel('Stop the running turn', null, this.boxStyle);
+			const label = sendButtonLabel('Stop the running turn', null, this.boxStyle, this.options.iconsOnly === true);
 			if (label) stopEl.setAttr('aria-label', label);
 			else stopEl.removeAttribute('aria-label');
 		}
@@ -810,7 +844,7 @@ export class PromptBox {
 			this.buttonEl.disabled = !state.enabled || this.sending || blocked !== null;
 			// A label only where the button does not show its words already:
 			// the floating style's icon alone (#173), or a reason it is shut.
-			const label = sendButtonLabel(state.label, blocked, this.boxStyle);
+			const label = sendButtonLabel(state.label, blocked, this.boxStyle, this.options.iconsOnly === true);
 			if (label) this.buttonEl.setAttr('aria-label', label);
 			else this.buttonEl.removeAttribute('aria-label');
 		}

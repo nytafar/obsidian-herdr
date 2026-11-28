@@ -1492,6 +1492,90 @@ button.herdr-native-session-context {
 }
 
 /*
+ * Rounded: one rounded card, as Claude's phone app draws its composer
+ * (Lasse, 2026-11-28): a round + to attach at the left, the pickers as
+ * pills, Stop and Send round at the right, Send an arrow in the accent.
+ * The controls' own wrapper steps aside (`display: contents`) so attach can
+ * lead the row while Stop and Send end it, without a second structure.
+ */
+.herdr-prompt-style-rounded .herdr-native-prompt-card {
+	background-color: var(--background-secondary);
+	border-radius: 24px;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-input {
+	min-height: 2.4em;
+	resize: none;
+	padding: var(--size-4-3) var(--size-4-4) var(--size-2-2);
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-toolbar {
+	gap: var(--size-4-2);
+	padding: var(--size-2-2) var(--size-4-2) var(--size-4-2);
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-controls {
+	display: contents;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-attach {
+	order: -1;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-stop,
+.herdr-prompt-style-rounded .herdr-native-prompt-send {
+	order: 1;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-attach,
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-stop,
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-send {
+	border-radius: 50%;
+	flex: 0 0 auto;
+	height: 36px;
+	justify-content: center;
+	min-height: 0;
+	min-width: 0;
+	padding: 0;
+	width: 36px;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-attach {
+	background-color: var(--background-modifier-hover);
+	box-shadow: none;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-icon {
+	display: flex;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-label {
+	display: none;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker {
+	background-color: var(--background-modifier-hover);
+	border-radius: 18px;
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	height: 36px;
+	padding: 0 var(--size-4-3);
+}
+
+.herdr-prompt-style-rounded .herdr-native-session-chevron {
+	display: none;
+}
+
+/* The combined picker's effort, a muted word after the model ("Opus 5.5 high"). */
+.herdr-native-session-effort-word {
+	color: var(--text-muted);
+}
+
+.herdr-native-session-effort-word:empty {
+	display: none;
+}
+
+/*
  * The waiting card (#99): what the block is, and the one or two things to do
  * about it. Bordered in the accent colour because it is the one thing in the
  * view that is waiting on the reader.

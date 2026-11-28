@@ -32,6 +32,7 @@
  * (`../native/imageScale.ts`), as pasted images go: `terminal.put`.
  */
 import { Notice, type App, type Menu, type WorkspaceLeaf } from 'obsidian';
+import type { ComposerLook } from '../native/composerLook';
 import { TocModal } from './tocModal';
 import { canvasCodec, fitImage } from '../native/imageScale';
 import type { HcScope } from '../hc/scope';
@@ -553,6 +554,20 @@ export class MobileNativeSurface implements SessionSurface {
 				.setIcon('list')
 				.onClick(() => this.openToc()),
 		);
+		// The prompt box's two looks on a phone, kept on the device.
+		const current = mobilePromptStyle(this.options.app);
+		for (const style of MOBILE_PROMPT_STYLES) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-prompt-style')
+					.setTitle(MOBILE_PROMPT_STYLE_TITLES[style])
+					.setChecked(style === current)
+					.onClick(() => {
+						saveMobilePromptStyle(this.options.app, style);
+						this.surface?.refresh();
+					}),
+			);
+		}
 	}
 
 	/** Opens the table of contents over the tab. */
@@ -632,6 +647,9 @@ export class MobileNativeSurface implements SessionSurface {
 			combineModelEffort: true,
 			// Send as the key it stands for: the strip shows icons only on a phone.
 			sendIcon: 'corner-down-left',
+			iconsOnly: true,
+			// The look chosen on this device: Claude's app's rounded card, or the low strip.
+			composer: () => mobileComposerLook(mobilePromptStyle(options.app)),
 			sender: options.sender,
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
@@ -722,6 +740,32 @@ export function mobilePromptSource(options: {
 		onCommandUsed: (name) => saveDeviceCommandUsed(app, name),
 		vaultPath: options.remoteVaultPath,
 	};
+}
+
+/** The prompt box's looks on a phone: the rounded card (Claude's app) and the low strip. */
+export const MOBILE_PROMPT_STYLES = ['rounded', 'divided'] as const;
+export type MobilePromptStyle = (typeof MOBILE_PROMPT_STYLES)[number];
+
+const MOBILE_PROMPT_STYLE_TITLES: Record<MobilePromptStyle, string> = {
+	rounded: 'Prompt box: rounded',
+	divided: 'Prompt box: strip',
+};
+
+const PROMPT_STYLE_KEY = 'gjetr-prompt-style';
+
+/** This device's prompt box look; the rounded card until another is chosen. */
+export function mobilePromptStyle(app: App): MobilePromptStyle {
+	const stored: unknown = app.loadLocalStorage(PROMPT_STYLE_KEY);
+	return MOBILE_PROMPT_STYLES.find((style) => style === stored) ?? 'rounded';
+}
+
+function saveMobilePromptStyle(app: App, style: MobilePromptStyle): void {
+	app.saveLocalStorage(PROMPT_STYLE_KEY, style);
+}
+
+/** The composer look a phone style comes to: the rounded card reads its context as a ring. */
+export function mobileComposerLook(style: MobilePromptStyle): ComposerLook {
+	return { boxStyle: style, readout: style === 'rounded' ? 'gauge' : 'detail' };
 }
 
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {

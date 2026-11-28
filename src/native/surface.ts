@@ -124,6 +124,8 @@ export interface NativePaneSurfaceOptions {
 	combineModelEffort?: boolean;
 	/** The Send button's icon (`PromptBoxOptions.sendIcon`). */
 	sendIcon?: string;
+	/** Stop and Send show icons alone in every style (`PromptBoxOptions.iconsOnly`). */
+	iconsOnly?: boolean;
 	/** How a failure reaches the user. Defaults to an Obsidian notice. */
 	notify?: (message: string) => void;
 	/**
@@ -381,6 +383,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.promptBox = new PromptBox({
 			paneId: () => this.identity.paneId,
 			...(this.options.sendIcon ? { sendIcon: this.options.sendIcon } : {}),
+			...(this.options.iconsOnly ? { iconsOnly: true } : {}),
 			sender: this.options.sender,
 			queue: () => this.queue,
 			onInput: this.options.onPromptInput,

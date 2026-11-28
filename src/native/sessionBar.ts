@@ -161,6 +161,8 @@ interface Picker {
 	buttonEl: HTMLButtonElement;
 	fullEl: HTMLElement;
 	shortEl: HTMLElement;
+	/** The combined picker's effort, a muted word after the model ("Opus 5.5 high"). */
+	effortEl?: HTMLElement;
 	/** True from a pick until the sender has answered it. */
 	busy: boolean;
 }
@@ -214,8 +216,12 @@ export class SessionBar {
 			});
 			const fullEl = buttonEl.createSpan({ cls: 'herdr-native-session-value' });
 			const shortEl = buttonEl.createSpan({ cls: 'herdr-native-session-short' });
+			const effortEl =
+				this.options.combineModelEffort && setting === 'model'
+					? buttonEl.createSpan({ cls: 'herdr-native-session-effort-word' })
+					: undefined;
 			buttonEl.createSpan({ cls: 'herdr-native-session-chevron', text: '▾' });
-			const picker: Picker = { setting, buttonEl, fullEl, shortEl, busy: false };
+			const picker: Picker = { setting, buttonEl, fullEl, shortEl, busy: false, ...(effortEl ? { effortEl } : {}) };
 			this.pickers.set(setting, picker);
 			this.component.registerDomEvent(buttonEl, 'click', (event: MouseEvent) => this.open(picker, event));
 		}
@@ -349,14 +355,10 @@ export class SessionBar {
 		const stale = mode.mode !== undefined && !mode.fromFooter && this.options.sender()?.readMode !== undefined;
 		for (const picker of this.pickers.values()) {
 			const combined = this.isCombined(picker);
-			const text = combined
-				? {
-						full: `${texts.model.full} · ${texts.effort.short}`,
-						short: `${texts.model.short} ${texts.effort.short}`,
-					}
-				: texts[picker.setting];
+			const text = combined ? { full: texts.model.full, short: texts.model.short } : texts[picker.setting];
 			setTextIfChanged(picker.fullEl, text.full);
 			setTextIfChanged(picker.shortEl, text.short);
+			if (picker.effortEl) setTextIfChanged(picker.effortEl, info.effort ?? '');
 			const reason = combined ? this.combinedBlock() : this.block(picker.setting);
 			picker.buttonEl.disabled = reason !== null || picker.busy;
 			const name = combined ? 'Model and effort' : SETTING_NAMES[picker.setting];
