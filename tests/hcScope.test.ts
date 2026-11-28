@@ -139,6 +139,18 @@ describe('what counts as an agent', () => {
 		expect(agentKindOf(terminal({ status: null, labels: { 'obsidian-herdr.agent': ' ' }, foreground: null }))).toBeNull();
 	});
 
+	it('but not once the agent it was started as has exited to a shell prompt (t100, 2026-11-28)', () => {
+		const started = { 'obsidian-herdr.agent': 'codex' };
+		// What hc reported for t100: codex gone, the start wrapper's `"$SHELL" -i` left.
+		const prompt = { name: 'bash', argv: ['/usr/bin/bash', '-i'], cwd: '/', pid: 1 };
+		expect(agentKindOf(terminal({ status: null, labels: started, foreground: prompt }))).toBeNull();
+		// Still starting: the shell runs the agent's command, so the label stands.
+		const starting = { name: 'bash', argv: ['/usr/bin/bash', '-ic', 'codex; exec "$SHELL" -i'], cwd: '/', pid: 1 };
+		expect(agentKindOf(terminal({ status: null, labels: started, foreground: starting }))).toBe('codex');
+		const wrapper = { name: 'sh', argv: ['sh', '-c', 'exec "$SHELL" -ic codex'], cwd: '/', pid: 1 };
+		expect(agentKindOf(terminal({ status: null, labels: started, foreground: wrapper }))).toBe('codex');
+	});
+
 	it('and not a shell or an ordinary program', () => {
 		expect(agentKindOf(terminal({ status: null, foreground: { name: 'bash', argv: ['bash'], cwd: '/', pid: 1 } }))).toBeNull();
 		expect(agentKindOf(terminal({ status: null, foreground: { name: 'node', argv: ['node', 'server.js'], cwd: '/', pid: 1 } }))).toBeNull();

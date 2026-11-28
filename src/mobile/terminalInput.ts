@@ -393,6 +393,8 @@ export interface KeyBarHandlers {
 	fillSlot?(slot: HTMLElement): void;
 	setTimeout(callback: () => void, ms: number): number;
 	clearTimeout(handle: number): void;
+	/** Adds what the tab puts in the bar's slot (the switch to the native view); returns its teardown. */
+	extra?: (bar: HTMLElement) => () => void;
 }
 
 /**
@@ -468,6 +470,8 @@ export function buildKeyBar(container: HTMLElement, handlers: KeyBarHandlers): (
 		releases.push(latch.onChange(show));
 	}
 	handlers.fillSlot?.(slot);
+	// The tab's own control (the switch to the native view) goes in the same slot.
+	if (handlers.extra) releases.push(handlers.extra(slot));
 	return () => {
 		stopRepeat();
 		for (const release of releases.splice(0)) release();
