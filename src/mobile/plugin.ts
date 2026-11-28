@@ -25,6 +25,7 @@ import {
 	withHostVaultFolder,
 } from './device';
 import { addNavbarAgentsButton } from './navbarButton';
+import { addNewTabAgentAction } from './newTabAction';
 import { createNativeSurface } from './nativeSurface';
 import {
 	MOBILE_SESSION_VIEW_TYPE,
@@ -106,6 +107,8 @@ export default class GjetrMobilePlugin extends Plugin {
 			callback: () => void this.startDefaultAgent(),
 		});
 		addNavbarAgentsButton(this, () => this.showAgents());
+		// The + in the navigation bar opens an empty tab; New agent starts in it.
+		addNewTabAgentAction(this, (leaf) => void this.startDefaultAgent(leaf));
 		this.registerView(
 			MOBILE_SESSION_VIEW_TYPE,
 			(leaf) =>
