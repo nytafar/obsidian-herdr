@@ -77,13 +77,12 @@ describe('keySequence', () => {
 });
 
 describe('the key bar layout', () => {
-	it('has two rows of eight, with the arrows an inverted T', () => {
+	it('has one row a terminal needs most, and a second folded behind More', () => {
 		expect(KEY_BAR_ROWS.map((row) => row.length)).toEqual([8, 8]);
-		const [top, bottom] = KEY_BAR_ROWS;
-		const up = (top as readonly string[]).indexOf('up');
-		expect((bottom as readonly string[]).indexOf('down')).toBe(up);
-		expect((bottom as readonly string[]).indexOf('left')).toBe(up - 1);
-		expect((bottom as readonly string[]).indexOf('right')).toBe(up + 1);
+		const [first, second] = KEY_BAR_ROWS;
+		expect(first).toEqual(['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right', 'keyboard']);
+		expect(second).toContain('alt');
+		expect(second).toContain('enter');
 		expect(new Set(KEY_BAR_KEYS).size).toBe(KEY_BAR_KEYS.length);
 	});
 });

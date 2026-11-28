@@ -122,6 +122,8 @@ export interface NativePaneSurfaceOptions {
 	contextUsage?: () => ContextUsageReader | null;
 	/** One picker for the model and the effort (`SessionBarOptions.combineModelEffort`), for a narrow screen. */
 	combineModelEffort?: boolean;
+	/** The Send button's icon (`PromptBoxOptions.sendIcon`). */
+	sendIcon?: string;
 	/** How a failure reaches the user. Defaults to an Obsidian notice. */
 	notify?: (message: string) => void;
 	/**
@@ -378,6 +380,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		});
 		this.promptBox = new PromptBox({
 			paneId: () => this.identity.paneId,
+			...(this.options.sendIcon ? { sendIcon: this.options.sendIcon } : {}),
 			sender: this.options.sender,
 			queue: () => this.queue,
 			onInput: this.options.onPromptInput,

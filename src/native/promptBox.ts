@@ -128,6 +128,8 @@ export function promptBoxState(status: AgentStatus): PromptBoxState {
 export interface PromptBoxOptions {
 	/** The pane to prompt, read per send: a tab can be pointed at another. */
 	paneId: () => string;
+	/** The Send button's icon, where a style shows it; `arrow-up` when left out. */
+	sendIcon?: string;
 	sender: PromptSender;
 	/**
 	 * The pane's queue (#159), read per send: a prompt it holds becomes a row
@@ -385,7 +387,7 @@ export class PromptBox {
 			});
 		}
 		const buttonEl = controls.createEl('button', { cls: ['herdr-native-prompt-send', 'mod-cta'] });
-		setIcon(buttonEl.createSpan({ cls: 'herdr-native-prompt-icon' }), 'arrow-up');
+		setIcon(buttonEl.createSpan({ cls: 'herdr-native-prompt-icon' }), this.options.sendIcon ?? 'arrow-up');
 		this.buttonLabelEl = buttonEl.createSpan({ cls: 'herdr-native-prompt-label', text: 'Send' });
 		this.rootEl = root;
 		this.inputEl = inputEl;
