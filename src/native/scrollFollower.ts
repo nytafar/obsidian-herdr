@@ -209,6 +209,19 @@ export class ScrollFollower {
 	}
 
 	/**
+	 * Stops following and puts `el` `offset` below the top of the view, now
+	 * and again once the Markdown of this draw has rendered: where a reader
+	 * who left the session was when they come back to it (ovis item 8).
+	 */
+	holdAt(el: HTMLElement, offset: number): void {
+		this.following = false;
+		this.showJump();
+		this.keepAt(el, offset);
+		const renders = [...this.renders];
+		if (renders.length > 0) void Promise.allSettled(renders).then(() => this.keepAt(el, offset));
+	}
+
+	/**
 	 * The next or the previous turn, for the commands (#145). Measured now, on
 	 * the reader's command, never on a scroll: the turns' tops against the
 	 * scroll container's. Past the last turn, or already at the end, "next" is
