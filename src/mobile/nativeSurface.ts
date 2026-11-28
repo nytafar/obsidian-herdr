@@ -13,10 +13,15 @@
  * again, which the model follows. A reconnect after Obsidian was frozen in
  * the background is a new snapshot, which reads every open file again.
  *
- * Left out, because they need this device's files or settings mobile does not
- * keep: the `/` and `@` suggestions, the prompt queue (a prompt typed while
- * the agent works goes at once, and Claude takes it in as a steer), and the
- * table of contents.
+ * The prompt box suggests as on desktop: `/` offers the host's commands and
+ * skills (`../hc/commandCatalog.ts`, one `machine.exec` over this
+ * connection), ranked by this device's own picks (`./device.ts`), and `@`
+ * this vault's files, mentioned by the host's copy under the runtime's
+ * remote vault path. The session bar's pickers drive the agent's own on its
+ * screen (`../native/screenSettings.ts`), as desktop's herdr-core kind does.
+ *
+ * Left out: the prompt queue (a prompt typed while the agent works goes at
+ * once, and Claude takes it in as a steer), and the table of contents.
  */
 import { Notice, type App, type WorkspaceLeaf } from 'obsidian';
 import type { HcScope } from '../hc/scope';
@@ -28,8 +33,16 @@ import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
 import { gatePromptSender } from '../native/paneGate';
 import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
-import { agentFormat } from '../agents/format';
+import { agentFormat, type AgentFormat } from '../agents/format';
 import { defaultAgentFormat } from '../agents/catalog';
+import { builtinCatalog } from '../agents/claude/commands';
+import { HcCommandCatalog } from '../hc/commandCatalog';
+import type { CommandCatalogSource } from '../native/commandCatalog';
+import { PromptSuggest, type PromptSuggestOptions } from '../native/promptSuggest';
+import type { PromptInputAttachment } from '../native/promptBox';
+import { screenSettingsSender } from '../native/screenSettings';
+import type { SessionSettingsSender } from '../native/sessionSettings';
+import { deviceCommandUsage, saveDeviceCommandUsed } from './device';
 import { ScreenAnswerer } from '../native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
@@ -111,6 +124,16 @@ export interface ConnectionSenders {
 	keySender: KeySender;
 	/** Reading and answering a pane's dialog on its screen (ADR-0009), per pane. */
 	screen: (paneId: string) => ScreenAnswering | null;
+	/**
+	 * The `/` catalogue of an agent on the host, as desktop's herdr-core kind
+	 * reads it over SSH: Claude's commands and skills in one `machine.exec`,
+	 * another agent's built-ins. While the connection is down it offers the
+	 * built-ins and remembers nothing, so a drop does not hide the host's
+	 * commands for the catalogue's TTL.
+	 */
+	catalog: (agent: string) => CommandCatalogSource;
+	/** The session bar's pickers for the pane's agent (#169, #170); null when its format reads none. */
+	sessionSettings: (paneId: string) => SessionSettingsSender | null;
 }
 
 /** Why Stop pressed nothing: the turn had ended, or the agent waits on a dialog Esc would answer. */
@@ -155,14 +178,52 @@ export function connectionSenders(
 	};
 	const access = hcScreenAccess(client);
 	const glance = (paneId: string) => native.watcher.glance?.(paneId) ?? null;
+	// The agent the core sees running in the pane, or the default agent's.
+	const formatOf = (paneId: string): AgentFormat | null => {
+		const running = glance(paneId)?.agent ?? undefined;
+		return running ? agentFormat(running) : defaultAgentFormat();
+	};
+	const remoteCatalog = new HcCommandCatalog({
+		request: <T,>(method: string, params: unknown): Promise<T> => {
+			const current = client();
+			return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
+		},
+	});
+	const claudeCatalog: CommandCatalogSource = {
+		catalog: (cwd) => (client()?.state === 'connected' ? remoteCatalog.catalog(cwd) : builtinCatalog()),
+	};
+	// One per agent format, so a pane's change is locked across redraws.
+	const settings = new Map<string, SessionSettingsSender>();
 	return {
 		sender: gatePromptSender(delivering, () => client()),
 		keySender,
+		catalog: (agent) =>
+			agent === 'claude' ? claudeCatalog : { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] },
+		// As desktop's herdr-core kind builds them: the prompt ungated, since the
+		// driver holds the pane in the gate itself for the whole change.
+		sessionSettings: (paneId) => {
+			const format = formatOf(paneId);
+			const reader = format?.screenSettings;
+			if (!format || !reader) return null;
+			let sender = settings.get(format.agent);
+			if (!sender) {
+				sender = screenSettingsSender({
+					screen: access,
+					prompt: hcPromptSender(client),
+					reader,
+					status,
+					owner: () => client(),
+					...(format.models ? { models: format.models } : {}),
+					...(format.modeLabels ? { modeLabels: format.modeLabels } : {}),
+				});
+				settings.set(format.agent, sender);
+			}
+			return sender;
+		},
 		// One driver per agent format, shared by every tab on this connection,
 		// so a pane has one answer in flight at a time (ADR-0009 §5).
 		screen: (paneId) => {
-			const running = glance(paneId)?.agent ?? undefined;
-			const format = running ? agentFormat(running) : defaultAgentFormat();
+			const format = formatOf(paneId);
 			const parse = format?.screenDialog;
 			if (!format || !parse) return null;
 			const trustKey = `${endpointId}\n${paneId}`;
@@ -197,6 +258,10 @@ export interface MobileNativeOptions {
 	keySender: KeySender;
 	/** The waiting card's answers on the screen (ADR-0009); left out, the card only describes the block. */
 	screen?: () => ScreenAnswering | null;
+	/** What the prompt box's `/` and `@` suggest reads; left out, the box suggests nothing. */
+	prompt?: Omit<PromptSuggestOptions, 'app'>;
+	/** The session bar's pickers; left out, the bar only reads. */
+	sessionSettings?: () => SessionSettingsSender | null;
 	/** Shows the terminal in this tab instead. */
 	showTerminal: () => void;
 	leaf: () => WorkspaceLeaf | null;
@@ -264,6 +329,8 @@ export class MobileNativeSurface implements SessionSurface {
 			sender: options.sender,
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
+			...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
+			...(options.prompt ? { onPromptInput: (inputEl: HTMLTextAreaElement) => this.suggest(inputEl) } : {}),
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.
 			autoTrustFolders: () => false,
@@ -275,6 +342,17 @@ export class MobileNativeSurface implements SessionSurface {
 		});
 		this.surface = surface;
 		void surface.attach(container);
+	}
+
+	/**
+	 * The `/` and `@` popover on the prompt box, as the desktop tab attaches
+	 * it: closed with the box, and asked whether it owns the enter (#103).
+	 */
+	private suggest(inputEl: HTMLTextAreaElement): PromptInputAttachment {
+		const prompt = this.options.prompt;
+		if (!prompt) return;
+		const suggest = new PromptSuggest(inputEl, { app: this.options.app, ...prompt });
+		return { close: () => suggest.close(), isShowing: () => suggest.isShowing() };
 	}
 
 	private detachSurface(): void {
@@ -295,20 +373,58 @@ export class MobileNativeSurface implements SessionSurface {
 	}
 }
 
+/**
+ * What the prompt box suggests from for one pane, as desktop's pane context
+ * gives it (`../views/paneContext.ts`, `promptSource`): the host's catalogue,
+ * the pane's cwd on the host, and the host's copy of a mentioned file.
+ *
+ * Two things differ. The use counts are this device's (`./device.ts`), since
+ * mobile never writes `data.json`. And with no remote vault path (the
+ * runtime built from the relay address alone) a mention is the file's
+ * vault-relative path, which is right for an agent started at the vault's
+ * root on the host, the case that runtime's space-by-vault-name scope is for.
+ */
+export function mobilePromptSource(options: {
+	app: App;
+	paneId: string;
+	native: ConnectionNative;
+	senders: Pick<ConnectionSenders, 'catalog'>;
+	cwd: () => string;
+	remoteVaultPath: () => string;
+}): Omit<PromptSuggestOptions, 'app'> {
+	const { app, paneId, native, senders } = options;
+	return {
+		cwd: options.cwd,
+		catalog: (agent) => senders.catalog(agent),
+		format: () => {
+			const agent = native.watcher.glance?.(paneId)?.agent;
+			return agent ? agentFormat(agent) : undefined;
+		},
+		paneId: () => paneId,
+		usage: () => deviceCommandUsage(app),
+		onCommandUsed: (name) => saveDeviceCommandUsed(app, name),
+		vaultPath: options.remoteVaultPath,
+	};
+}
+
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
 	const { connection, owner } = context;
 	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
 	const { native, senders } = sharedOf(connection);
+	const remoteVaultPath = (): string => connection.runtime.remoteVaultPath;
+	const cwd = (): string => connection.scope.get(context.paneId)?.cwd ?? '';
 	return new MobileNativeSurface({
 		app: context.app,
 		paneId: context.paneId,
 		endpointId: connection.runtime.id,
 		native,
-		remoteVaultPath: () => connection.runtime.remoteVaultPath,
-		cwd: () => connection.scope.get(context.paneId)?.cwd ?? '',
+		remoteVaultPath,
+		cwd,
 		sender: senders.sender,
 		keySender: senders.keySender,
 		screen: () => senders.screen(context.paneId),
+		sessionSettings: () => senders.sessionSettings(context.paneId),
+		prompt: mobilePromptSource({ app: context.app, paneId: context.paneId, native, senders, cwd, remoteVaultPath }),
 		// The tab's own switch, as the header button does it.
 		showTerminal: () => {
 			if (!leaf) return;

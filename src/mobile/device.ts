@@ -1,10 +1,11 @@
 /**
  * What this device alone knows about reaching a runtime (ADR-0012): the relay
- * address per runtime. Kept with Obsidian's per-vault local storage, never in
+ * address per runtime, and how often each `/` command was picked. Kept with Obsidian's per-vault local storage, never in
  * `data.json`, which a vault sync carries to other devices. Which runtime is
  * active here is in `src/deviceState.ts`, shared with desktop.
  */
 import type { App } from 'obsidian';
+import { normalizeCommandUsage, withCommandUsed } from '../native/commandCatalog';
 
 const RELAY_KEY = 'gjetr-relay:';
 
@@ -43,4 +44,20 @@ export function relayUrl(address: string): string | null {
 	else if (url.protocol === 'http:') url.protocol = 'ws:';
 	if (url.protocol !== 'wss:' && url.protocol !== 'ws:') return null;
 	return url.toString();
+}
+
+const COMMAND_USAGE_KEY = 'gjetr-command-usage';
+
+/**
+ * How often each `/` command was picked on this device (#149). Desktop counts
+ * in `data.json`, which mobile never writes, so a phone ranks by its own picks
+ * and starts from nothing.
+ */
+export function deviceCommandUsage(app: App): Record<string, number> {
+	return normalizeCommandUsage(app.loadLocalStorage(COMMAND_USAGE_KEY));
+}
+
+/** One more pick of `name`, kept on this device. */
+export function saveDeviceCommandUsed(app: App, name: string): void {
+	app.saveLocalStorage(COMMAND_USAGE_KEY, withCommandUsed(deviceCommandUsage(app), name));
 }
