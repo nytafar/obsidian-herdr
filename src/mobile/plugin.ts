@@ -17,6 +17,7 @@ import { AgentSheet, type AgentSheetModel } from './agentSheet';
 import { MobileConnection } from './connection';
 import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
 import { relayAddress, relayUrl, saveRelayAddress } from './device';
+import { addNavbarAgentsButton } from './navbarButton';
 import { createNativeSurface } from './nativeSurface';
 import {
 	MOBILE_SESSION_VIEW_TYPE,
@@ -71,6 +72,7 @@ export default class GjetrMobilePlugin extends Plugin {
 			name: 'Show agents',
 			callback: () => this.showAgents(),
 		});
+		addNavbarAgentsButton(this, () => this.showAgents());
 		this.registerView(
 			MOBILE_SESSION_VIEW_TYPE,
 			(leaf) =>
