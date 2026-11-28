@@ -421,3 +421,18 @@ describe('the session bar’s pickers on mobile', () => {
 		withPickers.surface.unmount();
 	});
 });
+
+describe('the session tab’s conversation moves on mobile', () => {
+	it('offers find, the turns and the prompt box only while the view is up', () => {
+		const { native, event } = rig([terminal('t1')], new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]));
+		const { surface } = mount(native);
+		expect(surface.conversation()).toBeNull();
+		event('labels', 't1', { labels: label('s-1', 4242, PATH_1) });
+		const moves = surface.conversation();
+		expect(moves).not.toBeNull();
+		expect(moves?.canFocusPrompt()).toBe(true);
+		expect(() => moves?.stepTurn(1)).not.toThrow();
+		surface.unmount();
+		expect(surface.conversation()).toBeNull();
+	});
+});

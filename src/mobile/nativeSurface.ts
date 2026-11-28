@@ -48,10 +48,12 @@ import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
 import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
-import { NativePaneSurface } from '../native/surface';
+import { NativePaneSurface, type ReadingPosition } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
-import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import type { ConversationMoves, SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import { tabConnectionStatus, type TabConnectionStatus } from './connectionStatus';
+import { addSwitchButton } from './surfaceSwitch';
 
 /** Timers on the window: this is view code, with no Node behind it. */
 const WINDOW_TIMERS: HcTimers = {
@@ -264,10 +266,23 @@ export interface MobileNativeOptions {
 	sessionSettings?: () => SessionSettingsSender | null;
 	/** Shows the terminal in this tab instead. */
 	showTerminal: () => void;
+	/**
+	 * Puts a switch to the terminal in the prompt box's strip, beside Send,
+	 * within thumb reach; left out, the header's switch is the only one.
+	 */
+	bottomSwitch?: boolean;
 	leaf: () => WorkspaceLeaf | null;
 	notify?: (message: string) => void;
 	/** Whether a person is in front of the tab, for sharing `herdr.seen`; left out, it is never shared. */
 	presence?: Presence;
+	/** The connection while it is not up, for the strip over the view; left out, no strip. */
+	connection?: {
+		status(): TabConnectionStatus | null;
+		/** Calls back when the status may have changed; returns the release. */
+		onChange(listener: () => void): () => void;
+		/** Dials again now, for the strip's button. */
+		reconnect(): void;
+	};
 }
 
 /**
@@ -308,6 +323,14 @@ export class MobileNativeSurface implements SessionSurface {
 	private container: HTMLElement | null = null;
 	private surface: NativePaneSurface | null = null;
 	private messageEl: HTMLElement | null = null;
+	/** A reading position given before the view was up; null for none. */
+	private pendingPosition: ReadingPosition | null = null;
+	/** Takes the strip's switch out again; null while there is none. */
+	private switchOff: (() => void) | null = null;
+	/** The connection strip over the view (`./connectionStatus.ts`); empty while connected. */
+	private statusEl: HTMLElement | null = null;
+	/** What the strip shows, so it is redrawn only when that changes. */
+	private shownStatus = '';
 	private offs: (() => void)[] = [];
 	/** What the watcher was last told about this tab. */
 	private looking = false;
@@ -316,6 +339,13 @@ export class MobileNativeSurface implements SessionSurface {
 
 	mount(container: HTMLElement): void {
 		this.container = container;
+		const link = this.options.connection;
+		if (link) {
+			// First in the surface, over the view or the message.
+			this.statusEl = container.createDiv({ cls: ['herdr-mobile-terminal-status', 'herdr-mobile-native-status'] });
+			this.offs.push(link.onChange(() => this.drawStatus()));
+			this.drawStatus();
+		}
 		const { watcher } = this.options.native;
 		const mine = (paneId: string): void => {
 			if (paneId === this.options.paneId) this.update();
@@ -338,7 +368,29 @@ export class MobileNativeSurface implements SessionSurface {
 		this.look(false);
 		this.showMessage(null);
 		this.detachSurface();
+		this.statusEl?.remove();
+		this.statusEl = null;
+		this.shownStatus = '';
 		this.container = null;
+	}
+
+	/** The connection strip, drawn again only when what it says changed. */
+	private drawStatus(): void {
+		const el = this.statusEl;
+		const link = this.options.connection;
+		if (!el || !link) return;
+		const status = link.status();
+		const key = status ? `${status.text}\n${status.detail ?? ''}\n${status.reconnect}` : '';
+		if (key === this.shownStatus) return;
+		this.shownStatus = key;
+		el.empty();
+		if (!status) return;
+		const text = el.createDiv({ cls: 'herdr-mobile-terminal-status-text', text: status.text });
+		if (status.detail) text.createDiv({ cls: 'herdr-mobile-terminal-status-detail', text: status.detail });
+		if (status.reconnect) {
+			const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Reconnect' });
+			button.addEventListener('click', () => link.reconnect());
+		}
 	}
 
 	/** Tells the watcher whether this tab is looked at, once per change. */
@@ -346,6 +398,29 @@ export class MobileNativeSurface implements SessionSurface {
 		if (this.looking === looking) return;
 		this.looking = looking;
 		this.options.native.watcher.looking?.(this.options.paneId, this, looking);
+	}
+
+	/** Where the reader is in the conversation; null while it follows the end. */
+	readingPosition(): ReadingPosition | null {
+		return this.surface ? this.surface.readingPosition() : this.pendingPosition;
+	}
+
+	/** Goes back to where the reader was, once the conversation is drawn. */
+	restoreReadingPosition(position: ReadingPosition): void {
+		if (this.surface) this.surface.restoreReadingPosition(position);
+		else this.pendingPosition = position;
+	}
+
+	/** Find, the turns and the prompt box, while the view is up (desktop #145). */
+	conversation(): ConversationMoves | null {
+		const surface = this.surface;
+		if (!surface) return null;
+		return {
+			find: () => surface.findInConversation(),
+			stepTurn: (direction) => surface.stepTurn(direction),
+			focusPrompt: () => surface.focusPrompt(),
+			canFocusPrompt: () => surface.canFocusPrompt(),
+		};
 	}
 
 	/** Whether the native view is up now, rather than a message; for tests. */
@@ -390,6 +465,21 @@ export class MobileNativeSurface implements SessionSurface {
 		});
 		this.surface = surface;
 		void surface.attach(container);
+		if (this.pendingPosition) surface.restoreReadingPosition(this.pendingPosition);
+		this.pendingPosition = null;
+		// The box is built by the time `attach` first yields: nothing in it
+		// waits before the prompt box is mounted.
+		const controls = options.bottomSwitch ? container.querySelector<HTMLElement>('.herdr-native-prompt-controls') : null;
+		if (controls) {
+			// Before Stop and Send, which stay at the strip's end.
+			this.switchOff = addSwitchButton(
+				controls,
+				'terminal',
+				() => options.showTerminal(),
+				['clickable-icon', 'herdr-mobile-switch-bottom'],
+				true,
+			);
+		}
 	}
 
 	/**
@@ -404,6 +494,8 @@ export class MobileNativeSurface implements SessionSurface {
 	}
 
 	private detachSurface(): void {
+		this.switchOff?.();
+		this.switchOff = null;
 		const surface = this.surface;
 		this.surface = null;
 		if (surface) void surface.detach();
@@ -475,11 +567,30 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		prompt: mobilePromptSource({ app: context.app, paneId: context.paneId, native, senders, cwd, remoteVaultPath }),
 		// The tab's own switch, as the header button does it.
 		showTerminal: () => {
+			if (context.switchSurface) {
+				context.switchSurface();
+				return;
+			}
 			if (!leaf) return;
 			const state = leaf.getViewState();
 			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
 		},
+		bottomSwitch: context.switchSurface !== undefined,
 		leaf: () => leaf,
 		presence: DOCUMENT_PRESENCE,
+		...(context.onChange
+			? {
+					connection: {
+						status: () =>
+							tabConnectionStatus({
+								state: connection.state,
+								error: connection.error,
+								connectedOnce: connection.connectedOnce,
+							}),
+						onChange: context.onChange,
+						reconnect: () => connection.resumed(),
+					},
+				}
+			: {}),
 	});
 };

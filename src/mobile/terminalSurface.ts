@@ -40,7 +40,8 @@ import type { RendererOptions, TerminalRenderer } from '../views/renderer/Termin
 import { XtermJsRenderer } from '../views/renderer/xtermJs';
 import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
 import { Notice } from 'obsidian';
-import { buildKeyBar, MobileInputRenderer, ModifierLatch } from './terminalInput';
+import { buildKeyBar, MobileInputRenderer, ModifierLatch, type KeyBarHandlers } from './terminalInput';
+import { addSwitchButton } from './surfaceSwitch';
 import { attachTouchScroll, type TouchGestures } from './touchScroll';
 
 /** Back after this long in the background: attach again rather than trust the socket. */
@@ -238,6 +239,7 @@ export class MobileTerminalSurface implements SessionSurface {
 				alt: this.alt,
 				setTimeout: (callback, ms) => win.setTimeout(callback, ms),
 				clearTimeout: (handle) => win.clearTimeout(handle),
+				...switchToNative(this.context),
 			}),
 		);
 		this.releases.push(
@@ -435,6 +437,15 @@ export class MobileTerminalSurface implements SessionSurface {
 	private run(what: string, step: () => Promise<void>): void {
 		step().catch((error: unknown) => console.warn(`Gjetr: terminal ${what} failed`, error));
 	}
+}
+
+/** The key bar's switch to the native view, at its end, when the tab offers one. */
+function switchToNative(context: SessionSurfaceContext): Pick<KeyBarHandlers, 'extra'> {
+	const switchSurface = context.switchSurface;
+	if (!switchSurface) return {};
+	return {
+		extra: (bar) => addSwitchButton(bar, 'native', switchSurface, ['herdr-mobile-key', 'herdr-mobile-switch-bottom']),
+	};
 }
 
 export const createTerminalSurface: SessionSurfaceFactory = (context) => new MobileTerminalSurface(context);

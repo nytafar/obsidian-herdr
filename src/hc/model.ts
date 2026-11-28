@@ -273,6 +273,21 @@ const AGENT_PROGRAMS: Record<string, string> = {
 /** Launchers whose next non-flag argument names the real program. */
 const INTERPRETERS = new Set(['node', 'bun', 'bunx', 'deno', 'python', 'python3', 'npx', 'uv', 'uvx', 'env']);
 
+/** Shells: one in the foreground with no command to run is a prompt, not an agent. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'mksh', 'tcsh', 'csh', 'nu', 'elvish', 'xonsh']);
+
+/**
+ * A shell at its prompt: a known shell given no command (`bash -i`, not
+ * `bash -ic 'codex; …'`). The start wrapper (`hc/actions.ts`) runs the agent
+ * from `"$SHELL" -ic` and leaves `"$SHELL" -i` when it exits, so this is the
+ * terminal after its agent is gone, which the started-as label must not
+ * outlive.
+ */
+function isShellPrompt(foreground: HcForeground): boolean {
+	if (!SHELLS.has(baseName(foreground.name).toLowerCase())) return false;
+	return !foreground.argv.slice(1).some((arg) => /^-[a-z]*c[a-z]*$/i.test(arg));
+}
+
 function baseName(path: string): string {
 	const last = path.split('/').pop() ?? path;
 	return last.replace(/\.(m?js|cjs|ts|py)$/, '');
@@ -291,13 +306,17 @@ export function agentProgram(name: string): string | null {
  * the foreground program: its name, its `argv[0]` (the process title, which
  * node sets: pi runs as `{name: 'node', argv: ['pi', '']}`, measured on hc
  * 2026-11-06), then through a known launcher (`node …/gemini.js`); last, the
- * kind this plugin started the terminal as ({@link LABEL_AGENT}). herdr's own
+ * kind this plugin started the terminal as ({@link LABEL_AGENT}), unless a
+ * shell is back at its prompt, which is the agent gone. herdr's own
  * detection (`src/detect/mod.rs`) looks at argv0 the same way.
  */
 export function agentKindOf(terminal: HcTerminal): string | null {
 	const app = terminal.status?.app.trim() ?? '';
 	if (app) return agentProgram(app) ?? app.toLowerCase();
-	return foregroundKind(terminal.foreground) ?? startedKind(terminal.labels);
+	const running = foregroundKind(terminal.foreground);
+	if (running) return running;
+	if (terminal.foreground && isShellPrompt(terminal.foreground)) return null;
+	return startedKind(terminal.labels);
 }
 
 /**

@@ -8,12 +8,15 @@
  * two can be worked on apart.
  */
 import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { PANE_VIEW_NAMES } from '../native/renderMode';
+import type { ReadingPosition } from '../native/surface';
 import type { MobileConnection } from './connection';
 import { layoutLines } from './layoutProbe';
+import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
 
-export type SessionSurfaceKind = 'native' | 'terminal';
+export type { SessionSurfaceKind } from './surfaceSwitch';
 
 /** The leaf's saved state: which agent, and which surface is in front. */
 export interface SessionViewState {
@@ -34,13 +37,62 @@ export interface SessionSurfaceContext {
 	 * still releases its own listeners in {@link SessionSurface.unmount}.
 	 */
 	owner: Component;
+	/**
+	 * Calls back when the connection's state or its agents changed; returns the
+	 * release. Left out where nothing is listened to (a test).
+	 */
+	onChange?: (listener: () => void) => () => void;
+	/** Shows the other surface in this tab, for a switch of the surface's own. */
+	switchSurface?: () => void;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
 export interface SessionSurface {
 	mount(container: HTMLElement): void;
 	unmount(): void;
+	/** The conversation's own moves, where the surface shows one; null while it shows none. */
+	conversation?(): ConversationMoves | null;
+	/** Where the reader is, where the surface keeps a position; null while it follows the end. */
+	readingPosition?(): ReadingPosition | null;
+	restoreReadingPosition?(position: ReadingPosition): void;
 }
+
+/**
+ * Where the reader was in each agent's conversation when its tab last
+ * showed it, for as long as the plugin runs (ovis item 8). A phone shows one
+ * tab at a time: opening a note in the tab, or the terminal, puts the native
+ * view away, and coming back should not jump to the end. Obsidian's history
+ * carries the same through the tab's ephemeral state on Back.
+ */
+const readingPositions = new Map<string, ReadingPosition>();
+
+/** A reading position read back from Obsidian's history, or null when it is not one. */
+export function parseReadingPosition(value: unknown): ReadingPosition | null {
+	const record = (value ?? {}) as Partial<Record<keyof ReadingPosition, unknown>>;
+	if (typeof record.turnId !== 'string' || record.turnId === '') return null;
+	if (typeof record.offset !== 'number' || !Number.isFinite(record.offset)) return null;
+	return { turnId: record.turnId, offset: record.offset };
+}
+
+/** What the tab's menu and the commands do in a conversation (desktop #145). */
+export interface ConversationMoves {
+	find(): void;
+	stepTurn(direction: 1 | -1): void;
+	/** Puts the cursor in the prompt box; false when there is none to take it. */
+	focusPrompt(): boolean;
+	canFocusPrompt(): boolean;
+}
+
+/** The session tab's commands, by the ids desktop gives them, so a binding means the same on both. */
+export type SessionCommand = 'switch-render-mode' | 'find-in-conversation' | 'next-turn' | 'previous-turn' | 'focus-prompt';
+
+export const SESSION_COMMANDS: readonly { id: SessionCommand; name: string }[] = [
+	{ id: 'switch-render-mode', name: 'Switch render mode' },
+	{ id: 'focus-prompt', name: 'Focus prompt box' },
+	{ id: 'next-turn', name: 'Go to next turn' },
+	{ id: 'previous-turn', name: 'Go to previous turn' },
+	{ id: 'find-in-conversation', name: 'Find in conversation' },
+];
 
 export type SessionSurfaceFactory = (context: SessionSurfaceContext) => SessionSurface;
 
@@ -57,11 +109,6 @@ export interface SessionViewHost {
 	showAgents(): void;
 }
 
-const SURFACE_ICON: Record<SessionSurfaceKind, string> = {
-	native: 'message-square',
-	terminal: 'terminal',
-};
-
 function parseState(state: unknown): SessionViewState {
 	const record = (state ?? {}) as Partial<Record<keyof SessionViewState, unknown>>;
 	return {
@@ -75,6 +122,8 @@ export class MobileSessionView extends ItemView {
 	private surface: SessionSurface | null = null;
 	/** The connection the mounted surface was built on; a different one means a remount. */
 	private mountedOn: MobileConnection | null = null;
+	/** Runtime and pane of the mounted surface, which its reading position is kept under. */
+	private mountedKey: string | null = null;
 	private switchButton: HTMLElement | null = null;
 	/** The layout numbers over the tab, while they are asked for (`layoutProbe.ts`). */
 	private probeEl: HTMLElement | null = null;
@@ -89,6 +138,11 @@ export class MobileSessionView extends ItemView {
 		super(leaf);
 	}
 
+	/** The agent this tab shows; empty while none is chosen. */
+	get paneId(): string {
+		return this.state.paneId;
+	}
+
 	getViewType(): string {
 		return MOBILE_SESSION_VIEW_TYPE;
 	}
@@ -99,6 +153,18 @@ export class MobileSessionView extends ItemView {
 
 	getIcon(): string {
 		return SURFACE_ICON[this.state.surface];
+	}
+
+	getEphemeralState(): Record<string, unknown> {
+		const state = super.getEphemeralState();
+		const reading = this.surface?.readingPosition?.() ?? null;
+		return reading ? { ...state, reading } : state;
+	}
+
+	setEphemeralState(state: unknown): void {
+		super.setEphemeralState(state);
+		const reading = parseReadingPosition((state as { reading?: unknown } | null)?.reading);
+		if (reading) this.surface?.restoreReadingPosition?.(reading);
 	}
 
 	getState(): Record<string, unknown> {
@@ -115,11 +181,7 @@ export class MobileSessionView extends ItemView {
 		this.contentEl.addClass('herdr-mobile-session');
 		// Actions are added right to left: the sheet's button ends up outermost.
 		this.addAction('bot', 'Show agents', () => this.host.showAgents());
-		this.switchButton = this.addAction('terminal', 'Switch view', () => {
-			this.state = { ...this.state, surface: this.state.surface === 'native' ? 'terminal' : 'native' };
-			this.remount();
-			this.app.workspace.requestSaveLayout();
-		});
+		this.switchButton = this.addAction(SURFACE_ICON.terminal, 'Show terminal', () => this.switchTo());
 		// A new connection (another relay address) replaces the client a
 		// surface holds; a state change on the same one is the surface's own.
 		this.register(
@@ -141,6 +203,41 @@ export class MobileSessionView extends ItemView {
 
 	onPaneMenu(menu: Menu, source: string): void {
 		super.onPaneMenu(menu, source);
+		// What the tab shows, as desktop's render mode menu offers it (#104).
+		for (const kind of ['native', 'terminal'] as const) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-view')
+					.setTitle(PANE_VIEW_NAMES[kind])
+					.setIcon(SURFACE_ICON[kind])
+					.setChecked(this.state.surface === kind)
+					.onClick(() => this.switchTo(kind)),
+			);
+		}
+		const moves = this.conversation();
+		if (moves) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-conversation')
+					.setTitle('Find in conversation')
+					.setIcon('search')
+					.onClick(() => moves.find()),
+			);
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-conversation')
+					.setTitle('Previous turn')
+					.setIcon('arrow-up')
+					.onClick(() => moves.stepTurn(-1)),
+			);
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-conversation')
+					.setTitle('Next turn')
+					.setIcon('arrow-down')
+					.onClick(() => moves.stepTurn(1)),
+			);
+		}
 		menu.addItem((item) =>
 			item
 				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')
@@ -204,6 +301,43 @@ export class MobileSessionView extends ItemView {
 		(this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
 	}
 
+	/** Shows `to` in this tab, the other surface when left out, and keeps the choice. */
+	switchTo(to: SessionSurfaceKind = otherSurface(this.state.surface)): void {
+		if (to === this.state.surface) return;
+		this.state = { ...this.state, surface: to };
+		this.remount();
+		this.app.workspace.requestSaveLayout();
+	}
+
+	/** The conversation's moves of the surface in front; null where it shows none. */
+	conversation(): ConversationMoves | null {
+		return this.surface?.conversation?.() ?? null;
+	}
+
+	/**
+	 * Runs or checks one of the tab's commands: the render mode switch
+	 * anywhere there is an agent, the rest while a conversation is shown.
+	 */
+	command(id: SessionCommand, checking: boolean): boolean {
+		if (id === 'switch-render-mode') {
+			if (!this.state.paneId) return false;
+			if (!checking) this.switchTo();
+			return true;
+		}
+		const moves = this.conversation();
+		if (!moves) return false;
+		if (id === 'focus-prompt') return checking ? moves.canFocusPrompt() : moves.focusPrompt();
+		if (checking) return true;
+		if (id === 'find-in-conversation') moves.find();
+		else moves.stepTurn(id === 'next-turn' ? 1 : -1);
+		return true;
+	}
+
+	/** Which surface is in front. */
+	get surfaceKind(): SessionSurfaceKind {
+		return this.state.surface;
+	}
+
 	private showProbe(): void {
 		if (this.probeTimer !== null) return;
 		this.drawProbe();
@@ -227,6 +361,15 @@ export class MobileSessionView extends ItemView {
 	}
 
 	private unmount(): void {
+		// The key of what was mounted: a new state is already in place when a
+		// change of agent remounts.
+		const key = this.mountedKey;
+		this.mountedKey = null;
+		if (key && this.surface?.readingPosition) {
+			const reading = this.surface.readingPosition();
+			if (reading) readingPositions.set(key, reading);
+			else readingPositions.delete(key);
+		}
 		this.surface?.unmount();
 		this.surface = null;
 		this.mountedOn = null;
@@ -237,7 +380,7 @@ export class MobileSessionView extends ItemView {
 		this.unmount();
 		const { paneId, surface } = this.state;
 		// The button shows the surface it switches to.
-		this.switchButton?.setAttribute('aria-label', surface === 'native' ? 'Show terminal' : 'Show native view');
+		if (this.switchButton) drawSwitch(this.switchButton, otherSurface(surface));
 		const connection = this.host.connection();
 		if (!paneId || !connection) {
 			this.contentEl.createDiv({
@@ -248,7 +391,18 @@ export class MobileSessionView extends ItemView {
 		}
 		this.refreshTitle();
 		this.mountedOn = connection;
-		this.surface = this.host.surfaces[surface]({ app: this.app, paneId, connection, owner: this });
+		this.surface = this.host.surfaces[surface]({
+			app: this.app,
+			paneId,
+			connection,
+			owner: this,
+			onChange: (listener) => this.host.onChange(listener),
+			switchSurface: () => this.switchTo(),
+		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
+		const key = `${connection.runtime.id}\n${paneId}`;
+		this.mountedKey = key;
+		const reading = readingPositions.get(key);
+		if (reading) this.surface.restoreReadingPosition?.(reading);
 	}
 }

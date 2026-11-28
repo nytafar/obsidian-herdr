@@ -61,6 +61,16 @@ import { ConversationFindModal, highlightMatch, locateMatch, type FindHit } from
 import { EarlierTurnsBar } from './earlierTurns';
 
 /** What {@link NativePaneSurface} needs from the view around it. */
+/**
+ * Where a reader is in a session they have scrolled away from the end of:
+ * the turn at the top of the view, and how far below the top it sits
+ * (negative once its start is above it). Following the end is no position.
+ */
+export interface ReadingPosition {
+	turnId: string;
+	offset: number;
+}
+
 export interface NativePaneSurfaceOptions {
 	/** The view's own app, never the global one (Obsidian guidelines). */
 	app: App;
@@ -243,6 +253,10 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private latestTodo: LatestTodo | null = null;
 	/** Takes the last find's highlight off (#145); null when nothing is marked. */
 	private clearFindMark: (() => void) | null = null;
+	/** A reading position to go back to once its turn is drawn (ovis item 8); null for none. */
+	private pendingPosition: ReadingPosition | null = null;
+	/** The reading position as last measured, for when the view has no layout to measure. */
+	private lastPosition: ReadingPosition | null = null;
 	/** Whether the tab is shown; a hidden one follows no subagent (#147). */
 	private visible = true;
 	/** Lets go of the session's subagents, while this shows them (#147). */
@@ -597,6 +611,53 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.follower.scrollTo(match.node.parentElement ?? turnEl, 'center');
 	}
 
+	/**
+	 * Where the reader is, or null while the view follows the end: the last
+	 * turn whose top is at or above the top of the view (within a pixel),
+	 * else the first.
+	 */
+	readingPosition(): ReadingPosition | null {
+		const follower = this.follower;
+		const turns = this.turns;
+		if (!follower || !turns) return this.pendingPosition;
+		// Hidden or taken out of the page (a note opened over it), the turns
+		// measure nothing: what was last measured is where the reader was.
+		if (!follower.measurable) return this.pendingPosition ?? this.lastPosition;
+		if (follower.isFollowing) {
+			this.lastPosition = this.pendingPosition;
+			return this.lastPosition;
+		}
+		let position: ReadingPosition | null = null;
+		for (const turn of this.model?.state.turns ?? []) {
+			const el = turns.turnEl(turn.id);
+			if (!el) continue;
+			const offset = follower.offsetOf(el);
+			// A pixel of slack: a turn scrolled to the top sits a fraction below it.
+			if (position && offset > 1) break;
+			position = { turnId: turn.id, offset };
+		}
+		this.lastPosition = position;
+		return position;
+	}
+
+	/**
+	 * Goes back to a reading position: now when its turn is drawn, else at
+	 * the first draw that has turns. A session without that turn (another
+	 * one since, or the turn outside what is loaded) follows the end as usual.
+	 */
+	restoreReadingPosition(position: ReadingPosition): void {
+		this.pendingPosition = position;
+		if (this.model?.state.turns.length) this.applyPendingPosition();
+	}
+
+	private applyPendingPosition(): void {
+		const position = this.pendingPosition;
+		if (!position || !this.model?.state.turns.length) return;
+		this.pendingPosition = null;
+		const el = this.turns?.turnEl(position.turnId);
+		if (el) this.follower?.holdAt(el, position.offset);
+	}
+
 	/** Takes the last find's mark off, if there is one. */
 	private clearFind(): void {
 		this.clearFindMark?.();
@@ -696,6 +757,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			// Written while the reader is away from the end: the jump button
 			// says so (#149). A status change alone writes nothing.
 			if (change.changedTurnIds.length > 0) this.follower?.arrived();
+			this.applyPendingPosition();
 			this.follower?.settle();
 		}
 		this.updateStatus();
@@ -717,6 +779,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.updateEmpty();
 		this.updateEarlier();
 		this.updateStatus();
+		this.applyPendingPosition();
 		this.follower?.settle();
 	}
 

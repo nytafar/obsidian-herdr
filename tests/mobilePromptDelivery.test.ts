@@ -12,6 +12,7 @@ import {
 	ALREADY_SENT,
 	deliveringSender,
 	MAYBE_SENT,
+	OFFLINE,
 	promptTexts,
 	type DeliveryClient,
 } from '../src/mobile/promptDelivery';
@@ -65,7 +66,7 @@ describe('prompts from a phone over a connection that drops', () => {
 	it('fails as it is when nothing was sent, or the core refused it', async () => {
 		const { sender, client, answerWith } = rig();
 		client.stateValue = 'reconnecting';
-		await expect(sender.send('t1', 'Hello')).rejects.toThrow('not connected to herdr-core');
+		await expect(sender.send('t1', 'Hello')).rejects.toThrow(OFFLINE);
 		client.stateValue = 'connected';
 		answerWith(() => Promise.reject(new HcError('terminal.send', { code: -32000, message: 'no such terminal', data: { kind: 'not_found' } })));
 		await expect(sender.send('t1', 'Hello')).rejects.toThrow('no such terminal');
@@ -87,6 +88,21 @@ describe('prompts from a phone over a connection that drops', () => {
 		// Sent once more on purpose, it goes: the doubt was about one send.
 		await sender.send('t1', 'Hello');
 		expect(sends()).toBe(2);
+	});
+
+	it('says it is offline without asking the core, and still knows a lost prompt once back', async () => {
+		const { sender, client, answerWith, texts, calls, sends } = rig();
+		answerWith(dropped);
+		await expect(sender.send('t1', 'Hello')).rejects.toThrow(MAYBE_SENT);
+		const asked = calls.length;
+		client.stateValue = 'reconnecting';
+		await expect(sender.send('t1', 'Hello')).rejects.toThrow(OFFLINE);
+		expect(calls).toHaveLength(asked);
+		client.stateValue = 'connected';
+		answerWith(() => Promise.resolve(null));
+		texts.push('Hello');
+		await expect(sender.send('t1', 'Hello')).rejects.toThrow(ALREADY_SENT);
+		expect(sends()).toBe(1);
 	});
 
 	it('types it again when the transcript does not show it, and only for the same text and agent', async () => {

@@ -77,6 +77,8 @@ export interface AgentSheetHost {
 	setListOptions(options: SheetListOptions): void;
 	/** Calls back when the model changed; returns the unsubscribe. */
 	onChange(listener: () => void): () => void;
+	/** The sheet closed, by the user or by the plugin's unload. */
+	onClosed?(): void;
 }
 
 /** Registered once per load; `addIcon` is global and idempotent. */
@@ -132,6 +134,7 @@ export class AgentSheet extends Modal {
 		this.unsubscribe?.();
 		this.unsubscribe = null;
 		this.contentEl.empty();
+		this.host.onClosed?.();
 	}
 
 	private render(): void {
