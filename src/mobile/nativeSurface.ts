@@ -20,19 +20,25 @@
  * remote vault path. The session bar's pickers drive the agent's own on its
  * screen (`../native/screenSettings.ts`), as desktop's herdr-core kind does.
  *
- * Left out: the prompt queue (a prompt typed while the agent works goes at
- * once, and Claude takes it in as a steer), and the table of contents.
+ * A prompt typed while the agent works is queued as on desktop
+ * (`../native/promptQueue.ts`), one queue per pane on the connection, sent
+ * through the same delivering sender, so a row in flight when the socket
+ * dropped fails rather than going twice. The rows are kept on this device
+ * (`./queueStore.ts`) across Obsidian being ended in the background.
  */
 import { Notice, type App, type WorkspaceLeaf } from 'obsidian';
 import type { HcScope } from '../hc/scope';
 import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
 import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
 import { LABEL_SEEN } from '../hc/model';
-import type { HcTimers } from '../hc/client';
+import type { HcClient, HcTimers } from '../hc/client';
 import { clearTimer, setTimer } from '../hostTimers';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
-import { gatePromptSender } from '../native/paneGate';
+import { gatePromptSender, onPaneGateChange } from '../native/paneGate';
+import { PromptQueues, type PromptQueueSource, type QueueStore, type QueueTimers } from '../native/promptQueue';
+import { NO_CONNECTION_MESSAGE, PromptHeldBack } from '../native/promptSender';
+import { deviceQueueStore } from './queueStore';
 import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { agentFormat, type AgentFormat } from '../agents/format';
 import { defaultAgentFormat } from '../agents/catalog';
@@ -112,16 +118,74 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
  * Per connection, so two tabs on one agent read its transcript once, and a
  * prompt one of them lost in flight is known to the other.
  */
-const shared = new WeakMap<MobileConnection, { native: ConnectionNative; senders: ConnectionSenders }>();
+const shared = new WeakMap<MobileConnection, SharedNative>();
 
-function sharedOf(connection: MobileConnection): { native: ConnectionNative; senders: ConnectionSenders } {
+/** What every native tab on one connection shares. */
+interface SharedNative {
+	native: ConnectionNative;
+	senders: ConnectionSenders;
+	queues: PromptQueues;
+}
+
+function sharedOf(connection: MobileConnection, app: App): SharedNative {
 	let entry = shared.get(connection);
 	if (!entry) {
 		const native = connectionNative(connection);
-		entry = { native, senders: connectionSenders(() => connection.client, native, connection.runtime.id) };
+		const senders = connectionSenders(() => connection.client, native, connection.runtime.id);
+		const queues = connectionQueues({
+			native,
+			sender: senders.sender,
+			client: connection.client,
+			store: deviceQueueStore(app),
+		});
+		entry = { native, senders, queues };
 		shared.set(connection, entry);
+		// Its holds and its timers go with the connection; its rows stay on the device.
+		connection.onDispose(() => queues.dispose());
 	}
 	return entry;
+}
+
+/**
+ * The prompt queues of one connection, as desktop's (#159), with two things
+ * a phone adds: the rows are kept in `store`, and a row is held back, not
+ * failed, while the client is not connected, and tried again the moment it
+ * is. A row that went out on a live connection and lost it on the way fails
+ * with the delivering sender's `MAYBE_SENT`, and waits for the user.
+ */
+export function connectionQueues(options: {
+	native: ConnectionNative;
+	sender: PromptSender;
+	client: Pick<HcClient, 'state' | 'on'>;
+	store?: QueueStore;
+	timers?: QueueTimers;
+	notify?: (message: string) => void;
+}): PromptQueues {
+	const { client, sender } = options;
+	const held: PromptSender = {
+		...sender,
+		send: (paneId, text, images, sendOptions) => {
+			if (sendOptions?.held && client.state !== 'connected') {
+				return Promise.reject(new PromptHeldBack(NO_CONNECTION_MESSAGE));
+			}
+			return sender.send(paneId, text, images, sendOptions);
+		},
+	};
+	return new PromptQueues({
+		models: options.native.models,
+		sender: () => held,
+		...(options.store ? { store: options.store } : {}),
+		...(options.timers ? { timers: options.timers } : {}),
+		notify: options.notify ?? ((message) => new Notice(message)),
+		gateChanges: (listener) => {
+			const offGate = onPaneGateChange(listener);
+			const offConnected = client.on('connected', listener);
+			return () => {
+				offGate();
+				offConnected();
+			};
+		},
+	});
 }
 
 /** Why the agent cannot be shown here, in words for this device; null when it can. */
@@ -272,6 +336,8 @@ export interface MobileNativeOptions {
 	keySender: KeySender;
 	/** The waiting card's answers on the screen (ADR-0009); left out, the card only describes the block. */
 	screen?: () => ScreenAnswering | null;
+	/** The connection's prompt queues; left out, a prompt typed while the agent works goes at once. */
+	queues?: PromptQueueSource;
 	/** What the prompt box's `/` and `@` suggest reads; left out, the box suggests nothing. */
 	prompt?: Omit<PromptSuggestOptions, 'app'>;
 	/** The session bar's pickers; left out, the bar only reads. */
@@ -465,6 +531,7 @@ export class MobileNativeSurface implements SessionSurface {
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
 			...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
+			...(options.queues ? { queues: options.queues } : {}),
 			...(options.prompt ? { onPromptInput: (inputEl: HTMLTextAreaElement) => this.suggest(inputEl) } : {}),
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.
@@ -548,7 +615,7 @@ export function mobilePromptSource(options: {
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
 	const { connection, owner } = context;
 	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
-	const { native, senders } = sharedOf(connection);
+	const { native, senders, queues } = sharedOf(connection, context.app);
 	const remoteVaultPath = (): string => connection.runtime.remoteVaultPath;
 	const cwd = (): string => connection.scope.get(context.paneId)?.cwd ?? '';
 	return new MobileNativeSurface({
@@ -560,6 +627,7 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		cwd,
 		sender: senders.sender,
 		keySender: senders.keySender,
+		queues,
 		screen: () => senders.screen(context.paneId),
 		sessionSettings: () => senders.sessionSettings(context.paneId),
 		prompt: mobilePromptSource({ app: context.app, paneId: context.paneId, native, senders, cwd, remoteVaultPath }),

@@ -207,10 +207,18 @@ app was in the background reads the session again. An agent whose terminal
 carries no session label, or that runs no Claude, shows why, with **Show
 terminal**.
 
-The prompt box sends with `terminal.send`, as on desktop; while the agent
-works a prompt goes at once and Claude takes it in as a steer, since mobile
-has no prompt queue. On a touch screen Return is a line break and **Send**
-sends. When the connection drops while a prompt is going out, the core may
+The prompt box sends with `terminal.send`, as on desktop, and a prompt typed
+while the agent works is queued as on desktop, a row above the box with
+Send now, Edit and Discard, sent once the turn ends. The rows are kept on
+the device (Obsidian's local storage, never `data.json`), so they survive
+Obsidian being ended in the background; they come back when the agent's
+tab is next opened. A row that was going out when Obsidian ended, or when
+the connection dropped under it, comes back failed and waits for you to
+check the conversation: it is never sent twice by itself. While the
+connection is down a row waits, and goes once it is back. Images are kept
+with their rows up to about 2 MB per agent; a row whose images did not fit
+comes back without them, failed, to be edited. On a touch screen Return is
+a line break and **Send** sends. When the connection drops while a prompt is going out, the core may
 have typed it or not, so the box keeps it and the notice says it may have
 arrived; sending the same text again to the same agent first looks in the
 conversation, and if the prompt is there it is not typed twice.
@@ -222,8 +230,16 @@ key, and only after the core says the agent is working: on a dialog Esc
 would be an answer. "Trust new folders automatically" is off on mobile,
 which keeps no settings of its own.
 
-The `/` and `@` suggestions, the prompt queue and the table of contents are
-not on mobile.
+The `/` and `@` suggestions work as on desktop, from the host's commands and
+skills and this vault's files.
+
+A long session opens at its newest turns: only the end of the transcript is
+read over the connection at first (about 256 KB), the first turn shown may
+have begun earlier, and **Load earlier turns** reads the rest. A tab
+switched to the terminal and back, or closed and opened again within 30
+seconds, reads nothing again. A tab nobody looks at (behind another tab, or
+the app in the background) stops reading its transcript after 30 seconds,
+and catches up the moment it is shown.
 
 ## On Claude run by Obsidian
 

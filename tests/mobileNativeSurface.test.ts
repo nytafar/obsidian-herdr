@@ -19,6 +19,7 @@ import { SESSION_LABEL_KEY } from '../src/sessionHook/label';
 import {
 	connectionNative,
 	connectionSenders,
+	connectionQueues,
 	MobileNativeSurface,
 	mobilePromptSource,
 	NATIVE_HIDDEN_GRACE_MS,
@@ -34,6 +35,7 @@ import { agentFormat } from '../src/agents/format';
 import { PromptSuggest } from '../src/native/promptSuggest';
 import { deviceCommandUsage } from '../src/mobile/device';
 import { fakeLocalStorage } from './fixtures/localStorage';
+import { deviceQueueStore, RESTORED_IN_FLIGHT } from '../src/mobile/queueStore';
 
 const CWD = '/home/lasse/hvelv/notes';
 const PATH_1 = '/home/lasse/.claude/projects/-home-lasse-hvelv-notes/s-1.jsonl';
@@ -103,8 +105,17 @@ function rig(
 	scope.reset(10, terminals);
 	let seq = 10;
 	const calls: { method: string; params: Record<string, unknown> }[] = [];
+	const connectedHandlers = new Set<() => void>();
 	const client = {
-		state: 'connected' as const,
+		state: 'connected' as HcClientState,
+		on: (type: string, handler: () => void): (() => void) => {
+			if (type !== 'connected') return () => {};
+			connectedHandlers.add(handler);
+			return () => connectedHandlers.delete(handler);
+		},
+		emit: (type: string): void => {
+			if (type === 'connected') for (const handler of [...connectedHandlers]) handler();
+		},
 		request: <T,>(method: string, params: unknown): Promise<T> => {
 			const record = params as Record<string, unknown>;
 			calls.push({ method, params: record });
@@ -126,7 +137,7 @@ function rig(
 		scope.ingest(ingested);
 	};
 	const senders = connectionSenders(() => client, native, 'device-relay');
-	return { scope, native, senders, event, fire, calls };
+	return { scope, native, senders, event, fire, calls, client };
 }
 
 const NO_SENDERS: ConnectionSenders = {
@@ -225,7 +236,7 @@ describe('the native view on mobile', () => {
 		other.surface.unmount();
 	});
 
-	it('sends a prompt from the box with terminal.send, and steers a running turn the same way', async () => {
+	it('sends a prompt from the box with terminal.send', async () => {
 		const { native, senders, calls, event } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
 		const { surface, el } = mount(native, 't1', senders);
 		el.find('herdr-native-prompt-input').value = 'Summarise the design';
@@ -236,14 +247,85 @@ describe('the native view on mobile', () => {
 			]),
 		);
 		await vi.waitFor(() => expect(el.find('herdr-native-prompt-input').value).toBe(''));
-
-		// While Claude works, the box still sends: with no queue on mobile the
-		// prompt goes at once, and Claude takes it in as a steer.
+		// With no queue given, a prompt typed while Claude works goes at once, as a steer.
 		event('status', 't1', { status: { state: 'working', app: 'claude-code' }, records: {}, reported: true });
 		el.find('herdr-native-prompt-input').value = 'Also the tests';
 		el.find('herdr-native-prompt-send').dispatch('click');
 		await vi.waitFor(() => expect(calls.filter((call) => call.method === 'terminal.send')).toHaveLength(2));
 		surface.unmount();
+	});
+
+	it('queues a prompt typed while Claude works, keeps it on the device, and sends it once the turn ends', async () => {
+		const files = new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]);
+		const { native, senders, calls, event, client } = rig(
+			[terminal('t1', { labels: label('s-1', 4242, PATH_1), status: { state: 'working', app: 'claude-code' } })],
+			files,
+		);
+		const storage = fakeLocalStorage();
+		const queues = connectionQueues({ native, sender: senders.sender, client, store: deviceQueueStore(storage), notify: () => {} });
+		const { surface, el } = mount(native, 't1', senders, { queues });
+		await vi.waitFor(() => expect(el.find('herdr-native-prompt-send').textContent).toBe('Queue'));
+		el.find('herdr-native-prompt-input').value = 'Then the tests';
+		el.find('herdr-native-prompt-send').dispatch('click');
+		await vi.waitFor(() => expect(el.textContent).toContain('Then the tests'));
+		expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		// On the device, under the runtime and the pane.
+		expect([...storage.store.keys()]).toEqual(['gjetr-prompt-queue:device-relay\nt1']);
+
+		event('status', 't1', { status: { state: 'done', app: 'claude-code' }, records: {}, reported: true });
+		await vi.waitFor(() =>
+			expect(calls.filter((call) => call.method === 'terminal.send').map((call) => call.params)).toEqual([
+				{ terminal: 't1', text: 'Then the tests' },
+			]),
+		);
+		await vi.waitFor(() => expect(storage.store.size).toBe(0));
+		surface.unmount();
+		queues.dispose();
+	});
+
+	it('holds a queued row back while the connection is down, and sends it when it is back', async () => {
+		const files = new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]);
+		const { native, senders, calls, event, client } = rig(
+			[terminal('t1', { labels: label('s-1', 4242, PATH_1), status: { state: 'working', app: 'claude-code' } })],
+			files,
+		);
+		const queues = connectionQueues({ native, sender: senders.sender, client, notify: () => {} });
+		const queue = queues.queue('device-relay', 't1');
+		queue.add('While away');
+		client.state = 'reconnecting';
+		event('status', 't1', { status: { state: 'done', app: 'claude-code' }, records: {}, reported: true });
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		expect(queue.rows.map((row) => [row.text, row.error, row.sending])).toEqual([['While away', null, false]]);
+
+		client.state = 'connected';
+		client.emit('connected');
+		await vi.waitFor(() => expect(calls.filter((call) => call.method === 'terminal.send')).toHaveLength(1));
+		expect(queue.rows).toEqual([]);
+		queues.dispose();
+	});
+
+	it('brings back a kept queue when the pane is first asked for, a row that was on its way failed', async () => {
+		const files = new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]);
+		const { native, senders, calls, client } = rig(
+			[terminal('t1', { labels: label('s-1', 4242, PATH_1), status: { state: 'working', app: 'claude-code' } })],
+			files,
+		);
+		const storage = fakeLocalStorage({
+			'gjetr-prompt-queue:device-relay\nt1': JSON.stringify([
+				{ text: 'Went out', images: [], error: null, sending: true },
+				{ text: 'Waiting', images: [], error: null, sending: false },
+			]),
+		});
+		const queues = connectionQueues({ native, sender: senders.sender, client, store: deviceQueueStore(storage), notify: () => {} });
+		const queue = queues.queue('device-relay', 't1');
+		expect(queue.rows.map((row) => [row.text, row.error])).toEqual([
+			['Went out', RESTORED_IN_FLIGHT],
+			['Waiting', null],
+		]);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		queues.dispose();
 	});
 });
 
