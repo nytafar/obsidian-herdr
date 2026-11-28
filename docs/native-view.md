@@ -218,7 +218,14 @@ check the conversation: it is never sent twice by itself. While the
 connection is down a row waits, and goes once it is back. Images are kept
 with their rows up to about 2 MB per agent; a row whose images did not fit
 comes back without them, failed, to be edited. On a touch screen Return is
-a line break and **Send** sends. When the connection drops while a prompt is going out, the core may
+a line break and **Send** sends.
+
+The box has an attach button that opens the device's image picker (one or
+several images). A photo is drawn again at most 2048 px a side and sent as
+JPEG, which also drops its location, device and date; a screenshot (a PNG
+within that size and 5 MB) goes as it is, and a GIF is never redrawn. The
+same applies to an image pasted on the phone. Images go as pasted ones do on
+herdr-core, with `terminal.put`. When the connection drops while a prompt is going out, the core may
 have typed it or not, so the box keeps it and the notice says it may have
 arrived; sending the same text again to the same agent first looks in the
 conversation, and if the prompt is there it is not typed twice.
