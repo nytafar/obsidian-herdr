@@ -22,11 +22,29 @@ function reachable(settings: RuntimeSettings): RuntimeConfig[] {
 	return settings.runtimes.filter((runtime) => runtime.kind === 'herdr-core' && runtime.target === 'ssh');
 }
 
+/**
+ * The runtime of a device whose `data.json` holds none mobile can reach: a
+ * vault sync does not have to carry plugin settings, and then the phone has
+ * only the relay address it was given. The relay names the host; with no vault
+ * path on that host, the scope is the space named like the vault.
+ */
+const DEVICE_RUNTIME: RuntimeConfig = {
+	id: 'device-relay',
+	name: 'herdr-core',
+	kind: 'herdr-core',
+	target: 'ssh',
+	host: '',
+	binary: '',
+	socketPath: '',
+	remoteVaultPath: '',
+	workspace: '',
+};
+
 export default class GjetrMobilePlugin extends Plugin {
 	/** Which half this class is; the bundle test reads it, since minifying renames the class. */
 	static readonly half = 'mobile';
 
-	private runtime: RuntimeConfig | null = null;
+	private runtime: RuntimeConfig = DEVICE_RUNTIME;
 	private connection: MobileConnection | null = null;
 	private readonly listeners = new Set<() => void>();
 
@@ -58,7 +76,7 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.runtime =
 			wanted.map((id) => candidates.find((runtime) => runtime.id === id)).find((runtime) => runtime) ??
 			candidates.at(0) ??
-			null;
+			DEVICE_RUNTIME;
 		this.connect();
 	}
 
@@ -66,17 +84,15 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.connection?.dispose();
 		this.connection = null;
 		const runtime = this.runtime;
-		if (runtime) {
-			const url = relayUrl(relayAddress(this.app, runtime.id));
-			if (url !== null) {
-				this.connection = new MobileConnection({
-					runtime,
-					url,
-					vaultName: this.app.vault.getName(),
-					onChange: () => this.changed(),
-				});
-				this.connection.start();
-			}
+		const url = relayUrl(relayAddress(this.app, runtime.id));
+		if (url !== null) {
+			this.connection = new MobileConnection({
+				runtime,
+				url,
+				vaultName: this.app.vault.getName(),
+				onChange: () => this.changed(),
+			});
+			this.connection.start();
 		}
 		this.changed();
 	}
@@ -88,7 +104,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	private model(): AgentSheetModel {
 		const runtime = this.runtime;
 		const connection = this.connection;
-		const address = runtime ? relayAddress(this.app, runtime.id) : '';
+		const address = relayAddress(this.app, runtime.id);
 		let status = 'Not connected';
 		if (connection) {
 			if (connection.state === 'connected') status = connection.scopeLabel ?? 'Connected';
@@ -98,7 +114,7 @@ export default class GjetrMobilePlugin extends Plugin {
 			status = 'The relay address is not a web address.';
 		}
 		return {
-			runtimeName: runtime ? runtimeDisplayName(runtime) : null,
+			runtimeName: runtimeDisplayName(runtime),
 			relayAddress: address,
 			status,
 			connected: connection?.state === 'connected',
@@ -110,7 +126,6 @@ export default class GjetrMobilePlugin extends Plugin {
 		new AgentSheet(this.app, {
 			model: () => this.model(),
 			setRelayAddress: (address) => {
-				if (!this.runtime) return;
 				if (address.trim().length > 0 && relayUrl(address) === null) {
 					new Notice('That is not a web address.');
 				}
