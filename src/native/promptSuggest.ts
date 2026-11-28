@@ -34,8 +34,8 @@
 
 import { AbstractInputSuggest, type App, type TFile } from 'obsidian';
 import {
+	entryBadge,
 	matchCommands,
-	scopeLabel,
 	type CatalogEntry,
 	type CommandCatalogSource,
 	type CommandUsage,
@@ -211,19 +211,18 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 
 	renderSuggestion(suggestion: PromptSuggestion, el: HTMLElement): void {
 		const row = el.createDiv({ cls: 'herdr-prompt-suggestion' });
+		// The text column truncates; the chip beside it, a command's only, does not.
+		const body = row.createDiv({ cls: 'herdr-prompt-suggestion-body' });
 		if (suggestion.kind === 'file') {
-			row.createDiv({ cls: 'herdr-prompt-suggestion-name', text: suggestion.file.basename });
-			row.createDiv({ cls: 'herdr-prompt-suggestion-note', text: suggestion.file.path });
+			body.createDiv({ cls: 'herdr-prompt-suggestion-name', text: suggestion.file.basename });
+			body.createDiv({ cls: 'herdr-prompt-suggestion-note', text: suggestion.file.path });
 			return;
 		}
 		const { entry } = suggestion;
 		const hint = entry.argumentHint ? ` ${entry.argumentHint}` : '';
-		row.createDiv({ cls: 'herdr-prompt-suggestion-name', text: `/${entry.name}${hint}` });
-		const kind = entry.kind === 'skill' ? 'skill' : 'command';
-		const note = entry.description
-			? `${scopeLabel(entry.scope)} ${kind} — ${entry.description}`
-			: `${scopeLabel(entry.scope)} ${kind}`;
-		row.createDiv({ cls: 'herdr-prompt-suggestion-note', text: note });
+		body.createDiv({ cls: 'herdr-prompt-suggestion-name', text: `/${entry.name}${hint}` });
+		if (entry.description) body.createDiv({ cls: 'herdr-prompt-suggestion-note', text: entry.description });
+		row.createSpan({ cls: 'herdr-prompt-suggestion-chip', text: entryBadge(entry) });
 	}
 
 	selectSuggestion(suggestion: PromptSuggestion): void {
