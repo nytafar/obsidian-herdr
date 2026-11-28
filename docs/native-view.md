@@ -14,7 +14,10 @@ read those. Coding work keeps the terminal; it is one click away on every tab.
   length apply. Relative links resolve from the agent's folder when it is
   inside the vault.
 - **Your prompts** as plain text with wikilinks made clickable, so pasted
-  snippets and `@` paths are not mangled.
+  snippets and `@` paths are not mangled. A long prompt (more than 12 lines
+  or 900 characters) shows its first lines and **Show full prompt**; the tab
+  remembers what you unfolded, and a find that lands in the prompt unfolds
+  it. Copy prompt always copies the whole text.
 - **Links open beside the view.** Clicking a wikilink opens the note next to
   the transcript, in the split beside it or in a leaf already showing that
   note, and never in place of the view. Ctrl-click (Cmd-click on macOS) opens
