@@ -134,7 +134,13 @@ function plainInline(text: string): string {
 	return result;
 }
 
-/** Emphasis, links, wikilinks, embeds and escapes, outside code spans. */
+/**
+ * Emphasis, links, wikilinks, embeds and escapes, outside code spans.
+ *
+ * Marked text is `\S|\S.*?\S`, one character or a run that starts and ends on
+ * a non-space, and not a lookbehind: a regex literal with a lookbehind is a
+ * syntax error on iOS before 16.4, which would stop the whole bundle loading.
+ */
 function plainMarks(text: string): string {
 	return text
 		.replace(/!?\[\[([^[\]|]+)\|([^[\]]*)\]\]/g, '$2')
@@ -142,10 +148,10 @@ function plainMarks(text: string): string {
 		.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/<((?:https?|obsidian|mailto):[^>\s]+)>/g, '$1')
-		.replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2')
-		.replace(/(~~|==)(?=\S)(.+?)(?<=\S)\1/g, '$2')
-		.replace(/(^|[^*\w])\*(?=\S)(.+?)(?<=\S)\*(?!\*)/g, '$1$2')
-		.replace(/(^|[^_\w])_(?=\S)(.+?)(?<=\S)_(?![_\w])/g, '$1$2')
+		.replace(/(\*\*|__)(\S|\S.*?\S)\1/g, '$2')
+		.replace(/(~~|==)(\S|\S.*?\S)\1/g, '$2')
+		.replace(/(^|[^*\w])\*(\S|\S.*?\S)\*(?!\*)/g, '$1$2')
+		.replace(/(^|[^_\w])_(\S|\S.*?\S)_(?![_\w])/g, '$1$2')
 		.replace(/\\([\\`*_{}[\]()#+\-.!|~=<>])/g, '$1');
 }
 

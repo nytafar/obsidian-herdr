@@ -2452,3 +2452,24 @@ button.herdr-native-session-context {
 	white-space: pre;
 	user-select: text;
 }
+
+/* The agent sheet (ADR-0013): the agent list in mobile mode, pinned to the bottom edge. */
+.is-mobile .modal.herdr-agent-sheet {
+	position: absolute;
+	top: auto;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+	max-height: 78%;
+	margin: 0;
+	padding-bottom: max(var(--size-4-4), env(safe-area-inset-bottom));
+	border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+.herdr-agent-sheet-empty {
+	padding: var(--size-4-4) 0;
+	color: var(--text-muted);
+}

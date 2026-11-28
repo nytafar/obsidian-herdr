@@ -121,7 +121,8 @@ export function buildOptions({ prod = false, outfile = 'main.js' } = {}) {
 		banner: {
 			js: banner,
 		},
-		entryPoints: ['src/main.ts'],
+		// The thin entry; it loads `src/main.ts` (desktop) or `src/mobile/` on demand.
+		entryPoints: ['src/entry.ts'],
 		bundle: true,
 		external: [
 			'obsidian',

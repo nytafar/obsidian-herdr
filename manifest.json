@@ -6,5 +6,5 @@
 	"description": "Run persistent agents in your vault locally or remotely using herdr or herdr-core.",
 	"author": "Lasse",
 	"authorUrl": "https://github.com/nytafar",
-	"isDesktopOnly": true
+	"isDesktopOnly": false
 }

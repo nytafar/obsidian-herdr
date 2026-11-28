@@ -2,11 +2,14 @@ import obsidianmd from 'eslint-plugin-obsidianmd';
 import tseslint from 'typescript-eslint';
 import { globalIgnores, defineConfig } from 'eslint/config';
 import { DEFAULT_BRANDS } from 'eslint-plugin-obsidianmd/dist/lib/rules/ui/brands.js';
+import { builtinModules } from 'node:module';
+import globals from 'globals';
 
 // Setup follows https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md.
 // The recommended config already brings @eslint/js, typescript-eslint
-// (type-checked), browser globals, node globals (isDesktopOnly) and Obsidian's
-// DOM helper globals, so none of that is repeated here.
+// (type-checked), browser globals and Obsidian's DOM helper globals, so none of
+// that is repeated here. It brings node globals only for a desktop-only
+// plugin, which this no longer is; see the desktop half's block below.
 export default defineConfig(
 	globalIgnores([
 		'node_modules',
@@ -72,6 +75,50 @@ export default defineConfig(
 		extends: [tseslint.configs.disableTypeChecked],
 		// The recommended severity for this rule.
 		rules: { 'obsidianmd/validate-manifest': 'warn' },
+	},
+	{
+		// With `isDesktopOnly` false the recommended config warns on every Node
+		// import and drops the Node globals. The desktop half is all of `src/`
+		// outside `src/mobile/`, and it is only ever loaded behind the platform
+		// check in `src/entry.ts`; the tests run under node.
+		files: ['src/**/*.ts', 'tests/**'],
+		ignores: ['src/mobile/**', 'src/entry.ts'],
+		// `NodeJS` is the type namespace (`NodeJS.ProcessEnv`), which `no-undef` reads as a global.
+		languageOptions: { globals: { ...globals.node, NodeJS: 'readonly' } },
+		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+	},
+	{
+		// The entry's one `require` is esbuild's, resolved inside the bundle.
+		files: ['src/entry.ts'],
+		languageOptions: { globals: { require: 'readonly' } },
+	},
+	{
+		// The mobile half (ADR-0012) runs where there is no Node. This rule
+		// covers what the folder imports directly; `tests/bundle.test.ts` covers
+		// what those imports pull in, by loading the built bundle as mobile.
+		files: ['src/mobile/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [...builtinModules, 'electron'].map((name) => ({
+						name,
+						message: 'The mobile half runs without Node and Electron.',
+					})),
+					patterns: [
+						{ group: ['node:*'], message: 'The mobile half runs without Node.' },
+						{ group: ['**/main'], message: 'The desktop plugin is never loaded on mobile.' },
+					],
+				},
+			],
+			'no-restricted-globals': [
+				'error',
+				...['Buffer', 'process', 'require', '__dirname', '__filename'].map((name) => ({
+					name,
+					message: 'The mobile half runs without Node.',
+				})),
+			],
+		},
 	},
 	{
 		// src/timers.ts: process-side modules also run under plain node in the
