@@ -22,8 +22,9 @@
  * - **The status strip** shows only when something is wrong, with a button to
  *   attach again.
  *
- * Input from a phone (the key bar, the Ctrl latch, finger scrolling) is
- * `terminalInput.ts`; it sits on the renderer this file builds.
+ * Input from a phone is two modules on top: the key bar and the Ctrl latch
+ * (`terminalInput.ts`, which wraps the renderer this file builds) and finger
+ * scrolling (`touchScroll.ts`).
  */
 import { endpointOf } from '../connection';
 import type { TerminalStartOptions } from '../bridge/terminalSession';
@@ -38,6 +39,8 @@ import {
 import type { RendererOptions, TerminalRenderer } from '../views/renderer/TerminalRenderer';
 import { XtermJsRenderer } from '../views/renderer/xtermJs';
 import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import { buildKeyBar, MobileInputRenderer, ModifierLatch } from './terminalInput';
+import { attachTouchScroll } from './touchScroll';
 
 /** Back after this long in the background: attach again rather than trust the socket. */
 export const RESUME_REATTACH_MS = 10_000;
@@ -70,6 +73,8 @@ export interface TerminalSurfaceDeps {
 	createSession(options: TerminalStartOptions, url: string, timers: HcSessionTimers): PaneSession;
 	createRenderer(options: RendererOptions): TerminalRenderer;
 	observeBox: BoxObserver;
+	/** Finger scrolling on the terminal's element; a tap calls `onTap`. Returns the teardown. */
+	attachTouch(host: HTMLElement, onTap: () => void): () => void;
 	now(): number;
 }
 
@@ -109,13 +114,18 @@ function defaultDeps(container: HTMLElement): TerminalSurfaceDeps {
 			observer.observe(element);
 			return () => observer.disconnect();
 		},
+		attachTouch: attachTouchScroll,
 		now: () => Date.now(),
 	};
 }
 
 export class MobileTerminalSurface implements SessionSurface {
 	private terminal: PaneTerminal | null = null;
-	private renderer: TerminalRenderer | null = null;
+	private renderer: MobileInputRenderer | null = null;
+	/** The key bar's Ctrl, shared by every renderer this tab mounts. */
+	private readonly latch = new ModifierLatch();
+	/** Whether the terminal's text field has the focus, i.e. the keyboard is up. */
+	private focused = false;
 	private hostEl: HTMLElement | null = null;
 	private statusEl: HTMLElement | null = null;
 	private readonly releases: (() => void)[] = [];
@@ -132,16 +142,6 @@ export class MobileTerminalSurface implements SessionSurface {
 		private readonly context: SessionSurfaceContext,
 		private readonly injected?: TerminalSurfaceDeps,
 	) {}
-
-	/** The renderer of the running start, for the input layer. Null before the first mount. */
-	get currentRenderer(): TerminalRenderer | null {
-		return this.renderer;
-	}
-
-	/** The lifecycle, for the input layer. Null before mount and after unmount. */
-	get lifecycle(): PaneTerminal | null {
-		return this.terminal;
-	}
 
 	mount(container: HTMLElement): void {
 		const deps = this.injected ?? defaultDeps(container);
@@ -188,7 +188,7 @@ export class MobileTerminalSurface implements SessionSurface {
 			scheduler,
 			createSession: (options) => deps.createSession(options, url, timers),
 			createRenderer: (options) => {
-				const renderer = deps.createRenderer(options);
+				const renderer = new MobileInputRenderer(deps.createRenderer(options), this.latch);
 				this.renderer = renderer;
 				return renderer;
 			},
@@ -198,10 +198,24 @@ export class MobileTerminalSurface implements SessionSurface {
 
 		this.listen(hostEl, 'compositionstart', () => terminal.setComposing(true));
 		this.listen(hostEl, 'compositionend', () => terminal.setComposing(false));
-		this.listen(hostEl, 'focusin', () => terminal.setFocused(true));
-		this.listen(hostEl, 'focusout', (event) =>
-			terminal.setFocused(hostEl.contains((event as FocusEvent).relatedTarget as Node | null)),
+		this.listen(hostEl, 'focusin', () => {
+			this.focused = true;
+			terminal.setFocused(true);
+		});
+		this.listen(hostEl, 'focusout', (event) => {
+			this.focused = hostEl.contains((event as FocusEvent).relatedTarget as Node | null);
+			terminal.setFocused(this.focused);
+		});
+		this.releases.push(
+			buildKeyBar(container, {
+				send: (key) => void this.renderer?.sendKey(key),
+				toggleKeyboard: () => this.toggleKeyboard(),
+				latch: this.latch,
+				setTimeout: (callback, ms) => win.setTimeout(callback, ms),
+				clearTimeout: (handle) => win.clearTimeout(handle),
+			}),
 		);
+		this.releases.push(deps.attachTouch(hostEl, () => this.renderer?.requestKeyboard()));
 		const onVisibility = (): void => this.onDocumentVisibility();
 		win.document.addEventListener('visibilitychange', onVisibility);
 		this.releases.push(() => win.document.removeEventListener('visibilitychange', onVisibility));
@@ -232,6 +246,18 @@ export class MobileTerminalSurface implements SessionSurface {
 		const terminal = this.terminal;
 		if (!terminal) return;
 		this.run('reconnect', () => terminal.reconnect());
+	}
+
+	/** The bar's keyboard key: down when it is up, up when it is down. */
+	private toggleKeyboard(): void {
+		const host = this.hostEl;
+		if (!host) return;
+		if (!this.focused) {
+			this.renderer?.requestKeyboard();
+			return;
+		}
+		const active = host.ownerDocument.activeElement as HTMLElement | null;
+		if (active && host.contains(active)) active.blur();
 	}
 
 	private listen(target: HTMLElement, type: string, handler: (event: Event) => void): void {

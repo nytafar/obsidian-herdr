@@ -81,6 +81,8 @@ class FakeSession implements PaneSession {
 
 class FakeRenderer implements TerminalRenderer {
 	readonly written: Uint8Array[] = [];
+	readonly typers: ((data: string) => void)[] = [];
+	focused = 0;
 	disposed = false;
 	constructor(readonly options: RendererOptions) {}
 	mount(): Promise<void> {
@@ -93,13 +95,20 @@ class FakeRenderer implements TerminalRenderer {
 	fit(): FitResult {
 		return { cols: 40, rows: 20, cellWidthPx: 8, cellHeightPx: 16 };
 	}
-	onData(): () => void {
+	onData(cb: (data: string) => void): () => void {
+		this.typers.push(cb);
 		return () => undefined;
+	}
+	/** What the soft keyboard types into the terminal's text field. */
+	typeFromKeyboard(data: string): void {
+		for (const typer of this.typers) typer(data);
 	}
 	onResize(): () => void {
 		return () => undefined;
 	}
-	focus(): void {}
+	focus(): void {
+		this.focused++;
+	}
 	dispose(): void {
 		this.disposed = true;
 	}
@@ -175,6 +184,8 @@ function setup() {
 	const sessions: FakeSession[] = [];
 	const renderers: FakeRenderer[] = [];
 	let boxChanged: () => void = () => undefined;
+	let tap: () => void = () => undefined;
+	let touchAttached = 0;
 	let observed = 0;
 	let clock = 1_000;
 	const deps: TerminalSurfaceDeps = {
@@ -194,6 +205,13 @@ function setup() {
 			boxChanged = changed;
 			return () => {
 				observed--;
+			};
+		},
+		attachTouch: (_host, onTap) => {
+			touchAttached++;
+			tap = onTap;
+			return () => {
+				touchAttached--;
 			};
 		},
 		now: () => clock,
@@ -231,6 +249,14 @@ function setup() {
 		host,
 		setBox,
 		observed: () => observed,
+		touchAttached: () => touchAttached,
+		tap: () => tap(),
+		/** A press on the key bar's key. */
+		press: (key: string): Record<string, unknown> | undefined =>
+			el
+				.findAll('herdr-mobile-key')
+				.find((button) => button.getAttribute('data-key') === key)
+				?.dispatch('pointerdown'),
 		advance: (ms: number) => {
 			clock += ms;
 		},
@@ -357,6 +383,8 @@ describe('the mobile terminal surface', () => {
 		expect(t.sessions[0]?.disposed).toBe(true);
 		expect(t.renderers[0]?.disposed).toBe(true);
 		expect(t.observed()).toBe(0);
+		expect(t.touchAttached()).toBe(0);
+		expect(t.el.findAll('herdr-mobile-keybar')).toHaveLength(0);
 		// A visibility change after the unmount reaches nothing.
 		t.win.visibility = 'hidden';
 		t.win.fire('visibilitychange');
@@ -381,5 +409,83 @@ describe('mobileStatus', () => {
 				detail: 'x',
 			}),
 		).toEqual({ text: 'Session closed: herdr-core closed the stream; trying again.', detail: 'x' });
+	});
+});
+
+describe('typing into the mobile terminal', () => {
+	async function mounted() {
+		const t = setup();
+		t.surface.mount(t.host);
+		await settle();
+		const session = t.sessions[0] as FakeSession;
+		const renderer = t.renderers[0] as FakeRenderer;
+		return { ...t, session, renderer };
+	}
+
+	it('sends the bar\'s keys as typing, and keeps the focus on the terminal', async () => {
+		const t = await mounted();
+		const press = t.press('esc');
+		expect(press?.defaultPrevented).toBe(true);
+		t.press('tab');
+		t.press('enter');
+		t.press('up');
+		expect(t.session.inputs).toEqual(['\x1b', '\t', '\r', '\x1b[A']);
+	});
+
+	it('sends the arrows in the mode the program asked for', async () => {
+		const t = await mounted();
+		t.session.emit('frame', new TextEncoder().encode('\x1b[?1h'), {
+			seq: 1,
+			encoding: 'ansi',
+			width: 40,
+			height: 20,
+			full: false,
+		});
+		t.win.runFrames();
+		t.press('left');
+		expect(t.session.inputs).toEqual(['\x1bOD']);
+	});
+
+	it('puts Ctrl on the next key the keyboard types, once', async () => {
+		const t = await mounted();
+		t.press('ctrl');
+		t.renderer.typeFromKeyboard('c');
+		t.renderer.typeFromKeyboard('c');
+		expect(t.session.inputs).toEqual(['\x03', 'c']);
+	});
+
+	it('puts Ctrl on the next key of the bar', async () => {
+		const t = await mounted();
+		t.press('ctrl');
+		t.press('right');
+		t.press('right');
+		expect(t.session.inputs).toEqual(['\x1b[1;5C', '\x1b[C']);
+	});
+
+	it('keeps a locked Ctrl until it is tapped off', async () => {
+		const t = await mounted();
+		t.press('ctrl');
+		t.press('ctrl');
+		const ctrl = t.el.findAll('herdr-mobile-key').find((button) => button.getAttribute('data-key') === 'ctrl');
+		expect(ctrl?.hasClass('is-locked')).toBe(true);
+		t.renderer.typeFromKeyboard('a');
+		t.renderer.typeFromKeyboard('e');
+		t.press('ctrl');
+		t.renderer.typeFromKeyboard('e');
+		expect(t.session.inputs).toEqual(['\x01', '\x05', 'e']);
+		expect(ctrl?.getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('raises the keyboard on a tap or the keyboard key, never by itself on attach', async () => {
+		const t = await mounted();
+		expect(t.renderer.focused).toBe(0);
+		t.tap();
+		expect(t.renderer.focused).toBe(1);
+		t.press('keyboard');
+		expect(t.renderer.focused).toBe(2);
+		// A reconnect starts again, and the lifecycle asks for the focus: not granted.
+		t.surface.reconnect();
+		await settle();
+		expect(t.renderer.focused).toBe(2);
 	});
 });
