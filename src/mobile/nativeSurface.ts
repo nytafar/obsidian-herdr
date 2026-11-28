@@ -27,7 +27,11 @@ import type { HcTimers } from '../hc/client';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
 import { gatePromptSender } from '../native/paneGate';
-import { hcKeySender, hcPromptSender } from '../hc/actions';
+import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
+import { agentFormat } from '../agents/format';
+import { defaultAgentFormat } from '../agents/catalog';
+import { ScreenAnswerer } from '../native/screenAnswer';
+import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
 import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
@@ -101,22 +105,37 @@ export function unavailableText(reason: string): string {
 	return `The native view cannot show this agent: ${reason}.`;
 }
 
-/** How the native view reaches the agent: prompts and keys over the connection's client. */
+/** How the native view reaches the agent over the connection's client. */
 export interface ConnectionSenders {
 	sender: PromptSender;
 	keySender: KeySender;
+	/** Reading and answering a pane's dialog on its screen (ADR-0009), per pane. */
+	screen: (paneId: string) => ScreenAnswering | null;
+}
+
+/** Why Stop pressed nothing: the turn had ended, or the agent waits on a dialog Esc would answer. */
+export function notWorkingReason(state: string | null): string {
+	return `Claude is ${state ?? 'not reporting its status'} now, not working, so nothing was pressed`;
 }
 
 /**
  * The senders over one connection's client, as the desktop's herdr-core kind
- * builds them: `terminal.send` behind the pane gate, keys with
- * `terminal.keys`. A prompt lost as the connection dropped is never typed
- * twice (`./promptDelivery.ts`), which is the one thing a phone adds.
+ * and pane context build them: `terminal.send` behind the pane gate, keys
+ * with `terminal.keys`, the screen with `terminal.read`. Two things a phone
+ * adds:
+ *
+ * - A prompt lost as the connection dropped is never typed twice
+ *   (`./promptDelivery.ts`).
+ * - **Stop** presses Esc, Claude's own interrupt key, as the `claude` kind's
+ *   terminal does. Only after the core says the agent is `working`: on a
+ *   dialog Esc is an answer (it denies a permission), and the status the
+ *   view last heard may be a moment old.
  */
 export function connectionSenders(
 	client: () => DeliveryClient | null,
 	native: ConnectionNative,
 	endpointId: string,
+	answerers: ScreenAnswerers = new ScreenAnswerers(),
 ): ConnectionSenders {
 	const texts = (paneId: string): string[] => {
 		const handle = native.models.acquire(endpointId, paneId);
@@ -126,12 +145,40 @@ export function connectionSenders(
 			handle.release();
 		}
 	};
+	const keySender = hcKeySender(client);
+	const status = hcAgentStatus(client);
+	const delivering = deliveringSender({ client, inner: (inner) => hcPromptSender(inner), texts });
+	delivering.interrupt = async (paneId) => {
+		const state = await status(paneId);
+		if (state !== 'working') throw new Error(notWorkingReason(state));
+		await keySender.sendKeys(paneId, ['Escape']);
+	};
+	const access = hcScreenAccess(client);
+	const glance = (paneId: string) => native.watcher.glance?.(paneId) ?? null;
 	return {
-		sender: gatePromptSender(
-			deliveringSender({ client, inner: (inner) => hcPromptSender(inner), texts }),
-			() => client(),
-		),
-		keySender: hcKeySender(client),
+		sender: gatePromptSender(delivering, () => client()),
+		keySender,
+		// One driver per agent format, shared by every tab on this connection,
+		// so a pane has one answer in flight at a time (ADR-0009 §5).
+		screen: (paneId) => {
+			const running = glance(paneId)?.agent ?? undefined;
+			const format = running ? agentFormat(running) : defaultAgentFormat();
+			const parse = format?.screenDialog;
+			if (!format || !parse) return null;
+			const trustKey = `${endpointId}\n${paneId}`;
+			return {
+				answerer: answerers.answerer(
+					`${endpointId}\nherdr-core\n${format.agent}`,
+					() => new ScreenAnswerer({ screen: access, parse }),
+				),
+				screen: access,
+				parse,
+				statusMessage: () => glance(paneId)?.blockMessage ?? null,
+				cwd: () => glance(paneId)?.cwd ?? '',
+				claimTrust: () => answerers.claimTrust(trustKey),
+				releaseTrust: () => answerers.releaseTrust(trustKey),
+			};
+		},
 	};
 }
 
@@ -148,6 +195,8 @@ export interface MobileNativeOptions {
 	cwd: () => string;
 	sender: PromptSender;
 	keySender: KeySender;
+	/** The waiting card's answers on the screen (ADR-0009); left out, the card only describes the block. */
+	screen?: () => ScreenAnswering | null;
 	/** Shows the terminal in this tab instead. */
 	showTerminal: () => void;
 	leaf: () => WorkspaceLeaf | null;
@@ -214,6 +263,7 @@ export class MobileNativeSurface implements SessionSurface {
 			models: options.native.models,
 			sender: options.sender,
 			keySender: options.keySender,
+			...(options.screen ? { screen: options.screen } : {}),
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.
 			autoTrustFolders: () => false,
@@ -258,6 +308,7 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		cwd: () => connection.scope.get(context.paneId)?.cwd ?? '',
 		sender: senders.sender,
 		keySender: senders.keySender,
+		screen: () => senders.screen(context.paneId),
 		// The tab's own switch, as the header button does it.
 		showTerminal: () => {
 			if (!leaf) return;
