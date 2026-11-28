@@ -1786,10 +1786,39 @@ button.herdr-native-session-context {
 
 /*
  * One row of the prompt box's autocomplete (#98). The popover around it is
- * Obsidian's own; these two lines are what the plugin puts inside a row.
+ * Obsidian's own; these lines are what the plugin puts inside a row: the
+ * name and the note in a column that truncates, and for a command a chip on
+ * the right saying what it is, which never shrinks, so a long name gives way
+ * on a phone-wide popover rather than pushing the chip out.
  */
+.herdr-prompt-suggestion {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.herdr-prompt-suggestion-body {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
 .herdr-prompt-suggestion-name {
 	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-prompt-suggestion-chip {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	padding: 0 var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	white-space: nowrap;
 }
 
 .herdr-prompt-suggestion-note {
