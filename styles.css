@@ -2597,3 +2597,40 @@ button.herdr-native-session-context {
 	padding: var(--size-4-4);
 	color: var(--text-muted);
 }
+
+/* The terminal of an agent on mobile: the xterm host fills what the strip
+   and the key bar leave. */
+.herdr-mobile-terminal {
+	overflow: hidden;
+}
+
+.herdr-mobile-terminal-host {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* Shown only while something is wrong; empty otherwise. */
+.herdr-mobile-terminal-status {
+	flex: 0 0 auto;
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: center;
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-warning);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-mobile-terminal-status:empty {
+	display: none;
+}
+
+.herdr-mobile-terminal-status-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.herdr-mobile-terminal-status-detail {
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
