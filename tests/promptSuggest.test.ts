@@ -206,3 +206,80 @@ describe('PromptSuggest: commands ranked by use (#149)', () => {
 		expect(used).toEqual(['review']);
 	});
 });
+
+describe('PromptSuggest: one command row', () => {
+	function rendered(suggestion: PromptSuggestion) {
+		const { el, host } = hostEl();
+		suggestOn().renderSuggestion(suggestion, host);
+		return el;
+	}
+	const command = (entry: Partial<CatalogEntry>): PromptSuggestion => ({
+		kind: 'command',
+		entry: { name: 'x', scope: 'user', kind: 'command', description: '', argumentHint: '', path: null, ...entry },
+	});
+
+	it('shows what a command is in a chip, and only its description in the note', () => {
+		const host = rendered(
+			command({
+				name: 'remote-control',
+				scope: 'builtin',
+				kind: 'builtin',
+				description: 'Control this session from your phone',
+				aliases: ['rc'],
+			}),
+		);
+
+		expect(host.find('herdr-prompt-suggestion-name').textContent).toBe('/remote-control');
+		expect(host.find('herdr-prompt-suggestion-note').textContent).toBe('Control this session from your phone');
+		const chip = host.find('herdr-prompt-suggestion-chip');
+		expect(chip.textContent).toBe('Built-in');
+		// Beside the text column, not inside it, so the text truncates and the chip does not.
+		expect(chip.parentElement?.hasClass('herdr-prompt-suggestion')).toBe(true);
+		expect(host.find('herdr-prompt-suggestion-body').findAll('herdr-prompt-suggestion-chip')).toEqual([]);
+	});
+
+	it('labels a skill by where it was read, and leaves out an empty note', () => {
+		const host = rendered(command({ name: 'tidy', scope: 'project', kind: 'skill', argumentHint: '[path]' }));
+
+		expect(host.find('herdr-prompt-suggestion-name').textContent).toBe('/tidy [path]');
+		expect(host.find('herdr-prompt-suggestion-chip').textContent).toBe('Project skill');
+		expect(host.findAll('herdr-prompt-suggestion-note')).toEqual([]);
+	});
+
+	it('gives a file no chip', () => {
+		const host = rendered({ kind: 'file', file: { basename: 'a', path: 'notes/a.md' } as never });
+
+		expect(host.find('herdr-prompt-suggestion-note').textContent).toBe('notes/a.md');
+		expect(host.findAll('herdr-prompt-suggestion-chip')).toEqual([]);
+	});
+
+	it('inserts the canonical name when a built-in was found by its alias', () => {
+		const area = {
+			value: '/rc',
+			selectionStart: 3,
+			setSelectionRange: () => {},
+			focus: () => {},
+		} as unknown as HTMLTextAreaElement;
+		const app = { vault: { getFiles: () => [] } } as unknown as App;
+		const remote: CatalogEntry = {
+			name: 'remote-control',
+			scope: 'builtin',
+			kind: 'builtin',
+			description: '',
+			argumentHint: '',
+			path: null,
+			aliases: ['rc'],
+		};
+		const suggest = new PromptSuggest(area, {
+			app,
+			cwd: () => '/repo',
+			vaultPath: () => '',
+			catalog: () => ({ catalog: () => [remote] }),
+		});
+		const [first] = (suggest as unknown as { getSuggestions(): PromptSuggestion[] }).getSuggestions();
+		expect(first).toEqual({ kind: 'command', entry: remote });
+
+		suggest.selectSuggestion(first as PromptSuggestion);
+		expect(area.value).toBe('/remote-control ');
+	});
+});

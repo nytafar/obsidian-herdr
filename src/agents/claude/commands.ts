@@ -74,43 +74,104 @@ const MAX_DEPTH = 6;
 /** How far up from the cwd the project walk may go before giving up. */
 const MAX_PROJECT_LEVELS = 32;
 
+/** One built-in as written below: name, description, then any aliases. */
+type BuiltinRow = readonly [name: string, description: string, aliases?: readonly string[]];
+
+/** The rows as catalog entries of one kind. */
+function builtinEntries(rows: readonly BuiltinRow[], kind: 'builtin' | 'skill'): CatalogEntry[] {
+	return rows.map(([name, description, aliases]) => ({
+		name,
+		scope: 'builtin' as const,
+		kind,
+		description,
+		argumentHint: '',
+		path: null,
+		...(aliases ? { aliases } : {}),
+	}));
+}
+
 /**
- * Claude Code's own slash commands. A static list, as the design says: the
- * shipped set is not readable from anywhere on disk, so it is written down
- * here and stays a best-effort until it is verified against a release
- * (`findings/native-view-design.md`, "Still unverified").
+ * Claude Code's own slash commands and the skills it bundles. A static list,
+ * as the design says: the shipped set is not readable from anywhere on disk,
+ * so it is written down here, read off the command objects in the Claude Code
+ * 2.1.332 binary (each object's own `name`, `aliases` and `description`).
+ *
+ * Left out on purpose: hidden and removed commands (`/agents` is "(removed)"
+ * there), internal ones, account and plan screens (`/login`, `/upgrade`,
+ * `/usage-credits`, …), cloud-session and integration setup (`/teleport`,
+ * `/ultraplan`, `/install-github-app`, …), and terminal-only settings the
+ * native view has no use for (`/theme`, `/color`, `/tui`, `/terminal-setup`,
+ * `/statusline`, `/scroll-speed`, `/keybindings`, `/copy`, …).
  */
 export const BUILTIN_COMMANDS: CatalogEntry[] = [
-	['add-dir', 'Add a working directory to the session'],
-	['agents', 'Manage subagents'],
-	['clear', 'Clear the conversation and start a new session'],
-	['compact', 'Compact the conversation'],
-	['config', 'Open the configuration panel'],
-	['context', 'Show what is in the context window'],
-	['cost', 'Show the cost of this session'],
-	['doctor', 'Check the installation'],
-	['exit', 'Leave Claude Code'],
-	['export', 'Export the conversation'],
-	['help', 'Show the built-in help'],
-	['hooks', 'Manage hooks'],
-	['init', 'Write a CLAUDE.md for this project'],
-	['mcp', 'Manage MCP servers'],
-	['memory', 'Edit the memory files'],
-	['model', 'Choose the model'],
-	['permissions', 'Edit the permission rules'],
-	['resume', 'Resume an earlier session'],
-	['review', 'Review a pull request'],
-	['status', 'Show the session status'],
-	['todos', 'Show the todo list'],
-	['usage', 'Show usage limits'],
-].map(([name, description]) => ({
-	name: name as string,
-	scope: 'builtin' as const,
-	kind: 'builtin' as const,
-	description: description as string,
-	argumentHint: '',
-	path: null,
-}));
+	...builtinEntries(
+		[
+			['add-dir', 'Add a working directory to the session'],
+			['autocompact', 'Set how full the context gets before it is summarized'],
+			['background', 'Send the session to the background', ['bg']],
+			['branch', 'Branch the conversation at this point'],
+			['btw', 'Ask a side question without interrupting'],
+			['cd', 'Move the session to another directory'],
+			['clear', 'Start a new session with empty context', ['reset', 'new']],
+			['compact', 'Compact the conversation'],
+			['config', 'Open the settings', ['settings']],
+			['context', 'Show what fills the context window'],
+			['diff', 'Show uncommitted changes and per-turn diffs'],
+			['effort', 'Set the model’s effort level'],
+			['exit', 'Leave Claude Code', ['quit']],
+			['export', 'Export the conversation'],
+			['fast', 'Toggle fast mode'],
+			['fork', 'Start a background agent with the whole conversation'],
+			['goal', 'Set a goal Claude checks before stopping'],
+			['help', 'Show the built-in help'],
+			['hooks', 'Show the hook configuration'],
+			['init', 'Write a CLAUDE.md for this project'],
+			['insights', 'Report on your Claude Code sessions'],
+			['mcp', 'Manage MCP servers'],
+			['memory', 'Edit CLAUDE.md files and memory settings'],
+			['model', 'Choose the model'],
+			['output-style', 'Choose the output style'],
+			['permissions', 'Edit the permission rules', ['allowed-tools']],
+			['plan', 'Turn on plan mode or show the plan'],
+			['plugin', 'Manage plugins', ['plugins', 'marketplace']],
+			['recap', 'Write a one-line recap of the session'],
+			['release-notes', 'Show the release notes'],
+			['reload-plugins', 'Activate pending plugin changes'],
+			['reload-skills', 'Pick up skills changed on disk'],
+			['remote-control', 'Control this session from your phone or claude.ai/code', ['rc']],
+			['rename', 'Rename the conversation', ['name']],
+			['restart', 'Restart Claude Code and keep the session', ['update']],
+			['resume', 'Resume an earlier session', ['continue']],
+			['rewind', 'Restore earlier code, conversation or both', ['checkpoint', 'undo']],
+			['sandbox', 'Configure the sandbox'],
+			['skill-doctor', 'Show skills that cost context and go unused'],
+			['skills', 'List the skills'],
+			['status', 'Show version, account, model and MCP servers'],
+			['subtask', 'Send a subagent off with the full context'],
+			['tasks', 'Show the session’s background work', ['bashes']],
+			['usage', 'Show cost, plan usage and activity', ['cost', 'stats']],
+		],
+		'builtin',
+	),
+	...builtinEntries(
+		[
+			['batch', 'Plan a large change; background agents each open a PR'],
+			['code-review', 'Review the current diff or a PR for bugs', ['review']],
+			['commit', 'Create a git commit'],
+			['debug', 'Turn on debug logging and investigate a problem'],
+			['doctor', 'Check the setup and fix what is wrong', ['checkup']],
+			['fewer-permission-prompts', 'Pre-approve safe read-only commands from your usage'],
+			['loop', 'Repeat a prompt or command on an interval', ['proactive']],
+			['pr', 'Create a pull request'],
+			['run', 'Launch the project’s app to see a change working'],
+			['security-review', 'Review the pending changes for security risks'],
+			['simplify', 'Clean up the changed code without changing behaviour'],
+			['update-config', 'Change settings: hooks, permissions, environment'],
+			['verify', 'Try the change and report whether it works'],
+		],
+		'skill',
+	),
+];
 
 export interface CommandCatalogOptions {
 	/** Home directory of the transcript's host. Defaults to this machine's. */
