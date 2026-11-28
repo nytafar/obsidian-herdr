@@ -2809,6 +2809,34 @@ button.herdr-native-session-context {
 	background-color: var(--background-secondary);
 }
 
+/* A control that is not a key (the native/terminal switch), at the bar's
+   start; gone while nothing fills it. */
+.herdr-mobile-keybar-slot {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: var(--size-2-2);
+}
+
+.herdr-mobile-keybar-slot:empty {
+	display: none;
+}
+
+/* Two rows of eight keys, each key at least 44 px tall. */
+.herdr-mobile-keybar-rows {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+}
+
+.herdr-mobile-keybar-row {
+	display: flex;
+	gap: var(--size-2-2);
+}
+
 .herdr-mobile-key {
 	flex: 1 1 0;
 	min-width: 0;

@@ -18,6 +18,7 @@ import {
 	type SurfaceWindow,
 	type TerminalSurfaceDeps,
 } from '../src/mobile/terminalSurface';
+import { buildKeyBar, ModifierLatch } from '../src/mobile/terminalInput';
 import type { PaneSession } from '../src/views/paneTerminal';
 import type { FitResult, RendererOptions, TerminalRenderer } from '../src/views/renderer/TerminalRenderer';
 import { Component } from './fixtures/obsidian';
@@ -474,6 +475,51 @@ describe('typing into the mobile terminal', () => {
 		t.renderer.typeFromKeyboard('e');
 		expect(t.session.inputs).toEqual(['\x01', '\x05', 'e']);
 		expect(ctrl?.getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('puts Alt on the next key, from the bar or the keyboard, and with Ctrl too', async () => {
+		const t = await mounted();
+		t.press('alt');
+		t.renderer.typeFromKeyboard('b');
+		t.press('alt');
+		t.press('enter');
+		t.press('alt');
+		t.press('ctrl');
+		t.press('left');
+		t.press('left');
+		expect(t.session.inputs).toEqual(['\x1bb', '\x1b\r', '\x1b[1;7D', '\x1b[D']);
+	});
+
+	it('sends the page keys and the characters the soft keyboard hides', async () => {
+		const t = await mounted();
+		for (const key of ['pgup', 'pgdn', 'pipe', 'tilde', 'slash', 'minus']) t.press(key);
+		expect(t.session.inputs).toEqual(['\x1b[5~', '\x1b[6~', '|', '~', '/', '-']);
+	});
+
+	it('lays the bar out in two rows beside an empty slot', async () => {
+		const t = await mounted();
+		const rows = t.el.findAll('herdr-mobile-keybar-row');
+		expect(rows.map((row) => row.findAll('herdr-mobile-key').length)).toEqual([8, 8]);
+		const slot = t.el.findAll('herdr-mobile-keybar-slot');
+		expect(slot).toHaveLength(1);
+		expect(slot[0]?.children).toHaveLength(0);
+	});
+
+	it('hands the slot to whoever builds the bar, for a control that is not a key', () => {
+		const { el, host } = hostEl();
+		const release = buildKeyBar(host, {
+			send: () => undefined,
+			toggleKeyboard: () => undefined,
+			latch: new ModifierLatch(),
+			setTimeout: () => 0,
+			clearTimeout: () => undefined,
+			fillSlot: (slot) => {
+				slot.createEl('button', { cls: 'switch' });
+			},
+		});
+		expect(el.findAll('herdr-mobile-keybar-slot')[0]?.findAll('switch')).toHaveLength(1);
+		release();
+		expect(el.findAll('herdr-mobile-keybar')).toHaveLength(0);
 	});
 
 	it('raises the keyboard on a tap or the keyboard key, never by itself on attach', async () => {
