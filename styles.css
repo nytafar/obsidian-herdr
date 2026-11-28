@@ -2601,6 +2601,17 @@ button.herdr-native-session-context {
 	overscroll-behavior: none;
 }
 
+/*
+ * While the soft keyboard is up Obsidian takes its navigation bar out of the
+ * page (`Platform.mobileSoftKeyboardVisible`), and the tab ends at the
+ * keyboard: no room is kept for the bar or the safe area. This does not wait
+ * for `--keyboard-height`, which the phone may not set when its window shrinks
+ * for the keyboard instead.
+ */
+.is-phone .app-container:not(:has(> .mobile-navbar)) .view-content.herdr-mobile-session {
+	padding-bottom: 0;
+}
+
 .herdr-mobile-surface {
 	display: flex;
 	flex: 1;
