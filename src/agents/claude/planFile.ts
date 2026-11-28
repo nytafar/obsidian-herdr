@@ -23,7 +23,7 @@
  * transcript's own source, which is the transcript's own host.
  */
 
-import { posix } from 'node:path';
+import * as posix from '../../posixPath';
 
 /**
  * The slugs Claude makes: lowercase words joined by single hyphens. Nothing
