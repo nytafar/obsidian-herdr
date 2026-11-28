@@ -14,6 +14,9 @@ import { STATUS_LABEL, STATUS_ORDER, agentDisplayName, rowStatus } from '../view
 export interface AgentSheetModel {
 	/** The runtime's display name. */
 	runtimeName: string;
+	/** The runtimes this device can reach, for the switch; one or none means no switch is shown. */
+	runtimes: { id: string; name: string }[];
+	activeRuntime: string;
 	/** The relay address as the user typed it; empty when none is set. */
 	relayAddress: string;
 	/** One line on the connection: "Connected", "Connecting…", or what went wrong. */
@@ -26,6 +29,8 @@ export interface AgentSheetHost {
 	model(): AgentSheetModel;
 	/** Stores the address on this device and connects to it. */
 	setRelayAddress(address: string): void;
+	/** Makes another runtime this device's active one and connects to it. */
+	setRuntime(id: string): void;
 	/** Opens an agent's session in the main area. */
 	openAgent(paneId: string): void;
 	/** Calls back when the model changed; returns the unsubscribe. */
@@ -72,6 +77,13 @@ export class AgentSheet extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 		this.setTitle(model.runtimeName);
+
+		if (model.runtimes.length > 1) {
+			new Setting(contentEl).setName('Runtime').addDropdown((dropdown) => {
+				for (const runtime of model.runtimes) dropdown.addOption(runtime.id, runtime.name);
+				dropdown.setValue(model.activeRuntime).onChange((id) => this.host.setRuntime(id));
+			});
+		}
 
 		if (model.relayAddress.length === 0 || this.editingAddress) {
 			this.renderAddressForm(model);

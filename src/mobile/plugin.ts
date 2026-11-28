@@ -15,7 +15,7 @@ import { Notice, Plugin } from 'obsidian';
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { AgentSheet, type AgentSheetModel } from './agentSheet';
 import { MobileConnection } from './connection';
-import { deviceActiveRuntime } from '../deviceState';
+import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
 import { relayAddress, relayUrl, saveRelayAddress } from './device';
 import { createNativeSurface } from './nativeSurface';
 import {
@@ -55,6 +55,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	static readonly half = 'mobile';
 
 	private runtime: RuntimeConfig = DEVICE_RUNTIME;
+	/** The synced registry's runtimes this device can reach. */
+	private candidates: RuntimeConfig[] = [];
 	private connection: MobileConnection | null = null;
 	private readonly listeners = new Set<() => void>();
 
@@ -76,6 +78,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					connection: () => this.connection,
 					onChange: (listener) => this.onChange(listener),
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
+					showAgents: () => this.showAgents(),
 					agentName: (paneId) => {
 						const agent = this.connection?.scope.get(paneId);
 						return agent ? agentDisplayName(agent) : paneId;
@@ -100,6 +103,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	private async start(): Promise<void> {
 		const settings = migrateRuntimes((await this.loadData()) as unknown);
 		const candidates = reachable(settings);
+		this.candidates = candidates;
 		// This device's own choice, else the vault's, else the first that fits.
 		const wanted = [deviceActiveRuntime(this.app), settings.activeRuntime];
 		this.runtime =
@@ -170,6 +174,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		}
 		return {
 			runtimeName: runtimeDisplayName(runtime),
+			runtimes: this.candidates.map((candidate) => ({ id: candidate.id, name: runtimeDisplayName(candidate) })),
+			activeRuntime: runtime.id,
 			relayAddress: address,
 			status,
 			connected: connection?.state === 'connected',
@@ -185,6 +191,13 @@ export default class GjetrMobilePlugin extends Plugin {
 					new Notice('That is not a web address.');
 				}
 				saveRelayAddress(this.app, this.runtime.id, address);
+				this.connect();
+			},
+			setRuntime: (id) => {
+				const chosen = this.candidates.find((candidate) => candidate.id === id);
+				if (!chosen) return;
+				this.runtime = chosen;
+				saveDeviceActiveRuntime(this.app, id);
 				this.connect();
 			},
 			openAgent: (paneId) => void this.openAgent(paneId),
