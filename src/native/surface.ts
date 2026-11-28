@@ -26,7 +26,7 @@ import type { PaneIdentity, StatusLine } from '../views/paneTerminal';
 import type { PaneSurface } from './paneSurface';
 import { subagentLabel, TodoIndex, turnActivity, type LatestTodo, type ToolGroupPresentation } from './toolCalls';
 import { TodoChip } from './todoList';
-import { earlierTurnCount, type ToolEntry, type Turn } from './conversation';
+import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './conversation';
 import { PromptBox, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
@@ -578,6 +578,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			(hit, query) => this.revealMatch(hit, query),
 			// What it cannot search, and where its turns count from (#152).
 			state ? earlierTurnCount(state) : 0,
+			state ? earlierUnread(state) : false,
 		).open();
 	}
 
@@ -650,13 +651,20 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		if (!this.rootEl) return;
 		if (change.reset && change.earlier) {
 			// The same session with earlier turns loaded (#152): drawn above the
-			// turn the reader had first, which stays where they saw it.
-			const anchorId = this.turns?.firstTurnId() ?? null;
-			const anchorEl = anchorId ? this.turns?.turnEl(anchorId) : undefined;
-			const offset = anchorEl ? (this.follower?.offsetOf(anchorEl) ?? 0) : 0;
+			// turn the reader had first, which stays where they saw it. A session
+			// opened at its tail began mid-turn, and that turn comes back whole
+			// under another id, so the one after it is the anchor then.
+			const anchors = (this.turns?.firstTurnIds(2) ?? []).map((id) => {
+				const el = this.turns?.turnEl(id);
+				return { id, offset: el ? (this.follower?.offsetOf(el) ?? 0) : 0 };
+			});
 			this.renderAll();
-			const nowEl = anchorId ? this.turns?.turnEl(anchorId) : undefined;
-			if (nowEl) this.follower?.keepAt(nowEl, offset);
+			for (const anchor of anchors) {
+				const nowEl = this.turns?.turnEl(anchor.id);
+				if (!nowEl) continue;
+				this.follower?.keepAt(nowEl, anchor.offset);
+				break;
+			}
 		} else if (change.reset) {
 			// Another session (`/clear`, `--resume`): its latest turn is what to
 			// show, whatever the reader was reading in the one that is gone.
@@ -723,7 +731,11 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	/** How many earlier turns the model does not hold, and whether they are loading (#152). */
 	private updateEarlier(): void {
 		const model = this.model;
-		this.earlierBar?.update(model ? earlierTurnCount(model.state) : 0, model?.loadingEarlier ?? false);
+		this.earlierBar?.update(
+			model ? earlierTurnCount(model.state) : 0,
+			model?.loadingEarlier ?? false,
+			model ? earlierUnread(model.state) : false,
+		);
 	}
 
 	/**

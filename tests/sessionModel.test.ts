@@ -11,6 +11,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import {
+	DEFAULT_RELEASE_GRACE_MS,
 	SessionModelRegistry,
 	type BlockKind,
 	type PaneSnapshot,
@@ -29,11 +30,22 @@ import type { AgentStatus } from '../src/herdr/types.gen';
 /** One tail the fake source handed out. */
 class FakeTail implements TranscriptStream {
 	closed = false;
+	paused = false;
 	constructor(
 		readonly path: string,
 		private readonly onLines: TranscriptLines,
-		private readonly options: TailOptions = {},
+		readonly options: TailOptions = {},
 	) {}
+	pause(): void {
+		this.paused = true;
+	}
+	resume(): void {
+		this.paused = false;
+	}
+	/** A tail opened near the end: its first batch comes after `skipped` lines it did not read. */
+	emitAfter(skipped: number, lines: string[]): void {
+		if (!this.closed) this.onLines(lines, false, undefined, skipped);
+	}
 	/** The source's own limit stopped it reading, or no longer does. */
 	problem(problem: string | null): void {
 		if (!this.closed) this.options.onProblem?.(problem);
@@ -246,9 +258,30 @@ const LOCAL = 'local';
 /** Another runtime, on another machine, with panes of its own. */
 const XL = 'xl';
 
+/** Timers the test runs by hand: `run()` fires every one set, in order. */
+class ManualTimers {
+	private next = 1;
+	readonly pending = new Map<number, { callback: () => void; ms: number }>();
+	set = (callback: () => void, ms: number): unknown => {
+		const id = this.next++;
+		this.pending.set(id, { callback, ms });
+		return id;
+	};
+	clear = (handle: unknown): void => {
+		this.pending.delete(handle as number);
+	};
+	run(): void {
+		for (const [id, timer] of [...this.pending]) {
+			this.pending.delete(id);
+			timer.callback();
+		}
+	}
+}
+
 function registryWith(
 	files: Map<string, string>,
 	pane: PaneSnapshot | null = PANE,
+	extra: Partial<ConstructorParameters<typeof SessionModelRegistry>[0]> = {},
 ): {
 	registry: SessionModelRegistry;
 	source: FakeSource;
@@ -271,6 +304,7 @@ function registryWith(
 			published && published.endpointId === endpointId ? published.watcher : null,
 		source: () => source,
 		home: '/home/lasse',
+		...extra,
 	});
 	const publish = (
 		endpointId: string | null,
@@ -880,8 +914,9 @@ describe('SessionModel: what the runtime says beyond herdr (ADR-0006)', () => {
 });
 
 describe('SessionModelRegistry: one model per pane', () => {
-	it('gives two subscribers the same model, one tail, and closes it on the last release', () => {
-		const { registry, source } = registryWith(filesWith([PATH_1, TRANSCRIPT_1]));
+	it('gives two subscribers the same model, one tail, and closes it once the grace after the last release is over', () => {
+		const timers = new ManualTimers();
+		const { registry, source } = registryWith(filesWith([PATH_1, TRANSCRIPT_1]), PANE, { timers });
 
 		const first = registry.acquire(LOCAL, 'w4:p1');
 		const second = registry.acquire(LOCAL, 'w4:p1');
@@ -894,14 +929,51 @@ describe('SessionModelRegistry: one model per pane', () => {
 		expect(source.openTails).toHaveLength(1);
 
 		second.release();
+		// Kept for the grace, tail and all, so a tab switched back finds it.
+		expect(registry.has(LOCAL, 'w4:p1')).toBe(true);
+		expect(source.openTails).toHaveLength(1);
+		expect([...timers.pending.values()].map((timer) => timer.ms)).toEqual([DEFAULT_RELEASE_GRACE_MS]);
+		timers.run();
 		expect(registry.has(LOCAL, 'w4:p1')).toBe(false);
 		expect(source.openTails).toEqual([]);
 		// Opening the pane again starts a model of its own.
 		expect(registry.acquire(LOCAL, 'w4:p1').model).not.toBe(first.model);
 	});
 
+	it('hands back the same model, tail and all, to a hold taken within the grace', () => {
+		const timers = new ManualTimers();
+		const { registry, source } = registryWith(filesWith([PATH_1, TRANSCRIPT_1]), PANE, { timers });
+		const first = registry.acquire(LOCAL, 'w4:p1');
+		first.release();
+
+		const again = registry.acquire(LOCAL, 'w4:p1');
+		expect(again.model).toBe(first.model);
+		expect(source.tails).toHaveLength(1);
+		// The grace was called off: nothing disposes the held model.
+		expect(timers.pending.size).toBe(0);
+		timers.run();
+		expect(source.openTails).toHaveLength(1);
+
+		again.release();
+		timers.run();
+		expect(source.openTails).toEqual([]);
+	});
+
+	it('disposes at once with no grace, and clears a pending grace on dispose', () => {
+		const none = registryWith(filesWith([PATH_1, TRANSCRIPT_1]), PANE, { releaseGraceMs: 0 });
+		none.registry.acquire(LOCAL, 'w4:p1').release();
+		expect(none.source.openTails).toEqual([]);
+
+		const timers = new ManualTimers();
+		const graced = registryWith(filesWith([PATH_1, TRANSCRIPT_1]), PANE, { timers });
+		graced.registry.acquire(LOCAL, 'w4:p1').release();
+		graced.registry.dispose();
+		expect(timers.pending.size).toBe(0);
+		expect(graced.source.openTails).toEqual([]);
+	});
+
 	it('ignores a second release from the same handle', () => {
-		const { registry } = registryWith(new Map());
+		const { registry } = registryWith(new Map(), PANE, { releaseGraceMs: 0 });
 		const handle = registry.acquire(LOCAL, 'w4:p1');
 		const other = registry.acquire(LOCAL, 'w4:p1');
 
@@ -920,7 +992,7 @@ describe('SessionModelRegistry: one model per pane', () => {
 	});
 
 	it('gives the same pane id on two runtimes two models, released apart', () => {
-		const { registry } = registryWith(new Map());
+		const { registry } = registryWith(new Map(), PANE, { releaseGraceMs: 0 });
 		const local = registry.acquire(LOCAL, 'w4:p1');
 		const remote = registry.acquire(XL, 'w4:p1');
 
@@ -928,6 +1000,41 @@ describe('SessionModelRegistry: one model per pane', () => {
 		local.release();
 		expect(registry.has(LOCAL, 'w4:p1')).toBe(false);
 		expect(registry.has(XL, 'w4:p1')).toBe(true);
+	});
+
+	it('pauses the tail once every holder looks away, and resumes it when one looks again', () => {
+		const { registry, source } = registryWith(filesWith([PATH_1, TRANSCRIPT_1]), PANE, { releaseGraceMs: 0 });
+		const first = registry.acquire(LOCAL, 'w4:p1');
+		const second = registry.acquire(LOCAL, 'w4:p1');
+		const tail = source.openTails[0];
+
+		first.pause?.();
+		expect(tail?.paused).toBe(false);
+		second.pause?.();
+		expect(tail?.paused).toBe(true);
+		// A third hold that never pauses (a queue, a lookup) wants it live.
+		const third = registry.acquire(LOCAL, 'w4:p1');
+		expect(tail?.paused).toBe(false);
+		third.release();
+		expect(tail?.paused).toBe(true);
+		first.resume?.();
+		expect(tail?.paused).toBe(false);
+		// A paused holder that lets go counts as neither.
+		first.pause?.();
+		second.release();
+		expect(tail?.paused).toBe(true);
+		first.resume?.();
+		expect(tail?.paused).toBe(false);
+	});
+
+	it('keeps a model in its grace live, whatever its last holder said', () => {
+		const timers = new ManualTimers();
+		const { registry, source } = registryWith(filesWith([PATH_1, TRANSCRIPT_1]), PANE, { timers });
+		const handle = registry.acquire(LOCAL, 'w4:p1');
+		handle.pause?.();
+		expect(source.openTails[0]?.paused).toBe(true);
+		handle.release();
+		expect(source.openTails[0]?.paused).toBe(false);
 	});
 
 	it('closes every tail on dispose', () => {

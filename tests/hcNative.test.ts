@@ -616,6 +616,133 @@ describe('the herdr-core transcript source over file.read', () => {
 	});
 });
 
+describe('the herdr-core transcript source: newest lines first, and paused', () => {
+	function openNearEnd(
+		files: Map<string, string>,
+		options: { maxBytes?: number; tailBytes?: number; tailPageLines?: number; reader?: ReturnType<typeof filesReader>['reader'] } = {},
+	) {
+		const { timers, fire, delays } = manualTimers();
+		const counted = filesReader(files, options.maxBytes);
+		const reader = options.reader ?? counted.reader;
+		const { scope, state } = sourceScope();
+		const source = new HcTranscriptSource(reader, scope, {
+			timers,
+			tailBytes: options.tailBytes ?? 2000,
+			tailPageLines: options.tailPageLines ?? 8,
+		});
+		const batches: { lines: string[]; restart: boolean; skipped: number }[] = [];
+		const stream = source.open(
+			PATH_1,
+			(lines, restart, _tail, skipped) => batches.push({ lines, restart: restart === true, skipped: skipped ?? 0 }),
+			{ startNearEnd: true },
+		);
+		const delivered = (): string[] => batches.flatMap((batch) => batch.lines);
+		return { stream, batches, delivered, fire, delays, calls: counted.calls, state };
+	}
+
+	const padded = (n: number): string => line(n, 'x'.repeat(80));
+	const file = (count: number, at = 1): string =>
+		`${Array.from({ length: count }, (_, i) => padded(at + i)).join('\n')}\n`;
+
+	it('reads line 1, then pages back from the end until it holds enough, and says what it skipped', async () => {
+		const files = new Map([[PATH_1, file(1000)]]);
+		const tail = openNearEnd(files);
+		await vi.waitFor(() => expect(tail.batches).toHaveLength(1));
+		// Pages of 8: 24 lines of about 100 characters pass 2000.
+		expect(tail.calls.slice(0, 4)).toEqual([
+			{ offset: 1, limit: 1 },
+			{ offset: 993, limit: 8 },
+			{ offset: 985, limit: 8 },
+			{ offset: 977, limit: 8 },
+		]);
+		expect(tail.batches[0]?.skipped).toBe(976);
+		expect(tail.batches[0]?.restart).toBe(false);
+		expect(tail.delivered()).toEqual(Array.from({ length: 24 }, (_, i) => padded(977 + i)));
+		// Nothing before line 977 is asked for but line 1; the rest is the anchor.
+		expect(tail.calls.every((call) => call.offset === 1 || call.offset >= 977)).toBe(true);
+
+		// From there it follows the file as any tail does.
+		files.set(PATH_1, file(1001));
+		tail.fire(15_000);
+		await settle();
+		expect(tail.batches.at(-1)).toEqual({ lines: [padded(1001)], restart: false, skipped: 0 });
+		tail.stream.close();
+	});
+
+	it('reads a short file from its start, and one it pages back through to line 2 whole', async () => {
+		const short = openNearEnd(new Map([[PATH_1, file(5)]]));
+		await vi.waitFor(() => expect(short.delivered()).toHaveLength(5));
+		expect(short.batches.every((batch) => batch.skipped === 0)).toBe(true);
+		short.stream.close();
+
+		const whole = openNearEnd(new Map([[PATH_1, file(20)]]), { tailBytes: 1_000_000 });
+		await vi.waitFor(() => expect(whole.delivered()).toHaveLength(20));
+		expect(whole.delivered()).toEqual(Array.from({ length: 20 }, (_, i) => padded(i + 1)));
+		expect(whole.batches[0]?.skipped).toBe(0);
+		whole.stream.close();
+	});
+
+	it('starts over from line 1 when the file is replaced under what it read', async () => {
+		const files = new Map([[PATH_1, file(100)]]);
+		const tail = openNearEnd(files);
+		await vi.waitFor(() => expect(tail.batches).toHaveLength(1));
+		files.set(PATH_1, file(3, 500));
+		tail.fire(15_000);
+		await vi.waitFor(() => expect(tail.batches.at(-1)?.restart).toBe(true));
+		expect(tail.batches.at(-1)?.lines).toEqual([padded(500), padded(501), padded(502)]);
+		expect(tail.batches.at(-1)?.skipped).toBe(0);
+		tail.stream.close();
+	});
+
+	it('keeps a page hc cut short at its cap, and reads on from it', async () => {
+		const files = new Map([[PATH_1, file(100)]]);
+		// About four lines an answer: the first page back is cut.
+		const tail = openNearEnd(files, { maxBytes: 450 });
+		await vi.waitFor(() => expect(tail.delivered().at(-1)).toBe(padded(100)));
+		expect(tail.batches[0]?.skipped).toBe(92);
+		expect(tail.delivered()).toEqual(Array.from({ length: 8 }, (_, i) => padded(93 + i)));
+		tail.stream.close();
+	});
+
+	it('tries the end again on the next look when the connection gave no answer', async () => {
+		const files = new Map([[PATH_1, file(100)]]);
+		const counted = filesReader(files);
+		let down = true;
+		const reader = {
+			request: <T,>(method: string, params: unknown): Promise<T> =>
+				down ? Promise.reject(new Error('not connected')) : counted.reader.request<T>(method, params),
+		};
+		const tail = openNearEnd(files, { reader });
+		await settle();
+		expect(tail.batches).toEqual([]);
+		down = false;
+		tail.fire(15_000);
+		await vi.waitFor(() => expect(tail.batches).toHaveLength(1));
+		expect(tail.batches[0]?.skipped).toBeGreaterThan(0);
+		tail.stream.close();
+	});
+
+	it('polls nothing while paused, and reads at once on resume', async () => {
+		const files = new Map([[PATH_1, file(3)]]);
+		const tail = openNearEnd(files);
+		await vi.waitFor(() => expect(tail.delivered()).toHaveLength(3));
+		tail.stream.pause?.();
+		expect(tail.delays()).toEqual([]);
+		files.set(PATH_1, file(4));
+		// A kick while paused reads nothing either.
+		tail.state.emit(null, 'snapshot');
+		expect(tail.delays()).toEqual([]);
+		const calls = tail.calls.length;
+		await settle();
+		expect(tail.calls.length).toBe(calls);
+
+		tail.stream.resume?.();
+		await vi.waitFor(() => expect(tail.delivered()).toHaveLength(4));
+		expect(tail.delays()).toEqual([15_000]);
+		tail.stream.close();
+	});
+});
+
 const ASHER: RuntimeConfig = {
 	...newRuntime('herdr-core', 'ssh', [], () => 0.5),
 	host: 'asher',

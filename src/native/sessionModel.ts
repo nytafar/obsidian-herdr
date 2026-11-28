@@ -36,7 +36,12 @@
  * earlier ones; what a session costs is a page, not its length. "Load
  * earlier turns" ({@link SessionModel.loadEarlier}) reads the file again
  * beside the tail with one more page and takes the tail's place once it has
- * caught up, so nothing is shown twice or lost between the two.
+ * caught up, so nothing is shown twice or lost between the two. A source
+ * that reads over a connection opens the file at its tail (`startNearEnd`,
+ * `../hc/transcriptSource.ts`): the model then holds the newest turns of the
+ * lines read, the first of them perhaps begun before them, and the window
+ * says earlier turns are unread (`TurnWindow.unread`); the first load reads
+ * the file from its start into the one page.
  *
  * No Obsidian here: the view layer subscribes, and `src/main.ts` holds the
  * registry and hands it each runtime's watcher and source through its kind.
@@ -46,8 +51,9 @@ import {
 	attachSubagentProgress,
 	attachSubagentReport,
 	DEFAULT_PAGE,
-	earlierTurnCount,
+	earlierUnread,
 	emptyConversation,
+	hasEarlierTurns,
 	markLost,
 	mergeSessionInfo,
 	previewTail,
@@ -208,6 +214,15 @@ export interface SessionModelView {
 export interface SessionHandleOf<T> {
 	model: T;
 	release(): void;
+	/**
+	 * Says this holder does not look at the session for now (a tab hidden a
+	 * while), until {@link resume}: once every holder of the model has, its
+	 * tail stops polling. Optional so a fake need not have it; a holder that
+	 * never calls it keeps the tail live, as every desktop one does.
+	 */
+	pause?(): void;
+	/** Looks again: the tail reads at once if it was paused. */
+	resume?(): void;
 }
 
 /** What a view asks for a model: the registry, narrowed to what it uses. */
@@ -386,6 +401,8 @@ export class SessionModel implements SessionModelView {
 	private pages = 1;
 	/** The read that loads earlier turns, while one runs (#152). */
 	private earlierLoad: EarlierLoad | null = null;
+	/** Whether the tail looks at the file; false while every holder has paused it. */
+	private live = true;
 
 	constructor(options: SessionModelOptions) {
 		this.options = options;
@@ -566,8 +583,10 @@ export class SessionModel implements SessionModelView {
 	 */
 	loadEarlier(): void {
 		if (this.earlierLoad || !this.stream || !this.streamSource || !this.currentPath) return;
-		if (earlierTurnCount(this.transcript) === 0) return;
-		this.pages++;
+		if (!hasEarlierTurns(this.transcript)) return;
+		// A session opened at its tail holds less than a page: the first load
+		// reads the file from its start into the one page it already counts.
+		if (!earlierUnread(this.transcript)) this.pages++;
 		this.startEarlier();
 		// Said once, however the read went: loading, or loaded at once.
 		if (this.earlierLoad) this.emit({ changedTurnIds: [], reset: false });
@@ -633,6 +652,19 @@ export class SessionModel implements SessionModelView {
 		// A source that is gone reopens nothing and says nothing; the problem
 		// line it cleared is still news to the view.
 		if (hadProblem && !this.stream) this.emit({ changedTurnIds: [], reset: false });
+	}
+
+	/**
+	 * Pauses the tail (false) or resumes it (true), for holders that all look
+	 * away (the registry's {@link SessionHandleOf.pause}). Paused, a source
+	 * that can pause neither polls nor reads, and the state stays as it was;
+	 * resumed, it reads at once. Status still comes from the runtime.
+	 */
+	setLive(live: boolean): void {
+		if (live === this.live) return;
+		this.live = live;
+		if (live) this.stream?.resume?.();
+		else this.stream?.pause?.();
 	}
 
 	/** Closes the tail and drops every subscriber, here and in the runtime. */
@@ -827,10 +859,16 @@ export class SessionModel implements SessionModelView {
 		// there is no gap between reading the history and following it.
 		// A closed tail delivers nothing (`TranscriptStream`), so whatever this
 		// hears is the file being shown.
-		this.stream = source.open(path, (lines, restart, tail) => this.onLines(lines, restart === true, tail ?? ''), {
-			onProblem: (problem) => this.onProblem(problem),
-		});
+		// Its newest lines first, where the source reads over a connection: a
+		// long session shows its latest turns without the whole file crossing
+		// first, and the earlier ones come on a load (#152).
+		this.stream = source.open(
+			path,
+			(lines, restart, tail, skipped) => this.onLines(lines, restart === true, tail ?? '', skipped ?? 0),
+			{ onProblem: (problem) => this.onProblem(problem), startNearEnd: true },
+		);
 		this.streamSource = source;
+		if (!this.live) this.stream.pause?.();
 	}
 
 	/** The tail says it cannot read the file, or can again: news to the view. */
@@ -868,8 +906,15 @@ export class SessionModel implements SessionModelView {
 	 * these lines are the file again from its start. `tail` is the line after
 	 * them, written but not ended yet, which the view previews (#138).
 	 */
-	private onLines(lines: string[], restart: boolean, tail: string): void {
+	private onLines(lines: string[], restart: boolean, tail: string, skipped = 0): void {
 		if (restart) this.restart();
+		if (skipped > 0 && this.linesRead === 0) {
+			// Opened at the tail: the file's first lines were not read, and the
+			// count of lines read stays the file's, for what is lost (#135) and
+			// for a load of earlier turns to catch up with.
+			this.linesRead = skipped;
+			if (this.transcript.window) this.transcript.window.unread = true;
+		}
 		this.delivered = true;
 		this.tailLine = tail;
 		const { state, changedTurnIds, removedTurnIds } = this.reduceLines(lines);
@@ -1002,8 +1047,9 @@ export class SessionModel implements SessionModelView {
 		const state = load.state;
 		// A rewind past the turns held drops the earlier ones it went back over
 		// for good, and only a read holding everything before it brings them
-		// back (#131): one more page can hold no more than one did.
-		if (state.turns.length <= old.turns.length && Number.isFinite(this.pages)) {
+		// back (#131): one more page can hold no more than one did. A tail-first
+		// state was never a page, so a read from the start is all it compares to.
+		if (state.turns.length <= old.turns.length && Number.isFinite(this.pages) && !earlierUnread(old)) {
 			load.stream.close();
 			this.pages = Infinity;
 			this.startEarlier();
@@ -1026,6 +1072,7 @@ export class SessionModel implements SessionModelView {
 		for (const id of [...this.readingReports]) if (!carried.has(id)) this.readingReports.delete(id);
 		this.stream?.close();
 		this.stream = load.stream;
+		if (!this.live) this.stream.pause?.();
 		this.transcript = state;
 		this.linesRead = load.lines;
 		this.tailLine = load.tail;
@@ -1289,7 +1336,24 @@ export interface SessionModelRegistryOptions {
 	subagentTimers?: SubagentTimers;
 	/** See {@link SessionModelOptions.page}. */
 	page?: TurnPage;
+	/**
+	 * How long a model nobody holds is kept, tail and all, before it is
+	 * disposed: a tab switched to the terminal and back, or closed and opened
+	 * again, finds it as it was instead of reading the transcript again.
+	 * {@link DEFAULT_RELEASE_GRACE_MS} when left out; 0 disposes at once.
+	 */
+	releaseGraceMs?: number;
+	/** The timers the grace waits on; the host's when left out. */
+	timers?: SubagentTimers;
 }
+
+/**
+ * How long a released model is kept (as the terminal keeps its session for
+ * a tab switched away, `../mobile/terminalSurface.ts`): long enough for a
+ * switch between the native view and the terminal, a look at another tab or
+ * a note and back.
+ */
+export const DEFAULT_RELEASE_GRACE_MS = 30_000;
 
 /** The registry key of a pane on a runtime; a newline is in neither id. */
 function modelKey(endpointId: string, paneId: string): string {
@@ -1303,10 +1367,14 @@ function modelKey(endpointId: string, paneId: string): string {
  * Reference counted rather than cached: a model that nobody watches is a file
  * being tailed and a subscription nobody reads, and this is also what makes
  * "two tabs on one pane" a single tail (ADR-0003). A hidden tab keeps its hold,
- * so it catches up the moment it is revealed.
+ * so it catches up the moment it is revealed; a holder may say it looks away
+ * ({@link SessionHandleOf.pause}), and once every holder has, the tail stops
+ * polling. The last release keeps the model for a grace
+ * ({@link DEFAULT_RELEASE_GRACE_MS}) before disposing it, so a switch to the
+ * terminal and back, or a tab closed and opened again, reads nothing again.
  */
 export class SessionModelRegistry implements SessionModels {
-	private readonly models = new Map<string, { model: SessionModel; holders: number }>();
+	private readonly models = new Map<string, RegistryEntry>();
 	/** What every model stopped following, and how far it had read (#135). */
 	private readonly ended = new Map<string, number>();
 
@@ -1325,6 +1393,11 @@ export class SessionModelRegistry implements SessionModels {
 	acquire(endpointId: string, paneId: string): SessionHandle {
 		const key = modelKey(endpointId, paneId);
 		let entry = this.models.get(key);
+		if (entry?.grace !== undefined && entry.grace !== null) {
+			// Held again within the grace: as it was, nothing read again.
+			this.timers().clear(entry.grace);
+			entry.grace = null;
+		}
 		if (!entry) {
 			entry = {
 				model: new SessionModel({
@@ -1340,6 +1413,8 @@ export class SessionModelRegistry implements SessionModels {
 					...(this.options.page ? { page: this.options.page } : {}),
 				}),
 				holders: 0,
+				paused: 0,
+				grace: null,
 			};
 			this.models.set(key, entry);
 			// The first hold pays for the tail; the second one just subscribes.
@@ -1348,17 +1423,67 @@ export class SessionModelRegistry implements SessionModels {
 		entry.holders++;
 		const held = entry;
 		let live = true;
+		let paused = false;
+		const sync = (): void => held.model.setLive(held.holders === 0 || held.paused < held.holders);
+		sync();
 		return {
 			model: held.model,
 			release: () => {
 				if (!live) return;
 				live = false;
+				if (paused) held.paused--;
 				held.holders--;
-				if (held.holders > 0) return;
-				this.models.delete(key);
-				held.model.dispose();
+				if (held.holders > 0) {
+					sync();
+					return;
+				}
+				this.releaseLast(key, held);
+			},
+			pause: () => {
+				if (!live || paused) return;
+				paused = true;
+				held.paused++;
+				sync();
+			},
+			resume: () => {
+				if (!live || !paused) return;
+				paused = false;
+				held.paused--;
+				sync();
 			},
 		};
+	}
+
+	/**
+	 * The last holder let go: the model is kept, live, for the grace, and
+	 * disposed after it unless someone holds it again meanwhile.
+	 */
+	private releaseLast(key: string, entry: RegistryEntry): void {
+		const grace = this.options.releaseGraceMs ?? DEFAULT_RELEASE_GRACE_MS;
+		if (grace <= 0) {
+			this.drop(key, entry);
+			return;
+		}
+		// Nobody pauses it now: a model in its grace is one about to be looked at.
+		entry.model.setLive(true);
+		entry.grace = this.timers().set(() => {
+			entry.grace = null;
+			if (entry.holders === 0) this.drop(key, entry);
+		}, grace);
+	}
+
+	private drop(key: string, entry: RegistryEntry): void {
+		if (this.models.get(key) === entry) this.models.delete(key);
+		entry.model.dispose();
+	}
+
+	private timers(): SubagentTimers {
+		return (
+			this.options.timers ?? {
+				set: (callback, ms) => setTimer(callback, ms),
+				clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+			}
+		);
 	}
 
 	/**
@@ -1372,7 +1497,21 @@ export class SessionModelRegistry implements SessionModels {
 
 	/** Drops every model and closes every tail. `onunload` only. */
 	dispose(): void {
-		for (const entry of this.models.values()) entry.model.dispose();
+		for (const entry of this.models.values()) {
+			if (entry.grace !== null) this.timers().clear(entry.grace);
+			entry.grace = null;
+			entry.model.dispose();
+		}
 		this.models.clear();
 	}
+}
+
+/** A model the registry keeps, and who holds it. */
+interface RegistryEntry {
+	model: SessionModel;
+	holders: number;
+	/** Holders that said they look away ({@link SessionHandleOf.pause}). */
+	paused: number;
+	/** The wait before a model nobody holds is disposed, or null while it is held. */
+	grace: unknown;
 }

@@ -391,6 +391,13 @@ export interface TurnWindow {
 	weights: Map<string, number>;
 	/** The sum of {@link weights}. */
 	held: number;
+	/**
+	 * Whether the file's first lines were not read at all: the session was
+	 * opened at its tail (a source reading over a connection, which reads the
+	 * newest lines first), so there are earlier turns, and how many is not
+	 * known until they are loaded. Absent or false otherwise.
+	 */
+	unread?: boolean;
 }
 
 /** An empty window holding `pages` pages of `page` each. */
@@ -398,9 +405,22 @@ export function turnWindow(pages = 1, page: TurnPage = DEFAULT_PAGE): TurnWindow
 	return { turns: page.turns * pages, bytes: page.bytes * pages, earlier: [], weights: new Map(), held: 0 };
 }
 
-/** How many turns of the session `state` does not hold (#152). */
+/** How many turns of the session `state` does not hold (#152), of those it has read. */
 export function earlierTurnCount(state: ConversationState): number {
 	return state.window?.earlier.length ?? 0;
+}
+
+/**
+ * Whether the session has turns before the ones `state` holds that it has
+ * not read at all (a tail-first open), whose number is therefore not known.
+ */
+export function earlierUnread(state: ConversationState): boolean {
+	return state.window?.unread === true;
+}
+
+/** Whether the session has turns `state` does not hold: dropped from the window, or not read yet. */
+export function hasEarlierTurns(state: ConversationState): boolean {
+	return earlierTurnCount(state) > 0 || earlierUnread(state);
 }
 
 /** What folding a batch did. */
@@ -474,6 +494,7 @@ export function forkConversation<S extends ConversationState>(state: S): S {
 			earlier: [...state.window.earlier],
 			weights: new Map(),
 			held: 0,
+			...(state.window.unread ? { unread: true } : {}),
 		};
 	}
 	return fork;

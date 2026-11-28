@@ -27,7 +27,7 @@ import { Component, ItemView, type App, type WorkspaceLeaf } from 'obsidian';
 import type HerdrPlugin from '../main';
 import { TerminalView, TERMINAL_VIEW_TYPE } from '../views/terminalView';
 import type { SessionHandleOf, SessionModels, SessionModelView } from './sessionModel';
-import { earlierTurnCount, type Turn } from './conversation';
+import { earlierTurnCount, earlierUnread, type Turn } from './conversation';
 import { EarlierTurnsBar } from './earlierTurns';
 
 export const TOC_VIEW_TYPE = 'herdr-toc';
@@ -219,14 +219,15 @@ export class TocPanel {
 		}
 		// The turns the model does not hold, ahead of the ones it does (#152).
 		const earlier = model ? earlierTurnCount(model.state) : 0;
-		if (earlier > 0) {
+		const unread = model ? earlierUnread(model.state) : false;
+		if (earlier > 0 || unread) {
 			new EarlierTurnsBar(listEl, {
 				component: this.component,
 				onLoad: () => this.handle?.model.loadEarlier?.(),
 				cls: 'herdr-toc-earlier',
-			}).update(earlier, model?.loadingEarlier ?? false);
+			}).update(earlier, model?.loadingEarlier ?? false, unread);
 		}
-		if (turns.length === 0 && earlier === 0) {
+		if (turns.length === 0 && earlier === 0 && !unread) {
 			listEl.createDiv({ cls: 'herdr-toc-empty', text: 'Nothing in this session yet.' });
 			return;
 		}
