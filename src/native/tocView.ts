@@ -27,8 +27,9 @@ import { Component, ItemView, type App, type WorkspaceLeaf } from 'obsidian';
 import type HerdrPlugin from '../main';
 import { TerminalView, TERMINAL_VIEW_TYPE } from '../views/terminalView';
 import type { SessionHandleOf, SessionModels, SessionModelView } from './sessionModel';
-import { earlierTurnCount, earlierUnread, type Turn } from './conversation';
-import { EarlierTurnsBar } from './earlierTurns';
+import { drawTocList } from './tocList';
+
+export { turnLabel } from './tocList';
 
 export const TOC_VIEW_TYPE = 'herdr-toc';
 
@@ -212,76 +213,14 @@ export class TocPanel {
 		this.component.load();
 
 		const model = this.handle?.model;
-		const turns = model?.state.turns ?? [];
-		if (!this.paneId) {
+		if (!this.paneId || !model) {
 			listEl.createDiv({ cls: 'herdr-toc-empty', text: 'No native view is active.' });
 			return;
 		}
-		// The turns the model does not hold, ahead of the ones it does (#152).
-		const earlier = model ? earlierTurnCount(model.state) : 0;
-		const unread = model ? earlierUnread(model.state) : false;
-		if (earlier > 0 || unread) {
-			new EarlierTurnsBar(listEl, {
-				component: this.component,
-				onLoad: () => this.handle?.model.loadEarlier?.(),
-				cls: 'herdr-toc-earlier',
-			}).update(earlier, model?.loadingEarlier ?? false, unread);
-		}
-		if (turns.length === 0 && earlier === 0 && !unread) {
-			listEl.createDiv({ cls: 'herdr-toc-empty', text: 'Nothing in this session yet.' });
-			return;
-		}
-		for (const turn of turns) this.renderTurn(listEl, turn);
-	}
-
-	/** One turn: its prompt, then the headings of its prose, nested under it. */
-	private renderTurn(listEl: HTMLElement, turn: Turn): void {
-		// A turn nobody prompted — what a compaction or the runtime's notices
-		// open before the first prompt (#130, #133) — has no row of its own;
-		// its headings, if it has any, still do.
-		const label = turnLabel(turn);
-		if (!label && turn.headings.length === 0) return;
-		const turnEl = listEl.createDiv({ cls: 'herdr-toc-turn' });
-		if (label) this.renderRow(turnEl, ['herdr-toc-item', 'herdr-toc-prompt'], label, turn.id);
-		turn.headings.forEach((heading, index) => {
-			this.renderRow(
-				turnEl,
-				['herdr-toc-item', 'herdr-toc-heading', `mod-level-${heading.level}`],
-				heading.text,
-				turn.id,
-				// The heading's place in *this turn*, which is how the surface
-				// addresses it (#118), not its place in the whole list.
-				index,
-			);
-		});
-	}
-
-	/**
-	 * One clickable line. A prompt row scrolls to its turn; a heading row
-	 * scrolls to the heading itself (#118), by its place in the turn, which the
-	 * surface pairs with the elements it marked after Obsidian rendered them.
-	 *
-	 * A button in everything but tag: `role` and `tabindex` put it in the tab
-	 * order and tell a screen reader what it is, and enter and space activate
-	 * it, which is what a real button would have done for free. The tag stays a
-	 * `div` because the row is a truncated line of text, not a control, and a
-	 * `button` would need its own rules to stop being one (Obsidian
-	 * guidelines: no inline styles, keyboard and screen reader support).
-	 */
-	private renderRow(
-		parentEl: HTMLElement,
-		cls: string[],
-		text: string,
-		turnId: string,
-		heading?: number,
-	): void {
-		const rowEl = parentEl.createDiv({ cls, text, attr: { role: 'button', tabindex: '0' } });
-		this.component.registerDomEvent(rowEl, 'click', () => this.activate(turnId, heading));
-		this.component.registerDomEvent(rowEl, 'keydown', (event: KeyboardEvent) => {
-			if (event.key !== 'Enter' && event.key !== ' ') return;
-			// Space would scroll the list under the reader otherwise.
-			event.preventDefault();
-			this.activate(turnId, heading);
+		drawTocList(listEl, {
+			model,
+			component: this.component,
+			onActivate: (turnId, heading) => this.activate(turnId, heading),
 		});
 	}
 
@@ -300,24 +239,6 @@ export class TocPanel {
 			heading,
 		);
 	}
-}
-
-/**
- * What a turn's row says: its prompt's first line, for a bash-mode command
- * the command (#133), or for a prompt that was only a picture, that it was
- * one (#129). Empty for a turn nobody prompted.
- */
-export function turnLabel(turn: Turn): string {
-	const line = firstLine(turn.prompt);
-	if (line) return line;
-	const first = turn.entries[0];
-	if (first?.kind === 'shell') return `! ${first.command}`;
-	return first?.kind === 'image' ? 'Image' : '';
-}
-
-/** A prompt's first line, which is all a one-line row can say. */
-function firstLine(text: string): string {
-	return (text.split('\n', 1)[0] ?? '').trim();
 }
 
 /**

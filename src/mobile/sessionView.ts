@@ -40,6 +40,8 @@ export interface SessionSurfaceContext {
 export interface SessionSurface {
 	mount(container: HTMLElement): void;
 	unmount(): void;
+	/** Adds the surface's own entries to the tab's menu, while it is mounted. */
+	onMenu?(menu: Menu): void;
 }
 
 export type SessionSurfaceFactory = (context: SessionSurfaceContext) => SessionSurface;
@@ -141,6 +143,7 @@ export class MobileSessionView extends ItemView {
 
 	onPaneMenu(menu: Menu, source: string): void {
 		super.onPaneMenu(menu, source);
+		this.surface?.onMenu?.(menu);
 		menu.addItem((item) =>
 			item
 				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')

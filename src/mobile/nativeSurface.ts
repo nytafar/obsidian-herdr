@@ -25,8 +25,11 @@
  * through the same delivering sender, so a row in flight when the socket
  * dropped fails rather than going twice. The rows are kept on this device
  * (`./queueStore.ts`) across Obsidian being ended in the background.
+ *
+ * The table of contents is a modal (`./tocModal.ts`), from the tab's menu.
  */
-import { Notice, type App, type WorkspaceLeaf } from 'obsidian';
+import { Notice, type App, type Menu, type WorkspaceLeaf } from 'obsidian';
+import { TocModal } from './tocModal';
 import type { HcScope } from '../hc/scope';
 import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
 import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
@@ -491,6 +494,33 @@ export class MobileNativeSurface implements SessionSurface {
 		if (this.awayTimer === null) return;
 		(this.options.timers ?? HOST_TIMERS).clear(this.awayTimer);
 		this.awayTimer = null;
+	}
+
+	/** The tab's menu: the table of contents, while the native view is up. */
+	onMenu(menu: Menu): void {
+		if (!this.surface) return;
+		menu.addItem((item) =>
+			item
+				.setTitle('Table of contents')
+				.setIcon('list')
+				.onClick(() => this.openToc()),
+		);
+	}
+
+	/** Opens the table of contents over the tab. */
+	openToc(): void {
+		new TocModal(this.options.app, {
+			models: this.models,
+			endpointId: this.options.endpointId,
+			paneId: this.options.paneId,
+			onPick: (turnId, heading) => this.pickTurn(turnId, heading),
+		}).open();
+	}
+
+	/** Brings a turn, or one heading of it, into view: a row of the table of contents was tapped. */
+	pickTurn(turnId: string, heading?: number): void {
+		if (heading === undefined) this.surface?.scrollToTurn(turnId);
+		else this.surface?.scrollToHeading(turnId, heading);
 	}
 
 	/** Tells the watcher whether this tab is looked at, once per change. */
