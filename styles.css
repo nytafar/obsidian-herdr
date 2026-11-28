@@ -1505,7 +1505,8 @@ button.herdr-native-session-context {
  * 2026-11-28: the + and Send should go with the box's radius). The mobile
  * strip's lower padding is overridden below for the same reason.
  */
-.herdr-prompt-style-rounded {
+.herdr-prompt-style-rounded,
+.herdr-native-view.herdr-native-overlay {
 	--herdr-round-button: 34px;
 	--herdr-round-inset: 7px;
 }
@@ -1659,12 +1660,13 @@ button.herdr-native-session-context {
 }
 
 /*
- * The band under the card is the view's background: the view ends there, so
- * text showing through it would be cut off in a hard line. Text shows above
- * the card and past its corners only.
+ * The band under the card, and behind its lower corners, is the view's
+ * background: the view ends there, so text showing through would be cut off
+ * in a hard line. Text shows above the card and past its upper corners only.
  */
 .herdr-native-view.herdr-native-overlay > .herdr-native-prompt-box {
-	background: linear-gradient(to top, var(--background-primary) var(--size-4-2), transparent var(--size-4-2));
+	--herdr-band: calc(var(--size-4-2) + var(--herdr-round-button) / 2 + var(--herdr-round-inset) + var(--border-width));
+	background: linear-gradient(to top, var(--background-primary) var(--herdr-band), transparent var(--herdr-band));
 }
 
 /* The scrollbar's track ends where the stack begins, so it never draws over the card. */
@@ -1672,9 +1674,41 @@ button.herdr-native-session-context {
 	margin-bottom: var(--herdr-native-stack, 0px);
 }
 
-/* The jump button sits just above the stack, over the transcript. */
+/*
+ * The jump button sits just above the stack, over the transcript, and
+ * matches Send: the same round size, on the same vertical line (Lasse,
+ * 2026-11-29). Its row follows the box's readable width, so on a wide tab it
+ * stays over Send rather than at the tab's edge. With words ("New messages")
+ * it is a pill of the same height.
+ */
 .herdr-native-view.herdr-native-overlay > .herdr-native-jump-row {
 	z-index: 2;
+}
+
+.herdr-native-view.herdr-native-overlay.is-readable-line-width > .herdr-native-jump-row {
+	box-sizing: border-box;
+	margin-inline: auto;
+	max-width: var(--file-line-width);
+	width: 100%;
+}
+
+.herdr-native-view.herdr-native-overlay .herdr-native-jump {
+	background-color: var(--background-secondary);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: calc(var(--herdr-round-button) / 2);
+	bottom: var(--size-4-1);
+	height: var(--herdr-round-button);
+	inset-inline-end: calc(var(--herdr-round-inset) + var(--border-width));
+	justify-content: center;
+	min-height: 0;
+	min-width: var(--herdr-round-button);
+	padding: 0;
+}
+
+.herdr-native-view.herdr-native-overlay .herdr-native-jump.is-new {
+	background-color: var(--interactive-accent);
+	border-color: transparent;
+	padding: 0 var(--size-4-3);
 }
 
 /* Attach shows elsewhere only where the device needs a picker (a phone); desktop pastes and drops. */
