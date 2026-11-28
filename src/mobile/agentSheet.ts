@@ -26,6 +26,8 @@ export interface AgentSheetHost {
 	model(): AgentSheetModel;
 	/** Stores the address on this device and connects to it. */
 	setRelayAddress(address: string): void;
+	/** Opens an agent's session in the main area. */
+	openAgent(paneId: string): void;
 	/** Calls back when the model changed; returns the unsubscribe. */
 	onChange(listener: () => void): () => void;
 }
@@ -91,6 +93,10 @@ export class AgentSheet extends Modal {
 			const where = folderName(agent.cwd);
 			if (where.length > 0) text.createDiv({ cls: 'herdr-agent-sheet-where', text: where });
 			row.createSpan({ cls: 'herdr-agent-sheet-state', text: STATUS_LABEL[status] });
+			row.addEventListener('click', () => {
+				this.close();
+				this.host.openAgent(agent.paneId);
+			});
 		}
 		new Setting(contentEl).addButton((button) =>
 			button.setButtonText('Change relay address').onClick(() => {
