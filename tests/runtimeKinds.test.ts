@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { fakeLocalStorage } from './fixtures/localStorage';
 import HerdrPlugin from '../src/main';
 import { endpointOf } from '../src/connection';
 import type { DiscoveryDeps, DiscoveryResult } from '../src/herdr/binary';
@@ -332,12 +333,14 @@ describe('nativeViewBlock: capability and transcript access, not the target', ()
 async function load(
 	stored: unknown,
 	vaultFiles: Record<string, string> = {},
+	device: Record<string, unknown> = {},
 ): Promise<{ settings: HerdrSettings; saved: unknown[]; reads: string[] }> {
 	const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
 	const saved: unknown[] = [];
 	const reads: string[] = [];
 	// The vault adapter, for the old `herdr` folder's settings (legacyData.ts).
 	plugin.app = {
+		...fakeLocalStorage(device),
 		vault: {
 			configDir: '.config-dir',
 			adapter: {
@@ -464,6 +467,7 @@ describe('loadSettings: a pre-registry data.json (ADR-0004)', () => {
 		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin;
 		const saved: unknown[] = [];
 		const file = { runtimes: [defaultLocalRuntime(), future], activeRuntime: 'local' };
+		plugin.app = fakeLocalStorage() as unknown as HerdrPlugin['app'];
 		plugin.loadData = () => Promise.resolve(structuredClone(file));
 		plugin.saveData = (data: unknown) => {
 			saved.push(structuredClone(data));
@@ -483,6 +487,18 @@ describe('loadSettings: a pre-registry data.json (ADR-0004)', () => {
 		expect(settings.runtimes).toEqual(DEFAULT_SETTINGS.runtimes);
 		expect(settings.runtimes).not.toBe(DEFAULT_SETTINGS.runtimes);
 		expect(settings.activeRuntime).toBe('local');
+	});
+
+	it('takes this device’s own active runtime over the synced one, while that runtime exists (ADR-0012)', async () => {
+		const other = newRuntime('herdr-core', 'ssh', ['local']);
+		const stored = { runtimes: [defaultLocalRuntime(), other], activeRuntime: 'local' };
+		const here = await load(stored, {}, { 'gjetr-active-runtime': other.id });
+		expect(here.settings.activeRuntime).toBe(other.id);
+		// Nothing is written for it: the synced file keeps its own value.
+		expect(here.saved).toHaveLength(0);
+		// A choice that names a runtime since removed falls back to the file's.
+		const gone = await load(stored, {}, { 'gjetr-active-runtime': 'rt-removed' });
+		expect(gone.settings.activeRuntime).toBe('local');
 	});
 });
 

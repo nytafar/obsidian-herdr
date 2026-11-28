@@ -48,6 +48,7 @@ import { defaultLocalRuntime, foreignRuntimeRefs, newRuntime, type RuntimeConfig
 import type { DiscoveryDeps } from '../src/herdr/binary';
 import type { RunCommand } from '../src/herdr/ssh';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
+import { fakeLocalStorage } from './fixtures/localStorage';
 import HerdrPlugin from '../src/main';
 
 const HOME = '/home/test';
@@ -292,6 +293,7 @@ describe('migrateDefaultAgents', () => {
 	it('keeps the choice through the plugin’s load path and drops the old key on the one save', async () => {
 		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
 		const saved: Record<string, unknown>[] = [];
+		plugin.app = fakeLocalStorage() as unknown as HerdrPlugin['app'];
 		plugin.loadData = () => Promise.resolve({ defaultAgentKind: 'gemini', runtimes: [LOCAL_HERDR], activeRuntime: 'local' });
 		plugin.saveData = (data: unknown) => {
 			saved.push(structuredClone(data) as Record<string, unknown>);
