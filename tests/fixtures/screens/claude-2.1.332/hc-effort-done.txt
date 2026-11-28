@@ -1,0 +1,120 @@
+
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Sonnet 5.5 with high effort · CVP: Defense Access · Claude Team
+ ▝▝   ▝▝   ~/scratch
+
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /model
+  ⎿  Kept model as Opus 5.5
+
+❯ <hc from="t9v gjetr-mobile-ui">/model</hc><hc from="t9v gjetr-mobile-ui">/effort</hc>/model
+
+● You're still on Opus 5.5. Your /model ran and you kept it. The /model and /effort lines tagged t9v gjetr-mobile-ui came here as text from another terminal. Slash commands only run in the terminal
+  where they're typed, so they did nothing there. If you meant to change that session, type them in t9v.
+
+  There's no task in this message yet, so there's nothing to plan.
+
+● Declined to answer Claude's questions:
+  ⎿  · This message had only /model in it (plus /model and /effort relayed from terminal t9v, gjetr-mobile-ui), and you kept Opus 5.5. What do you want me to work on here? (Nothing, stray input /
+     gjetr mobile UI work / Something else)
+
+❯ /model
+  ⎿  Set model to Sonnet 5.5 for this session only
+
+❯ <hc from="t9v gjetr-mobile-ui">/effort</hc>
+
+● Model is now Sonnet 5.5 for this session. The /effort line from t9v (gjetr-mobile-ui) is another relayed command. It doesn't change anything here, so type it in that terminal if you want it to apply
+  there.
+
+  I have no task yet. Tell me what you want planned.
+
+✻ Crunched for 1s · done 3:53 PM
+
+❯ /effort
+  ⎿  Set effort level to high (this session only): Comprehensive implementation with extensive testing and documentation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                                                                                                      ● high · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  28k   sonnet ··   0%    287m    0m
+  ⏸ plan mode on (shift+tab to cycle)

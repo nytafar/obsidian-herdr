@@ -290,3 +290,71 @@ describe('screens that are no settings screen', () => {
 		expect(agentFormat('claude')?.screenSettings).toBe(CLAUDE_SCREEN_SETTINGS);
 	});
 });
+
+/**
+ * Claude Code 2.1.332 (recorded 2026-11-28 over hc 0.1.21, 200 columns): the
+ * pickers moved one column left, the hints changed their words and order,
+ * "Switch model?" has a hint of its own, and the model list ends in a
+ * `▸ More models` menu instead of scrolling.
+ */
+describe('Claude 2.1.332’s pickers', () => {
+	const DIR_332 = join(__dirname, 'fixtures', 'screens', 'claude-2.1.332');
+	const screen332 = (name: string): string => readFileSync(join(DIR_332, name), 'utf8');
+	const parse332 = (name: string): SettingsScreen => parseClaudeSettingsScreen(screen332(name));
+	const ROWS = ['1 Default (recommended)', '2 Opus 5.5 *', '3 Fable 5.2', '4 Sonnet 5.5', '5 Haiku 5.5'];
+
+	it('model-picker: the rows above "More models", the cursor on the current one, nothing hidden', () => {
+		const picker = parse332('hc-model-picker.txt') as ModelPickerScreen;
+		expect(rowsOf(picker)).toEqual(ROWS);
+		expect(picker.cursor).toBe(2);
+		expect([picker.above, picker.below]).toEqual([false, false]);
+		const row = (value: string): string | undefined =>
+			CLAUDE_SCREEN_SETTINGS.modelRow({ value, label: value }, picker.rows)?.label;
+		expect(row('sonnet')).toBe('Sonnet 5.5');
+		expect(row('fable')).toBe('Fable 5.2');
+	});
+
+	it('model-picker-on-sonnet: the cursor moved, the effort row with it', () => {
+		const picker = parse332('hc-model-picker-on-sonnet.txt') as ModelPickerScreen;
+		expect(rowsOf(picker)).toEqual(ROWS);
+		expect(picker.cursor).toBe(4);
+	});
+
+	it('switch-model: the question, its rows and the hint under them', () => {
+		const read = parse332('hc-switch-model.txt') as SwitchModelScreen;
+		expect(read).toMatchObject({ kind: 'switch-model', target: 'Sonnet 5.5', cursor: 'yes', no: 'No, go back' });
+	});
+
+	it('effort-picker: the levels, medium and then high under the mark', () => {
+		expect(parse332('hc-effort-picker.txt')).toEqual<EffortPickerScreen>({
+			kind: 'effort-picker',
+			levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+			selected: 'medium',
+		});
+		expect((parse332('hc-effort-picker-right.txt') as EffortPickerScreen).selected).toBe('high');
+	});
+
+	it('the prompt after `s`: the line Claude prints is read as before', () => {
+		expect((parse332('hc-model-done.txt') as PromptScreen).last?.result).toEqual({
+			kind: 'model',
+			label: 'Sonnet 5.5',
+			scope: 'session',
+		});
+		const effort = parse332('hc-effort-done.txt') as PromptScreen;
+		expect(effort.mode).toBe('plan');
+		expect(effort.last?.result).toEqual({ kind: 'effort', level: 'high', scope: 'session' });
+	});
+
+	it('refuses a screen that mixes one release’s indent with the other’s hint', () => {
+		const model = screen332('hc-model-picker.txt');
+		const old = 'Enter to set as default · s to use this session only · Esc to cancel';
+		expect(parseClaudeSettingsScreen(model.replace('s to use this session only · Enter to save · Esc to cancel', old)).kind).toBe('unknown');
+		expect(parseClaudeSettingsScreen(model.replace('  Select model', '   Select model')).kind).toBe('unknown');
+		const effort = screen332('hc-effort-picker.txt');
+		expect(
+			parseClaudeSettingsScreen(effort.replace('s to use this session only · Enter to save', 'Enter to confirm · s for this session only')).kind,
+		).toBe('unknown');
+		const ask = screen332('hc-switch-model.txt');
+		expect(parseClaudeSettingsScreen(ask.replace('  Enter to confirm · Esc to cancel', '  Enter to go')).kind).toBe('unknown');
+	});
+});
