@@ -1498,9 +1498,21 @@ button.herdr-native-session-context {
  * The controls' own wrapper steps aside (`display: contents`) so attach can
  * lead the row while Stop and Send end it, without a second structure.
  */
+/*
+ * The round buttons follow the card's corners: one inset on every side of the
+ * strip, and the card's radius is the button's plus that inset (plus the
+ * border), so a button's curve and the corner's share a centre (Lasse,
+ * 2026-11-28: the + and Send should go with the box's radius). The mobile
+ * strip's lower padding is overridden below for the same reason.
+ */
+.herdr-prompt-style-rounded {
+	--herdr-round-button: 36px;
+	--herdr-round-inset: 8px;
+}
+
 .herdr-prompt-style-rounded .herdr-native-prompt-card {
 	background-color: var(--background-secondary);
-	border-radius: 24px;
+	border-radius: calc(var(--herdr-round-button) / 2 + var(--herdr-round-inset) + var(--border-width));
 }
 
 .herdr-prompt-style-rounded .herdr-native-prompt-input {
@@ -1509,9 +1521,10 @@ button.herdr-native-session-context {
 	padding: var(--size-4-3) var(--size-4-4) var(--size-2-2);
 }
 
-.herdr-prompt-style-rounded .herdr-native-prompt-toolbar {
+/* Three classes deep, so the phone strip's `padding-block` does not undo the inset. */
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-toolbar {
 	gap: var(--size-4-2);
-	padding: var(--size-2-2) var(--size-4-2) var(--size-4-2);
+	padding: 0 var(--herdr-round-inset) var(--herdr-round-inset);
 }
 
 .herdr-prompt-style-rounded .herdr-native-prompt-controls {
@@ -1532,12 +1545,12 @@ button.herdr-native-session-context {
 .herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-send {
 	border-radius: 50%;
 	flex: 0 0 auto;
-	height: 36px;
+	height: var(--herdr-round-button);
 	justify-content: center;
 	min-height: 0;
 	min-width: 0;
 	padding: 0;
-	width: 36px;
+	width: var(--herdr-round-button);
 }
 
 .herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-attach {
@@ -1555,10 +1568,10 @@ button.herdr-native-session-context {
 
 .herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker {
 	background-color: var(--background-modifier-hover);
-	border-radius: 18px;
+	border-radius: calc(var(--herdr-round-button) / 2);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
-	height: 36px;
+	height: var(--herdr-round-button);
 	padding: 0 var(--size-4-3);
 }
 
@@ -1581,6 +1594,51 @@ button.herdr-native-session-context {
  */
 .herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker {
 	padding-bottom: 3px;
+}
+
+/*
+ * The overlay layout (rounded style): the transcript runs to the bottom of
+ * the view and scrolls on under the prompt box, with no strip of its own
+ * between them (Lasse, 2026-11-28). `--herdr-native-stack` is the height of
+ * everything laid out after the transcript (`src/native/bottomStack.ts`): a
+ * negative bottom margin of that height takes the scroll container under it,
+ * and the same bottom padding lets the last line scroll clear of it. The
+ * rows of that stack other than the card get the view's background, so text
+ * never reads through them; the gap above the card stays clear.
+ */
+.herdr-native-view.herdr-native-overlay > .herdr-native-turns {
+	margin-bottom: calc(-1 * var(--herdr-native-stack, 0px));
+	padding-bottom: var(--herdr-native-stack, 0px);
+	scroll-padding-bottom: var(--herdr-native-stack, 0px);
+}
+
+.herdr-native-view.herdr-native-overlay > :not(.herdr-native-turns):not(.herdr-native-jump-row) {
+	position: relative;
+	z-index: 1;
+}
+
+.herdr-native-view.herdr-native-overlay > :is(.herdr-native-status, .herdr-native-todo, .herdr-native-plan, .herdr-native-queue),
+.herdr-native-view.herdr-native-overlay > .herdr-native-prompt-box.herdr-is-standing-in {
+	background-color: var(--background-primary);
+}
+
+/*
+ * The band under the card is the view's background: the view ends there, so
+ * text showing through it would be cut off in a hard line. Text shows above
+ * the card and past its corners only.
+ */
+.herdr-native-view.herdr-native-overlay > .herdr-native-prompt-box {
+	background: linear-gradient(to top, var(--background-primary) var(--size-4-2), transparent var(--size-4-2));
+}
+
+/* The scrollbar's track ends where the stack begins, so it never draws over the card. */
+.herdr-native-view.herdr-native-overlay > .herdr-native-turns::-webkit-scrollbar-track {
+	margin-bottom: var(--herdr-native-stack, 0px);
+}
+
+/* The jump button sits just above the stack, over the transcript. */
+.herdr-native-view.herdr-native-overlay > .herdr-native-jump-row {
+	z-index: 2;
 }
 
 /* Attach shows elsewhere only where the device needs a picker (a phone); desktop pastes and drops. */
