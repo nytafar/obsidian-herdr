@@ -26,6 +26,9 @@ import { LABEL_SEEN } from '../hc/model';
 import type { HcTimers } from '../hc/client';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
+import { gatePromptSender } from '../native/paneGate';
+import { hcKeySender, hcPromptSender } from '../hc/actions';
+import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
 import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import { NativePaneSurface } from '../native/surface';
@@ -74,16 +77,20 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
 	return { watcher, models };
 }
 
-/** Per connection, so two tabs on one agent read its transcript once. */
-const shared = new WeakMap<object, ConnectionNative>();
+/**
+ * Per connection, so two tabs on one agent read its transcript once, and a
+ * prompt one of them lost in flight is known to the other.
+ */
+const shared = new WeakMap<MobileConnection, { native: ConnectionNative; senders: ConnectionSenders }>();
 
-function nativeOf(connection: MobileConnection): ConnectionNative {
-	let native = shared.get(connection);
-	if (!native) {
-		native = connectionNative(connection);
-		shared.set(connection, native);
+function sharedOf(connection: MobileConnection): { native: ConnectionNative; senders: ConnectionSenders } {
+	let entry = shared.get(connection);
+	if (!entry) {
+		const native = connectionNative(connection);
+		entry = { native, senders: connectionSenders(() => connection.client, native, connection.runtime.id) };
+		shared.set(connection, entry);
 	}
-	return native;
+	return entry;
 }
 
 /** Why the agent cannot be shown here, in words for this device; null when it can. */
@@ -94,17 +101,39 @@ export function unavailableText(reason: string): string {
 	return `The native view cannot show this agent: ${reason}.`;
 }
 
-/** Until prompts go from this device, the prompt box says why it is shut. */
-export const READ_ONLY_REASON = 'Sending from this device is not built yet';
+/** How the native view reaches the agent: prompts and keys over the connection's client. */
+export interface ConnectionSenders {
+	sender: PromptSender;
+	keySender: KeySender;
+}
 
-const READ_ONLY_SENDER: PromptSender = {
-	send: () => Promise.reject(new Error(READ_ONLY_REASON)),
-	blocked: () => READ_ONLY_REASON,
-};
-
-const NO_KEYS: KeySender = {
-	sendKeys: () => Promise.reject(new Error(READ_ONLY_REASON)),
-};
+/**
+ * The senders over one connection's client, as the desktop's herdr-core kind
+ * builds them: `terminal.send` behind the pane gate, keys with
+ * `terminal.keys`. A prompt lost as the connection dropped is never typed
+ * twice (`./promptDelivery.ts`), which is the one thing a phone adds.
+ */
+export function connectionSenders(
+	client: () => DeliveryClient | null,
+	native: ConnectionNative,
+	endpointId: string,
+): ConnectionSenders {
+	const texts = (paneId: string): string[] => {
+		const handle = native.models.acquire(endpointId, paneId);
+		try {
+			return promptTexts(handle.model.state);
+		} finally {
+			handle.release();
+		}
+	};
+	return {
+		sender: gatePromptSender(
+			deliveringSender({ client, inner: (inner) => hcPromptSender(inner), texts }),
+			() => client(),
+		),
+		keySender: hcKeySender(client),
+	};
+}
 
 /** What {@link MobileNativeSurface} is built from; the context, narrowed, so a test builds one. */
 export interface MobileNativeOptions {
@@ -219,15 +248,16 @@ export class MobileNativeSurface implements SessionSurface {
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
 	const { connection, owner } = context;
 	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
+	const { native, senders } = sharedOf(connection);
 	return new MobileNativeSurface({
 		app: context.app,
 		paneId: context.paneId,
 		endpointId: connection.runtime.id,
-		native: nativeOf(connection),
+		native,
 		remoteVaultPath: () => connection.runtime.remoteVaultPath,
 		cwd: () => connection.scope.get(context.paneId)?.cwd ?? '',
-		sender: READ_ONLY_SENDER,
-		keySender: NO_KEYS,
+		sender: senders.sender,
+		keySender: senders.keySender,
 		// The tab's own switch, as the header button does it.
 		showTerminal: () => {
 			if (!leaf) return;

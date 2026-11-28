@@ -17,10 +17,11 @@ import { NATIVE_NO_CLAUDE_REASON, NATIVE_NO_LABEL_REASON } from '../src/hc/sessi
 import { SESSION_LABEL_KEY } from '../src/sessionHook/label';
 import {
 	connectionNative,
+	connectionSenders,
 	MobileNativeSurface,
-	READ_ONLY_REASON,
 	unavailableText,
 	type ConnectionNative,
+	type ConnectionSenders,
 } from '../src/mobile/nativeSurface';
 
 const CWD = '/home/lasse/hvelv/notes';
@@ -88,6 +89,7 @@ function rig(terminals: Record<string, unknown>[], files: Map<string, string>) {
 	let seq = 10;
 	const calls: { method: string; params: Record<string, unknown> }[] = [];
 	const client = {
+		state: 'connected' as const,
 		request: <T,>(method: string, params: unknown): Promise<T> => {
 			const record = params as Record<string, unknown>;
 			calls.push({ method, params: record });
@@ -106,10 +108,16 @@ function rig(terminals: Record<string, unknown>[], files: Map<string, string>) {
 		const ingested: HcEvent = { seq: ++seq, type, terminal: address, data };
 		scope.ingest(ingested);
 	};
-	return { scope, native, event, fire, calls };
+	const senders = connectionSenders(() => client, native, 'device-relay');
+	return { scope, native, senders, event, fire, calls };
 }
 
-function mount(native: ConnectionNative, paneId = 't1') {
+const NO_SENDERS: ConnectionSenders = {
+	sender: { send: () => Promise.reject(new Error('no sends here')) },
+	keySender: { sendKeys: () => Promise.reject(new Error('no keys here')) },
+};
+
+function mount(native: ConnectionNative, paneId = 't1', senders: ConnectionSenders = NO_SENDERS) {
 	const { el, host } = hostEl();
 	const showTerminal = vi.fn();
 	const app = { workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
@@ -120,8 +128,8 @@ function mount(native: ConnectionNative, paneId = 't1') {
 		native,
 		remoteVaultPath: () => '/home/lasse/hvelv',
 		cwd: () => CWD,
-		sender: { send: () => Promise.reject(new Error(READ_ONLY_REASON)), blocked: () => READ_ONLY_REASON },
-		keySender: { sendKeys: () => Promise.reject(new Error(READ_ONLY_REASON)) },
+		sender: senders.sender,
+		keySender: senders.keySender,
 		showTerminal,
 		leaf: () => null,
 		notify: () => {},
@@ -190,11 +198,24 @@ describe('the native view on mobile', () => {
 		other.surface.unmount();
 	});
 
-	it('keeps the prompt box shut while sending from the device is not built', () => {
-		const { native } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
-		const { surface, el } = mount(native);
-		const button = el.findAll('herdr-native-prompt-send')[0];
-		expect(button?.getAttribute('aria-label') ?? button?.textContent ?? '').toContain(READ_ONLY_REASON);
+	it('sends a prompt from the box with terminal.send, and steers a running turn the same way', async () => {
+		const { native, senders, calls, event } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
+		const { surface, el } = mount(native, 't1', senders);
+		el.find('herdr-native-prompt-input').value = 'Summarise the design';
+		el.find('herdr-native-prompt-send').dispatch('click');
+		await vi.waitFor(() =>
+			expect(calls.filter((call) => call.method === 'terminal.send').map((call) => call.params)).toEqual([
+				{ terminal: 't1', text: 'Summarise the design' },
+			]),
+		);
+		await vi.waitFor(() => expect(el.find('herdr-native-prompt-input').value).toBe(''));
+
+		// While Claude works, the box still sends: with no queue on mobile the
+		// prompt goes at once, and Claude takes it in as a steer.
+		event('status', 't1', { status: { state: 'working', app: 'claude-code' }, records: {}, reported: true });
+		el.find('herdr-native-prompt-input').value = 'Also the tests';
+		el.find('herdr-native-prompt-send').dispatch('click');
+		await vi.waitFor(() => expect(calls.filter((call) => call.method === 'terminal.send')).toHaveLength(2));
 		surface.unmount();
 	});
 });
