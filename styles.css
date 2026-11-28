@@ -1506,8 +1506,8 @@ button.herdr-native-session-context {
  * strip's lower padding is overridden below for the same reason.
  */
 .herdr-prompt-style-rounded {
-	--herdr-round-button: 36px;
-	--herdr-round-inset: 8px;
+	--herdr-round-button: 34px;
+	--herdr-round-inset: 7px;
 }
 
 .herdr-prompt-style-rounded .herdr-native-prompt-card {
@@ -1515,10 +1515,11 @@ button.herdr-native-session-context {
 	border-radius: calc(var(--herdr-round-button) / 2 + var(--herdr-round-inset) + var(--border-width));
 }
 
+/* The text starts a little inside the + (Claude's app: 12 pt in, more air above). */
 .herdr-prompt-style-rounded .herdr-native-prompt-input {
 	min-height: 2.4em;
 	resize: none;
-	padding: var(--size-4-3) var(--size-4-4) var(--size-2-2);
+	padding: 14px 12px 18px;
 }
 
 /* Three classes deep, so the phone strip's `padding-block` does not undo the inset. */
