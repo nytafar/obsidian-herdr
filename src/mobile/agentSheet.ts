@@ -12,8 +12,8 @@ import { STATUS_LABEL, STATUS_ORDER, agentDisplayName, rowStatus } from '../view
 
 /** What the sheet shows, read fresh at every render. */
 export interface AgentSheetModel {
-	/** The runtime's display name; null when the vault has no runtime mobile can reach. */
-	runtimeName: string | null;
+	/** The runtime's display name. */
+	runtimeName: string;
 	/** The relay address as the user typed it; empty when none is set. */
 	relayAddress: string;
 	/** One line on the connection: "Connected", "Connecting…", or what went wrong. */
@@ -69,15 +69,8 @@ export class AgentSheet extends Modal {
 		const model = this.host.model();
 		const { contentEl } = this;
 		contentEl.empty();
-		this.setTitle(model.runtimeName ?? 'Agents');
+		this.setTitle(model.runtimeName);
 
-		if (model.runtimeName === null) {
-			contentEl.createDiv({
-				cls: 'herdr-agent-sheet-empty',
-				text: 'This vault has no herdr-core runtime on a remote host. Add one on desktop: mobile connects to the same runtime through a relay on that host.',
-			});
-			return;
-		}
 		if (model.relayAddress.length === 0 || this.editingAddress) {
 			this.renderAddressForm(model);
 			return;
