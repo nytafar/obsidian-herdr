@@ -68,7 +68,10 @@
  * or a document (which also puts a picture of the selection there) still
  * pastes the text. Whether images can go at all is the sender's to say
  * (`imagesUnavailable`): where they cannot, a paste or drop of one says why
- * in a notice and attaches nothing.
+ * in a notice and attaches nothing. On a phone an attach button opens the
+ * device's picker (`imagePicker`), and every image is first made fit to send
+ * (`prepareImage`: scaled to 2048 px a side and encoded again, which drops a
+ * photo's location, `./imageScale.ts`).
  *
  * **One box** (#173): the text area, then a toolbar strip in the same box
  * with the session bar (mounted by the surface into {@link PromptBox.barSlot}),
@@ -151,6 +154,18 @@ export interface PromptBoxOptions {
 	 * area's window; a test passes its answer.
 	 */
 	coarsePointer?: () => boolean;
+	/**
+	 * An attach button that opens the device's image picker (a phone has no
+	 * other way to attach a photo; desktop pastes and drops). Left out, no
+	 * button.
+	 */
+	imagePicker?: boolean;
+	/**
+	 * Makes a pasted, dropped or picked file fit to send before the box's own
+	 * checks: a phone photo scaled down and encoded again
+	 * (`./imageScale.ts`). Left out, a file is taken as it is.
+	 */
+	prepareImage?: (file: ImageFile) => Promise<ImageFile>;
 }
 
 /** Whether the window `el` is in has a coarse primary pointer: a finger. */
@@ -305,6 +320,9 @@ export class PromptBox {
 	/** Stop, for a sender that can interrupt (ADR-0007); null otherwise. */
 	private stopEl: HTMLButtonElement | null = null;
 	private hintEl: HTMLElement | null = null;
+	/** The attach button and its hidden file input, with {@link PromptBoxOptions.imagePicker}. */
+	private attachEl: HTMLButtonElement | null = null;
+	private fileEl: HTMLInputElement | null = null;
 	/** The toolbar strip under the text area (#173); the hint goes above it. */
 	private toolbarEl: HTMLElement | null = null;
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
@@ -354,6 +372,7 @@ export class PromptBox {
 		this.barSlotEl = toolbar.createDiv({ cls: 'herdr-native-prompt-bar-slot' });
 		const controls = toolbar.createDiv({ cls: 'herdr-native-prompt-controls' });
 		this.hintEl = null;
+		if (this.options.imagePicker) this.mountPicker(controls);
 		// An icon and words: the floating style shows the icon alone, and the
 		// aria label says what it does.
 		if (this.options.sender.interrupt) {
@@ -439,8 +458,45 @@ export class PromptBox {
 			typeof attachment === 'function' ? { close: attachment } : (attachment ?? null);
 	}
 
+	/**
+	 * The attach button (an icon, with its words for a screen reader) and the
+	 * file input it opens, which takes images only and several at once. The
+	 * input is hidden by its class, never `display: none`, which some
+	 * WebViews will not open a picker for.
+	 */
+	private mountPicker(controls: HTMLElement): void {
+		const fileEl = controls.createEl('input', {
+			cls: 'herdr-native-prompt-file',
+			attr: { type: 'file', accept: 'image/*', multiple: '', tabindex: '-1', 'aria-hidden': 'true' },
+		});
+		const attachEl = controls.createEl('button', {
+			cls: 'herdr-native-prompt-attach',
+			attr: { 'aria-label': 'Attach images' },
+		});
+		setIcon(attachEl.createSpan({ cls: 'herdr-native-prompt-icon' }), 'image-plus');
+		this.fileEl = fileEl;
+		this.attachEl = attachEl;
+		this.component.registerDomEvent(attachEl, 'click', () => {
+			if (this.standingIn) return;
+			const reason = this.imagesRefused();
+			if (reason) {
+				this.notify(imagesRefusedMessage(reason));
+				return;
+			}
+			fileEl.click();
+		});
+		this.component.registerDomEvent(fileEl, 'change', () => {
+			const files = Array.from(fileEl.files ?? []) as ImageFile[];
+			// The same photo picked again is a change too.
+			fileEl.value = '';
+			if (files.length) void this.attachImages(files);
+		});
+	}
+
 	/** Drops the box and every listener on it. Idempotent. */
 	destroy(): void {
+		this.attachEl = null;
+		this.fileEl = null;
 		this.attachment?.close();
 		this.attachment = null;
 		this.imagesComponent?.unload();
@@ -559,7 +615,11 @@ export class PromptBox {
 	 */
 	async attachImages(files: readonly ImageFile[]): Promise<void> {
 		const read = this.options.readFile ?? fileBase64;
-		for (const file of files) {
+		const prepare = this.options.prepareImage;
+		for (const picked of files) {
+			// A photo made fit first: scaled down under the cap, its metadata gone.
+			const file = prepare ? await prepare(picked).catch(() => picked) : picked;
+			if (!this.imagesEl) return;
 			const problem = imageFileProblem(file);
 			if (problem) {
 				this.notify(`Gjetr: ${problem}.`);

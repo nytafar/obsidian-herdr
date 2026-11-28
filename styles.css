@@ -3001,3 +3001,49 @@ button.herdr-native-session-context {
 		justify-content: center;
 	}
 }
+
+/* The table of contents as a modal on mobile ------------------------------- */
+
+/*
+ * Desktop's list in a modal over the session tab: the rows a thumb's
+ * height, and a long prompt's first line wraps rather than being cut.
+ */
+.herdr-mobile-toc .herdr-toc-item {
+	font-size: var(--font-ui-medium);
+	white-space: normal;
+}
+
+@media (pointer: coarse) {
+	.herdr-mobile-toc .herdr-toc-item {
+		align-items: center;
+		display: flex;
+		min-height: 44px;
+	}
+}
+
+/* The prompt box's attach button on mobile, and the file input it opens. */
+.herdr-native-prompt-attach {
+	height: var(--input-height);
+}
+
+/* An icon alone in every style: it has no words to show. */
+.herdr-native-prompt-attach .herdr-native-prompt-icon {
+	display: inline-flex;
+}
+
+/* Out of sight, not `display: none`, which some WebViews will not open a picker for. */
+.herdr-native-prompt-file {
+	height: 1px;
+	opacity: 0;
+	overflow: hidden;
+	pointer-events: none;
+	position: absolute;
+	width: 1px;
+}
+
+@media (pointer: coarse) {
+	.herdr-native-prompt-attach {
+		min-height: 44px;
+		min-width: 44px;
+	}
+}
