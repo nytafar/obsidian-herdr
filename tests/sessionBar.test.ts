@@ -348,6 +348,32 @@ describe('the session bar in the native surface (#161)', () => {
 		expect(sender.calls).toEqual(['model w4:p1 sonnet session', 'effort w4:p1 high session', 'mode w4:p1 acceptEdits']);
 	});
 
+	it('joins the model and the effort in one picker on a narrow screen, with what a pick applies to', async () => {
+		const model = new FakeModel();
+		const sender = new FakeSender();
+		sender.scopes = ['session', 'default'];
+		const { surface, el, host } = surfaceOn(model, sender, { combineModelEffort: true });
+		await surface.attach(host);
+		model.read(LINES.slice(0, 3));
+		expect(el.findAll('herdr-native-session-effort')).toHaveLength(0);
+		expect(shown(el, 'model')).toBe('Opus 5.5 · ◐');
+		expect(picker(el, 'model').getAttribute('aria-label')).toBe('Model and effort: Opus 5.5, ◐ medium');
+
+		picker(el, 'model').dispatch('click', { clientX: 1, clientY: 2 });
+		const menu = Menu.shown[0];
+		const titles = menu?.items.map((item) => (item.isLabel ? `#${item.title}` : item.title));
+		expect(titles?.slice(0, 4)).toEqual(['This session', 'Default for new sessions', '#Model', 'Opus']);
+		expect(titles).toContain('#Effort');
+		expect(menu?.items.filter((item) => item.checked).map((item) => item.title)).toEqual([
+			'This session',
+			'Opus',
+			'◐ medium',
+		]);
+		menu?.items.find((item) => item.title === '● high')?.click?.();
+		await settle();
+		expect(sender.calls).toEqual(['effort w4:p1 high session']);
+	});
+
 	it('offers the default as a second group where the kind can save it', async () => {
 		const model = new FakeModel();
 		const sender = new FakeSender();

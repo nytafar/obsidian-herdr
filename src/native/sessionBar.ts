@@ -113,6 +113,13 @@ export interface SessionBarOptions {
 	 * Without it the pick itself is the answer.
 	 */
 	confirm?: (question: SettingQuestion) => Promise<boolean>;
+	/**
+	 * One picker for the model and the effort instead of two, its menu both
+	 * lists under a choice of what a pick applies to (this session, or the
+	 * default for new sessions). For a narrow screen, where three pickers
+	 * wrap the strip onto several lines.
+	 */
+	combineModelEffort?: boolean;
 }
 
 /** Why a context command's output never came. */
@@ -125,6 +132,12 @@ interface ContextWait {
 }
 
 /** What each picker is called, for its tooltip and its label. */
+/** What the combined picker's scope choice says for each scope. */
+const SCOPE_TITLES: Readonly<Record<SettingScope, string>> = {
+	session: 'This session',
+	default: 'Default for new sessions',
+};
+
 const SETTING_NAMES: Readonly<Record<SessionSetting, string>> = {
 	model: 'Model',
 	effort: 'Effort',
@@ -157,6 +170,8 @@ export class SessionBar {
 	private readonly component = new Component();
 	private rootEl: HTMLElement | null = null;
 	private readonly pickers = new Map<SessionSetting, Picker>();
+	/** What the combined picker's next pick applies to; this session until changed in its menu. */
+	private combinedScope: SettingScope = 'session';
 	private readoutEl: HTMLButtonElement | null = null;
 	private tokensEl: HTMLElement | null = null;
 	private percentEl: HTMLElement | null = null;
@@ -192,7 +207,8 @@ export class SessionBar {
 		// Inside the prompt box's strip (#173), which has the readable width already.
 		const root = parentEl.createDiv({ cls: 'herdr-native-session-bar' });
 		const pickersEl = root.createDiv({ cls: 'herdr-native-session-pickers' });
-		for (const setting of ['model', 'effort', 'mode'] as const) {
+		const settings = this.options.combineModelEffort ? (['model', 'mode'] as const) : (['model', 'effort', 'mode'] as const);
+		for (const setting of settings) {
 			const buttonEl = pickersEl.createEl('button', {
 				cls: ['herdr-native-session-picker', `herdr-native-session-${setting}`],
 			});
@@ -332,13 +348,23 @@ export class SessionBar {
 		// Where the runtime reports the mode nowhere, the transcript's is as of the last prompt.
 		const stale = mode.mode !== undefined && !mode.fromFooter && this.options.sender()?.readMode !== undefined;
 		for (const picker of this.pickers.values()) {
-			const text = texts[picker.setting];
+			const combined = this.isCombined(picker);
+			const text = combined
+				? {
+						full: `${texts.model.full} · ${texts.effort.short}`,
+						short: `${texts.model.short} ${texts.effort.short}`,
+					}
+				: texts[picker.setting];
 			setTextIfChanged(picker.fullEl, text.full);
 			setTextIfChanged(picker.shortEl, text.short);
-			const reason = this.block(picker.setting);
+			const reason = combined ? this.combinedBlock() : this.block(picker.setting);
 			picker.buttonEl.disabled = reason !== null || picker.busy;
-			const name = SETTING_NAMES[picker.setting];
-			const value = picker.setting === 'mode' && stale ? `${text.full} (${AT_LAST_PROMPT})` : text.full;
+			const name = combined ? 'Model and effort' : SETTING_NAMES[picker.setting];
+			const value = combined
+				? `${texts.model.full}, ${texts.effort.full}`
+				: picker.setting === 'mode' && stale
+					? `${text.full} (${AT_LAST_PROMPT})`
+					: text.full;
 			const label = reason ? `${name}: ${value}. ${reason}` : `${name}: ${value}`;
 			if (picker.buttonEl.getAttribute('aria-label') !== label) picker.buttonEl.setAttr('aria-label', label);
 		}
@@ -503,8 +529,13 @@ export class SessionBar {
 	 */
 	private open(picker: Picker, event: MouseEvent): void {
 		const sender = this.options.sender();
-		if (!sender || picker.busy || this.block(picker.setting) !== null) return;
+		if (!sender || picker.busy) return;
 		const at = { x: event.clientX, y: event.clientY };
+		if (this.isCombined(picker)) {
+			if (this.combinedBlock() === null) this.showCombinedMenu(picker, sender, at);
+			return;
+		}
+		if (this.block(picker.setting) !== null) return;
 		if (picker.setting === 'mode' && sender.readMode) {
 			const paneId = this.options.paneId();
 			void this.readFooter(sender, paneId).then(() => {
@@ -513,6 +544,68 @@ export class SessionBar {
 			return;
 		}
 		this.showMenu(picker, sender, at);
+	}
+
+	/** Whether `picker` is the one for both the model and the effort. */
+	private isCombined(picker: Picker): boolean {
+		return this.options.combineModelEffort === true && picker.setting === 'model';
+	}
+
+	/** Why neither the model nor the effort can be changed now, or null when one can. */
+	private combinedBlock(): string | null {
+		const model = this.block('model');
+		return model !== null && this.block('effort') !== null ? model : null;
+	}
+
+	/**
+	 * The combined picker's menu: what a pick applies to, then the models and
+	 * the efforts. Choosing the scope opens the menu again on it, so the
+	 * choice and the pick are one gesture apart, and the current values are
+	 * checked only under "This session", the one they describe.
+	 */
+	private showCombinedMenu(picker: Picker, sender: SessionSettingsSender, at: { x: number; y: number }): void {
+		const menu = new Menu();
+		const scope = sender.scopes.includes(this.combinedScope) ? this.combinedScope : (sender.scopes[0] ?? 'session');
+		if (sender.scopes.length > 1) {
+			for (const option of sender.scopes) {
+				menu.addItem((item) =>
+					item
+						.setSection('herdr-scope')
+						.setTitle(SCOPE_TITLES[option])
+						.setChecked(option === scope)
+						.onClick(() => {
+							this.combinedScope = option;
+							// After this menu has closed, or it would close the new one.
+							window.setTimeout(() => {
+								if (this.rootEl && !picker.busy) this.showCombinedMenu(picker, sender, at);
+							}, 0);
+						}),
+				);
+			}
+		}
+		for (const setting of ['model', 'effort'] as const) {
+			const blocked = this.block(setting) !== null;
+			menu.addItem((item) => item.setSection(`herdr-${setting}`).setTitle(SETTING_NAMES[setting]).setIsLabel(true));
+			for (const choice of this.choices(setting)) {
+				menu.addItem((item) =>
+					item
+						.setSection(`herdr-${setting}`)
+						.setTitle(choice.label)
+						.setChecked(scope === 'session' && this.isCurrent(setting, choice))
+						.setDisabled(blocked)
+						.onClick(() => {
+							void this.pick(setting, choice.value, scope);
+						}),
+				);
+			}
+		}
+		if (scope === 'default') {
+			const agent = this.state.format?.name ?? 'the agent';
+			menu.addItem((item) =>
+				item.setSection('herdr-note').setTitle(defaultScopeNote('model', agent)).setIsLabel(true),
+			);
+		}
+		menu.showAtPosition(at);
 	}
 
 	private showMenu(picker: Picker, sender: SessionSettingsSender, at: { x: number; y: number }): void {
@@ -542,7 +635,8 @@ export class SessionBar {
 
 	/** Sends one pick; the button stays disabled until the sender answers. */
 	async pick(setting: SessionSetting, value: string, scope: SettingScope): Promise<void> {
-		const target = this.pickers.get(setting);
+		// The combined picker stands for the effort too.
+		const target = this.pickers.get(setting) ?? (setting === 'effort' ? this.pickers.get('model') : undefined);
 		const sender = this.options.sender();
 		if (!target || !sender || target.busy) return;
 		const paneId = this.options.paneId();
@@ -550,16 +644,16 @@ export class SessionBar {
 		this.draw();
 		try {
 			const pending =
-				target.setting === 'model'
+				setting === 'model'
 					? sender.setModel(paneId, value, scope, this.options.confirm)
-					: target.setting === 'effort'
+					: setting === 'effort'
 						? sender.setEffort(paneId, value, scope)
 						: sender.setMode(paneId, value);
 			// A kind that changes one thing at a time says so now (`unavailable`).
 			this.draw();
 			await pending;
 		} catch (error) {
-			this.notify(settingFailureMessage(target.setting, error));
+			this.notify(settingFailureMessage(setting, error));
 		} finally {
 			target.busy = false;
 			// Whatever happened, the footer says where the mode is now.

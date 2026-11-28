@@ -382,6 +382,11 @@ export class MenuItemStub {
 		this.disabled = disabled;
 		return this;
 	}
+	/** Obsidian groups items by section; the stub keeps the order they were added in. */
+	setSection(_section: string): this {
+		return this;
+	}
+
 	setIsLabel(isLabel = true): this {
 		this.isLabel = isLabel;
 		return this;

@@ -2861,12 +2861,6 @@ button.herdr-native-session-context {
 	display: none;
 }
 
-/* The switch to the native view: as tall as both rows, so a narrow column is still a large target. */
-.herdr-mobile-keybar-slot > .herdr-mobile-switch {
-	flex: 1 1 auto;
-	min-width: 36px;
-}
-
 /* Two rows of eight keys, each key at least 44 px tall. */
 .herdr-mobile-keybar-rows {
 	flex: 1 1 auto;
@@ -2972,30 +2966,24 @@ button.herdr-native-session-context {
 	color: var(--text-on-accent);
 }
 
-/* The session tab's switch at the bottom (`surfaceSwitch.ts`): in the prompt
-   strip before Stop and Send, and at the key bar's end. */
-.herdr-mobile-switch-bottom.clickable-icon {
-	flex: 0 0 auto;
-}
-
 /*
  * A finger on the native view (survey, touch pass): the session bar's
- * pickers measured 19 px tall and the copy and reply buttons 32 by 28, under
- * the 44 px a finger needs. They get the room without growing what is drawn.
+ * pickers measured 19 px tall and the copy and reply buttons 32 by 28. The
+ * pickers get 36 px, no taller than the Send button beside them, so the strip
+ * stays one low line (Lasse: smaller, not larger); the copy buttons get 44.
  */
 @media (pointer: coarse) {
 	button.herdr-native-session-picker,
 	button.herdr-native-session-context {
-		min-height: 44px;
+		min-height: 36px;
 	}
 
 	.herdr-native-session-picker {
-		min-width: 44px;
+		min-width: 36px;
 		justify-content: center;
 	}
 
-	.herdr-native-copy.clickable-icon,
-	.herdr-mobile-switch-bottom.clickable-icon {
+	.herdr-native-copy.clickable-icon {
 		min-width: 44px;
 		min-height: 44px;
 		justify-content: center;
