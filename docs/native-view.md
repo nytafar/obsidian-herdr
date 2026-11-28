@@ -205,8 +205,25 @@ Claude session hook's label and the transcript is read on the host with
 `file.read`; `/clear` and `--resume` are followed, and a reconnect after the
 app was in the background reads the session again. An agent whose terminal
 carries no session label, or that runs no Claude, shows why, with **Show
-terminal**. The `/` and `@` suggestions, the prompt queue and the table of
-contents are not on mobile.
+terminal**.
+
+The prompt box sends with `terminal.send`, as on desktop; while the agent
+works a prompt goes at once and Claude takes it in as a steer, since mobile
+has no prompt queue. On a touch screen Return is a line break and **Send**
+sends. When the connection drops while a prompt is going out, the core may
+have typed it or not, so the box keeps it and the notice says it may have
+arrived; sending the same text again to the same agent first looks in the
+conversation, and if the prompt is there it is not typed twice.
+
+The waiting card answers questions, permissions, plans and the trust prompt
+from the screen, as on desktop (ADR-0009), with the same checks before any
+key. **Stop**, shown while a turn runs, presses Esc, Claude's own interrupt
+key, and only after the core says the agent is working: on a dialog Esc
+would be an answer. "Trust new folders automatically" is off on mobile,
+which keeps no settings of its own.
+
+The `/` and `@` suggestions, the prompt queue and the table of contents are
+not on mobile.
 
 ## On Claude run by Obsidian
 

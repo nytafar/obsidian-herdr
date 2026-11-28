@@ -9,6 +9,7 @@ import type { App } from 'obsidian';
 import { hostEl } from './fixtures/dom';
 import { fileLines, RpcError } from './fixtures/fakeHc';
 import { MarkdownRenderer } from './fixtures/obsidian';
+import { readFileSync } from 'node:fs';
 import type { HcTimers } from '../src/hc/client';
 import { HcError } from '../src/hc/connection';
 import { HcScope } from '../src/hc/scope';
@@ -17,10 +18,12 @@ import { NATIVE_NO_CLAUDE_REASON, NATIVE_NO_LABEL_REASON } from '../src/hc/sessi
 import { SESSION_LABEL_KEY } from '../src/sessionHook/label';
 import {
 	connectionNative,
+	connectionSenders,
 	MobileNativeSurface,
-	READ_ONLY_REASON,
+	notWorkingReason,
 	unavailableText,
 	type ConnectionNative,
+	type ConnectionSenders,
 } from '../src/mobile/nativeSurface';
 
 const CWD = '/home/lasse/hvelv/notes';
@@ -81,16 +84,23 @@ function manualTimers(): { timers: HcTimers; fire: (ms: number) => void } {
 }
 
 /** A mobile connection's scope, fed by hand, and a client that answers `file.read` from memory. */
-function rig(terminals: Record<string, unknown>[], files: Map<string, string>) {
+function rig(
+	terminals: Record<string, unknown>[],
+	files: Map<string, string>,
+	answers: Record<string, (params: Record<string, unknown>) => unknown> = {},
+) {
 	const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv', remoteVaultPath: '/home/lasse/hvelv' });
 	scope.setSpaces([]);
 	scope.reset(10, terminals);
 	let seq = 10;
 	const calls: { method: string; params: Record<string, unknown> }[] = [];
 	const client = {
+		state: 'connected' as const,
 		request: <T,>(method: string, params: unknown): Promise<T> => {
 			const record = params as Record<string, unknown>;
 			calls.push({ method, params: record });
+			const answer = answers[method];
+			if (answer) return Promise.resolve(answer(record) as T);
 			if (method !== 'file.read') return Promise.resolve(null as T);
 			try {
 				return Promise.resolve(fileLines(files, record) as T);
@@ -106,10 +116,17 @@ function rig(terminals: Record<string, unknown>[], files: Map<string, string>) {
 		const ingested: HcEvent = { seq: ++seq, type, terminal: address, data };
 		scope.ingest(ingested);
 	};
-	return { scope, native, event, fire, calls };
+	const senders = connectionSenders(() => client, native, 'device-relay');
+	return { scope, native, senders, event, fire, calls };
 }
 
-function mount(native: ConnectionNative, paneId = 't1') {
+const NO_SENDERS: ConnectionSenders = {
+	sender: { send: () => Promise.reject(new Error('no sends here')) },
+	keySender: { sendKeys: () => Promise.reject(new Error('no keys here')) },
+	screen: () => null,
+};
+
+function mount(native: ConnectionNative, paneId = 't1', senders: ConnectionSenders = NO_SENDERS) {
 	const { el, host } = hostEl();
 	const showTerminal = vi.fn();
 	const app = { workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
@@ -120,8 +137,9 @@ function mount(native: ConnectionNative, paneId = 't1') {
 		native,
 		remoteVaultPath: () => '/home/lasse/hvelv',
 		cwd: () => CWD,
-		sender: { send: () => Promise.reject(new Error(READ_ONLY_REASON)), blocked: () => READ_ONLY_REASON },
-		keySender: { sendKeys: () => Promise.reject(new Error(READ_ONLY_REASON)) },
+		sender: senders.sender,
+		keySender: senders.keySender,
+		screen: () => senders.screen(paneId),
 		showTerminal,
 		leaf: () => null,
 		notify: () => {},
@@ -190,11 +208,82 @@ describe('the native view on mobile', () => {
 		other.surface.unmount();
 	});
 
-	it('keeps the prompt box shut while sending from the device is not built', () => {
-		const { native } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
-		const { surface, el } = mount(native);
-		const button = el.findAll('herdr-native-prompt-send')[0];
-		expect(button?.getAttribute('aria-label') ?? button?.textContent ?? '').toContain(READ_ONLY_REASON);
+	it('sends a prompt from the box with terminal.send, and steers a running turn the same way', async () => {
+		const { native, senders, calls, event } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
+		const { surface, el } = mount(native, 't1', senders);
+		el.find('herdr-native-prompt-input').value = 'Summarise the design';
+		el.find('herdr-native-prompt-send').dispatch('click');
+		await vi.waitFor(() =>
+			expect(calls.filter((call) => call.method === 'terminal.send').map((call) => call.params)).toEqual([
+				{ terminal: 't1', text: 'Summarise the design' },
+			]),
+		);
+		await vi.waitFor(() => expect(el.find('herdr-native-prompt-input').value).toBe(''));
+
+		// While Claude works, the box still sends: with no queue on mobile the
+		// prompt goes at once, and Claude takes it in as a steer.
+		event('status', 't1', { status: { state: 'working', app: 'claude-code' }, records: {}, reported: true });
+		el.find('herdr-native-prompt-input').value = 'Also the tests';
+		el.find('herdr-native-prompt-send').dispatch('click');
+		await vi.waitFor(() => expect(calls.filter((call) => call.method === 'terminal.send')).toHaveLength(2));
+		surface.unmount();
+	});
+});
+
+describe('Stop and the screen answers on mobile', () => {
+	const working = (state: string) => ({ 'terminal.get': () => terminal('t1', { status: { state, app: 'claude-code' } }) });
+
+	it('Stop presses Esc only once the core says Claude is working', async () => {
+		const { senders, calls } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map(), working('working'));
+		await senders.sender.interrupt?.('t1');
+		expect(calls.filter((call) => call.method === 'terminal.keys').map((call) => call.params)).toEqual([
+			{ terminal: 't1', keys: ['esc'] },
+		]);
+	});
+
+	it('Stop presses nothing on a dialog, where Esc would answer it', async () => {
+		const { senders, calls } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map(), working('blocked'));
+		await expect(senders.sender.interrupt?.('t1')).rejects.toThrow(notWorkingReason('blocked'));
+		expect(calls.some((call) => call.method === 'terminal.keys')).toBe(false);
+	});
+
+	it('shows Stop in the box while Claude works', () => {
+		const { native, senders, event } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
+		const { surface, el } = mount(native, 't1', senders);
+		const stop = el.find('herdr-native-prompt-stop');
+		expect(stop.hasClass('herdr-is-hidden')).toBe(true);
+		event('status', 't1', { status: { state: 'working', app: 'claude-code' }, records: {}, reported: true });
+		expect(stop.hasClass('herdr-is-hidden')).toBe(false);
+		surface.unmount();
+	});
+
+	it('shares one answer driver per agent format, and reads the screen with terminal.read', async () => {
+		const screenText = readFileSync(new URL('./fixtures/screens/claude-2.1.318/hc-60-bash-permission.txt', import.meta.url), 'utf8');
+		const { senders, calls } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map(), {
+			'terminal.read': () => ({ text: screenText }),
+		});
+		const first = senders.screen('t1');
+		const again = senders.screen('t1');
+		expect(first?.answerer).toBe(again?.answerer);
+		expect(first?.cwd()).toBe(CWD);
+		expect(await first?.screen.read('t1')).toBe(screenText);
+		expect(first?.parse(screenText).kind).toBe('permission');
+		expect(calls.find((call) => call.method === 'terminal.read')?.params).toEqual({ terminal: 't1', lines: 0 });
+	});
+
+	it('draws a blocked agent’s permission card from its screen', async () => {
+		const screenText = readFileSync(new URL('./fixtures/screens/claude-2.1.318/hc-60-bash-permission.txt', import.meta.url), 'utf8');
+		const blocked = terminal('t1', {
+			labels: label('s-1', 4242, PATH_1),
+			status: { state: 'blocked', kind: 'permission', app: 'claude-code' },
+		});
+		const { native, senders, calls } = rig([blocked], new Map([[PATH_1, transcript('Make two files', 'On it.', 'u1')]]), {
+			'terminal.read': () => ({ text: screenText }),
+		});
+		const { surface, el } = mount(native, 't1', senders);
+		await vi.waitFor(() => expect(calls.some((call) => call.method === 'terminal.read')).toBe(true));
+		await vi.waitFor(() => expect(el.textContent).toContain('touch a-rather-long-file-name-for-wrapping-on-hc.txt'));
+		expect(calls.some((call) => call.method === 'terminal.keys')).toBe(false);
 		surface.unmount();
 	});
 });

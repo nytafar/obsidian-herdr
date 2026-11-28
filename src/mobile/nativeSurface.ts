@@ -26,6 +26,13 @@ import { LABEL_SEEN } from '../hc/model';
 import type { HcTimers } from '../hc/client';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
+import { gatePromptSender } from '../native/paneGate';
+import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
+import { agentFormat } from '../agents/format';
+import { defaultAgentFormat } from '../agents/catalog';
+import { ScreenAnswerer } from '../native/screenAnswer';
+import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
+import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
 import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import { NativePaneSurface } from '../native/surface';
@@ -74,16 +81,20 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
 	return { watcher, models };
 }
 
-/** Per connection, so two tabs on one agent read its transcript once. */
-const shared = new WeakMap<object, ConnectionNative>();
+/**
+ * Per connection, so two tabs on one agent read its transcript once, and a
+ * prompt one of them lost in flight is known to the other.
+ */
+const shared = new WeakMap<MobileConnection, { native: ConnectionNative; senders: ConnectionSenders }>();
 
-function nativeOf(connection: MobileConnection): ConnectionNative {
-	let native = shared.get(connection);
-	if (!native) {
-		native = connectionNative(connection);
-		shared.set(connection, native);
+function sharedOf(connection: MobileConnection): { native: ConnectionNative; senders: ConnectionSenders } {
+	let entry = shared.get(connection);
+	if (!entry) {
+		const native = connectionNative(connection);
+		entry = { native, senders: connectionSenders(() => connection.client, native, connection.runtime.id) };
+		shared.set(connection, entry);
 	}
-	return native;
+	return entry;
 }
 
 /** Why the agent cannot be shown here, in words for this device; null when it can. */
@@ -94,17 +105,82 @@ export function unavailableText(reason: string): string {
 	return `The native view cannot show this agent: ${reason}.`;
 }
 
-/** Until prompts go from this device, the prompt box says why it is shut. */
-export const READ_ONLY_REASON = 'Sending from this device is not built yet';
+/** How the native view reaches the agent over the connection's client. */
+export interface ConnectionSenders {
+	sender: PromptSender;
+	keySender: KeySender;
+	/** Reading and answering a pane's dialog on its screen (ADR-0009), per pane. */
+	screen: (paneId: string) => ScreenAnswering | null;
+}
 
-const READ_ONLY_SENDER: PromptSender = {
-	send: () => Promise.reject(new Error(READ_ONLY_REASON)),
-	blocked: () => READ_ONLY_REASON,
-};
+/** Why Stop pressed nothing: the turn had ended, or the agent waits on a dialog Esc would answer. */
+export function notWorkingReason(state: string | null): string {
+	return `Claude is ${state ?? 'not reporting its status'} now, not working, so nothing was pressed`;
+}
 
-const NO_KEYS: KeySender = {
-	sendKeys: () => Promise.reject(new Error(READ_ONLY_REASON)),
-};
+/**
+ * The senders over one connection's client, as the desktop's herdr-core kind
+ * and pane context build them: `terminal.send` behind the pane gate, keys
+ * with `terminal.keys`, the screen with `terminal.read`. Two things a phone
+ * adds:
+ *
+ * - A prompt lost as the connection dropped is never typed twice
+ *   (`./promptDelivery.ts`).
+ * - **Stop** presses Esc, Claude's own interrupt key, as the `claude` kind's
+ *   terminal does. Only after the core says the agent is `working`: on a
+ *   dialog Esc is an answer (it denies a permission), and the status the
+ *   view last heard may be a moment old.
+ */
+export function connectionSenders(
+	client: () => DeliveryClient | null,
+	native: ConnectionNative,
+	endpointId: string,
+	answerers: ScreenAnswerers = new ScreenAnswerers(),
+): ConnectionSenders {
+	const texts = (paneId: string): string[] => {
+		const handle = native.models.acquire(endpointId, paneId);
+		try {
+			return promptTexts(handle.model.state);
+		} finally {
+			handle.release();
+		}
+	};
+	const keySender = hcKeySender(client);
+	const status = hcAgentStatus(client);
+	const delivering = deliveringSender({ client, inner: (inner) => hcPromptSender(inner), texts });
+	delivering.interrupt = async (paneId) => {
+		const state = await status(paneId);
+		if (state !== 'working') throw new Error(notWorkingReason(state));
+		await keySender.sendKeys(paneId, ['Escape']);
+	};
+	const access = hcScreenAccess(client);
+	const glance = (paneId: string) => native.watcher.glance?.(paneId) ?? null;
+	return {
+		sender: gatePromptSender(delivering, () => client()),
+		keySender,
+		// One driver per agent format, shared by every tab on this connection,
+		// so a pane has one answer in flight at a time (ADR-0009 §5).
+		screen: (paneId) => {
+			const running = glance(paneId)?.agent ?? undefined;
+			const format = running ? agentFormat(running) : defaultAgentFormat();
+			const parse = format?.screenDialog;
+			if (!format || !parse) return null;
+			const trustKey = `${endpointId}\n${paneId}`;
+			return {
+				answerer: answerers.answerer(
+					`${endpointId}\nherdr-core\n${format.agent}`,
+					() => new ScreenAnswerer({ screen: access, parse }),
+				),
+				screen: access,
+				parse,
+				statusMessage: () => glance(paneId)?.blockMessage ?? null,
+				cwd: () => glance(paneId)?.cwd ?? '',
+				claimTrust: () => answerers.claimTrust(trustKey),
+				releaseTrust: () => answerers.releaseTrust(trustKey),
+			};
+		},
+	};
+}
 
 /** What {@link MobileNativeSurface} is built from; the context, narrowed, so a test builds one. */
 export interface MobileNativeOptions {
@@ -119,6 +195,8 @@ export interface MobileNativeOptions {
 	cwd: () => string;
 	sender: PromptSender;
 	keySender: KeySender;
+	/** The waiting card's answers on the screen (ADR-0009); left out, the card only describes the block. */
+	screen?: () => ScreenAnswering | null;
 	/** Shows the terminal in this tab instead. */
 	showTerminal: () => void;
 	leaf: () => WorkspaceLeaf | null;
@@ -185,6 +263,7 @@ export class MobileNativeSurface implements SessionSurface {
 			models: options.native.models,
 			sender: options.sender,
 			keySender: options.keySender,
+			...(options.screen ? { screen: options.screen } : {}),
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.
 			autoTrustFolders: () => false,
@@ -219,15 +298,17 @@ export class MobileNativeSurface implements SessionSurface {
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
 	const { connection, owner } = context;
 	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
+	const { native, senders } = sharedOf(connection);
 	return new MobileNativeSurface({
 		app: context.app,
 		paneId: context.paneId,
 		endpointId: connection.runtime.id,
-		native: nativeOf(connection),
+		native,
 		remoteVaultPath: () => connection.runtime.remoteVaultPath,
 		cwd: () => connection.scope.get(context.paneId)?.cwd ?? '',
-		sender: READ_ONLY_SENDER,
-		keySender: NO_KEYS,
+		sender: senders.sender,
+		keySender: senders.keySender,
+		screen: () => senders.screen(context.paneId),
 		// The tab's own switch, as the header button does it.
 		showTerminal: () => {
 			if (!leaf) return;
