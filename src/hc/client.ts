@@ -21,6 +21,7 @@
 
 import {
 	HcConnection,
+	HcError,
 	type HcHello,
 	type HcEnv,
 	type HcMismatch,
@@ -153,6 +154,45 @@ export class HcClient {
 		if (this.disposed || this.streaming) return;
 		this.streaming = true;
 		void this.startStream();
+	}
+
+	/**
+	 * Redials at once instead of waiting out the backoff, for a host that knows
+	 * the world changed: a phone app back in front after the system froze it
+	 * (ADR-0012). Does nothing unless a redial is waiting on its timer.
+	 */
+	retryNow(): void {
+		if (this.disposed || !this.streaming || this.retryTimer === null) return;
+		this.clearTimer('retry');
+		this.backoff = RECONNECT_INITIAL_MS;
+		void this.startStream();
+	}
+
+	/**
+	 * Asks a connection that looks up whether it still is, and drops it for a
+	 * redial when no answer comes within `ms`. A socket that died while the
+	 * app was frozen can stay "open" until the heartbeat window runs out; this
+	 * finds out in seconds. An error answer is still an answer.
+	 */
+	async checkAlive(ms: number): Promise<void> {
+		const connection = this.connection;
+		if (this.disposed || this.stateValue !== 'connected' || !connection) return;
+		let timer: unknown = null;
+		const timedOut = new Promise<boolean>((resolve) => {
+			timer = this.timers.set(() => resolve(false), ms);
+		});
+		const answered = connection.request('server.status', {}).then(
+			() => true,
+			(error: unknown) => error instanceof HcError,
+		);
+		const alive = await Promise.race([answered, timedOut]);
+		this.timers.clear(timer);
+		if (alive || this.disposed || this.connection !== connection) return;
+		this.subscription?.release();
+		this.subscription = null;
+		connection.close();
+		this.connection = null;
+		this.dropped(new Error('herdr-core did not answer'));
 	}
 
 	/** One JSON-RPC call over the connection as it is now. */

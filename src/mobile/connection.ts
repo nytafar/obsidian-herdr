@@ -20,6 +20,9 @@ const WINDOW_TIMERS: HcTimers = {
 	clear: (handle) => window.clearTimeout(handle as number),
 };
 
+/** How long a core gets to answer after the app came back before the connection is redialled. */
+const RESUME_CHECK_MS = 3000;
+
 export interface MobileConnectionOptions {
 	runtime: Readonly<RuntimeConfig>;
 	/** The relay's WebSocket URL, already normalised (`relayUrl`). */
@@ -107,6 +110,17 @@ export class MobileConnection {
 		scope.onDocChanged(spaces);
 		client.subscribe();
 		changed();
+	}
+
+	/**
+	 * The app is back in front, or the network is back. The system froze the
+	 * app in between, so the socket may be dead without having said so, and a
+	 * redial may be waiting on a long backoff: check the one, cut the other.
+	 */
+	resumed(): void {
+		if (this.disposed) return;
+		this.client.retryNow();
+		void this.client.checkAlive(RESUME_CHECK_MS);
 	}
 
 	dispose(): void {
