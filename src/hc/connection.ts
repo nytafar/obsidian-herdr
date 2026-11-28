@@ -27,13 +27,15 @@
  *   caller down its ordinary dead-process path. Text a login shell prints
  *   before the reply is skipped, also when it shares the reply's line.
  *
- * No Obsidian import, and the process is injected ({@link HcSpawn}), so the
+ * No Obsidian, no Node and no `Buffer`: the process is injected
+ * ({@link HcSpawn}), a child process on desktop (`./spawnProcess.ts`) or a
+ * WebSocket to a relay on mobile (`./webSocketProcess.ts`, ADR-0012), and the
  * whole protocol is tested against a fake core.
  */
 
-import { spawn as nodeSpawn } from 'node:child_process';
-import { clearTimer, setTimer } from '../timers';
+import { utf8Bytes, utf8Text } from '../bytes';
 import { encodeFrame, FrameDecoder, FrameKind, type Frame } from './frames';
+import { clearPortableTimer as clearTimer, setPortableTimer as setTimer } from './portableTimers';
 
 /** The protocol generation this build speaks. */
 export const HC_GENERATION = 1;
@@ -72,55 +74,23 @@ export class HcTimeoutError extends Error {
 	}
 }
 
-/** The child process, as far as the connection needs it. */
+/** The environment a spawned `hc connect` gets; `process.env` fits. */
+export type HcEnv = Readonly<Record<string, string | undefined>>;
+
+/** The child process (or what stands in for one), as far as the connection needs it. */
 export interface HcProcess {
-	write(data: Buffer): void;
+	write(data: Uint8Array): void;
 	/** Closes stdin; the core reads EOF and half-closes. */
 	end(): void;
 	kill(): void;
-	onStdout(handler: (chunk: Buffer) => void): void;
-	onStderr(handler: (chunk: Buffer) => void): void;
+	onStdout(handler: (chunk: Uint8Array) => void): void;
+	/** A transport with no stderr (a WebSocket) never calls it. */
+	onStderr(handler: (chunk: Uint8Array) => void): void;
 	/** Fires once: the process exited, or could not be started (`error`). */
 	onExit(handler: (exit: { code: number | null; signal: string | null; error?: Error }) => void): void;
 }
 
-export type HcSpawn = (argv: readonly string[], env?: NodeJS.ProcessEnv) => HcProcess;
-
-/** `child_process.spawn` with plain pipes, no PTY and no shell. */
-export const spawnHcProcess: HcSpawn = (argv, env) => {
-	const [file, ...args] = argv;
-	if (!file) throw new Error('no herdr-core command to run');
-	const child = nodeSpawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env: env ?? process.env });
-	let exited = false;
-	const exitHandlers: ((exit: { code: number | null; signal: string | null; error?: Error }) => void)[] =
-		[];
-	const finish = (exit: { code: number | null; signal: string | null; error?: Error }): void => {
-		if (exited) return;
-		exited = true;
-		for (const handler of exitHandlers) handler(exit);
-	};
-	child.on('error', (error) => finish({ code: null, signal: null, error }));
-	child.on('close', (code, signal) => finish({ code, signal }));
-	// A write after the child is gone raises EPIPE on the stream; the exit
-	// handler is what reports it.
-	child.stdin.on('error', () => undefined);
-	return {
-		write: (data) => {
-			if (!child.stdin.destroyed && child.stdin.writable) child.stdin.write(data);
-		},
-		end: () => {
-			if (!child.stdin.destroyed) child.stdin.end();
-		},
-		kill: () => {
-			if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-		},
-		onStdout: (handler) => child.stdout.on('data', handler),
-		onStderr: (handler) => child.stderr.on('data', handler),
-		onExit: (handler) => {
-			exitHandlers.push(handler);
-		},
-	};
-};
+export type HcSpawn = (argv: readonly string[], env?: HcEnv) => HcProcess;
 
 /** A JSON-RPC error from the core. Switch on {@link kind} (`data.kind`). */
 export class HcError extends Error {
@@ -171,7 +141,7 @@ export interface HcMismatch {
 
 /** Handler of one registered channel. */
 export interface ChannelHandler {
-	frame(kind: number, payload: Buffer): void;
+	frame(kind: number, payload: Uint8Array): void;
 	/** The connection ended (process exit or `close()`); no more frames. */
 	ended(error: Error | null): void;
 }
@@ -185,8 +155,9 @@ export interface ChannelHandle {
 
 export interface HcConnectionOptions {
 	argv: readonly string[];
-	env?: NodeJS.ProcessEnv;
-	spawn?: HcSpawn;
+	env?: HcEnv;
+	/** Starts the transport: `spawnHcProcess` (`./spawnProcess.ts`) on desktop. */
+	spawn: HcSpawn;
 	/** Notifications on channel 0 (none are documented; kept for growth). */
 	onNotification?: (method: string, params: unknown) => void;
 	/** The process ended; `error` says why when it was not asked to. */
@@ -305,10 +276,10 @@ export class HcConnection {
 			frame: (frame) => this.onFrame(frame),
 			error: (error) => this.abort(error),
 		});
-		this.process = (options.spawn ?? spawnHcProcess)(options.argv, options.env);
+		this.process = options.spawn(options.argv, options.env);
 		this.process.onStdout((chunk) => this.decoder.push(chunk));
 		this.process.onStderr((chunk) => {
-			this.stderr = (this.stderr + chunk.toString('utf8')).slice(-STDERR_TAIL_BYTES);
+			this.stderr = (this.stderr + utf8Text(chunk)).slice(-STDERR_TAIL_BYTES);
 		});
 		this.process.onExit((exit) => {
 			if (this.closeTimer) clearTimer(this.closeTimer);
@@ -459,7 +430,7 @@ export class HcConnection {
 		const body = JSON.stringify({ jsonrpc: '2.0', id, method: 'hello', params });
 		return new Promise((resolve, reject) => {
 			this.pending.set(id, { method: 'hello', resolve, reject });
-			this.process.write(Buffer.from(`${body}\n`, 'utf8'));
+			this.process.write(utf8Bytes(`${body}\n`));
 		});
 	}
 
@@ -483,7 +454,7 @@ export class HcConnection {
 	private onFrame(frame: Frame): void {
 		if (frame.channel === 0) {
 			if (frame.kind !== FrameKind.Data) return;
-			const message = this.parse(frame.payload.toString('utf8'));
+			const message = this.parse(utf8Text(frame.payload));
 			if (message) this.dispatch(message);
 			return;
 		}

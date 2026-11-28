@@ -69,7 +69,8 @@ import type {
 	TerminalSessionMode,
 } from '../bridge/terminalSession';
 import { clearTimer, setTimer } from '../timers';
-import { HcConnection, HcError, HcTimeoutError, type HcSpawn, type HcTimers } from './connection';
+import { utf8Bytes } from '../bytes';
+import { HcConnection, HcError, HcTimeoutError, type HcEnv, type HcSpawn, type HcTimers } from './connection';
 import { LABEL_SEEN, TerminalStore, parseTerminal } from './model';
 import { SeenTracker } from './seen';
 import {
@@ -101,7 +102,7 @@ const RECENT_SIZES = 4;
 
 const CAN = 0x18;
 /** Erase the scrollback: the first paint brings the core's own. */
-const ERASE_SCROLLBACK = Buffer.from('\x1b[3J', 'latin1');
+const ERASE_SCROLLBACK = Uint8Array.of(0x1b, 0x5b, 0x33, 0x4a);
 
 export type HcSessionTimers = HcTimers;
 
@@ -121,8 +122,8 @@ export interface HcTerminalSessionOptions {
 	mode: TerminalSessionMode;
 	cols: number;
 	rows: number;
-	env?: NodeJS.ProcessEnv;
-	spawn?: HcSpawn;
+	env?: HcEnv;
+	spawn: HcSpawn;
 	timers?: HcSessionTimers;
 	/** Scrollback lines in the first paint; {@link ATTACH_HISTORY_LINES} by default. */
 	history?: number;
@@ -307,7 +308,7 @@ export class HcTerminalSession {
 	input(data: string | Uint8Array): boolean {
 		const stream = this.stream;
 		if (!stream || this.options.mode !== 'control' || this.disposed) return false;
-		const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+		const bytes = typeof data === 'string' ? utf8Bytes(data) : data;
 		for (let at = 0; at < bytes.length; at += INPUT_CHUNK_BYTES) {
 			stream.write(bytes.subarray(at, at + INPUT_CHUNK_BYTES));
 		}
@@ -642,7 +643,7 @@ export class HcTerminalSession {
 		this.recordChanged();
 	}
 
-	private onData(token: number, bytes: Buffer): void {
+	private onData(token: number, bytes: Uint8Array): void {
 		if (token !== this.token || this.disposed) return;
 		const first = this.frameSeq === 0;
 		const out = copyBytes(first ? [ERASE_SCROLLBACK, bytes] : [bytes]);

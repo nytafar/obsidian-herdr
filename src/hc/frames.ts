@@ -7,10 +7,13 @@
  * one message per DATA frame; attach and event channels are numbered by the
  * core from 1 per connection.
  *
- * Pure: no Node beyond `Buffer`, no process, no Obsidian. The decoder is fed
+ * Pure: plain `Uint8Array`s, no `Buffer`, no Node, no Obsidian, so it runs
+ * in a browser too (ADR-0012). The decoder is fed
  * whatever chunks the pipe delivers, and a frame split across chunks, or
  * several frames in one, come out the same.
  */
+
+import { concatBytes, utf8Bytes, utf8Text } from '../bytes';
 
 /** Frame kinds (herdr-core `wire.rs`). */
 export const FrameKind = {
@@ -38,54 +41,59 @@ export const MAX_FRAME_PAYLOAD = 16 * 1024 * 1024;
 /** The plain line before framing starts is a `hello` reply; bound it anyway. */
 export const MAX_PLAIN_LINE = 1024 * 1024;
 
+function view(bytes: Uint8Array): DataView {
+	return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
 export interface Frame {
 	channel: number;
 	kind: number;
-	payload: Buffer;
+	payload: Uint8Array;
 }
 
+const EMPTY = new Uint8Array(0);
+
 /** One frame as bytes. `payload` defaults to empty (CLOSE). */
-export function encodeFrame(channel: number, kind: number, payload?: Uint8Array | string): Buffer {
-	const body =
-		payload === undefined
-			? Buffer.alloc(0)
-			: typeof payload === 'string'
-				? Buffer.from(payload, 'utf8')
-				: Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
+export function encodeFrame(channel: number, kind: number, payload?: Uint8Array | string): Uint8Array {
+	const body = payload === undefined ? EMPTY : typeof payload === 'string' ? utf8Bytes(payload) : payload;
 	if (body.length > MAX_FRAME_PAYLOAD) {
 		throw new RangeError(`frame payload of ${body.length} bytes exceeds ${MAX_FRAME_PAYLOAD}`);
 	}
-	const header = Buffer.alloc(FRAME_HEADER_BYTES);
-	header.writeUInt32LE(channel >>> 0, 0);
-	header.writeUInt8(kind & 0xff, 4);
-	header.writeUInt32LE(body.length, 5);
-	return Buffer.concat([header, body]);
+	const out = new Uint8Array(FRAME_HEADER_BYTES + body.length);
+	const header = view(out);
+	header.setUint32(0, channel >>> 0, true);
+	header.setUint8(4, kind & 0xff);
+	header.setUint32(5, body.length, true);
+	out.set(body, FRAME_HEADER_BYTES);
+	return out;
 }
 
 /** CREDIT: `bytes` more may be sent on `channel`. */
-export function encodeCredit(channel: number, bytes: number): Buffer {
-	const payload = Buffer.alloc(4);
-	payload.writeUInt32LE(Math.max(0, Math.min(bytes, 0xffffffff)) >>> 0, 0);
+export function encodeCredit(channel: number, bytes: number): Uint8Array {
+	const payload = new Uint8Array(4);
+	view(payload).setUint32(0, Math.max(0, Math.min(bytes, 0xffffffff)) >>> 0, true);
 	return encodeFrame(channel, FrameKind.Credit, payload);
 }
 
 /** RESIZE: the viewer's grid. */
-export function encodeResize(channel: number, cols: number, rows: number): Buffer {
-	const payload = Buffer.alloc(4);
-	payload.writeUInt16LE(clampU16(cols), 0);
-	payload.writeUInt16LE(clampU16(rows), 2);
+export function encodeResize(channel: number, cols: number, rows: number): Uint8Array {
+	const payload = new Uint8Array(4);
+	const fields = view(payload);
+	fields.setUint16(0, clampU16(cols), true);
+	fields.setUint16(2, clampU16(rows), true);
 	return encodeFrame(channel, FrameKind.Resize, payload);
 }
 
 /** A RESIZE payload read back, or null when it is not exactly four bytes. */
-export function decodeResize(payload: Buffer): { cols: number; rows: number } | null {
+export function decodeResize(payload: Uint8Array): { cols: number; rows: number } | null {
 	if (payload.length !== 4) return null;
-	return { cols: payload.readUInt16LE(0), rows: payload.readUInt16LE(2) };
+	const fields = view(payload);
+	return { cols: fields.getUint16(0, true), rows: fields.getUint16(2, true) };
 }
 
 /** A CREDIT payload read back, or null when it is not exactly four bytes. */
-export function decodeCredit(payload: Buffer): number | null {
-	return payload.length === 4 ? payload.readUInt32LE(0) : null;
+export function decodeCredit(payload: Uint8Array): number | null {
+	return payload.length === 4 ? view(payload).getUint32(0, true) : null;
 }
 
 function clampU16(value: number): number {
@@ -109,7 +117,7 @@ export interface DecoderSink {
  * that line in the same chunk are already read as frames.
  */
 export class FrameDecoder {
-	private buffer: Buffer = Buffer.alloc(0);
+	private buffer: Uint8Array = EMPTY;
 	private framed = false;
 	private failed = false;
 
@@ -124,9 +132,9 @@ export class FrameDecoder {
 		this.framed = true;
 	}
 
-	push(chunk: Buffer): void {
+	push(chunk: Uint8Array): void {
 		if (this.failed || chunk.length === 0) return;
-		this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
+		this.buffer = this.buffer.length === 0 ? chunk : concatBytes([this.buffer, chunk]);
 		let offset = 0;
 		for (;;) {
 			if (!this.framed) {
@@ -138,7 +146,7 @@ export class FrameDecoder {
 					}
 					break;
 				}
-				let text = this.buffer.toString('utf8', offset, newline);
+				let text = utf8Text(this.buffer, offset, newline);
 				if (text.endsWith('\r')) text = text.slice(0, -1);
 				offset = newline + 1;
 				if (text.trim().length > 0) this.sink.line(text);
@@ -146,9 +154,10 @@ export class FrameDecoder {
 				continue;
 			}
 			if (this.buffer.length - offset < FRAME_HEADER_BYTES) break;
-			const channel = this.buffer.readUInt32LE(offset);
-			const kind = this.buffer.readUInt8(offset + 4);
-			const length = this.buffer.readUInt32LE(offset + 5);
+			const header = view(this.buffer);
+			const channel = header.getUint32(offset, true);
+			const kind = header.getUint8(offset + 4);
+			const length = header.getUint32(offset + 5, true);
 			if (length > MAX_FRAME_PAYLOAD) {
 				this.fail(new Error(`herdr-core sent a frame of ${length} bytes`));
 				return;
@@ -156,17 +165,17 @@ export class FrameDecoder {
 			const end = offset + FRAME_HEADER_BYTES + length;
 			if (this.buffer.length < end) break;
 			// A copy: the shared buffer is sliced and dropped below.
-			const payload = Buffer.from(this.buffer.subarray(offset + FRAME_HEADER_BYTES, end));
+			const payload = new Uint8Array(this.buffer.subarray(offset + FRAME_HEADER_BYTES, end));
 			offset = end;
 			this.sink.frame({ channel, kind, payload });
 			if (this.failed) return;
 		}
-		this.buffer = offset >= this.buffer.length ? Buffer.alloc(0) : this.buffer.subarray(offset);
+		this.buffer = offset >= this.buffer.length ? EMPTY : this.buffer.subarray(offset);
 	}
 
 	private fail(error: Error): void {
 		this.failed = true;
-		this.buffer = Buffer.alloc(0);
+		this.buffer = EMPTY;
 		this.sink.error(error);
 	}
 }
