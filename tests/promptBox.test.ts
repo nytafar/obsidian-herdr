@@ -134,10 +134,11 @@ describe('PromptBox: the box itself', () => {
 		const { box, el } = boxOn('idle', fakeSender());
 		const root = el.find('herdr-native-prompt-box');
 		const send = sendButton(el);
-		expect(root.hasClass('herdr-prompt-style-divided')).toBe(true);
+		// Rounded until the setting says otherwise (Lasse, 2026-11-28).
+		expect(root.hasClass('herdr-prompt-style-rounded')).toBe(true);
 		box.setStyle('joined');
 		expect(root.hasClass('herdr-prompt-style-joined')).toBe(true);
-		expect(root.hasClass('herdr-prompt-style-divided')).toBe(false);
+		expect(root.hasClass('herdr-prompt-style-rounded')).toBe(false);
 		expect(el.find('herdr-native-prompt-send')).toBe(send);
 	});
 
@@ -148,6 +149,9 @@ describe('PromptBox: the box itself', () => {
 		expect(sendButtonLabel('Send', 'A change is on its way.', 'divided')).toBe('A change is on its way.');
 
 		const { box, el } = boxOn('idle', fakeSender());
+		// The rounded default shows icons alone, so its words are the label.
+		expect(sendButton(el).getAttribute('aria-label')).toBe('Send');
+		box.setStyle('divided');
 		expect(sendButton(el).getAttribute('aria-label')).toBeNull();
 		box.setStyle('floating');
 		expect(sendButton(el).getAttribute('aria-label')).toBe('Send');

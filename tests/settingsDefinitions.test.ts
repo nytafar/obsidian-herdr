@@ -399,7 +399,7 @@ describe('the key→effect table', () => {
 		loose.nativeAutoTrustFolders = 'yes';
 		delete loose.terminalCursorBlink;
 		expect(readSetting(settings, 'terminalTab')).toBe('per-agent');
-		expect(readSetting(settings, 'nativePromptBoxStyle')).toBe('divided');
+		expect(readSetting(settings, 'nativePromptBoxStyle')).toBe('rounded');
 		expect(readSetting(settings, 'nativeAutoTrustFolders')).toBe(false);
 		expect(readSetting(settings, 'terminalCursorBlink')).toBe(true);
 	});

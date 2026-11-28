@@ -388,6 +388,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			queue: () => this.queue,
 			onInput: this.options.onPromptInput,
 			notify: (message) => this.notify(message),
+			// The rounded style's `+` holds the permission mode, which has no pill there.
+			plusItems: () => this.sessionBar?.modeMenuSection() ?? Promise.resolve(null),
 			...this.options.images,
 		});
 		this.promptBox.mount(root);

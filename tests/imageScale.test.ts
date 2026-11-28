@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { hostEl, type FakeElement } from './fixtures/dom';
+import { Menu } from './fixtures/obsidian';
 import {
 	fitImage,
 	JPEG_QUALITY,
@@ -137,6 +138,8 @@ describe('the attach button', () => {
 		});
 		box.mount(host);
 		box.setStatus('idle');
+		// A style whose attach opens the picker itself; the rounded `+` opens a menu (below).
+		box.setStyle('divided');
 		return { box, el, notices };
 	}
 
@@ -169,6 +172,22 @@ describe('the attach button', () => {
 		el.find('herdr-native-prompt-attach').dispatch('click');
 		expect(click).not.toHaveBeenCalled();
 		expect(notices).toEqual(['Gjetr: images cannot be sent here (this herdr-core has no terminal.put).']);
+	});
+
+	it('opens the picker from the rounded + menu', async () => {
+		Menu.shown = [];
+		const { box, el } = boxWith();
+		box.setStyle('rounded');
+		const input = el.find('herdr-native-prompt-file') as FakeElement & { click?: () => void };
+		const click = vi.fn();
+		input.click = click;
+		el.find('herdr-native-prompt-attach').dispatch('click', { clientX: 1, clientY: 2 });
+		await vi.waitFor(() => expect(Menu.shown).toHaveLength(1));
+		expect(click).not.toHaveBeenCalled();
+		const menu = Menu.shown[0];
+		expect(menu?.items.map((item) => item.title)).toEqual(['Attach images']);
+		menu?.items[0]?.click?.();
+		expect(click).toHaveBeenCalledOnce();
 	});
 
 	it('is not there unless asked for', () => {

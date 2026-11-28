@@ -1566,6 +1566,28 @@ button.herdr-native-session-context {
 	display: none;
 }
 
+/*
+ * The permission mode lives in the `+` menu here (Lasse, 2026-11-28: "auto
+ * kan inn i pluss"), so its pill steps out and the model pill has the room.
+ */
+.herdr-prompt-style-rounded .herdr-native-session-mode {
+	display: none;
+}
+
+/*
+ * The pills' words sit optically centred: the box is centred, but lower-case
+ * text ("medium", "Auto") rides below the middle of it, so the words are
+ * lifted a pixel and a half (Lasse: "litt lavt nede").
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker {
+	padding-bottom: 3px;
+}
+
+/* Attach shows elsewhere only where the device needs a picker (a phone); desktop pastes and drops. */
+.herdr-native-prompt-box:not(.herdr-prompt-style-rounded):not(.herdr-has-image-picker) .herdr-native-prompt-attach {
+	display: none;
+}
+
 /* The combined picker's effort, a muted word after the model ("Opus 5.5 high"). */
 .herdr-native-session-effort-word {
 	color: var(--text-muted);
