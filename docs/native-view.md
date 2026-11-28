@@ -14,7 +14,10 @@ read those. Coding work keeps the terminal; it is one click away on every tab.
   length apply. Relative links resolve from the agent's folder when it is
   inside the vault.
 - **Your prompts** as plain text with wikilinks made clickable, so pasted
-  snippets and `@` paths are not mangled.
+  snippets and `@` paths are not mangled. A long prompt (more than 12 lines
+  or 900 characters) shows its first lines and **Show full prompt**; the tab
+  remembers what you unfolded, and a find that lands in the prompt unfolds
+  it. Copy prompt always copies the whole text.
 - **Links open beside the view.** Clicking a wikilink opens the note next to
   the transcript, in the split beside it or in a leaf already showing that
   note, and never in place of the view. Ctrl-click (Cmd-click on macOS) opens
@@ -44,7 +47,9 @@ read those. Coding work keeps the terminal; it is one click away on every tab.
 A multi-line chat input sits under the transcript. The button reads **Send**
 while the agent is idle and **Queue** while it is working; a queued prompt is
 picked up mid-turn and shown inline once the agent takes it. Shift+Enter
-inserts a line break. The box is disabled with a reason when the pane has no
+inserts a line break. On a touch screen Return is the line break and the
+Send button sends (a hardware keyboard's Ctrl+Enter or Cmd+Enter still
+does); a tap on Send or Stop leaves the keyboard up. The box is disabled with a reason when the pane has no
 agent, and while the agent is blocked on a question the card handles. On
 Claude run by Obsidian a **Stop** button sits beside it while a turn runs:
 it interrupts the turn, keeps what Claude had written so far, and leaves the

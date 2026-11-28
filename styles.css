@@ -1098,6 +1098,41 @@ button.herdr-native-session-context {
 	white-space: pre-wrap;
 }
 
+/*
+ * A long prompt, folded (`src/native/promptFold.ts`): its first twelve lines,
+ * the last of them fading where the fold cuts something, and a quiet button
+ * under it. The transcript stays the one thing that scrolls: the fold clips,
+ * it never scrolls inside.
+ */
+.herdr-native-prompt.is-folded {
+	max-height: calc(12 * var(--line-height-normal) * 1em);
+	overflow: hidden;
+}
+
+.herdr-native-prompt.is-cut {
+	mask-image: linear-gradient(to bottom, black calc(100% - var(--line-height-normal) * 1em), transparent);
+}
+
+.herdr-native-prompt-fold {
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	display: block;
+	font-size: var(--font-ui-smaller);
+	height: auto;
+	margin: calc(-1 * var(--size-4-2)) 0 var(--size-4-3) auto;
+	padding: var(--size-2-2) var(--size-4-2);
+}
+
+.herdr-native-prompt-fold:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.herdr-native-view .herdr-native-prompt-fold.herdr-is-hidden {
+	display: none;
+}
+
 /* A steer: a prompt taken mid-turn, shown where it entered the context. */
 .herdr-native-steer {
 	border-left: 3px solid var(--text-faint);
@@ -2166,8 +2201,17 @@ button.herdr-native-session-context {
 		padding-block: var(--size-4-2);
 	}
 
-	.herdr-native-waiting-choice {
+	.herdr-native-waiting-choice,
+	.herdr-native-prompt-fold {
 		padding-block: var(--size-4-2);
+	}
+
+	/*
+	 * A third of the view, not half: with the soft keyboard up the view is
+	 * short, and a long draft must not push Send off what is left of it.
+	 */
+	.herdr-native-prompt-input {
+		max-height: 33cqh;
 	}
 }
 
