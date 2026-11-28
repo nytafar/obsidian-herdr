@@ -113,6 +113,9 @@ describe('the reading position', () => {
 		turnsEl(el).scrollTop = 200;
 		turnsEl(el).dispatch('scroll');
 		expect(surface.readingPosition()).toEqual({ turnId: 'u2', offset: -50 });
+		// A turn scrolled to the top lands a fraction of a pixel below it (measured in Obsidian).
+		layOut(el, [-3577, 0.14, 353]);
+		expect(surface.readingPosition()).toEqual({ turnId: 'u2', offset: 0.14 });
 	});
 
 	it('goes back there on a new surface once the session is read, and stops following', async () => {
@@ -134,6 +137,23 @@ describe('the reading position', () => {
 		model.push([turn('u1'), turn('u2'), turn('u3')], { reset: false, changedTurnIds: ['u3'] });
 		await settle();
 		expect(turnsEl(el).scrollTop).toBe(50);
+	});
+
+	it('holds the position while the layout settles, until the reader touches the view', async () => {
+		const model = new FakeModel();
+		model.state = { ...model.state, turns: [turn('u1'), turn('u2'), turn('u3')] };
+		const { surface, el } = await surfaceOn(model);
+		layOut(el, [-300, -50, 200]);
+		surface.restoreReadingPosition({ turnId: 'u2', offset: -50 });
+		// Drawn short at first, the view clamps to its end: that is the
+		// layout, not the reader, so the view does not follow the end.
+		turnsEl(el).scrollTop = 600;
+		turnsEl(el).dispatch('scroll');
+		expect(surface.readingPosition()).toEqual({ turnId: 'u2', offset: -50 });
+		// The reader's own touch ends the hold; at the end now, it follows.
+		turnsEl(el).dispatch('pointerdown');
+		turnsEl(el).dispatch('scroll');
+		expect(surface.readingPosition()).toBeNull();
 	});
 
 	it('lets go of a position whose turn the session no longer has', async () => {
