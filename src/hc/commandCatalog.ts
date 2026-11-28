@@ -54,9 +54,16 @@
 
 import { CATALOG_TTL_MS, type CatalogEntry, type CommandCatalogSource } from '../native/commandCatalog';
 import { builtinCatalog, loadCommandCatalog, type CatalogFs } from '../agents/claude/commands';
-import { posix } from 'node:path';
-import { clearTimer, setTimer } from '../timers';
+import { dirname, join, normalize } from '../posixPath';
+import { base64Bytes, utf8Text } from '../bytes';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { HcTimers } from './client';
+
+/**
+ * The remote's path rules. Its own, not `node:path`'s: the catalog is read on
+ * a phone too (ADR-0012), and the remote is Linux or macOS either way.
+ */
+const posix = { join, dirname, normalize, sep: '/' } as const;
 
 /** How deep the script walks a commands tree; the walk's own limit. */
 export const CATALOG_MAX_DEPTH = 6;
@@ -250,13 +257,13 @@ const FIELDS: Record<string, number> = { H: 2, d: 2, c: 3, f: 2, g: 1, B: 0, R: 
  * The script's output as a filesystem, or null when it is not a whole one:
  * cut short, or not this script's.
  */
-export function parseCatalogSnapshot(output: Buffer): CatalogSnapshot | null {
+export function parseCatalogSnapshot(output: Uint8Array): CatalogSnapshot | null {
 	const fields: string[] = [];
 	let start = 0;
 	for (;;) {
 		const end = output.indexOf(0, start);
 		if (end === -1) break;
-		fields.push(output.subarray(start, end).toString('utf8'));
+		fields.push(utf8Text(output, start, end));
 		start = end + 1;
 	}
 	const kinds = new Map<string, 'd' | 'f' | 'x'>();
@@ -366,7 +373,7 @@ export async function readRemoteCatalog(requester: HcExecRequester, cwd: string)
 	if (!result || result.truncated || result.timed_out || typeof result.stdout !== 'string') {
 		throw new Error('the command catalog could not be read');
 	}
-	const snapshot = parseCatalogSnapshot(Buffer.from(result.stdout, 'base64'));
+	const snapshot = parseCatalogSnapshot(base64Bytes(result.stdout));
 	if (!snapshot) throw new Error('the command catalog came back incomplete');
 	return loadCommandCatalog({
 		home: snapshot.home,
@@ -385,7 +392,7 @@ export interface HcCommandCatalogOptions {
 
 const defaultTimers: HcTimers = {
 	set: (callback, ms) => setTimer(callback, ms),
-	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+	clear: (handle) => clearTimer(handle as HostTimer),
 };
 
 interface CachedCatalog {

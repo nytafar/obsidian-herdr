@@ -30,3 +30,22 @@ export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 	}
 	return out;
 }
+
+/**
+ * The bytes of base64 `text`, as `Buffer.from(text, 'base64')` gives them for
+ * the standard alphabet with or without padding: `atob` is in every WebView
+ * and in Node, `Buffer` only in Node. As with `Buffer`, the text ends at the
+ * first `=`, characters outside the alphabet are dropped, and the URL-safe
+ * `-` and `_` are read as `+` and `/`.
+ */
+export function base64Bytes(text: string): Uint8Array {
+	const pad = text.indexOf('=');
+	const body = pad === -1 ? text : text.slice(0, pad);
+	let clean = body.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, '');
+	if (clean.length % 4 === 1) clean = clean.slice(0, -1);
+	while (clean.length % 4 !== 0) clean += '=';
+	const binary = atob(clean);
+	const out = new Uint8Array(binary.length);
+	for (let at = 0; at < binary.length; at++) out[at] = binary.charCodeAt(at);
+	return out;
+}
