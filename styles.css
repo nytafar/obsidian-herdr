@@ -2597,3 +2597,81 @@ button.herdr-native-session-context {
 	padding: var(--size-4-4);
 	color: var(--text-muted);
 }
+
+/* The terminal of an agent on mobile: the xterm host fills what the strip
+   and the key bar leave. */
+.herdr-mobile-terminal {
+	overflow: hidden;
+}
+
+.herdr-mobile-terminal-host {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* Shown only while something is wrong; empty otherwise. */
+.herdr-mobile-terminal-status {
+	flex: 0 0 auto;
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: center;
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-warning);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-mobile-terminal-status:empty {
+	display: none;
+}
+
+.herdr-mobile-terminal-status-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.herdr-mobile-terminal-status-detail {
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
+
+/* Finger scrolling is the surface's own (`touchScroll.ts`): no browser pan
+   or zoom on the terminal, and no long-press menu. */
+.herdr-mobile-terminal-host {
+	touch-action: none;
+	-webkit-touch-callout: none;
+}
+
+/* The key bar under the terminal: above the soft keyboard once it is up. */
+.herdr-mobile-keybar {
+	flex: 0 0 auto;
+	display: flex;
+	gap: var(--size-2-2);
+	padding: var(--size-2-2) var(--size-4-1);
+	padding-bottom: max(var(--size-2-2), env(safe-area-inset-bottom));
+	border-top: 1px solid var(--background-modifier-border);
+	background-color: var(--background-secondary);
+}
+
+.herdr-mobile-key {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 44px;
+	padding: 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.herdr-mobile-key.is-armed {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.herdr-mobile-key.is-locked {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	box-shadow: inset 0 -3px 0 var(--text-on-accent);
+}

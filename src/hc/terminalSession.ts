@@ -60,7 +60,7 @@
  * mouse reports gets SGR wheel reports from `PaneTerminal` (the stream carries
  * its modes); otherwise the renderer scrolls its own scrollback.
  *
- * No Obsidian import; the process and the timers are injected.
+ * No Obsidian and no Node import; the process and the timers are injected.
  */
 
 import type {
@@ -68,7 +68,7 @@ import type {
 	TerminalSessionEventMap,
 	TerminalSessionMode,
 } from '../bridge/terminalSession';
-import { clearTimer, setTimer } from '../timers';
+import { clearPortableTimer, setPortableTimer } from './portableTimers';
 import { utf8Bytes } from '../bytes';
 import { HcConnection, HcError, HcTimeoutError, type HcEnv, type HcSpawn, type HcTimers } from './connection';
 import { LABEL_SEEN, TerminalStore, parseTerminal } from './model';
@@ -106,9 +106,13 @@ const ERASE_SCROLLBACK = Uint8Array.of(0x1b, 0x5b, 0x33, 0x4a);
 
 export type HcSessionTimers = HcTimers;
 
+/**
+ * The host's global timers, so this module loads on mobile too (ADR-0012);
+ * desktop passes Node's own (`runtime/herdrCoreKind.ts`).
+ */
 const defaultTimers: HcSessionTimers = {
-	setTimeout: (callback, ms) => setTimer(callback, ms),
-	clearTimeout: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+	setTimeout: (callback, ms) => setPortableTimer(callback, ms),
+	clearTimeout: (handle) => clearPortableTimer(handle as ReturnType<typeof setPortableTimer>),
 };
 
 export interface HcTerminalSessionOptions {
