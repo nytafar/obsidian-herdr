@@ -12,6 +12,9 @@
  * - **Floating**: raised over the transcript with the theme's shadow and a
  *   fade above it; Send and Stop are icon buttons with the theme's own
  *   button radius (Lasse, 2026-11-07: not round, as the mockup had them).
+ * - **Rounded**: one rounded card as in Claude's phone app (Lasse,
+ *   2026-11-28): attach as a round `+` at the left, the pickers as pills,
+ *   Stop and Send round at the right, Send an arrow in the accent colour.
  *
  * The readout is **Detail** (`46k / 200k · 23%`, default) or **Gauge** (a
  * small ring with the percentage, the token count in the tooltip). With no
@@ -20,10 +23,10 @@
 
 import type { ContextReadout } from './sessionSettings';
 
-export type PromptBoxStyle = 'divided' | 'joined' | 'floating';
+export type PromptBoxStyle = 'divided' | 'joined' | 'floating' | 'rounded';
 export type ContextReadoutStyle = 'detail' | 'gauge';
 
-export const PROMPT_BOX_STYLES: readonly PromptBoxStyle[] = ['divided', 'joined', 'floating'];
+export const PROMPT_BOX_STYLES: readonly PromptBoxStyle[] = ['divided', 'joined', 'floating', 'rounded'];
 export const CONTEXT_READOUT_STYLES: readonly ContextReadoutStyle[] = ['detail', 'gauge'];
 
 /** What the settings dropdowns show, sentence case. */
@@ -31,7 +34,13 @@ export const PROMPT_BOX_STYLE_LABELS: Readonly<Record<PromptBoxStyle, string>> =
 	divided: 'Divided',
 	joined: 'Joined',
 	floating: 'Floating',
+	rounded: 'Rounded',
 };
+
+/** The styles that show Stop, Send and attach as icons alone, so their words go in the aria label. */
+export function iconsOnly(style: PromptBoxStyle): boolean {
+	return style === 'floating' || style === 'rounded';
+}
 
 export const CONTEXT_READOUT_STYLE_LABELS: Readonly<Record<ContextReadoutStyle, string>> = {
 	detail: 'Detail',

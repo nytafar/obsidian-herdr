@@ -81,7 +81,7 @@ function presence(initial: boolean) {
 
 function mount(native: ConnectionNative, look: ReturnType<typeof presence>): MobileNativeSurface {
 	const { host } = hostEl();
-	const app = { workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
+	const app = { loadLocalStorage: () => null, saveLocalStorage: () => undefined, workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
 	const surface = new MobileNativeSurface({
 		app,
 		paneId: 't1',
@@ -138,7 +138,7 @@ describe('seen from a phone', () => {
 	it('shares nothing without a presence, as before', async () => {
 		const { native, seenWrites } = rig();
 		const { host } = hostEl();
-		const app = { workspace: {}, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
+		const app = { loadLocalStorage: () => null, saveLocalStorage: () => undefined, workspace: {}, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
 		const surface = new MobileNativeSurface({
 			app,
 			paneId: 't1',

@@ -156,7 +156,7 @@ function mount(
 ) {
 	const { el, host } = hostEl();
 	const showTerminal = vi.fn();
-	const app = { workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
+	const app = { loadLocalStorage: () => null, saveLocalStorage: () => undefined, workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
 	const surface = new MobileNativeSurface({
 		app,
 		paneId,
@@ -587,5 +587,23 @@ describe('the session tab’s conversation moves on mobile', () => {
 		expect(() => moves?.stepTurn(1)).not.toThrow();
 		surface.unmount();
 		expect(surface.conversation()).toBeNull();
+	});
+});
+
+describe('the prompt box look on a phone', () => {
+	it('is the rounded card until the device picks the strip, and reads context as a ring there', async () => {
+		const { mobilePromptStyle, mobileComposerLook } = await import('../src/mobile/nativeSurface');
+		const store = new Map<string, unknown>();
+		const app = {
+			loadLocalStorage: (key: string) => store.get(key) ?? null,
+			saveLocalStorage: (key: string, value: unknown) => store.set(key, value),
+		} as unknown as import('obsidian').App;
+		expect(mobilePromptStyle(app)).toBe('rounded');
+		expect(mobileComposerLook('rounded')).toEqual({ boxStyle: 'rounded', readout: 'gauge' });
+		store.set('gjetr-prompt-style', 'divided');
+		expect(mobilePromptStyle(app)).toBe('divided');
+		expect(mobileComposerLook('divided')).toEqual({ boxStyle: 'divided', readout: 'detail' });
+		store.set('gjetr-prompt-style', 'something else');
+		expect(mobilePromptStyle(app)).toBe('rounded');
 	});
 });

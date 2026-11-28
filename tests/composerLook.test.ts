@@ -31,7 +31,7 @@ describe('composer look: the settings', () => {
 
 	it('gives every box style its own class', () => {
 		expect(promptBoxStyleClass('floating')).toBe('herdr-prompt-style-floating');
-		expect(new Set(PROMPT_BOX_STYLE_CLASSES).size).toBe(3);
+		expect(new Set(PROMPT_BOX_STYLE_CLASSES).size).toBe(4);
 	});
 });
 

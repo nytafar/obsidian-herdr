@@ -356,7 +356,8 @@ describe('the session bar in the native surface (#161)', () => {
 		await surface.attach(host);
 		model.read(LINES.slice(0, 3));
 		expect(el.findAll('herdr-native-session-effort')).toHaveLength(0);
-		expect(shown(el, 'model')).toBe('Opus 5.5 · ◐');
+		expect(shown(el, 'model')).toBe('Opus 5.5');
+		expect(picker(el, 'model').find('herdr-native-session-effort-word').textContent).toBe('medium');
 		expect(picker(el, 'model').getAttribute('aria-label')).toBe('Model and effort: Opus 5.5, ◐ medium');
 
 		picker(el, 'model').dispatch('click', { clientX: 1, clientY: 2 });

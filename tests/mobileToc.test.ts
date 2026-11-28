@@ -98,7 +98,7 @@ describe('the table of contents on mobile', () => {
 		const model = new FakeModel();
 		const native: ConnectionNative = { watcher, models: modelsOf(model).models };
 		const surface = new MobileNativeSurface({
-			app: { workspace: {}, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App,
+			app: { loadLocalStorage: () => null, saveLocalStorage: () => undefined, workspace: {}, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App,
 			paneId: 't1',
 			endpointId: 'relay',
 			native,
@@ -114,7 +114,11 @@ describe('the table of contents on mobile', () => {
 		surface.mount(host);
 		const menu = new Menu();
 		surface.onMenu(menu as never);
-		expect(menu.items.map((item) => item.title)).toEqual(['Table of contents']);
+		expect(menu.items.map((item) => item.title)).toEqual([
+			'Table of contents',
+			'Prompt box: rounded',
+			'Prompt box: strip',
+		]);
 
 		unavailable = 'no Claude session in this terminal';
 		for (const handler of handlers) handler('t1');
