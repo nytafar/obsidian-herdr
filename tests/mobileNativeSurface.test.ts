@@ -20,11 +20,19 @@ import {
 	connectionNative,
 	connectionSenders,
 	MobileNativeSurface,
+	mobilePromptSource,
 	notWorkingReason,
 	unavailableText,
 	type ConnectionNative,
 	type ConnectionSenders,
+	type MobileNativeOptions,
 } from '../src/mobile/nativeSurface';
+import type { HcClientState } from '../src/hc/client';
+import { builtinCatalog } from '../src/agents/claude/commands';
+import { agentFormat } from '../src/agents/format';
+import { PromptSuggest } from '../src/native/promptSuggest';
+import { deviceCommandUsage } from '../src/mobile/device';
+import { fakeLocalStorage } from './fixtures/localStorage';
 
 const CWD = '/home/lasse/hvelv/notes';
 const PATH_1 = '/home/lasse/.claude/projects/-home-lasse-hvelv-notes/s-1.jsonl';
@@ -124,9 +132,16 @@ const NO_SENDERS: ConnectionSenders = {
 	sender: { send: () => Promise.reject(new Error('no sends here')) },
 	keySender: { sendKeys: () => Promise.reject(new Error('no keys here')) },
 	screen: () => null,
+	catalog: () => ({ catalog: () => [] }),
+	sessionSettings: () => null,
 };
 
-function mount(native: ConnectionNative, paneId = 't1', senders: ConnectionSenders = NO_SENDERS) {
+function mount(
+	native: ConnectionNative,
+	paneId = 't1',
+	senders: ConnectionSenders = NO_SENDERS,
+	extra: Partial<MobileNativeOptions> = {},
+) {
 	const { el, host } = hostEl();
 	const showTerminal = vi.fn();
 	const app = { workspace: { openLinkText: vi.fn() }, vault: { getConfig: () => false, on: () => ({}), offref: () => {} } } as unknown as App;
@@ -143,6 +158,7 @@ function mount(native: ConnectionNative, paneId = 't1', senders: ConnectionSende
 		showTerminal,
 		leaf: () => null,
 		notify: () => {},
+		...extra,
 	});
 	surface.mount(host);
 	return { surface, el, showTerminal };
@@ -285,5 +301,123 @@ describe('Stop and the screen answers on mobile', () => {
 		await vi.waitFor(() => expect(el.textContent).toContain('touch a-rather-long-file-name-for-wrapping-on-hc.txt'));
 		expect(calls.some((call) => call.method === 'terminal.keys')).toBe(false);
 		surface.unmount();
+	});
+});
+
+/** A whole catalogue snapshot with one user command, as the script prints it, base64 as `machine.exec` answers. */
+function catalogExec(name: string): { code: number; stdout: string } {
+	const fields = [
+		'H', '/home/lasse', '/home/lasse/.claude',
+		'd', '/home/lasse/.claude/commands', '/home/lasse/.claude/commands',
+		'c', '/home/lasse/.claude/commands', `${name}.md`, 'f',
+		'B',
+		'f', `/home/lasse/.claude/commands/${name}.md`, `/home/lasse/.claude/commands/${name}.md`,
+		'R', `/home/lasse/.claude/commands/${name}.md`,
+		'T', '1', '---\ndescription: on the host\n---\n',
+		'E',
+	];
+	return { code: 0, stdout: Buffer.from(fields.map((field) => `${field}\0`).join('')).toString('base64') };
+}
+
+describe('the prompt box suggestions on mobile', () => {
+	it('reads Claude’s `/` catalogue on the host with one machine.exec from the pane’s cwd', async () => {
+		const { senders, calls } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map(), {
+			'machine.exec': () => catalogExec('host-only'),
+		});
+		const entries = await senders.catalog('claude').catalog(CWD);
+		expect(entries.find((entry) => entry.name === 'host-only')).toMatchObject({ description: 'on the host' });
+		expect(entries.some((entry) => entry.scope === 'builtin')).toBe(true);
+		const exec = calls.filter((call) => call.method === 'machine.exec');
+		expect(exec).toHaveLength(1);
+		expect((exec[0]?.params.argv as string[]).at(-1)).toBe(CWD);
+	});
+
+	it('offers the built-ins while the connection is down, and remembers nothing from then', async () => {
+		const calls: string[] = [];
+		const client = {
+			state: 'reconnecting' as HcClientState,
+			request: <T,>(method: string): Promise<T> => {
+				calls.push(method);
+				return Promise.resolve(catalogExec('host-only') as T);
+			},
+		};
+		const scope = new HcScope({ space: '', vaultPath: '/v', vaultName: 'v', remoteVaultPath: '/v' });
+		const native = connectionNative({ client, scope }, manualTimers().timers);
+		const senders = connectionSenders(() => client, native, 'device-relay');
+		expect(senders.catalog('claude').catalog(CWD)).toEqual(builtinCatalog());
+		expect(calls).toEqual([]);
+		client.state = 'connected';
+		const entries = await senders.catalog('claude').catalog(CWD);
+		expect(entries.some((entry) => entry.name === 'host-only')).toBe(true);
+	});
+
+	it('gives another agent its own built-ins, never a read on the host', () => {
+		const { senders, calls } = rig([], new Map());
+		expect(senders.catalog('agent').catalog(CWD)).toEqual(agentFormat('agent')?.commands.builtin() ?? []);
+		expect(calls).toEqual([]);
+	});
+
+	it('mentions the host’s copy of a file and counts picks on this device', () => {
+		const { native, senders } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map());
+		const device = fakeLocalStorage();
+		const app = device as unknown as App;
+		const source = mobilePromptSource({
+			app,
+			paneId: 't1',
+			native,
+			senders,
+			cwd: () => CWD,
+			remoteVaultPath: () => '/home/lasse/hvelv',
+		});
+		expect(source.vaultPath()).toBe('/home/lasse/hvelv');
+		expect(source.cwd()).toBe(CWD);
+		expect(source.paneId?.()).toBe('t1');
+		expect(source.format?.()?.agent).toBe('claude');
+		expect(source.catalog?.('claude')).toBe(senders.catalog('claude'));
+		expect(source.usage?.()).toEqual({});
+		source.onCommandUsed?.('review');
+		source.onCommandUsed?.('review');
+		expect(source.usage?.()).toEqual({ review: 2 });
+		expect(deviceCommandUsage(app)).toEqual({ review: 2 });
+	});
+
+	it('attaches the popover to the prompt box, and closes it with the box', () => {
+		const { native, senders } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
+		const close = vi.spyOn(PromptSuggest.prototype, 'close');
+		const { surface } = mount(native, 't1', senders, {
+			prompt: { cwd: () => CWD, vaultPath: () => '/home/lasse/hvelv' },
+		});
+		expect(close).not.toHaveBeenCalled();
+		surface.unmount();
+		expect(close).toHaveBeenCalled();
+		close.mockRestore();
+	});
+});
+
+describe('the session bar’s pickers on mobile', () => {
+	it('drive Claude’s own pickers on its screen: one sender per format, every setting, the mode read off the footer', async () => {
+		const footer = readFileSync(new URL('./fixtures/screens/claude-2.1.318/hc-60-footer-plan.txt', import.meta.url), 'utf8');
+		const { senders, calls } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map(), {
+			'terminal.read': () => ({ text: footer }),
+		});
+		const settings = senders.sessionSettings('t1');
+		expect(settings).not.toBeNull();
+		expect(senders.sessionSettings('t1')).toBe(settings);
+		expect(settings?.settings).toEqual(['model', 'effort', 'mode']);
+		expect(settings?.scopes).toEqual(['session', 'default']);
+		expect(await settings?.readMode?.('t1')).toBe('plan');
+		expect(calls.some((call) => call.method === 'terminal.read')).toBe(true);
+		expect(calls.some((call) => call.method === 'terminal.send' || call.method === 'terminal.keys')).toBe(false);
+	});
+
+	it('enable the bar’s picker buttons once the surface is given them', () => {
+		const { native, senders } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], new Map([[PATH_1, '']]));
+		const without = mount(native, 't1', senders);
+		const disabledWithout = without.el.find('herdr-native-session-model').disabled;
+		without.surface.unmount();
+		const withPickers = mount(native, 't1', senders, { sessionSettings: () => senders.sessionSettings('t1') });
+		expect(disabledWithout).toBe(true);
+		expect(withPickers.el.find('herdr-native-session-model').disabled).toBe(false);
+		withPickers.surface.unmount();
 	});
 });
