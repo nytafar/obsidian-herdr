@@ -27,9 +27,13 @@
  * (`./queueStore.ts`) across Obsidian being ended in the background.
  *
  * The table of contents is a modal (`./tocModal.ts`), from the tab's menu.
+ * The prompt box has an attach button for the device's image picker, and a
+ * photo is scaled to 2048 px a side and encoded again before it goes
+ * (`../native/imageScale.ts`), as pasted images go: `terminal.put`.
  */
 import { Notice, type App, type Menu, type WorkspaceLeaf } from 'obsidian';
 import { TocModal } from './tocModal';
+import { canvasCodec, fitImage } from '../native/imageScale';
 import type { HcScope } from '../hc/scope';
 import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
 import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
@@ -562,6 +566,11 @@ export class MobileNativeSurface implements SessionSurface {
 			...(options.screen ? { screen: options.screen } : {}),
 			...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
 			...(options.queues ? { queues: options.queues } : {}),
+			// A phone's way to attach a photo, made fit to send first.
+			images: {
+				imagePicker: true,
+				prepareImage: (file) => fitImage(file, canvasCodec(container.ownerDocument)),
+			},
 			...(options.prompt ? { onPromptInput: (inputEl: HTMLTextAreaElement) => this.suggest(inputEl) } : {}),
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.

@@ -27,7 +27,7 @@ import type { PaneSurface } from './paneSurface';
 import { subagentLabel, TodoIndex, turnActivity, type LatestTodo, type ToolGroupPresentation } from './toolCalls';
 import { TodoChip } from './todoList';
 import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './conversation';
-import { PromptBox, type PromptInputAttachment } from './promptBox';
+import { PromptBox, type PromptBoxOptions, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
 import type { KeySender, PromptSender } from './promptSender';
@@ -177,6 +177,12 @@ export interface NativePaneSurfaceOptions {
 	 * Defaults to a modal; a test passes its own.
 	 */
 	openSubagent?: (title: string, transcript: SubagentTranscript) => void;
+	/**
+	 * The prompt box's attach button and what makes an image fit to send
+	 * (`./promptBox.ts`, `imagePicker` and `prepareImage`): mobile's. Left
+	 * out, images are pasted and dropped only, as they are.
+	 */
+	images?: Pick<PromptBoxOptions, 'imagePicker' | 'prepareImage'>;
 }
 
 /**
@@ -360,6 +366,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			queue: () => this.queue,
 			onInput: this.options.onPromptInput,
 			notify: (message) => this.notify(message),
+			...this.options.images,
 		});
 		this.promptBox.mount(root);
 		// In the box's toolbar strip (#173), which stays under the waiting card

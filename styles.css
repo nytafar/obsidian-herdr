@@ -2890,3 +2890,30 @@ button.herdr-native-session-context {
 		min-height: 44px;
 	}
 }
+
+/* The prompt box's attach button on mobile, and the file input it opens. */
+.herdr-native-prompt-attach {
+	height: var(--input-height);
+}
+
+/* An icon alone in every style: it has no words to show. */
+.herdr-native-prompt-attach .herdr-native-prompt-icon {
+	display: inline-flex;
+}
+
+/* Out of sight, not `display: none`, which some WebViews will not open a picker for. */
+.herdr-native-prompt-file {
+	height: 1px;
+	opacity: 0;
+	overflow: hidden;
+	pointer-events: none;
+	position: absolute;
+	width: 1px;
+}
+
+@media (pointer: coarse) {
+	.herdr-native-prompt-attach {
+		min-height: 44px;
+		min-width: 44px;
+	}
+}
