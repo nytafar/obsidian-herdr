@@ -43,6 +43,9 @@ import { Notice } from 'obsidian';
 import { buildKeyBar, MobileInputRenderer, ModifierLatch } from './terminalInput';
 import { attachTouchScroll, type TouchGestures } from './touchScroll';
 
+/** Where this device keeps whether the key bar's second row is open. */
+const KEYBAR_EXPANDED_KEY = 'gjetr-keybar-expanded';
+
 /** Back after this long in the background: attach again rather than trust the socket. */
 export const RESUME_REATTACH_MS = 10_000;
 /** How long a tab with no box keeps its socket and renderer. */
@@ -236,6 +239,9 @@ export class MobileTerminalSurface implements SessionSurface {
 				toggleKeyboard: () => this.toggleKeyboard(),
 				latch: this.latch,
 				alt: this.alt,
+				// Open or folded as it was last left on this device.
+				expanded: this.context.app.loadLocalStorage(KEYBAR_EXPANDED_KEY) === true,
+				onExpand: (expanded) => this.context.app.saveLocalStorage(KEYBAR_EXPANDED_KEY, expanded || null),
 				setTimeout: (callback, ms) => win.setTimeout(callback, ms),
 				clearTimeout: (handle) => win.clearTimeout(handle),
 			}),

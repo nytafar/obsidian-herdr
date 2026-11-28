@@ -28,15 +28,17 @@ import type {
 } from '../views/renderer/TerminalRenderer';
 
 /**
- * The keys on the bar, in two rows of eight, as Termux lays out its extra
- * keys: the arrows an inverted T in the middle, the modifiers bottom left,
- * Enter bottom right. Two rows of 44 px rather than one scrolling row, because
- * a key acts on the press, and a press that starts a sideways scroll would
- * type. `keyboard` shows or hides the soft keyboard.
+ * The keys on the bar. One row is always there, with what a terminal needs
+ * most: Esc, Tab, Ctrl, the four arrows and `keyboard`, which shows or hides
+ * the soft keyboard. The second row is folded away until the bar's "More"
+ * opens it: Alt, the characters a phone keyboard hides, the page keys and
+ * Enter (Lasse: the bar should be small). Rows rather than one scrolling
+ * row, because a key acts on the press, and a press that starts a sideways
+ * scroll would type.
  */
 export const KEY_BAR_ROWS = [
-	['esc', 'slash', 'minus', 'pipe', 'up', 'tilde', 'pgup', 'keyboard'],
-	['tab', 'ctrl', 'alt', 'left', 'down', 'right', 'pgdn', 'enter'],
+	['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right', 'keyboard'],
+	['alt', 'slash', 'minus', 'pipe', 'tilde', 'pgup', 'pgdn', 'enter'],
 ] as const;
 export type KeyBarKey = (typeof KEY_BAR_ROWS)[number][number];
 /** Every key on the bar, row by row. */
@@ -391,6 +393,10 @@ export interface KeyBarHandlers {
 	 * slot is hidden while empty.
 	 */
 	fillSlot?(slot: HTMLElement): void;
+	/** Whether the second row starts open; folded when left out. */
+	expanded?: boolean;
+	/** Told when "More" opens or folds the second row, so the choice can be kept. */
+	onExpand?(expanded: boolean): void;
 	setTimeout(callback: () => void, ms: number): number;
 	clearTimeout(handle: number): void;
 	/** Adds what the tab puts in the bar's slot (the switch to the native view); returns its teardown. */
@@ -431,8 +437,10 @@ export function buildKeyBar(container: HTMLElement, handlers: KeyBarHandlers): (
 	};
 	const latches: Partial<Record<ModifierKey, ModifierLatch>> = { ctrl: handlers.latch, alt: handlers.alt };
 	const modifierButtons: Partial<Record<ModifierKey, HTMLElement>> = {};
+	let firstRow: HTMLElement | null = null;
 	for (const row of KEY_BAR_ROWS) {
 		const rowEl = rows.createDiv({ cls: 'herdr-mobile-keybar-row' });
+		firstRow ??= rowEl;
 		for (const key of row) {
 			const face = KEY_FACES[key];
 			const button = rowEl.createEl('button', {
@@ -457,6 +465,27 @@ export function buildKeyBar(container: HTMLElement, handlers: KeyBarHandlers): (
 			on(button, 'contextmenu', (event) => event.preventDefault());
 		}
 	}
+	// "More": opens or folds the second row, at the first row's end.
+	let expanded = handlers.expanded === true;
+	const more = (firstRow ?? rows).createEl('button', {
+		cls: ['herdr-mobile-key', 'herdr-mobile-key-more'],
+		attr: { type: 'button', tabindex: '-1' },
+	});
+	const showExpanded = (): void => {
+		rows.toggleClass('is-expanded', expanded);
+		more.setText(expanded ? '▾' : '▴');
+		more.setAttribute('aria-label', expanded ? 'Fewer keys' : 'More keys');
+		more.setAttribute('aria-expanded', String(expanded));
+	};
+	showExpanded();
+	on(more, 'mousedown', (event) => event.preventDefault());
+	on(more, 'pointerdown', (event) => {
+		event.preventDefault();
+		expanded = !expanded;
+		showExpanded();
+		handlers.onExpand?.(expanded);
+	});
+	on(more, 'contextmenu', (event) => event.preventDefault());
 	for (const key of ['ctrl', 'alt'] as const) {
 		const latch = latches[key];
 		const button = modifierButtons[key];

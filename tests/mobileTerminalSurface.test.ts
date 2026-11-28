@@ -261,7 +261,7 @@ function setup() {
 			workspace: '',
 		},
 	} as unknown as MobileConnection;
-	const context = { app: {}, paneId: 't9t', connection, owner: new Component() } as unknown as SessionSurfaceContext;
+	const context = { app: { loadLocalStorage: () => null, saveLocalStorage: () => undefined }, paneId: 't9t', connection, owner: new Component() } as unknown as SessionSurfaceContext;
 	const surface = new MobileTerminalSurface(context, deps);
 	const { el, host } = hostEl();
 	/** The terminal's own element, once mounted, with a box of `width` px. */
@@ -533,10 +533,17 @@ describe('typing into the mobile terminal', () => {
 		expect(t.session.inputs).toEqual(['\x1b[5~', '\x1b[6~', '|', '~', '/', '-']);
 	});
 
-	it('lays the bar out in two rows beside an empty slot', async () => {
+	it('lays the bar out in two rows beside an empty slot, the second folded behind More', async () => {
 		const t = await mounted();
 		const rows = t.el.findAll('herdr-mobile-keybar-row');
-		expect(rows.map((row) => row.findAll('herdr-mobile-key').length)).toEqual([8, 8]);
+		// Eight keys and More, then eight.
+		expect(rows.map((row) => row.findAll('herdr-mobile-key').length)).toEqual([9, 8]);
+		const more = t.el.find('herdr-mobile-key-more');
+		expect(more.getAttribute('aria-expanded')).toBe('false');
+		expect(t.el.find('herdr-mobile-keybar-rows').hasClass('is-expanded')).toBe(false);
+		more.dispatch('pointerdown', {});
+		expect(t.el.find('herdr-mobile-keybar-rows').hasClass('is-expanded')).toBe(true);
+		expect(more.getAttribute('aria-label')).toBe('Fewer keys');
 		const slot = t.el.findAll('herdr-mobile-keybar-slot');
 		expect(slot).toHaveLength(1);
 		expect(slot[0]?.children).toHaveLength(0);

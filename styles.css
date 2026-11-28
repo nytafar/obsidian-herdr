@@ -2875,6 +2875,17 @@ button.herdr-native-session-context {
 	gap: var(--size-2-2);
 }
 
+/* The second row, folded until "More" opens it (`KEY_BAR_ROWS`). */
+.herdr-mobile-keybar-rows:not(.is-expanded) > .herdr-mobile-keybar-row + .herdr-mobile-keybar-row {
+	display: none;
+}
+
+/* "More" sits at the first row's end, a little narrower than a key. */
+.herdr-mobile-key.herdr-mobile-key-more {
+	flex: 0.6 1 0;
+	color: var(--text-muted);
+}
+
 .herdr-mobile-key {
 	flex: 1 1 0;
 	min-width: 0;
@@ -2967,22 +2978,11 @@ button.herdr-native-session-context {
 }
 
 /*
- * A finger on the native view (survey, touch pass): the session bar's
- * pickers measured 19 px tall and the copy and reply buttons 32 by 28. The
- * pickers get 36 px, no taller than the Send button beside them, so the strip
- * stays one low line (Lasse: smaller, not larger); the copy buttons get 44.
+ * A finger on the native view (survey, touch pass): the copy and reply
+ * buttons measured 32 by 28 and get 44. The session strip's controls keep
+ * their drawn size (below): their touch area reaches past them instead.
  */
 @media (pointer: coarse) {
-	button.herdr-native-session-picker,
-	button.herdr-native-session-context {
-		min-height: 36px;
-	}
-
-	.herdr-native-session-picker {
-		min-width: 36px;
-		justify-content: center;
-	}
-
 	.herdr-native-copy.clickable-icon {
 		min-width: 44px;
 		min-height: 44px;
@@ -3034,4 +3034,57 @@ button.herdr-native-session-context {
 		min-height: 44px;
 		min-width: 44px;
 	}
+}
+
+/*
+ * The prompt strip on a phone: one low line (Lasse: smaller, not larger).
+ * Attach, Stop and Send are 32 px icon buttons, Send the Enter key's icon,
+ * and every control in the strip takes touches a little past what it draws:
+ * the target is the strip's height, not the button's.
+ */
+.herdr-mobile-surface .herdr-native-prompt-toolbar {
+	padding-block: var(--size-2-2);
+}
+
+.herdr-mobile-surface .herdr-native-prompt-controls {
+	gap: var(--size-4-2);
+}
+
+.herdr-mobile-surface button.herdr-native-prompt-send,
+.herdr-mobile-surface button.herdr-native-prompt-stop,
+.herdr-mobile-surface button.herdr-native-prompt-attach {
+	height: 32px;
+	min-height: 0;
+	min-width: 32px;
+	padding: 0 var(--size-4-2);
+	justify-content: center;
+	border-radius: var(--radius-l);
+}
+
+.herdr-mobile-surface .herdr-native-prompt-send .herdr-native-prompt-icon,
+.herdr-mobile-surface .herdr-native-prompt-stop .herdr-native-prompt-icon {
+	display: flex;
+}
+
+.herdr-mobile-surface .herdr-native-prompt-send .herdr-native-prompt-label,
+.herdr-mobile-surface .herdr-native-prompt-stop .herdr-native-prompt-label {
+	display: none;
+}
+
+.herdr-mobile-surface button.herdr-native-prompt-send,
+.herdr-mobile-surface button.herdr-native-prompt-stop,
+.herdr-mobile-surface button.herdr-native-prompt-attach,
+.herdr-mobile-surface button.herdr-native-session-picker,
+.herdr-mobile-surface button.herdr-native-session-context {
+	position: relative;
+}
+
+.herdr-mobile-surface button.herdr-native-prompt-send::after,
+.herdr-mobile-surface button.herdr-native-prompt-stop::after,
+.herdr-mobile-surface button.herdr-native-prompt-attach::after,
+.herdr-mobile-surface button.herdr-native-session-picker::after,
+.herdr-mobile-surface button.herdr-native-session-context::after {
+	content: "";
+	position: absolute;
+	inset: -8px -4px;
 }

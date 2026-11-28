@@ -630,6 +630,8 @@ export class MobileNativeSurface implements SessionSurface {
 			models: options.native.models,
 			// Three pickers wrap a phone's strip onto three lines; two do not.
 			combineModelEffort: true,
+			// Send as the key it stands for: the strip shows icons only on a phone.
+			sendIcon: 'corner-down-left',
 			sender: options.sender,
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
