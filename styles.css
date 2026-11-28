@@ -2871,3 +2871,22 @@ button.herdr-native-session-context {
 	opacity: 0.92;
 	pointer-events: none;
 }
+
+/* The table of contents as a modal on mobile ------------------------------- */
+
+/*
+ * Desktop's list in a modal over the session tab: the rows a thumb's
+ * height, and a long prompt's first line wraps rather than being cut.
+ */
+.herdr-mobile-toc .herdr-toc-item {
+	font-size: var(--font-ui-medium);
+	white-space: normal;
+}
+
+@media (pointer: coarse) {
+	.herdr-mobile-toc .herdr-toc-item {
+		align-items: center;
+		display: flex;
+		min-height: 44px;
+	}
+}

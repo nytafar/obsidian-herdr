@@ -233,6 +233,10 @@ which keeps no settings of its own.
 The `/` and `@` suggestions work as on desktop, from the host's commands and
 skills and this vault's files.
 
+**Table of contents**, in the session tab's menu, lists the turns and their
+headings as the desktop sidebar does, in a modal over the tab; tapping one
+closes it and brings that turn or heading into view.
+
 A long session opens at its newest turns: only the end of the transcript is
 read over the connection at first (about 256 KB), the first turn shown may
 have begun earlier, and **Load earlier turns** reads the rest. A tab
