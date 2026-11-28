@@ -27,8 +27,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { compileFunction } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import esbuild from 'esbuild';
+import * as obsidianStub from 'obsidian';
 // @ts-expect-error -- the build config is plain ESM JavaScript and carries no types.
 import * as buildConfig from '../esbuild.config.mjs';
 
@@ -158,6 +161,66 @@ describe('the production bundle', () => {
 		const onDisk = await readFile(GHOSTTY_WASM);
 		const base64Cost = Math.ceil(onDisk.length / 3) * 4;
 		expect(brotliLiteral(bundle).length).toBeLessThan(base64Cost / 3);
+	});
+});
+
+/**
+ * The loading split (ADR-0012): `src/entry.ts` exports the mobile half's
+ * plugin class on mobile and the desktop half's on desktop, and neither half
+ * is evaluated on the other platform. The bundle is run here the way Obsidian
+ * runs it, as a CommonJS module with an injected `require`.
+ */
+describe('the loading split in the production bundle', () => {
+	let dir: string;
+	let bundle: string;
+
+	beforeAll(async () => {
+		dir = await mkdtemp(path.join(tmpdir(), 'herdr-bundle-split-'));
+		const outfile = path.join(dir, 'main.js');
+		await esbuild.build({
+			...buildOptions({ prod: true, outfile }),
+			absWorkingDir: ROOT,
+			logLevel: 'silent',
+		});
+		bundle = await readFile(outfile, 'utf8');
+	}, 120_000);
+
+	afterAll(async () => {
+		if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+	});
+
+	/** Evaluates the bundle with `require` replaced, and returns what it exports as the plugin class. */
+	function pluginClass(requireModule: (id: string) => unknown): { half?: string } {
+		const module = { exports: {} as { default?: { half?: string } } };
+		const run = compileFunction(bundle, ['module', 'exports', 'require']) as (...args: unknown[]) => void;
+		run(module, module.exports, requireModule);
+		const exported = module.exports.default;
+		if (typeof exported !== 'function') throw new Error('the bundle exports no plugin class');
+		return exported;
+	}
+
+	it('loads on mobile without requiring anything but obsidian', () => {
+		const required: string[] = [];
+		const exported = pluginClass((id) => {
+			required.push(id);
+			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true } };
+			throw new Error(`the mobile half required "${id}", which Obsidian mobile does not have`);
+		});
+		expect(exported.half).toBe('mobile');
+		expect([...new Set(required)]).toEqual(['obsidian']);
+	});
+
+	it('loads the desktop half on desktop, and only there is Node required', () => {
+		const nodeRequire = createRequire(import.meta.url);
+		const required: string[] = [];
+		const exported = pluginClass((id) => {
+			required.push(id);
+			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: false } };
+			if (id === 'electron') return {};
+			return nodeRequire(id) as unknown;
+		});
+		expect(exported.half).toBeUndefined();
+		expect(required.some((id) => id.startsWith('node:'))).toBe(true);
 	});
 });
 
