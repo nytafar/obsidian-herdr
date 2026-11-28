@@ -16,6 +16,15 @@ import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSe
 import { AgentSheet, type AgentSheetModel } from './agentSheet';
 import { MobileConnection } from './connection';
 import { deviceActiveRuntime, relayAddress, relayUrl, saveRelayAddress } from './device';
+import { createNativeSurface } from './nativeSurface';
+import {
+	MOBILE_SESSION_VIEW_TYPE,
+	MobileSessionView,
+	type SessionSurfaceKind,
+	type SessionViewState,
+} from './sessionView';
+import { createTerminalSurface } from './terminalSurface';
+import { agentDisplayName } from '../views/rowModel';
 
 /** The runtimes mobile can reach: a core on a host, where a relay can run. */
 function reachable(settings: RuntimeSettings): RuntimeConfig[] {
@@ -59,6 +68,19 @@ export default class GjetrMobilePlugin extends Plugin {
 			name: 'Show agents',
 			callback: () => this.showAgents(),
 		});
+		this.registerView(
+			MOBILE_SESSION_VIEW_TYPE,
+			(leaf) =>
+				new MobileSessionView(leaf, {
+					connection: () => this.connection,
+					onChange: (listener) => this.onChange(listener),
+					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
+					agentName: (paneId) => {
+						const agent = this.connection?.scope.get(paneId);
+						return agent ? agentDisplayName(agent) : paneId;
+					},
+				}),
+		);
 		this.app.workspace.onLayoutReady(() => void this.start());
 	}
 
@@ -101,6 +123,29 @@ export default class GjetrMobilePlugin extends Plugin {
 		for (const listener of this.listeners) listener();
 	}
 
+	private onChange(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	/**
+	 * Shows an agent in the main area: the tab that already shows it, else the
+	 * current tab. A phone shows one tab at a time, so reusing the current one
+	 * keeps the tab count from growing with every agent looked at.
+	 */
+	private async openAgent(paneId: string, surface: SessionSurfaceKind = 'native'): Promise<void> {
+		const { workspace } = this.app;
+		const open = workspace
+			.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)
+			.find((leaf) => (leaf.getViewState().state as Partial<SessionViewState> | undefined)?.paneId === paneId);
+		const leaf = open ?? workspace.getLeaf(false);
+		if (!open) {
+			const state: SessionViewState = { paneId, surface };
+			await leaf.setViewState({ type: MOBILE_SESSION_VIEW_TYPE, active: true, state: { ...state } });
+		}
+		await workspace.revealLeaf(leaf);
+	}
+
 	private model(): AgentSheetModel {
 		const runtime = this.runtime;
 		const connection = this.connection;
@@ -132,10 +177,8 @@ export default class GjetrMobilePlugin extends Plugin {
 				saveRelayAddress(this.app, this.runtime.id, address);
 				this.connect();
 			},
-			onChange: (listener) => {
-				this.listeners.add(listener);
-				return () => this.listeners.delete(listener);
-			},
+			openAgent: (paneId) => void this.openAgent(paneId),
+			onChange: (listener) => this.onChange(listener),
 		}).open();
 	}
 }

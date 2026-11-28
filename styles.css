@@ -2578,3 +2578,22 @@ button.herdr-native-session-context {
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 }
+
+/* An agent's session in the main area on mobile: the surface fills the tab. */
+.herdr-mobile-session {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+}
+
+.herdr-mobile-surface {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.herdr-mobile-session-empty {
+	padding: var(--size-4-4);
+	color: var(--text-muted);
+}

@@ -30,8 +30,10 @@ export interface MobileConnectionOptions {
 }
 
 export class MobileConnection {
-	private readonly client: HcClient;
-	private readonly scope: HcScope;
+	/** The event connection's client: requests ride on it too (`client.request`). */
+	readonly client: HcClient;
+	/** The scoped agents, and every terminal on the core (`scope.terminal`). */
+	readonly scope: HcScope;
 	private disposed = false;
 
 	constructor(private readonly options: MobileConnectionOptions) {
@@ -54,6 +56,11 @@ export class MobileConnection {
 
 	get runtime(): Readonly<RuntimeConfig> {
 		return this.options.runtime;
+	}
+
+	/** The relay's URL, for a surface that needs a connection of its own (a terminal attach is one per tab). */
+	get url(): string {
+		return this.options.url;
 	}
 
 	get state(): HcClientState {
