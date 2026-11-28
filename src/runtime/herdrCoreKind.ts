@@ -39,6 +39,7 @@ import { screenSettingsSender } from '../native/screenSettings';
 import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { HcError, type HcMismatch, type HcSpawn } from '../hc/connection';
+import { spawnHcProcess } from '../hc/spawnProcess';
 import { HcTerminalSession } from '../hc/terminalSession';
 import { HERDR_APP_DOC, LABEL_SEEN, parseSpaces } from '../hc/model';
 import { HcScope } from '../hc/scope';
@@ -229,7 +230,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				return new HcClient({
 					argv,
 					env: host.spawnEnv(),
-					spawn: host.spawn,
+					spawn: host.spawn ?? spawnHcProcess,
 					timers: host.timers,
 					onMismatch: (mismatch) => host.onMismatch(mismatch, runtime),
 				});
@@ -285,7 +286,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				rows: options.rows,
 				provisionalSize: options.provisionalSize,
 				env: options.env,
-				spawn: host.spawn,
+				spawn: host.spawn ?? spawnHcProcess,
 			});
 		},
 		createActions: (actionHost) =>

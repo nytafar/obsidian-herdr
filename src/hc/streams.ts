@@ -16,6 +16,7 @@
  */
 
 import { LineSplitter } from '../herdr/lineSplitter';
+import { utf8Text } from '../bytes';
 import { decodeResize, encodeCredit, encodeResize, FrameKind } from './frames';
 import type { ChannelHandle, HcConnection } from './connection';
 
@@ -139,7 +140,7 @@ export async function subscribeEvents(
 }
 
 /** The 4-byte CREDIT payload (the header comes from `send`). */
-function encodeCreditPayload(bytes: number): Buffer {
+function encodeCreditPayload(bytes: number): Uint8Array {
 	return encodeCredit(0, bytes).subarray(9);
 }
 
@@ -150,10 +151,10 @@ export interface HcCloseReason {
 	signal: number | string | null;
 }
 
-export function parseCloseReason(payload: Buffer): HcCloseReason | null {
+export function parseCloseReason(payload: Uint8Array): HcCloseReason | null {
 	if (payload.length === 0) return null;
 	try {
-		const value = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
+		const value = JSON.parse(utf8Text(payload)) as Record<string, unknown>;
 		return {
 			reason: typeof value.reason === 'string' ? value.reason : null,
 			exitCode: typeof value.exit_code === 'number' ? value.exit_code : null,
@@ -240,7 +241,7 @@ export interface HcDisplay {
 
 export interface AttachHandlers {
 	/** VT bytes; the first one starts with CAN and a full repaint. Call `credit` once rendered. */
-	data(bytes: Buffer): void;
+	data(bytes: Uint8Array): void;
 	/** The terminal's grid, for an observer with notifications. */
 	resize?(cols: number, rows: number): void;
 	/** The stream ended: a CLOSE (reason when the program ended), or the connection went. */
@@ -328,7 +329,7 @@ export async function attachTerminal(
 		write: (bytes) => send(FrameKind.Data, bytes),
 		reply: (bytes) => send(automaticInput ? FrameKind.AutomaticInput : FrameKind.Data, bytes),
 		resize: (cols, rows) => send(FrameKind.Resize, encodeResize(0, cols, rows).subarray(9)),
-		focus: (gained) => send(FrameKind.Focus, Buffer.from([gained ? 1 : 0])),
+		focus: (gained) => send(FrameKind.Focus, Uint8Array.of(gained ? 1 : 0)),
 		facts: (display) => send(FrameKind.Facts, JSON.stringify(display)),
 		credit: (bytes) => {
 			if (bytes > 0) send(FrameKind.Credit, encodeCreditPayload(bytes));
