@@ -44,7 +44,9 @@ read those. Coding work keeps the terminal; it is one click away on every tab.
 A multi-line chat input sits under the transcript. The button reads **Send**
 while the agent is idle and **Queue** while it is working; a queued prompt is
 picked up mid-turn and shown inline once the agent takes it. Shift+Enter
-inserts a line break. The box is disabled with a reason when the pane has no
+inserts a line break. On a touch screen Return is the line break and the
+Send button sends (a hardware keyboard's Ctrl+Enter or Cmd+Enter still
+does); a tap on Send or Stop leaves the keyboard up. The box is disabled with a reason when the pane has no
 agent, and while the agent is blocked on a question the card handles. On
 Claude run by Obsidian a **Stop** button sits beside it while a turn runs:
 it interrupts the turn, keeps what Claude had written so far, and leaves the

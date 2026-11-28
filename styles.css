@@ -2169,6 +2169,14 @@ button.herdr-native-session-context {
 	.herdr-native-waiting-choice {
 		padding-block: var(--size-4-2);
 	}
+
+	/*
+	 * A third of the view, not half: with the soft keyboard up the view is
+	 * short, and a long draft must not push Send off what is left of it.
+	 */
+	.herdr-native-prompt-input {
+		max-height: 33cqh;
+	}
 }
 
 /*

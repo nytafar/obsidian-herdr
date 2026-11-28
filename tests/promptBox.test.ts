@@ -10,7 +10,13 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { hostEl, type FakeElement } from './fixtures/dom';
-import { PromptBox, promptBoxState, sendButtonLabel } from '../src/native/promptBox';
+import {
+	isSendKey,
+	keepsTypingFocus,
+	PromptBox,
+	promptBoxState,
+	sendButtonLabel,
+} from '../src/native/promptBox';
 import { NativePaneSurface } from '../src/native/surface';
 import { emptyTranscript, type TranscriptState } from '../src/agents/claude/transcript';
 import type { PromptSender } from '../src/native/promptSender';
@@ -352,6 +358,60 @@ describe('PromptBox: sending', () => {
 
 		expect(sender.sent).toEqual([]);
 		expect(preventDefault).not.toHaveBeenCalled();
+	});
+
+	it('leaves an enter with key code 229 to the input method', () => {
+		expect(isSendKey({ key: 'Enter', keyCode: 229 })).toBe(false);
+		expect(isSendKey({ key: 'Enter', keyCode: 13 })).toBe(true);
+	});
+
+	it('makes Return a newline on a touch screen, where mod+enter and Send still send', async () => {
+		expect(isSendKey({ key: 'Enter' }, true)).toBe(false);
+		expect(isSendKey({ key: 'Enter', shiftKey: true }, true)).toBe(false);
+		expect(isSendKey({ key: 'Enter', ctrlKey: true }, true)).toBe(true);
+		expect(isSendKey({ key: 'Enter', metaKey: true }, true)).toBe(true);
+
+		const sender = fakeSender();
+		const { el, host } = hostEl();
+		let coarse = true;
+		const box = new PromptBox({ paneId: () => 'w4:p1', sender, coarsePointer: () => coarse });
+		box.mount(host);
+		box.setStatus('idle');
+		input(el).value = 'first line';
+		const preventDefault = vi.fn();
+
+		input(el).dispatch('keydown', { key: 'Enter', preventDefault });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([]);
+		expect(preventDefault).not.toHaveBeenCalled();
+
+		sendButton(el).dispatch('click');
+		await Promise.resolve();
+		expect(sender.sent).toEqual([{ paneId: 'w4:p1', text: 'first line' }]);
+
+		// The pointer is read at the keystroke: with a mouse again, enter sends.
+		coarse = false;
+		input(el).value = 'second';
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toHaveLength(2);
+	});
+
+	it('keeps the focus in the text area on a touch press of Send, not on a mouse press', () => {
+		expect(keepsTypingFocus('touch', true)).toBe(true);
+		expect(keepsTypingFocus('pen', true)).toBe(true);
+		expect(keepsTypingFocus('mouse', true)).toBe(false);
+		expect(keepsTypingFocus('touch', false)).toBe(false);
+		expect(keepsTypingFocus(undefined, true)).toBe(false);
+
+		const { el } = boxOn('idle', fakeSender());
+		const send = sendButton(el);
+		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+		input(el).dispatch('focus');
+		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
+		expect(send.dispatch('pointerdown', { pointerType: 'mouse' }).defaultPrevented).toBe(false);
+		input(el).dispatch('blur');
+		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
 	});
 
 	it('leaves the enter to the suggest while its popover is open (#98)', async () => {
