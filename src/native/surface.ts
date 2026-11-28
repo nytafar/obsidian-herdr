@@ -255,6 +255,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private clearFindMark: (() => void) | null = null;
 	/** A reading position to go back to once its turn is drawn (ovis item 8); null for none. */
 	private pendingPosition: ReadingPosition | null = null;
+	/** The reading position as last measured, for when the view has no layout to measure. */
+	private lastPosition: ReadingPosition | null = null;
 	/** Whether the tab is shown; a hidden one follows no subagent (#147). */
 	private visible = true;
 	/** Lets go of the session's subagents, while this shows them (#147). */
@@ -611,20 +613,30 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 
 	/**
 	 * Where the reader is, or null while the view follows the end: the last
-	 * turn whose top is at or above the top of the view, else the first.
+	 * turn whose top is at or above the top of the view (within a pixel),
+	 * else the first.
 	 */
 	readingPosition(): ReadingPosition | null {
 		const follower = this.follower;
 		const turns = this.turns;
-		if (!follower || !turns || follower.isFollowing) return this.pendingPosition;
+		if (!follower || !turns) return this.pendingPosition;
+		// Hidden or taken out of the page (a note opened over it), the turns
+		// measure nothing: what was last measured is where the reader was.
+		if (!follower.measurable) return this.pendingPosition ?? this.lastPosition;
+		if (follower.isFollowing) {
+			this.lastPosition = this.pendingPosition;
+			return this.lastPosition;
+		}
 		let position: ReadingPosition | null = null;
 		for (const turn of this.model?.state.turns ?? []) {
 			const el = turns.turnEl(turn.id);
 			if (!el) continue;
 			const offset = follower.offsetOf(el);
-			if (position && offset > 0) break;
+			// A pixel of slack: a turn scrolled to the top sits a fraction below it.
+			if (position && offset > 1) break;
 			position = { turnId: turn.id, offset };
 		}
+		this.lastPosition = position;
 		return position;
 	}
 
