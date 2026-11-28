@@ -2248,6 +2248,22 @@ mode menu opens and after every change, until the transcript's next prompt
 says a mode; before that the transcript's mode carries "(at the last
 prompt)" in its tooltip. One change per pane at a time, plugin-wide.
 
+**Claude 2.1.332 redrew the pickers** (measured 2026-11-28 over hc 0.1.21, in
+an `oh-test-*` terminal; fixtures in `tests/fixtures/screens/claude-2.1.332/`).
+Every picker line is indented two spaces, not three. The model picker's hint
+is `s to use this session only · Enter to save · Esc to cancel` and the
+effort picker's `←/→ to adjust · s to use this session only · Enter to save ·
+Esc to cancel`: `s` is still this session only and Enter still the default.
+The model list shows five rows and then `▸   More models`, a menu of its own,
+instead of scrolling; the reader takes the five as the whole list and never
+moves onto that row. "Switch model?" ends in `Enter to confirm · Esc to
+cancel`. The line under the echo is `⎿`, a space and a no-break space, where
+2.1.318 had two spaces; its words are unchanged. The footer and the effort
+indicator (now a line of its own above the prompt) read as before. The reader
+holds a screen to one release's indent and hints together
+(`PICKER_LAYOUTS` in `src/agents/claude/screenDialog.ts`), so a mix is no
+picker. Not measured at a narrow width.
+
 Since the safety review of #169 and #170:
 
 - **The pane gate** (`src/native/paneGate.ts`). A change claims its pane for
