@@ -8,6 +8,7 @@
  * two can be worked on apart.
  */
 import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { PANE_VIEW_NAMES } from '../native/renderMode';
 import type { MobileConnection } from './connection';
 import { layoutLines } from './layoutProbe';
 import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
@@ -48,7 +49,29 @@ export interface SessionSurfaceContext {
 export interface SessionSurface {
 	mount(container: HTMLElement): void;
 	unmount(): void;
+	/** The conversation's own moves, where the surface shows one; null while it shows none. */
+	conversation?(): ConversationMoves | null;
 }
+
+/** What the tab's menu and the commands do in a conversation (desktop #145). */
+export interface ConversationMoves {
+	find(): void;
+	stepTurn(direction: 1 | -1): void;
+	/** Puts the cursor in the prompt box; false when there is none to take it. */
+	focusPrompt(): boolean;
+	canFocusPrompt(): boolean;
+}
+
+/** The session tab's commands, by the ids desktop gives them, so a binding means the same on both. */
+export type SessionCommand = 'switch-render-mode' | 'find-in-conversation' | 'next-turn' | 'previous-turn' | 'focus-prompt';
+
+export const SESSION_COMMANDS: readonly { id: SessionCommand; name: string }[] = [
+	{ id: 'switch-render-mode', name: 'Switch render mode' },
+	{ id: 'focus-prompt', name: 'Focus prompt box' },
+	{ id: 'next-turn', name: 'Go to next turn' },
+	{ id: 'previous-turn', name: 'Go to previous turn' },
+	{ id: 'find-in-conversation', name: 'Find in conversation' },
+];
 
 export type SessionSurfaceFactory = (context: SessionSurfaceContext) => SessionSurface;
 
@@ -145,6 +168,41 @@ export class MobileSessionView extends ItemView {
 
 	onPaneMenu(menu: Menu, source: string): void {
 		super.onPaneMenu(menu, source);
+		// What the tab shows, as desktop's render mode menu offers it (#104).
+		for (const kind of ['native', 'terminal'] as const) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-view')
+					.setTitle(PANE_VIEW_NAMES[kind])
+					.setIcon(SURFACE_ICON[kind])
+					.setChecked(this.state.surface === kind)
+					.onClick(() => this.switchTo(kind)),
+			);
+		}
+		const moves = this.conversation();
+		if (moves) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-conversation')
+					.setTitle('Find in conversation')
+					.setIcon('search')
+					.onClick(() => moves.find()),
+			);
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-conversation')
+					.setTitle('Previous turn')
+					.setIcon('arrow-up')
+					.onClick(() => moves.stepTurn(-1)),
+			);
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-conversation')
+					.setTitle('Next turn')
+					.setIcon('arrow-down')
+					.onClick(() => moves.stepTurn(1)),
+			);
+		}
 		menu.addItem((item) =>
 			item
 				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')
@@ -214,6 +272,30 @@ export class MobileSessionView extends ItemView {
 		this.state = { ...this.state, surface: to };
 		this.remount();
 		this.app.workspace.requestSaveLayout();
+	}
+
+	/** The conversation's moves of the surface in front; null where it shows none. */
+	conversation(): ConversationMoves | null {
+		return this.surface?.conversation?.() ?? null;
+	}
+
+	/**
+	 * Runs or checks one of the tab's commands: the render mode switch
+	 * anywhere there is an agent, the rest while a conversation is shown.
+	 */
+	command(id: SessionCommand, checking: boolean): boolean {
+		if (id === 'switch-render-mode') {
+			if (!this.state.paneId) return false;
+			if (!checking) this.switchTo();
+			return true;
+		}
+		const moves = this.conversation();
+		if (!moves) return false;
+		if (id === 'focus-prompt') return checking ? moves.canFocusPrompt() : moves.focusPrompt();
+		if (checking) return true;
+		if (id === 'find-in-conversation') moves.find();
+		else moves.stepTurn(id === 'next-turn' ? 1 : -1);
+		return true;
 	}
 
 	/** Which surface is in front. */

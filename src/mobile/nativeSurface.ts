@@ -51,7 +51,7 @@ import type { SessionWatcher } from '../native/sessionWatcher';
 import { NativePaneSurface } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
-import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import type { ConversationMoves, SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
 import { tabConnectionStatus, type TabConnectionStatus } from './connectionStatus';
 import { addSwitchButton } from './surfaceSwitch';
 
@@ -396,6 +396,18 @@ export class MobileNativeSurface implements SessionSurface {
 		if (this.looking === looking) return;
 		this.looking = looking;
 		this.options.native.watcher.looking?.(this.options.paneId, this, looking);
+	}
+
+	/** Find, the turns and the prompt box, while the view is up (desktop #145). */
+	conversation(): ConversationMoves | null {
+		const surface = this.surface;
+		if (!surface) return null;
+		return {
+			find: () => surface.findInConversation(),
+			stepTurn: (direction) => surface.stepTurn(direction),
+			focusPrompt: () => surface.focusPrompt(),
+			canFocusPrompt: () => surface.canFocusPrompt(),
+		};
 	}
 
 	/** Whether the native view is up now, rather than a message; for tests. */
