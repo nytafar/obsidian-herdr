@@ -1598,6 +1598,41 @@ button.herdr-native-session-context {
 }
 
 /*
+ * Collapsed (Lasse, 2026-11-28, from Claude's app): with nothing typed, no
+ * image and no focus inside it, the card is one round row: +, the
+ * placeholder, Stop and Send. The pickers and the readout step out. Focus
+ * anywhere in the card (the text, the +) brings the full box back, which
+ * grows upwards from the bottom, so + and Send stay where the finger is.
+ * Not while folded under the waiting card, which shows only the strip.
+ * Where `:has` is unsupported the rule drops out and the box stays full.
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) {
+	align-items: center;
+	flex-direction: row;
+	gap: var(--size-4-2);
+	padding: var(--herdr-round-inset);
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-toolbar {
+	display: contents;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) .herdr-native-prompt-bar-slot {
+	display: none;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-input {
+	flex: 1 1 auto;
+	height: var(--herdr-round-button);
+	line-height: var(--herdr-round-button);
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+	padding: 0 var(--size-4-1);
+	white-space: nowrap;
+}
+
+/*
  * The overlay layout (rounded style): the transcript runs to the bottom of
  * the view and scrolls on under the prompt box, with no strip of its own
  * between them (Lasse, 2026-11-28). `--herdr-native-stack` is the height of
