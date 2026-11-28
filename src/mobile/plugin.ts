@@ -33,7 +33,7 @@ import {
 	type SessionSurfaceKind,
 	type SessionViewState,
 } from './sessionView';
-import { createTerminalSurface } from './terminalSurface';
+import { createTerminalSurface } from './lazyTerminal';
 import { agentDisplayName } from '../views/rowModel';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';

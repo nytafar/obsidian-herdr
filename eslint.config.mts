@@ -123,6 +123,22 @@ export default defineConfig(
 		},
 	},
 	{
+		// The terminal surface's lazy load: like the entry's, this `require` is
+		// esbuild's, resolved inside the bundle, and names one of our own
+		// modules. The other Node globals stay forbidden here.
+		files: ['src/mobile/lazyTerminal.ts'],
+		languageOptions: { globals: { require: 'readonly' } },
+		rules: {
+			'no-restricted-globals': [
+				'error',
+				...['Buffer', 'process', '__dirname', '__filename'].map((name) => ({
+					name,
+					message: 'The mobile half runs without Node.',
+				})),
+			],
+		},
+	},
+	{
 		// src/timers.ts: process-side modules also run under plain node in the
 		// unit tests, where there is no window; see the comment in that file.
 		files: ['src/timers.ts'],
