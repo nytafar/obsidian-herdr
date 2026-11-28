@@ -586,6 +586,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.clearFind();
 		const turnEl = this.turns?.turnEl(hit.turnId);
 		if (!turnEl || !this.follower) return;
+		// A match in a long prompt is in its folded part as often as not.
+		if (hit.part === 'prompt') this.turns?.unfoldPrompt(hit.turnId);
 		const match = locateMatch(turnEl, query, hit.occurrence);
 		if (!match) {
 			this.follower.scrollTo(turnEl);

@@ -60,6 +60,7 @@ import { findObsidianUris } from './obsidianUri';
 import { copyButton, defaultCopier, renderReplyActions, replyMarkdown, type Copier } from './copyActions';
 import type { ToolTable } from '../agents/format';
 import { workSpan, type WorkSpan } from './turnTime';
+import { foldsPrompt, PROMPT_FOLD_KEY, SHOW_FULL_PROMPT, SHOW_LESS } from './promptFold';
 
 /**
  * One piece of a human prompt: literal text, a wikilink to a note, or an
@@ -407,6 +408,12 @@ interface DrawnTurn {
 	metaEl: HTMLElement | null;
 	/** The prompt's copy button's listener and timer (#140); null without a prompt. */
 	promptComponent: Component | null;
+	/**
+	 * A long prompt's fold button (`./promptFold.ts`), under the prompt, and
+	 * what brings the prompt and the button in line with the fold memory; null
+	 * for a prompt that does not fold.
+	 */
+	promptFold: { el: HTMLElement; show: () => void } | null;
 	/** The reply as Markdown, read by its copy buttons at the click (#140). */
 	reply: string;
 	/** The reply's copy buttons under the turn, once it has one (#140). */
@@ -537,6 +544,7 @@ export class TurnRenderer {
 				meta: '',
 				metaEl: null,
 				promptComponent: null,
+				promptFold: null,
 				reply: '',
 				replyActions: null,
 				items: new Map(),
@@ -555,12 +563,17 @@ export class TurnRenderer {
 			drawn.promptEl = null;
 			drawn.promptComponent?.unload();
 			drawn.promptComponent = null;
+			drawn.promptFold?.el.remove();
+			drawn.promptFold = null;
 			if (turn.prompt) {
 				drawn.promptEl = turnEl.createDiv({ cls: 'herdr-native-prompt' });
 				renderPrompt(drawn.promptEl, turn.prompt, this.options.resolveUri);
 				drawn.promptComponent = new Component();
 				drawn.promptComponent.load();
 				copyPromptButton(drawn.promptEl, drawn.promptComponent, turn.prompt, this.options);
+				if (foldsPrompt(turn.prompt)) {
+					drawn.promptFold = this.drawPromptFold(turnEl, turn.id, drawn.promptEl, drawn.promptComponent);
+				}
 			}
 			drawn.prompt = prompt;
 		}
@@ -718,6 +731,74 @@ export class TurnRenderer {
 	}
 
 	/**
+	 * Unfolds a turn's long prompt, as its button would: a find whose match is
+	 * in the prompt must show it (#145). Nothing for a prompt that does not fold.
+	 */
+	unfoldPrompt(turnId: string): void {
+		const drawn = this.turns.get(turnId);
+		if (!drawn?.promptFold) return;
+		this.folds.turn(turnId).open.set(PROMPT_FOLD_KEY, true);
+		drawn.promptFold.show();
+	}
+
+	/**
+	 * A long prompt's fold (`./promptFold.ts`): folded until the reader opens
+	 * it, and kept as they left it in the fold memory. Folding and unfolding
+	 * only swap classes and the button's words, so the prompt is not drawn
+	 * again. Folding it back while its top is above the view brings that top
+	 * into view, so the reader is not left in the turn's reply.
+	 *
+	 * The button shows only where the fold cuts something: a prompt of many
+	 * short characters on a wide view may fit in the folded height. That is
+	 * measured by a resize observer on the prompt, so a turned phone or a
+	 * resized sidebar is measured again; only long prompts have one. Where
+	 * there is no observer the button always shows.
+	 */
+	private drawPromptFold(
+		turnEl: HTMLElement,
+		turnId: string,
+		promptEl: HTMLElement,
+		component: Component,
+	): { el: HTMLElement; show: () => void } {
+		const open = this.folds.turn(turnId).open;
+		const el = turnEl.createEl('button', { cls: 'herdr-native-prompt-fold', attr: { type: 'button' } });
+		let cut = true;
+		const show = (): void => {
+			const unfolded = open.get(PROMPT_FOLD_KEY) === true;
+			promptEl.toggleClass('is-folded', !unfolded);
+			promptEl.toggleClass('is-cut', !unfolded && cut);
+			el.toggleClass('herdr-is-hidden', !unfolded && !cut);
+			el.setText(unfolded ? SHOW_LESS : SHOW_FULL_PROMPT);
+			el.setAttr('aria-expanded', String(unfolded));
+		};
+		component.registerDomEvent(el, 'click', () => {
+			const unfolding = open.get(PROMPT_FOLD_KEY) !== true;
+			open.set(PROMPT_FOLD_KEY, unfolding);
+			show();
+			if (unfolding) return;
+			const scrollEl = promptEl.closest<HTMLElement>('.herdr-native-turns');
+			if (scrollEl && promptEl.getBoundingClientRect().top < scrollEl.getBoundingClientRect().top) {
+				promptEl.scrollIntoView({ block: 'start' });
+			}
+		});
+		const win = promptEl.win as (Window & { ResizeObserver?: typeof ResizeObserver }) | undefined;
+		const Observer = win?.ResizeObserver;
+		if (Observer) {
+			const observer = new Observer(() => {
+				if (!promptEl.hasClass('is-folded')) return;
+				const next = promptEl.scrollHeight > promptEl.clientHeight + 1;
+				if (next === cut) return;
+				cut = next;
+				show();
+			});
+			observer.observe(promptEl);
+			component.register(() => observer.disconnect());
+		}
+		show();
+		return { el, show };
+	}
+
+	/**
 	 * The prompt's time and how long the agent worked on it (#139), in one
 	 * short line over the prompt. The duration is the prompt's own answer: it
 	 * shows once that is over, which is when the turn is, or when the agent
@@ -746,6 +827,7 @@ export class TurnRenderer {
 		const els: HTMLElement[] = [];
 		if (drawn.metaEl) els.push(drawn.metaEl);
 		if (drawn.promptEl) els.push(drawn.promptEl);
+		if (drawn.promptFold) els.push(drawn.promptFold.el);
 		for (const item of drawn.items.values()) if (item.el) els.push(item.el);
 		if (drawn.replyActions) els.push(drawn.replyActions.el);
 		els.forEach((el, index) => {
