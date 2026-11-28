@@ -12,8 +12,10 @@
  * more often than when the call failed (a new turn, a steer, or a queued
  * prompt), it arrived, and it is not typed a second time.
  *
- * A call made while the client is not connected never reached the core, and
- * one the core refused (an `HcError`) was not typed: both fail as they are.
+ * A send while the client is not connected never reaches the core: it fails
+ * at once with {@link OFFLINE}, which says so in words for a phone, and the
+ * text stays in the box. One the core refused (an `HcError`) was not typed:
+ * it fails as it is.
  */
 import { HcError } from '../hc/connection';
 import type { HcClientState } from '../hc/client';
@@ -29,6 +31,9 @@ export interface DeliveryClient extends PromptClient {
 /** Why a failed send may still have reached the agent. */
 export const MAYBE_SENT =
 	'the connection dropped while it was going out, so Claude may have it already. It is still in the box: check the conversation before you send it again';
+
+/** Why a send made while the connection is down did not go. */
+export const OFFLINE = 'this device is not connected to the host now, so nothing was sent';
 
 /** Why a resend is not typed: the transcript shows the first one arrived. */
 export const ALREADY_SENT = 'Claude has this prompt already: it arrived before the connection dropped';
@@ -74,12 +79,14 @@ export function deliveringSender(options: DeliveryOptions): PromptSender {
 	const typer = options.inner(() => options.client());
 	const sender: PromptSender = {
 		async send(paneId, text, images, sendOptions) {
+			const client = options.client();
+			// Before the resend check, which would forget a prompt it never asked about.
+			if (client?.state !== 'connected') throw new Error(OFFLINE);
 			const earlier = unsure.get(paneId);
 			if (earlier && same(earlier.text, text)) {
 				unsure.delete(paneId);
 				if (occurrences(options.texts(paneId), text) > earlier.seen) throw new Error(ALREADY_SENT);
 			}
-			const client = options.client();
 			// Whether a call of this send went out on a live connection and then
 			// failed with no answer from the core.
 			let lost = false;

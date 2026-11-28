@@ -38,6 +38,7 @@ export class MobileConnection {
 	/** The scoped agents, and every terminal on the core (`scope.terminal`). */
 	readonly scope: HcScope;
 	private disposed = false;
+	private connectedOnceValue = false;
 
 	constructor(private readonly options: MobileConnectionOptions) {
 		const { runtime } = options;
@@ -74,6 +75,11 @@ export class MobileConnection {
 		return this.client.lastError;
 	}
 
+	/** Whether this connection was ever up, so that a drop is a reconnect. */
+	get connectedOnce(): boolean {
+		return this.connectedOnceValue;
+	}
+
 	/** What the list is scoped to, once resolved: the space's name, or the folder. */
 	get scopeLabel(): string | null {
 		return this.scope.workspaceLabel;
@@ -94,10 +100,13 @@ export class MobileConnection {
 				.then(changed);
 		};
 		client.on('connected', () => {
+			this.connectedOnceValue = true;
 			spaces();
 			changed();
 		});
-		client.on('disconnected', changed);
+		// The client says it dropped before it moves to `reconnecting`: what
+		// reads the state hears of it once the move has been made.
+		client.on('disconnected', () => void Promise.resolve().then(changed));
 		client.on('snapshot', (seq, terminals) => {
 			scope.reset(seq, terminals);
 			changed();

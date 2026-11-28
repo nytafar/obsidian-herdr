@@ -52,6 +52,7 @@ import { NativePaneSurface } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
 import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import { tabConnectionStatus, type TabConnectionStatus } from './connectionStatus';
 
 /** Timers on the window: this is view code, with no Node behind it. */
 const WINDOW_TIMERS: HcTimers = {
@@ -268,6 +269,14 @@ export interface MobileNativeOptions {
 	notify?: (message: string) => void;
 	/** Whether a person is in front of the tab, for sharing `herdr.seen`; left out, it is never shared. */
 	presence?: Presence;
+	/** The connection while it is not up, for the strip over the view; left out, no strip. */
+	connection?: {
+		status(): TabConnectionStatus | null;
+		/** Calls back when the status may have changed; returns the release. */
+		onChange(listener: () => void): () => void;
+		/** Dials again now, for the strip's button. */
+		reconnect(): void;
+	};
 }
 
 /**
@@ -308,6 +317,10 @@ export class MobileNativeSurface implements SessionSurface {
 	private container: HTMLElement | null = null;
 	private surface: NativePaneSurface | null = null;
 	private messageEl: HTMLElement | null = null;
+	/** The connection strip over the view (`./connectionStatus.ts`); empty while connected. */
+	private statusEl: HTMLElement | null = null;
+	/** What the strip shows, so it is redrawn only when that changes. */
+	private shownStatus = '';
 	private offs: (() => void)[] = [];
 	/** What the watcher was last told about this tab. */
 	private looking = false;
@@ -316,6 +329,13 @@ export class MobileNativeSurface implements SessionSurface {
 
 	mount(container: HTMLElement): void {
 		this.container = container;
+		const link = this.options.connection;
+		if (link) {
+			// First in the surface, over the view or the message.
+			this.statusEl = container.createDiv({ cls: ['herdr-mobile-terminal-status', 'herdr-mobile-native-status'] });
+			this.offs.push(link.onChange(() => this.drawStatus()));
+			this.drawStatus();
+		}
 		const { watcher } = this.options.native;
 		const mine = (paneId: string): void => {
 			if (paneId === this.options.paneId) this.update();
@@ -338,7 +358,29 @@ export class MobileNativeSurface implements SessionSurface {
 		this.look(false);
 		this.showMessage(null);
 		this.detachSurface();
+		this.statusEl?.remove();
+		this.statusEl = null;
+		this.shownStatus = '';
 		this.container = null;
+	}
+
+	/** The connection strip, drawn again only when what it says changed. */
+	private drawStatus(): void {
+		const el = this.statusEl;
+		const link = this.options.connection;
+		if (!el || !link) return;
+		const status = link.status();
+		const key = status ? `${status.text}\n${status.detail ?? ''}\n${status.reconnect}` : '';
+		if (key === this.shownStatus) return;
+		this.shownStatus = key;
+		el.empty();
+		if (!status) return;
+		const text = el.createDiv({ cls: 'herdr-mobile-terminal-status-text', text: status.text });
+		if (status.detail) text.createDiv({ cls: 'herdr-mobile-terminal-status-detail', text: status.detail });
+		if (status.reconnect) {
+			const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Reconnect' });
+			button.addEventListener('click', () => link.reconnect());
+		}
 	}
 
 	/** Tells the watcher whether this tab is looked at, once per change. */
@@ -481,5 +523,19 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		},
 		leaf: () => leaf,
 		presence: DOCUMENT_PRESENCE,
+		...(context.onChange
+			? {
+					connection: {
+						status: () =>
+							tabConnectionStatus({
+								state: connection.state,
+								error: connection.error,
+								connectedOnce: connection.connectedOnce,
+							}),
+						onChange: context.onChange,
+						reconnect: () => connection.resumed(),
+					},
+				}
+			: {}),
 	});
 };
