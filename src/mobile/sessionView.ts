@@ -34,6 +34,11 @@ export interface SessionSurfaceContext {
 	 * still releases its own listeners in {@link SessionSurface.unmount}.
 	 */
 	owner: Component;
+	/**
+	 * Calls back when the connection's state or its agents changed; returns the
+	 * release. Left out where nothing is listened to (a test).
+	 */
+	onChange?: (listener: () => void) => () => void;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -253,7 +258,13 @@ export class MobileSessionView extends ItemView {
 		}
 		this.refreshTitle();
 		this.mountedOn = connection;
-		this.surface = this.host.surfaces[surface]({ app: this.app, paneId, connection, owner: this });
+		this.surface = this.host.surfaces[surface]({
+			app: this.app,
+			paneId,
+			connection,
+			owner: this,
+			onChange: (listener) => this.host.onChange(listener),
+		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 	}
 }
