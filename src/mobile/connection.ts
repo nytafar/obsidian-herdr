@@ -38,6 +38,8 @@ export class MobileConnection {
 	/** The scoped agents, and every terminal on the core (`scope.terminal`). */
 	readonly scope: HcScope;
 	private disposed = false;
+	/** What goes with the connection, said once on {@link dispose}. */
+	private readonly disposers = new Set<() => void>();
 
 	constructor(private readonly options: MobileConnectionOptions) {
 		const { runtime } = options;
@@ -123,8 +125,16 @@ export class MobileConnection {
 		void this.client.checkAlive(RESUME_CHECK_MS);
 	}
 
+	/** Calls `listener` once, when the connection is disposed (replaced, or the plugin unloads). */
+	onDispose(listener: () => void): void {
+		if (this.disposed) listener();
+		else this.disposers.add(listener);
+	}
+
 	dispose(): void {
 		this.disposed = true;
 		this.client.dispose();
+		for (const listener of [...this.disposers]) listener();
+		this.disposers.clear();
 	}
 }
