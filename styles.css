@@ -2578,7 +2578,8 @@ button.herdr-native-session-context {
 	font-size: var(--font-ui-small);
 }
 
-.herdr-agent-sheet-order {
+.herdr-agent-sheet-order,
+.herdr-agent-sheet-settings {
 	flex: none;
 }
 
