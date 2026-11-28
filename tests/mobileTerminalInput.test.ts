@@ -4,31 +4,96 @@
  * gesture (`src/mobile/terminalInput.ts`, `src/mobile/touchScroll.ts`).
  */
 import { describe, expect, it } from 'vitest';
-import { controlCharacter, keySequence, ModifierLatch, withControl } from '../src/mobile/terminalInput';
+import {
+	controlCharacter,
+	KEY_BAR_KEYS,
+	KEY_BAR_ROWS,
+	keySequence,
+	ModifierLatch,
+	withControl,
+	withModifiers,
+} from '../src/mobile/terminalInput';
 import { FLING_MIN_SPEED, TAP_MAX_MS, TOUCH_SLOP_PX, TouchScroller } from '../src/mobile/touchScroll';
+
+const NONE = { ctrl: false, alt: false };
+const CTRL = { ctrl: true, alt: false };
+const ALT = { ctrl: false, alt: true };
+const BOTH = { ctrl: true, alt: true };
 
 describe('keySequence', () => {
 	it('sends Esc, Tab and Enter as their bytes, with or without Ctrl', () => {
-		for (const ctrl of [false, true]) {
-			expect(keySequence('esc', ctrl, false)).toBe('\x1b');
-			expect(keySequence('tab', ctrl, false)).toBe('\t');
-			expect(keySequence('enter', ctrl, false)).toBe('\r');
+		for (const modifiers of [NONE, CTRL]) {
+			expect(keySequence('esc', modifiers, false)).toBe('\x1b');
+			expect(keySequence('tab', modifiers, false)).toBe('\t');
+			expect(keySequence('enter', modifiers, false)).toBe('\r');
 		}
 	});
 
 	it('sends the arrows as CSI, or SS3 under application cursor keys', () => {
-		expect(['up', 'down', 'right', 'left'].map((key) => keySequence(key as 'up', false, false))).toEqual([
+		expect(['up', 'down', 'right', 'left'].map((key) => keySequence(key as 'up', NONE, false))).toEqual([
 			'\x1b[A',
 			'\x1b[B',
 			'\x1b[C',
 			'\x1b[D',
 		]);
-		expect(keySequence('up', false, true)).toBe('\x1bOA');
+		expect(keySequence('up', NONE, true)).toBe('\x1bOA');
 	});
 
-	it('sends Ctrl+arrow as xterm does, whatever the cursor mode', () => {
-		expect(keySequence('left', true, false)).toBe('\x1b[1;5D');
-		expect(keySequence('left', true, true)).toBe('\x1b[1;5D');
+	it('sends modified arrows as xterm does, whatever the cursor mode', () => {
+		expect(keySequence('left', CTRL, false)).toBe('\x1b[1;5D');
+		expect(keySequence('left', CTRL, true)).toBe('\x1b[1;5D');
+		expect(keySequence('right', ALT, true)).toBe('\x1b[1;3C');
+		expect(keySequence('up', BOTH, false)).toBe('\x1b[1;7A');
+	});
+
+	it('sends the page keys as CSI 5 ~ and CSI 6 ~, with the modifier parameter when latched', () => {
+		expect(keySequence('pgup', NONE, false)).toBe('\x1b[5~');
+		expect(keySequence('pgdn', NONE, true)).toBe('\x1b[6~');
+		expect(keySequence('pgup', CTRL, false)).toBe('\x1b[5;5~');
+		expect(keySequence('pgdn', ALT, false)).toBe('\x1b[6;3~');
+	});
+
+	it('types the characters, with Ctrl where a terminal maps it', () => {
+		expect(['slash', 'minus', 'pipe', 'tilde'].map((key) => keySequence(key as 'pipe', NONE, false))).toEqual([
+			'/',
+			'-',
+			'|',
+			'~',
+		]);
+		expect(keySequence('slash', CTRL, false)).toBe('\x1f');
+		expect(keySequence('minus', CTRL, false)).toBe('\x1f');
+		// Ctrl means nothing for these: typed as they are.
+		expect(keySequence('pipe', CTRL, false)).toBe('|');
+		expect(keySequence('tilde', CTRL, false)).toBe('~');
+	});
+
+	it('puts an Esc in front for Alt on everything but the arrows and page keys', () => {
+		expect(keySequence('enter', ALT, false)).toBe('\x1b\r');
+		expect(keySequence('esc', ALT, false)).toBe('\x1b\x1b');
+		expect(keySequence('tab', BOTH, false)).toBe('\x1b\t');
+		expect(keySequence('slash', BOTH, false)).toBe('\x1b\x1f');
+	});
+});
+
+describe('the key bar layout', () => {
+	it('has two rows of eight, with the arrows an inverted T', () => {
+		expect(KEY_BAR_ROWS.map((row) => row.length)).toEqual([8, 8]);
+		const [top, bottom] = KEY_BAR_ROWS;
+		const up = (top as readonly string[]).indexOf('up');
+		expect((bottom as readonly string[]).indexOf('down')).toBe(up);
+		expect((bottom as readonly string[]).indexOf('left')).toBe(up - 1);
+		expect((bottom as readonly string[]).indexOf('right')).toBe(up + 1);
+		expect(new Set(KEY_BAR_KEYS).size).toBe(KEY_BAR_KEYS.length);
+	});
+});
+
+describe('withModifiers', () => {
+	it('puts Ctrl on the first character, then Alt as an Esc in front', () => {
+		expect(withModifiers('cd', NONE)).toBe('cd');
+		expect(withModifiers('cd', CTRL)).toBe('\x03d');
+		expect(withModifiers('b', ALT)).toBe('\x1bb');
+		expect(withModifiers('x', BOTH)).toBe('\x1b\x18');
+		expect(withModifiers('', ALT)).toBe('');
 	});
 });
 

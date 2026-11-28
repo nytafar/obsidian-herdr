@@ -3,11 +3,12 @@
  * and the Ctrl latch (ADR-0013's terminal, read for behaviour from Ovis's
  * key bar in [[ovis-native-view-android]]).
  *
- * A soft keyboard has no Esc, no Tab worth the name, no Ctrl and no arrows.
- * The bar gives those, and Enter. Ctrl is a latch: one tap arms it for the
- * next key, from the bar or from the keyboard; a second tap locks it until a
- * third. A tap on a key never takes the focus from the terminal's text field,
- * so the keyboard stays up while the bar is used.
+ * A soft keyboard has no Esc, no Tab worth the name, no Ctrl or Alt, no
+ * arrows or page keys, and hides `|`, `~` and friends a layer or two down.
+ * The bar gives those, and Enter. Ctrl and Alt are latches: one tap arms one
+ * for the next key, from the bar or from the keyboard; a second tap locks it
+ * until a third. A tap on a key never takes the focus from the terminal's
+ * text field, so the keyboard stays up while the bar is used.
  *
  * Everything typed goes the way desktop typing goes: through the renderer's
  * `onData`, which the lifecycle (`PaneTerminal`) hands to the session in
@@ -26,27 +27,47 @@ import type {
 	Unsubscribe,
 } from '../views/renderer/TerminalRenderer';
 
-/** The keys on the bar, in order. `keyboard` shows or hides the soft keyboard. */
-export const KEY_BAR_KEYS = ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right', 'enter', 'keyboard'] as const;
-export type KeyBarKey = (typeof KEY_BAR_KEYS)[number];
+/**
+ * The keys on the bar, in two rows of eight, as Termux lays out its extra
+ * keys: the arrows an inverted T in the middle, the modifiers bottom left,
+ * Enter bottom right. Two rows of 44 px rather than one scrolling row, because
+ * a key acts on the press, and a press that starts a sideways scroll would
+ * type. `keyboard` shows or hides the soft keyboard.
+ */
+export const KEY_BAR_ROWS = [
+	['esc', 'slash', 'minus', 'pipe', 'up', 'tilde', 'pgup', 'keyboard'],
+	['tab', 'ctrl', 'alt', 'left', 'down', 'right', 'pgdn', 'enter'],
+] as const;
+export type KeyBarKey = (typeof KEY_BAR_ROWS)[number][number];
+/** Every key on the bar, row by row. */
+export const KEY_BAR_KEYS: readonly KeyBarKey[] = KEY_BAR_ROWS.flat();
+/** The latched modifiers. */
+export type ModifierKey = 'ctrl' | 'alt';
 /** The keys that are bytes for the program. */
-export type SentKey = Exclude<KeyBarKey, 'ctrl' | 'keyboard'>;
+export type SentKey = Exclude<KeyBarKey, ModifierKey | 'keyboard'>;
 
 /** What each key shows and is called. Arrows are glyphs, with names for a screen reader. */
 const KEY_FACES: Record<KeyBarKey, { text: string; label: string }> = {
 	esc: { text: 'Esc', label: 'Escape' },
 	tab: { text: 'Tab', label: 'Tab' },
 	ctrl: { text: 'Ctrl', label: 'Control, for the next key' },
+	alt: { text: 'Alt', label: 'Alt, for the next key' },
 	left: { text: '←', label: 'Left' },
 	up: { text: '↑', label: 'Up' },
 	down: { text: '↓', label: 'Down' },
 	right: { text: '→', label: 'Right' },
+	pgup: { text: 'PgUp', label: 'Page up' },
+	pgdn: { text: 'PgDn', label: 'Page down' },
+	slash: { text: '/', label: 'Slash' },
+	minus: { text: '-', label: 'Minus' },
+	pipe: { text: '|', label: 'Vertical bar' },
+	tilde: { text: '~', label: 'Tilde' },
 	enter: { text: '⏎', label: 'Enter' },
 	keyboard: { text: '⌨', label: 'Show or hide the keyboard' },
 };
 
-/** Arrows repeat while held, as a hardware key does. */
-const REPEATING: ReadonlySet<KeyBarKey> = new Set(['left', 'up', 'down', 'right']);
+/** Arrows and the page keys repeat while held, as a hardware key does. */
+const REPEATING: ReadonlySet<KeyBarKey> = new Set(['left', 'up', 'down', 'right', 'pgup', 'pgdn']);
 export const REPEAT_DELAY_MS = 400;
 export const REPEAT_INTERVAL_MS = 60;
 
@@ -57,22 +78,60 @@ const ARROW_FINAL: Record<'left' | 'up' | 'down' | 'right', string> = {
 	left: 'D',
 };
 
+const PAGE_CODE: Record<'pgup' | 'pgdn', string> = { pgup: '5', pgdn: '6' };
+
+const CHARACTER: Record<'slash' | 'minus' | 'pipe' | 'tilde', string> = {
+	slash: '/',
+	minus: '-',
+	pipe: '|',
+	tilde: '~',
+};
+
+/** The modifiers latched for a key. */
+export interface Modifiers {
+	ctrl: boolean;
+	alt: boolean;
+}
+
+/** xterm's modifier parameter: 1, plus 2 for Alt, plus 4 for Ctrl. */
+function modifierParameter(modifiers: Modifiers): number {
+	return 1 + (modifiers.alt ? 2 : 0) + (modifiers.ctrl ? 4 : 0);
+}
+
 /**
- * The bytes a key sends. Arrows follow DECCKM (`ESC O A` while the program
- * asked for application cursor keys) and take Ctrl as xterm encodes it
- * (`CSI 1 ; 5 A`); Esc, Tab and Enter are the same with or without it.
+ * The bytes a key sends, as xterm encodes it. Arrows follow DECCKM (`ESC O A`
+ * while the program asked for application cursor keys) and take modifiers as
+ * `CSI 1 ; m A`; the page keys are `CSI 5 ~` and `CSI 6 ~`, `CSI 5 ; m ~`
+ * with modifiers. Esc, Tab and Enter ignore Ctrl. A character takes Ctrl as
+ * {@link controlCharacter} does. Alt on anything but an arrow or a page key
+ * is an Esc in front (xterm's `metaSendsEscape`), so Alt+Enter is `ESC CR`.
  */
-export function keySequence(key: SentKey, ctrl: boolean, applicationCursorKeys: boolean): string {
+export function keySequence(key: SentKey, modifiers: Modifiers, applicationCursorKeys: boolean): string {
+	const meta = modifiers.alt ? '\x1b' : '';
 	switch (key) {
 		case 'esc':
-			return '\x1b';
+			return meta + '\x1b';
 		case 'tab':
-			return '\t';
+			return meta + '\t';
 		case 'enter':
-			return '\r';
+			return meta + '\r';
+		case 'pgup':
+		case 'pgdn': {
+			const parameter = modifierParameter(modifiers);
+			return parameter === 1 ? `\x1b[${PAGE_CODE[key]}~` : `\x1b[${PAGE_CODE[key]};${parameter}~`;
+		}
+		case 'slash':
+		case 'minus':
+		case 'pipe':
+		case 'tilde': {
+			const char = CHARACTER[key];
+			const typed = modifiers.ctrl ? (controlCharacter(char) ?? char) : char;
+			return meta + typed;
+		}
 		default: {
 			const final = ARROW_FINAL[key];
-			if (ctrl) return `\x1b[1;5${final}`;
+			const parameter = modifierParameter(modifiers);
+			if (parameter !== 1) return `\x1b[1;${parameter}${final}`;
 			return applicationCursorKeys ? `\x1bO${final}` : `\x1b[${final}`;
 		}
 	}
@@ -121,9 +180,16 @@ export function withControl(data: string): string {
 	return control === null ? data : control + data.slice(1);
 }
 
+/** What the keyboard typed with the latched modifiers: Ctrl on the first character, then Alt as an Esc in front. */
+export function withModifiers(data: string, modifiers: Modifiers): string {
+	if (data.length === 0) return data;
+	const controlled = modifiers.ctrl ? withControl(data) : data;
+	return modifiers.alt ? '\x1b' + controlled : controlled;
+}
+
 export type LatchState = 'off' | 'once' | 'locked';
 
-/** The Ctrl key: off, armed for one key, or locked until tapped again. */
+/** A modifier key, Ctrl or Alt: off, armed for one key, or locked until tapped again. */
 export class ModifierLatch {
 	private current: LatchState = 'off';
 	private readonly listeners = new Set<(state: LatchState) => void>();
@@ -172,7 +238,19 @@ export class MobileInputRenderer implements TerminalRenderer {
 	constructor(
 		readonly inner: TerminalRenderer,
 		private readonly latch: ModifierLatch,
+		private readonly alt: ModifierLatch = new ModifierLatch(),
 	) {}
+
+	/** The latched modifiers, read for one key. */
+	private get modifiers(): Modifiers {
+		return { ctrl: this.latch.active, alt: this.alt.active };
+	}
+
+	/** A key went out with the latches: spend the one-key ones. */
+	private spend(): void {
+		this.latch.spend();
+		this.alt.spend();
+	}
 
 	/** Whether the program asked for application cursor keys (DECCKM). */
 	get applicationCursorKeys(): boolean {
@@ -188,8 +266,8 @@ export class MobileInputRenderer implements TerminalRenderer {
 
 	/** A key from the bar, with the latch. */
 	sendKey(key: SentKey): boolean {
-		const sent = this.type(keySequence(key, this.latch.active, this.applicationCursorKeys));
-		if (sent) this.latch.spend();
+		const sent = this.type(keySequence(key, this.modifiers, this.applicationCursorKeys));
+		if (sent) this.spend();
 		return sent;
 	}
 
@@ -223,12 +301,13 @@ export class MobileInputRenderer implements TerminalRenderer {
 	onData(cb: (data: string) => void): Unsubscribe {
 		this.typers.add(cb);
 		const off = this.inner.onData((data) => {
-			if (!this.latch.active) {
+			const modifiers = this.modifiers;
+			if (!modifiers.ctrl && !modifiers.alt) {
 				cb(data);
 				return;
 			}
-			cb(withControl(data));
-			this.latch.spend();
+			cb(withModifiers(data, modifiers));
+			this.spend();
 		});
 		return () => {
 			this.typers.delete(cb);
@@ -286,7 +365,16 @@ export class MobileInputRenderer implements TerminalRenderer {
 export interface KeyBarHandlers {
 	send(key: SentKey): void;
 	toggleKeyboard(): void;
+	/** Ctrl. */
 	latch: ModifierLatch;
+	/** Alt; without one the Alt key latches nothing. */
+	alt?: ModifierLatch;
+	/**
+	 * Fills the slot at the start of the bar, beside the keys: for a control
+	 * that is not a terminal key (the session's native/terminal switch). The
+	 * slot is hidden while empty.
+	 */
+	fillSlot?(slot: HTMLElement): void;
 	setTimeout(callback: () => void, ms: number): number;
 	clearTimeout(handle: number): void;
 }
@@ -294,12 +382,19 @@ export interface KeyBarHandlers {
 /**
  * Builds the bar into `container`. Returns its teardown.
  *
+ * The markup: `.herdr-mobile-keybar` holds `.herdr-mobile-keybar-slot`
+ * (see {@link KeyBarHandlers.fillSlot}) and `.herdr-mobile-keybar-rows`, one
+ * `.herdr-mobile-keybar-row` per row of {@link KEY_BAR_ROWS}, each key a
+ * `button.herdr-mobile-key` with its name in `data-key`.
+ *
  * A key acts on the press, not the click: the press is cancelled so the focus
- * (and with it the keyboard) stays on the terminal, and an arrow held down
- * repeats until it is let go.
+ * (and with it the keyboard) stays on the terminal, and an arrow or page key
+ * held down repeats until it is let go.
  */
 export function buildKeyBar(container: HTMLElement, handlers: KeyBarHandlers): () => void {
 	const bar = container.createDiv({ cls: 'herdr-mobile-keybar', attr: { role: 'toolbar', 'aria-label': 'Terminal keys' } });
+	const slot = bar.createDiv({ cls: 'herdr-mobile-keybar-slot' });
+	const rows = bar.createDiv({ cls: 'herdr-mobile-keybar-rows' });
 	const releases: (() => void)[] = [];
 	let repeat: number | null = null;
 	const stopRepeat = (): void => {
@@ -316,38 +411,47 @@ export function buildKeyBar(container: HTMLElement, handlers: KeyBarHandlers): (
 		el.addEventListener(type, handler);
 		releases.push(() => el.removeEventListener(type, handler));
 	};
-	let ctrlButton: HTMLElement | null = null;
-	for (const key of KEY_BAR_KEYS) {
-		const face = KEY_FACES[key];
-		const button = bar.createEl('button', {
-			cls: 'herdr-mobile-key',
-			text: face.text,
-			attr: { type: 'button', 'aria-label': face.label, 'data-key': key, tabindex: '-1' },
-		});
-		if (key === 'ctrl') ctrlButton = button;
-		// Cancelling the press keeps the focus, and the keyboard, where it is.
-		on(button, 'mousedown', (event) => event.preventDefault());
-		on(button, 'pointerdown', (event) => {
-			event.preventDefault();
-			stopRepeat();
-			if (key === 'ctrl') handlers.latch.tap();
-			else if (key === 'keyboard') handlers.toggleKeyboard();
-			else {
-				handlers.send(key);
-				if (REPEATING.has(key)) repeatFrom(key, REPEAT_DELAY_MS);
-			}
-		});
-		for (const end of ['pointerup', 'pointercancel', 'pointerleave']) on(button, end, stopRepeat);
-		on(button, 'contextmenu', (event) => event.preventDefault());
+	const latches: Partial<Record<ModifierKey, ModifierLatch>> = { ctrl: handlers.latch, alt: handlers.alt };
+	const modifierButtons: Partial<Record<ModifierKey, HTMLElement>> = {};
+	for (const row of KEY_BAR_ROWS) {
+		const rowEl = rows.createDiv({ cls: 'herdr-mobile-keybar-row' });
+		for (const key of row) {
+			const face = KEY_FACES[key];
+			const button = rowEl.createEl('button', {
+				cls: 'herdr-mobile-key',
+				text: face.text,
+				attr: { type: 'button', 'aria-label': face.label, 'data-key': key, tabindex: '-1' },
+			});
+			if (key === 'ctrl' || key === 'alt') modifierButtons[key] = button;
+			// Cancelling the press keeps the focus, and the keyboard, where it is.
+			on(button, 'mousedown', (event) => event.preventDefault());
+			on(button, 'pointerdown', (event) => {
+				event.preventDefault();
+				stopRepeat();
+				if (key === 'ctrl' || key === 'alt') latches[key]?.tap();
+				else if (key === 'keyboard') handlers.toggleKeyboard();
+				else {
+					handlers.send(key);
+					if (REPEATING.has(key)) repeatFrom(key, REPEAT_DELAY_MS);
+				}
+			});
+			for (const end of ['pointerup', 'pointercancel', 'pointerleave']) on(button, end, stopRepeat);
+			on(button, 'contextmenu', (event) => event.preventDefault());
+		}
 	}
-	const showLatch = (state: LatchState): void => {
-		if (!ctrlButton) return;
-		ctrlButton.toggleClass('is-armed', state === 'once');
-		ctrlButton.toggleClass('is-locked', state === 'locked');
-		ctrlButton.setAttribute('aria-pressed', state === 'off' ? 'false' : 'true');
-	};
-	showLatch(handlers.latch.state);
-	releases.push(handlers.latch.onChange(showLatch));
+	for (const key of ['ctrl', 'alt'] as const) {
+		const latch = latches[key];
+		const button = modifierButtons[key];
+		if (!latch || !button) continue;
+		const show = (state: LatchState): void => {
+			button.toggleClass('is-armed', state === 'once');
+			button.toggleClass('is-locked', state === 'locked');
+			button.setAttribute('aria-pressed', state === 'off' ? 'false' : 'true');
+		};
+		show(latch.state);
+		releases.push(latch.onChange(show));
+	}
+	handlers.fillSlot?.(slot);
 	return () => {
 		stopRepeat();
 		for (const release of releases.splice(0)) release();

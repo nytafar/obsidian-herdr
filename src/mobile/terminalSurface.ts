@@ -22,7 +22,7 @@
  * - **The status strip** shows only when something is wrong, with a button to
  *   attach again.
  *
- * Input from a phone is two modules on top: the key bar and the Ctrl latch
+ * Input from a phone is two modules on top: the key bar and the Ctrl and Alt latches
  * (`terminalInput.ts`, which wraps the renderer this file builds) and finger
  * scrolling (`touchScroll.ts`).
  */
@@ -124,6 +124,8 @@ export class MobileTerminalSurface implements SessionSurface {
 	private renderer: MobileInputRenderer | null = null;
 	/** The key bar's Ctrl, shared by every renderer this tab mounts. */
 	private readonly latch = new ModifierLatch();
+	/** The key bar's Alt, likewise. */
+	private readonly alt = new ModifierLatch();
 	/** Whether the terminal's text field has the focus, i.e. the keyboard is up. */
 	private focused = false;
 	private hostEl: HTMLElement | null = null;
@@ -188,7 +190,7 @@ export class MobileTerminalSurface implements SessionSurface {
 			scheduler,
 			createSession: (options) => deps.createSession(options, url, timers),
 			createRenderer: (options) => {
-				const renderer = new MobileInputRenderer(deps.createRenderer(options), this.latch);
+				const renderer = new MobileInputRenderer(deps.createRenderer(options), this.latch, this.alt);
 				this.renderer = renderer;
 				return renderer;
 			},
@@ -211,6 +213,7 @@ export class MobileTerminalSurface implements SessionSurface {
 				send: (key) => void this.renderer?.sendKey(key),
 				toggleKeyboard: () => this.toggleKeyboard(),
 				latch: this.latch,
+				alt: this.alt,
 				setTimeout: (callback, ms) => win.setTimeout(callback, ms),
 				clearTimeout: (handle) => win.clearTimeout(handle),
 			}),
