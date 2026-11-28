@@ -31,6 +31,7 @@ import { createNativeSurface } from './nativeSurface';
 import {
 	MOBILE_SESSION_VIEW_TYPE,
 	MobileSessionView,
+	SESSION_COMMANDS,
 	type SessionSurfaceKind,
 	type SessionViewState,
 } from './sessionView';
@@ -127,6 +128,15 @@ export default class GjetrMobilePlugin extends Plugin {
 			name: 'New agent',
 			callback: () => void this.startDefaultAgent(),
 		});
+		// Desktop's ids, offered while a session tab is in front.
+		for (const { id, name } of SESSION_COMMANDS) {
+			this.addCommand({
+				id,
+				name,
+				checkCallback: (checking) =>
+					this.app.workspace.getActiveViewOfType(MobileSessionView)?.command(id, checking) ?? false,
+			});
+		}
 		this.navbar = addNavbarAgentsButton(this, () => this.showAgents());
 		// The + in the navigation bar opens an empty tab; New agent starts in it.
 		addNewTabAgentAction(this, (leaf) => void this.startDefaultAgent(leaf));
