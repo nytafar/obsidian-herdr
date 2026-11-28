@@ -81,6 +81,12 @@ export default class GjetrMobilePlugin extends Plugin {
 					},
 				}),
 		);
+		// Obsidian is frozen in the background on mobile and the socket goes
+		// with it; coming back in front, or back online, is when to look.
+		this.registerDomEvent(document, 'visibilitychange', () => {
+			if (document.visibilityState === 'visible') this.connection?.resumed();
+		});
+		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
 		this.app.workspace.onLayoutReady(() => void this.start());
 	}
 
@@ -153,6 +159,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		let status = 'Not connected';
 		if (connection) {
 			if (connection.state === 'connected') status = connection.scopeLabel ?? 'Connected';
+			// A drop with agents still listed is usually seconds long: say so
+			// quietly and keep the rows, instead of an error over a full list.
+			else if (connection.agents().length > 0) status = 'Reconnecting…';
 			else if (connection.error) status = `Not connected: ${connection.error.message}`;
 			else status = 'Connecting…';
 		} else if (address.length > 0) {
