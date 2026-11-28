@@ -39,8 +39,9 @@ import {
 import type { RendererOptions, TerminalRenderer } from '../views/renderer/TerminalRenderer';
 import { XtermJsRenderer } from '../views/renderer/xtermJs';
 import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import { Notice } from 'obsidian';
 import { buildKeyBar, MobileInputRenderer, ModifierLatch } from './terminalInput';
-import { attachTouchScroll } from './touchScroll';
+import { attachTouchScroll, type TouchGestures } from './touchScroll';
 
 /** Back after this long in the background: attach again rather than trust the socket. */
 export const RESUME_REATTACH_MS = 10_000;
@@ -74,9 +75,17 @@ export interface TerminalSurfaceDeps {
 	createRenderer(options: RendererOptions): TerminalRenderer;
 	observeBox: BoxObserver;
 	/** Finger scrolling on the terminal's element; a tap calls `onTap`. Returns the teardown. */
-	attachTouch(host: HTMLElement, onTap: () => void): () => void;
+	attachTouch(host: HTMLElement, gestures: TouchGestures): () => void;
 	now(): number;
+	/** Puts text on the system clipboard. */
+	copy(text: string): Promise<void>;
+	/** Tells the user something in passing: an Obsidian notice. */
+	notify(message: string): void;
 }
+
+/** Said when the clipboard took the selection, and when it refused. */
+export const COPIED_MESSAGE = 'Copied';
+export const COPY_REFUSED_MESSAGE = "Couldn't copy: the clipboard refused.";
 
 /** What the strip under the terminal says, or null when all is well. */
 export interface MobileStatus {
@@ -116,6 +125,10 @@ function defaultDeps(container: HTMLElement): TerminalSurfaceDeps {
 		},
 		attachTouch: attachTouchScroll,
 		now: () => Date.now(),
+		copy: (text) => win.navigator.clipboard.writeText(text),
+		notify: (message) => {
+			new Notice(message);
+		},
 	};
 }
 
@@ -130,6 +143,10 @@ export class MobileTerminalSurface implements SessionSurface {
 	private focused = false;
 	private hostEl: HTMLElement | null = null;
 	private statusEl: HTMLElement | null = null;
+	/** The Copy bar over the terminal; empty, and so not shown, while nothing is selected. */
+	private selectionEl: HTMLElement | null = null;
+	/** Whether a touch selection is on screen, made or being made. */
+	private selected = false;
 	private readonly releases: (() => void)[] = [];
 	/** When the document was last hidden; null while it is visible. */
 	private hiddenSince: number | null = null;
@@ -155,6 +172,11 @@ export class MobileTerminalSurface implements SessionSurface {
 		this.statusEl = container.createDiv({ cls: 'herdr-mobile-terminal-status' });
 		const hostEl = container.createDiv({ cls: ['herdr-terminal-host', 'herdr-mobile-terminal-host'] });
 		this.hostEl = hostEl;
+		// Over the terminal, not beside it: showing it must not change the grid.
+		this.selectionEl = container.createDiv({
+			cls: 'herdr-mobile-terminal-selection',
+			attr: { role: 'toolbar', 'aria-label': 'Selection' },
+		});
 		const url = connection.url;
 		const timers: HcSessionTimers = {
 			setTimeout: (callback, ms) => win.setTimeout(callback, ms),
@@ -218,7 +240,16 @@ export class MobileTerminalSurface implements SessionSurface {
 				clearTimeout: (handle) => win.clearTimeout(handle),
 			}),
 		);
-		this.releases.push(deps.attachTouch(hostEl, () => this.renderer?.requestKeyboard()));
+		this.releases.push(
+			deps.attachTouch(hostEl, {
+				tap: () => this.onTap(),
+				selection: {
+					start: (x, y) => this.startSelection(x, y),
+					extend: (x, y) => this.renderer?.extendSelection(x, y),
+					end: () => this.offerSelection(),
+				},
+			}),
+		);
 		const onVisibility = (): void => this.onDocumentVisibility();
 		win.document.addEventListener('visibilitychange', onVisibility);
 		this.releases.push(() => win.document.removeEventListener('visibilitychange', onVisibility));
@@ -241,7 +272,67 @@ export class MobileTerminalSurface implements SessionSurface {
 		this.renderer = null;
 		this.hostEl = null;
 		this.statusEl = null;
+		this.selectionEl = null;
+		this.selected = false;
 		if (terminal) this.run('detach', () => terminal.detach());
+	}
+
+	/** A tap drops a selection first; with none, it raises the keyboard. */
+	private onTap(): void {
+		if (this.selected) {
+			this.dropSelection();
+			return;
+		}
+		this.renderer?.requestKeyboard();
+	}
+
+	/** The hold: a selection starts under the finger, and an older one's bar goes. */
+	private startSelection(x: number, y: number): boolean {
+		const renderer = this.renderer;
+		if (!renderer) return false;
+		this.selectionEl?.empty();
+		this.selected = renderer.startSelection(x, y);
+		return this.selected;
+	}
+
+	/** The finger lifted on a selection: offer Copy, or drop a selection of nothing. */
+	private offerSelection(): void {
+		const el = this.selectionEl;
+		const text = this.renderer?.selectionText() ?? '';
+		if (!el || text.length === 0) {
+			this.dropSelection();
+			return;
+		}
+		el.empty();
+		const copy = el.createEl('button', { cls: ['herdr-mobile-terminal-copy', 'mod-cta'], text: 'Copy' });
+		const cancel = el.createEl('button', {
+			cls: 'herdr-mobile-terminal-copy-cancel',
+			text: 'Cancel',
+		});
+		// A press on the bar keeps the focus, and with it the keyboard, where it is.
+		for (const button of [copy, cancel]) button.addEventListener('mousedown', (event) => event.preventDefault());
+		copy.addEventListener('click', () => void this.copySelection());
+		cancel.addEventListener('click', () => this.dropSelection());
+	}
+
+	/** Copy: the selection as the renderer reads it now, onto the clipboard. */
+	private async copySelection(): Promise<void> {
+		const deps = this.deps;
+		const text = this.renderer?.selectionText() ?? '';
+		this.dropSelection();
+		if (!deps || text.length === 0) return;
+		try {
+			await deps.copy(text);
+			deps.notify(COPIED_MESSAGE);
+		} catch {
+			deps.notify(COPY_REFUSED_MESSAGE);
+		}
+	}
+
+	private dropSelection(): void {
+		this.selected = false;
+		this.renderer?.clearSelection();
+		this.selectionEl?.empty();
 	}
 
 	/** Attaches again now: the strip's button, and coming back to the app. */

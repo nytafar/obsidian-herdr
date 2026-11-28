@@ -2321,7 +2321,8 @@ button.herdr-native-session-context {
  *  - the viewport's hard-coded `#000` is Obsidian's `--background-primary`
  *    instead. It is only what shows before xterm applies the theme, which it
  *    does by setting the element's background from `ITheme.background`;
- *  - the canvas, decoration and overview-ruler rules are left out: they belong
+ *  - the canvas, decoration and overview-ruler rules are left out (but for
+ *    `.xterm-decoration-top`, which the DOM renderer uses itself): they belong
  *    to `@xterm/addon-canvas` / `addon-webgl` and the decorations API, none of
  *    which this plugin loads. Add them back if one is ever loaded.
  *
@@ -2389,6 +2390,17 @@ button.herdr-native-session-context {
 }
 
 .herdr-terminal-host .xterm .xterm-screen {
+	position: relative;
+}
+
+/*
+ * Not only the decorations API's: xterm.js 5.5's DOM renderer puts this class
+ * on the selected text, whose selection layer (`.xterm-selection`, z-index 1,
+ * opaque) is drawn over the rows. Without it a selection hides the very text
+ * it selects (seen with the mobile terminal's touch selection, 2026-11-28).
+ */
+.herdr-terminal-host .xterm .xterm-decoration-top {
+	z-index: 2;
 	position: relative;
 }
 
@@ -2758,7 +2770,33 @@ button.herdr-native-session-context {
 /* The terminal of an agent on mobile: the xterm host fills what the strip
    and the key bar leave. */
 .herdr-mobile-terminal {
+	position: relative;
 	overflow: hidden;
+}
+
+/* Copy and Cancel for a touch selection, over the terminal's top right so
+   that showing them never changes the grid. Gone while nothing is selected. */
+.herdr-mobile-terminal-selection {
+	position: absolute;
+	top: var(--size-4-2);
+	right: var(--size-4-2);
+	z-index: 20;
+	display: flex;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+}
+
+.herdr-mobile-terminal-selection:empty {
+	display: none;
+}
+
+.herdr-mobile-terminal-selection > button {
+	min-height: 44px;
+	min-width: 64px;
+	touch-action: manipulation;
 }
 
 .herdr-mobile-terminal-host {

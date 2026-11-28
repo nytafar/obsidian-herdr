@@ -13,7 +13,8 @@ import {
 	withControl,
 	withModifiers,
 } from '../src/mobile/terminalInput';
-import { FLING_MIN_SPEED, TAP_MAX_MS, TOUCH_SLOP_PX, TouchScroller } from '../src/mobile/touchScroll';
+import { FLING_MIN_SPEED, HOLD_MS, TAP_MAX_MS, TOUCH_SLOP_PX, TouchScroller } from '../src/mobile/touchScroll';
+import { selectionSpan } from '../src/views/renderer/TerminalRenderer';
 
 const NONE = { ctrl: false, alt: false };
 const CTRL = { ctrl: true, alt: false };
@@ -143,11 +144,15 @@ describe('ModifierLatch', () => {
 	});
 });
 
-function scroller() {
+function scroller({ selectable = false, selectsText = true } = {}) {
 	let clock = 0;
 	const scrolls: number[] = [];
 	let taps = 0;
 	let frames: ((time: number) => void)[] = [];
+	/** What the selection saw: start, extend and end, with their points. */
+	const selection: string[] = [];
+	let timers = new Map<number, { at: number; callback: () => void }>();
+	let nextTimer = 1;
 	const gesture = new TouchScroller({
 		scroll: (delta) => scrolls.push(delta),
 		tap: () => taps++,
@@ -159,13 +164,41 @@ function scroller() {
 			frames = [];
 		},
 		now: () => clock,
+		...(selectable
+			? {
+					selection: {
+						start: (x: number, y: number) => {
+							selection.push(`start ${x},${y}`);
+							return selectsText;
+						},
+						extend: (x: number, y: number) => {
+							selection.push(`extend ${x},${y}`);
+						},
+						end: () => {
+							selection.push('end');
+						},
+					},
+					setTimeout: (callback: () => void, ms: number) => {
+						timers.set(nextTimer, { at: clock + ms, callback });
+						return nextTimer++;
+					},
+					clearTimeout: (handle: number) => {
+						timers.delete(handle);
+					},
+				}
+			: {}),
 	});
 	return {
 		gesture,
 		scrolls,
+		selection,
 		taps: () => taps,
+		pendingTimers: () => timers.size,
 		advance: (ms: number) => {
 			clock += ms;
+			const due = [...timers].filter(([, timer]) => timer.at <= clock);
+			timers = new Map([...timers].filter(([, timer]) => timer.at > clock));
+			for (const [, timer] of due) timer.callback();
 		},
 		/** Runs fling frames 16 ms apart until it stops; returns how many ran. */
 		runFling: (limit = 1000) => {
@@ -181,6 +214,99 @@ function scroller() {
 		},
 	};
 }
+
+describe('TouchScroller: selecting on a hold', () => {
+	it('starts a selection where the finger rests once held still, follows it, and ends on the lift', () => {
+		const t = scroller({ selectable: true });
+		t.gesture.start(100, 100);
+		t.gesture.move(103, 102);
+		t.advance(HOLD_MS);
+		expect(t.gesture.selecting).toBe(true);
+		expect(t.gesture.move(180, 140)).toBe(true);
+		t.gesture.end();
+		expect(t.selection).toEqual(['start 103,102', 'extend 180,140', 'end']);
+		expect(t.scrolls).toEqual([]);
+		expect(t.taps()).toBe(0);
+		expect(t.gesture.selecting).toBe(false);
+	});
+
+	it('never selects on a swipe that moved before the hold: it scrolls and flings as before', () => {
+		const t = scroller({ selectable: true });
+		t.gesture.start(100, 400);
+		for (let i = 1; i <= 5; i++) {
+			t.advance(10);
+			t.gesture.move(100, 400 - i * 20);
+		}
+		t.advance(HOLD_MS);
+		t.gesture.end();
+		expect(t.selection).toEqual([]);
+		expect(t.scrolls.length).toBeGreaterThan(0);
+		// A lift long after the last move: no fling, and nothing selected.
+		expect(t.gesture.selecting).toBe(false);
+	});
+
+	it('keeps a short tap a tap, and leaves no hold behind it', () => {
+		const t = scroller({ selectable: true });
+		t.gesture.start(100, 100);
+		t.advance(TAP_MAX_MS - 1);
+		t.gesture.end();
+		expect(t.taps()).toBe(1);
+		expect(t.pendingTimers()).toBe(0);
+		t.advance(HOLD_MS);
+		expect(t.selection).toEqual([]);
+	});
+
+	it('does not select when catching a fling', () => {
+		const t = scroller({ selectable: true });
+		t.gesture.start(100, 400);
+		for (let i = 1; i <= 5; i++) {
+			t.advance(10);
+			t.gesture.move(100, 400 - i * 20);
+		}
+		t.gesture.end();
+		expect(t.gesture.flinging).toBe(true);
+		t.gesture.start(100, 200);
+		t.advance(HOLD_MS);
+		expect(t.selection).toEqual([]);
+	});
+
+	it('stays a held touch when there is nothing to select there', () => {
+		const t = scroller({ selectable: true, selectsText: false });
+		t.gesture.start(100, 100);
+		t.advance(HOLD_MS);
+		expect(t.gesture.selecting).toBe(false);
+		t.gesture.end();
+		expect(t.selection).toEqual(['start 100,100']);
+		expect(t.taps()).toBe(0);
+	});
+
+	it('ends the selection made so far when the system takes the touch', () => {
+		const t = scroller({ selectable: true });
+		t.gesture.start(100, 100);
+		t.advance(HOLD_MS);
+		t.gesture.cancel();
+		expect(t.selection).toEqual(['start 100,100', 'end']);
+	});
+
+	it('holds no timer without a selection to drive', () => {
+		const t = scroller();
+		t.gesture.start(100, 100);
+		expect(t.pendingTimers()).toBe(0);
+	});
+});
+
+describe('selectionSpan', () => {
+	it('counts the cells from the earlier end to the later, both included, across rows', () => {
+		expect(selectionSpan({ column: 2, row: 5 }, { column: 6, row: 5 }, 80, 1)).toEqual({ column: 2, row: 5, length: 5 });
+		expect(selectionSpan({ column: 6, row: 5 }, { column: 2, row: 5 }, 80, 1)).toEqual({ column: 2, row: 5, length: 5 });
+		expect(selectionSpan({ column: 78, row: 5 }, { column: 1, row: 6 }, 80, 1)).toEqual({ column: 78, row: 5, length: 4 });
+		expect(selectionSpan({ column: 3, row: 9 }, { column: 3, row: 9 }, 80, 1).length).toBe(1);
+	});
+
+	it('takes a wide glyph at the end whole', () => {
+		expect(selectionSpan({ column: 0, row: 0 }, { column: 4, row: 0 }, 80, 2).length).toBe(6);
+	});
+});
 
 describe('TouchScroller', () => {
 	it('is a tap when the finger did not move and lifted soon', () => {

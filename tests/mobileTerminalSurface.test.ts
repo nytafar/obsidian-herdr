@@ -11,6 +11,8 @@ import type { TerminalSessionEventMap, TerminalStartOptions } from '../src/bridg
 import type { MobileConnection } from '../src/mobile/connection';
 import type { SessionSurfaceContext } from '../src/mobile/sessionView';
 import {
+	COPIED_MESSAGE,
+	COPY_REFUSED_MESSAGE,
 	HIDDEN_GRACE_MS,
 	MobileTerminalSurface,
 	RESUME_REATTACH_MS,
@@ -19,6 +21,7 @@ import {
 	type TerminalSurfaceDeps,
 } from '../src/mobile/terminalSurface';
 import { buildKeyBar, ModifierLatch } from '../src/mobile/terminalInput';
+import type { TouchGestures } from '../src/mobile/touchScroll';
 import type { PaneSession } from '../src/views/paneTerminal';
 import type { FitResult, RendererOptions, TerminalRenderer } from '../src/views/renderer/TerminalRenderer';
 import { Component } from './fixtures/obsidian';
@@ -113,6 +116,22 @@ class FakeRenderer implements TerminalRenderer {
 	dispose(): void {
 		this.disposed = true;
 	}
+	/** The touch selection, as points; `text` is what reading it gives. */
+	selectionPoints: [number, number][] = [];
+	text = '';
+	startSelection(x: number, y: number): boolean {
+		this.selectionPoints = [[x, y]];
+		return true;
+	}
+	extendSelection(x: number, y: number): void {
+		this.selectionPoints.push([x, y]);
+	}
+	selectionText(): string {
+		return this.selectionPoints.length > 0 ? this.text : '';
+	}
+	clearSelection(): void {
+		this.selectionPoints = [];
+	}
 }
 
 function fakeWindow(): SurfaceWindow & {
@@ -185,7 +204,10 @@ function setup() {
 	const sessions: FakeSession[] = [];
 	const renderers: FakeRenderer[] = [];
 	let boxChanged: () => void = () => undefined;
-	let tap: () => void = () => undefined;
+	let gestures: TouchGestures = { tap: () => undefined };
+	const copied: string[] = [];
+	const notices: string[] = [];
+	let refuseCopy = false;
 	let touchAttached = 0;
 	let observed = 0;
 	let clock = 1_000;
@@ -208,14 +230,22 @@ function setup() {
 				observed--;
 			};
 		},
-		attachTouch: (_host, onTap) => {
+		attachTouch: (_host, touch) => {
 			touchAttached++;
-			tap = onTap;
+			gestures = touch;
 			return () => {
 				touchAttached--;
 			};
 		},
 		now: () => clock,
+		copy: (text) => {
+			if (refuseCopy) return Promise.reject(new Error('refused'));
+			copied.push(text);
+			return Promise.resolve();
+		},
+		notify: (message) => {
+			notices.push(message);
+		},
 	};
 	const connection = {
 		url: 'wss://relay.example/secret',
@@ -251,7 +281,14 @@ function setup() {
 		setBox,
 		observed: () => observed,
 		touchAttached: () => touchAttached,
-		tap: () => tap(),
+		tap: () => gestures.tap(),
+		/** What a held touch drives. */
+		selection: () => gestures.selection,
+		copied,
+		notices,
+		refuseCopy: () => {
+			refuseCopy = true;
+		},
 		/** A press on the key bar's key. */
 		press: (key: string): Record<string, unknown> | undefined =>
 			el
@@ -533,5 +570,91 @@ describe('typing into the mobile terminal', () => {
 		t.surface.reconnect();
 		await settle();
 		expect(t.renderer.focused).toBe(2);
+	});
+});
+
+describe('selecting and copying in the mobile terminal', () => {
+	async function mounted() {
+		const t = setup();
+		t.surface.mount(t.host);
+		await settle();
+		const renderer = t.renderers[0] as FakeRenderer;
+		const selection = t.selection();
+		if (!selection) throw new Error('the surface offered no touch selection');
+		const bar = (): FakeElement => t.el.findAll('herdr-mobile-terminal-selection')[0] as FakeElement;
+		const button = (cls: string): FakeElement | undefined => bar().findAll(cls)[0];
+		return { ...t, renderer, selection, bar, button };
+	}
+
+	it('selects from the hold to where the finger lifts, then offers Copy', async () => {
+		const t = await mounted();
+		t.renderer.text = 'hello world';
+		expect(t.bar().children).toHaveLength(0);
+		expect(t.selection.start(10, 20)).toBe(true);
+		t.selection.extend(80, 20);
+		expect(t.renderer.selectionPoints).toEqual([
+			[10, 20],
+			[80, 20],
+		]);
+		expect(t.bar().children).toHaveLength(0);
+		t.selection.end();
+		expect(t.button('herdr-mobile-terminal-copy')?.textContent).toBe('Copy');
+	});
+
+	it('copies the selection, says so, and drops it', async () => {
+		const t = await mounted();
+		t.renderer.text = 'ls -la';
+		t.selection.start(10, 20);
+		t.selection.end();
+		t.button('herdr-mobile-terminal-copy')?.dispatch('click');
+		await settle();
+		expect(t.copied).toEqual(['ls -la']);
+		expect(t.notices).toEqual([COPIED_MESSAGE]);
+		expect(t.renderer.selectionPoints).toEqual([]);
+		expect(t.bar().children).toHaveLength(0);
+	});
+
+	it('says so when the clipboard refuses', async () => {
+		const t = await mounted();
+		t.refuseCopy();
+		t.renderer.text = 'x';
+		t.selection.start(10, 20);
+		t.selection.end();
+		t.button('herdr-mobile-terminal-copy')?.dispatch('click');
+		await settle();
+		expect(t.notices).toEqual([COPY_REFUSED_MESSAGE]);
+	});
+
+	it('drops a selection on a tap without raising the keyboard; the next tap raises it', async () => {
+		const t = await mounted();
+		t.renderer.text = 'x';
+		t.selection.start(10, 20);
+		t.selection.end();
+		t.tap();
+		expect(t.renderer.selectionPoints).toEqual([]);
+		expect(t.bar().children).toHaveLength(0);
+		expect(t.renderer.focused).toBe(0);
+		t.tap();
+		expect(t.renderer.focused).toBe(1);
+	});
+
+	it('drops a selection on Cancel', async () => {
+		const t = await mounted();
+		t.renderer.text = 'x';
+		t.selection.start(10, 20);
+		t.selection.end();
+		t.button('herdr-mobile-terminal-copy-cancel')?.dispatch('click');
+		expect(t.renderer.selectionPoints).toEqual([]);
+		expect(t.copied).toEqual([]);
+	});
+
+	it('offers nothing for a selection of no text, and a tap after it is a tap again', async () => {
+		const t = await mounted();
+		t.renderer.text = '';
+		t.selection.start(10, 20);
+		t.selection.end();
+		expect(t.bar().children).toHaveLength(0);
+		t.tap();
+		expect(t.renderer.focused).toBe(1);
 	});
 });
