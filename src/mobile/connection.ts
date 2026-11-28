@@ -1,0 +1,109 @@
+/**
+ * The mobile half's one connection (ADR-0012): the hc client and scope the
+ * desktop herdr-core kind uses, over a WebSocket to the relay on the host
+ * instead of a child process.
+ *
+ * One runtime at a time, as on desktop. The client redials on its own with a
+ * backoff, which is also what brings the list back after Obsidian was frozen
+ * in the background and the socket dropped.
+ */
+import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
+import { HcScope } from '../hc/scope';
+import { loadSpaces } from '../hc/spaces';
+import { webSocketHcSpawn } from '../hc/webSocketProcess';
+import type { PaneState } from '../herdr/scope';
+import type { RuntimeConfig } from '../runtimes';
+
+/** Timers on the window: the mobile half is view code, with no Node behind it. */
+const WINDOW_TIMERS: HcTimers = {
+	set: (callback, ms) => window.setTimeout(callback, ms),
+	clear: (handle) => window.clearTimeout(handle as number),
+};
+
+export interface MobileConnectionOptions {
+	runtime: Readonly<RuntimeConfig>;
+	/** The relay's WebSocket URL, already normalised (`relayUrl`). */
+	url: string;
+	vaultName: string;
+	/** Something a view shows has changed: state, error or rows. */
+	onChange: () => void;
+}
+
+export class MobileConnection {
+	private readonly client: HcClient;
+	private readonly scope: HcScope;
+	private disposed = false;
+
+	constructor(private readonly options: MobileConnectionOptions) {
+		const { runtime } = options;
+		this.client = new HcClient({
+			// The relay runs `hc connect` itself; this only names the transport.
+			argv: ['relay', options.url],
+			spawn: webSocketHcSpawn(options.url),
+			timers: WINDOW_TIMERS,
+		});
+		this.scope = new HcScope({
+			space: runtime.workspace,
+			// There is no vault path on this device that the host would know;
+			// the cwd rule runs on the vault's path on the host.
+			vaultPath: runtime.remoteVaultPath,
+			vaultName: options.vaultName,
+			remoteVaultPath: runtime.remoteVaultPath,
+		});
+	}
+
+	get runtime(): Readonly<RuntimeConfig> {
+		return this.options.runtime;
+	}
+
+	get state(): HcClientState {
+		return this.client.state;
+	}
+
+	get error(): Error | null {
+		return this.client.lastError;
+	}
+
+	/** What the list is scoped to, once resolved: the space's name, or the folder. */
+	get scopeLabel(): string | null {
+		return this.scope.workspaceLabel;
+	}
+
+	agents(): PaneState[] {
+		return this.scope.list();
+	}
+
+	start(): void {
+		const { client, scope } = this;
+		const changed = (): void => {
+			if (!this.disposed) this.options.onChange();
+		};
+		const spaces = (): void => {
+			void loadSpaces(client, scope, () => this.disposed)
+				.catch(() => undefined)
+				.then(changed);
+		};
+		client.on('connected', () => {
+			spaces();
+			changed();
+		});
+		client.on('disconnected', changed);
+		client.on('snapshot', (seq, terminals) => {
+			scope.reset(seq, terminals);
+			changed();
+		});
+		client.on('event', (event) => {
+			scope.ingest(event);
+			changed();
+		});
+		// herdr-app wrote its document: spaces or tab names may have moved.
+		scope.onDocChanged(spaces);
+		client.subscribe();
+		changed();
+	}
+
+	dispose(): void {
+		this.disposed = true;
+		this.client.dispose();
+	}
+}

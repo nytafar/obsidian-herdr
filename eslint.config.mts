@@ -57,6 +57,8 @@ export default defineConfig(
 					ignoreRegex: [
 						// A placeholder showing the format, not prose.
 						'^user@host$',
+						// A placeholder showing a relay address, not prose.
+						'^wss://',
 						// Strings naming the PATH variable. Brands and acronyms
 						// match case-insensitively, so PATH cannot be an acronym
 						// without turning every "path" into "PATH".
@@ -125,6 +127,12 @@ export default defineConfig(
 		// unit tests, where there is no window; see the comment in that file.
 		files: ['src/timers.ts'],
 		rules: { 'obsidianmd/no-global-this': 'off' },
+	},
+	{
+		// src/hc/portableTimers.ts: the hc protocol code runs under plain node in
+		// the tests and in a mobile WebView, so it takes the host's global timers.
+		files: ['src/hc/portableTimers.ts'],
+		rules: { 'obsidianmd/prefer-window-timers': 'off' },
 	},
 	{
 		// Tests run in node under vitest, not in an Obsidian window, and the

@@ -2473,3 +2473,64 @@ button.herdr-native-session-context {
 	padding: var(--size-4-4) 0;
 	color: var(--text-muted);
 }
+
+.herdr-agent-sheet-status {
+	padding-bottom: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-agent-sheet-list {
+	overflow-y: auto;
+}
+
+.herdr-agent-sheet-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	min-height: 52px;
+	padding: var(--size-4-2) 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.herdr-agent-sheet-dot {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background-color: var(--text-faint);
+}
+
+.herdr-agent-sheet-dot[data-status='blocked'] {
+	background-color: var(--color-orange);
+}
+
+.herdr-agent-sheet-dot[data-status='working'] {
+	background-color: var(--color-blue);
+}
+
+.herdr-agent-sheet-dot[data-status='done'] {
+	background-color: var(--color-green);
+}
+
+.herdr-agent-sheet-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.herdr-agent-sheet-name,
+.herdr-agent-sheet-where {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-agent-sheet-name {
+	font-weight: var(--font-semibold);
+}
+
+.herdr-agent-sheet-where,
+.herdr-agent-sheet-state {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
