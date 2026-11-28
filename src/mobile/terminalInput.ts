@@ -335,6 +335,22 @@ export class MobileInputRenderer implements TerminalRenderer {
 		return this.inner.cellAt?.(clientX, clientY);
 	}
 
+	startSelection(clientX: number, clientY: number): boolean {
+		return this.inner.startSelection?.(clientX, clientY) ?? false;
+	}
+
+	extendSelection(clientX: number, clientY: number): void {
+		this.inner.extendSelection?.(clientX, clientY);
+	}
+
+	selectionText(): string {
+		return this.inner.selectionText?.() ?? '';
+	}
+
+	clearSelection(): void {
+		this.inner.clearSelection?.();
+	}
+
 	focus(): void {
 		if (this.allowFocus) this.inner.focus();
 	}

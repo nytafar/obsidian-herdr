@@ -43,8 +43,10 @@ import {
 	cellFromPoint,
 	computeFit,
 	cssVar,
+	selectionSpan,
 	parsePx,
 	resolveFont,
+	type BufferCell,
 	type CellCoordinates,
 	type CursorOptions,
 	type FitResult,
@@ -191,6 +193,8 @@ export class XtermJsRenderer implements TerminalRenderer {
 	private readonly wheelListeners = new Set<WheelListener>();
 	private readonly libraryDisposables: IDisposable[] = [];
 	private focusRequested = false;
+	/** Where a touch selection began, in buffer rows; null when none is being made. */
+	private selectionAnchor: BufferCell | null = null;
 	private interceptorsAttached = false;
 	/** Removes the capture-phase wheel listener; see `attachInterceptors`. */
 	private detachWheel: (() => void) | undefined;
@@ -381,6 +385,54 @@ export class XtermJsRenderer implements TerminalRenderer {
 			cols: terminal.cols,
 			rows: terminal.rows,
 		});
+	}
+
+	/** See `TerminalRenderer.startSelection`. */
+	startSelection(clientX: number, clientY: number): boolean {
+		const cell = this.bufferCellAt(clientX, clientY);
+		if (!cell) return false;
+		this.selectionAnchor = cell;
+		this.selectCells(cell, cell);
+		return true;
+	}
+
+	extendSelection(clientX: number, clientY: number): void {
+		const anchor = this.selectionAnchor;
+		const cell = this.bufferCellAt(clientX, clientY);
+		if (!anchor || !cell) return;
+		this.selectCells(anchor, cell);
+	}
+
+	selectionText(): string {
+		if (this.disposed || !this.terminal) return '';
+		return this.terminal.getSelection();
+	}
+
+	clearSelection(): void {
+		this.selectionAnchor = null;
+		if (this.disposed || !this.terminal) return;
+		this.terminal.clearSelection();
+	}
+
+	/** The buffer cell under a point; the left half of a wide glyph when on its right. */
+	private bufferCellAt(clientX: number, clientY: number): BufferCell | undefined {
+		const terminal = this.terminal;
+		const cell = this.cellAt(clientX, clientY);
+		if (!terminal || !cell) return undefined;
+		const buffer = terminal.buffer.active;
+		const row = cell.row + buffer.viewportY;
+		const column =
+			cell.column > 0 && buffer.getLine(row)?.getCell(cell.column)?.getWidth() === 0 ? cell.column - 1 : cell.column;
+		return { column, row };
+	}
+
+	private selectCells(a: BufferCell, b: BufferCell): void {
+		const terminal = this.terminal;
+		if (!terminal) return;
+		const later = a.row > b.row || (a.row === b.row && a.column > b.column) ? a : b;
+		const endWidth = terminal.buffer.active.getLine(later.row)?.getCell(later.column)?.getWidth() ?? 1;
+		const span = selectionSpan(a, b, terminal.cols, endWidth);
+		terminal.select(span.column, span.row, span.length);
 	}
 
 	onData(cb: DataListener): Unsubscribe {
