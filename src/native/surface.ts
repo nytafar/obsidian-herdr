@@ -33,6 +33,7 @@ import { QueueRows } from './queueRows';
 import type { KeySender, PromptSender } from './promptSender';
 import { SessionBar } from './sessionBar';
 import type { ComposerLook } from './composerLook';
+import { watchBottomStack } from './bottomStack';
 import { onPaneGateChange } from './paneGate';
 import type { SessionSettingsSender, SettingQuestion } from './sessionSettings';
 import { ConfirmModal } from '../views/modals';
@@ -417,6 +418,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 						}).ask(),
 		});
 		this.sessionBar.mount(this.promptBox.barSlot ?? root);
+		// The height of what sits under the transcript, for the overlay layout.
+		this.component.register(watchBottomStack(root, turnsEl));
 		this.applyComposer();
 		// The pane gate opened or shut (review of #169): what may be sent, and
 		// whether the waiting card may read the screen, follow it.
@@ -537,6 +540,9 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		const look = this.options.composer?.();
 		if (!look) return;
 		this.promptBox?.setStyle(look.boxStyle);
+		// Rounded floats over the transcript, which scrolls on under it (Lasse,
+		// 2026-11-28); the other styles keep the box below it.
+		this.rootEl?.toggleClass('herdr-native-overlay', look.boxStyle === 'rounded');
 		this.sessionBar?.setReadoutStyle(look.readout);
 	}
 
