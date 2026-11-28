@@ -40,7 +40,7 @@ import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { type HcMismatch, type HcSpawn } from '../hc/connection';
 import { spawnHcProcess } from '../hc/spawnProcess';
-import { HcTerminalSession } from '../hc/terminalSession';
+import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
 import { HERDR_APP_DOC, LABEL_SEEN } from '../hc/model';
 import { loadSpaces } from '../hc/spaces';
 import { clearTimer, setTimer } from '../timers';
@@ -62,6 +62,12 @@ export { HERDR_APP_DOC, loadSpaces };
 const NODE_TIMERS: HcTimers = {
 	set: (callback, ms) => setTimer(callback, ms),
 	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+};
+
+/** The same, in the shape a terminal tab's session takes them. */
+const NODE_SESSION_TIMERS: HcSessionTimers = {
+	setTimeout: (callback, ms) => setTimer(callback, ms),
+	clearTimeout: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
 };
 
 export interface HerdrCoreKindHost {
@@ -274,6 +280,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				provisionalSize: options.provisionalSize,
 				env: options.env,
 				spawn: host.spawn ?? spawnHcProcess,
+				timers: NODE_SESSION_TIMERS,
 			});
 		},
 		createActions: (actionHost) =>
