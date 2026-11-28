@@ -252,7 +252,11 @@ export class MobileAgents {
 		});
 		for (const entry of entries) {
 			menu.addItem((item) => {
-				item.setTitle(entry.title).setIcon(entry.icon).setSection('herdr');
+				// Obsidian's own `action-primary` group, right under "Open in new
+				// tab", so Gjetr's entries are near the top of a long-press menu,
+				// not under Delete (Lasse, 2026-11-29). A section of our own
+				// would be sorted last.
+				item.setTitle(entry.title).setIcon(entry.icon).setSection('action-primary');
 				if (entry.kind === 'attach') {
 					item.onClick(() => void this.host.openAgent(entry.paneId, 'native'));
 				} else if (entry.disabled) {
