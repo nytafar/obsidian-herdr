@@ -29,6 +29,7 @@ import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
 import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
 import { LABEL_SEEN } from '../hc/model';
 import type { HcTimers } from '../hc/client';
+import { clearTimer, setTimer } from '../hostTimers';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
 import { gatePromptSender } from '../native/paneGate';
@@ -46,7 +47,12 @@ import { deviceCommandUsage, saveDeviceCommandUsed } from './device';
 import { ScreenAnswerer } from '../native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
-import { SessionModelRegistry, type SessionModels } from '../native/sessionModel';
+import {
+	SessionModelRegistry,
+	type SessionHandleOf,
+	type SessionModels,
+	type SessionModelView,
+} from '../native/sessionModel';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import { NativePaneSurface } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
@@ -57,6 +63,12 @@ import type { SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } fro
 const WINDOW_TIMERS: HcTimers = {
 	set: (callback, ms) => window.setTimeout(callback, ms),
 	clear: (handle) => window.clearTimeout(handle as number),
+};
+
+/** The host's timers (the window's on a phone), for a surface not given its own. */
+const HOST_TIMERS: HcTimers = {
+	set: (callback, ms) => setTimer(callback, ms),
+	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
 };
 
 /** What every native tab on one connection shares: one watcher, one source, one model per pane. */
@@ -90,6 +102,8 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
 		source: () => source,
 		home: '',
 		subagentTimers: timers,
+		// A switch to the terminal and back, or a look at a note, reads nothing again.
+		timers,
 	});
 	return { watcher, models };
 }
@@ -266,9 +280,22 @@ export interface MobileNativeOptions {
 	showTerminal: () => void;
 	leaf: () => WorkspaceLeaf | null;
 	notify?: (message: string) => void;
-	/** Whether a person is in front of the tab, for sharing `herdr.seen`; left out, it is never shared. */
+	/**
+	 * Whether a person is in front of the tab, for sharing `herdr.seen` and
+	 * for pausing the transcript's tail while nobody is; left out, neither.
+	 */
 	presence?: Presence;
+	/** What the wait before pausing a tab nobody looks at runs on; the window's when left out. */
+	timers?: HcTimers;
 }
+
+/**
+ * How long a tab nobody looks at (behind another tab, or the app in the
+ * background) keeps its transcript's tail polling, as the terminal keeps
+ * its session (`./terminalSurface.ts`): a glance at a note and back costs
+ * nothing, and a tab left behind stops reading over the connection.
+ */
+export const NATIVE_HIDDEN_GRACE_MS = 30_000;
 
 /**
  * Whether a person is in front of a view (herdr-app's "looking",
@@ -311,8 +338,30 @@ export class MobileNativeSurface implements SessionSurface {
 	private offs: (() => void)[] = [];
 	/** What the watcher was last told about this tab. */
 	private looking = false;
+	/** The session models the surface holds, so a tab nobody looks at can pause them. */
+	private readonly handles = new Set<SessionHandleOf<SessionModelView>>();
+	/** The models handed to the native surface: the connection's, with each hold tracked. */
+	private readonly models: SessionModels;
+	/** Whether the tab's tails are paused: nobody has looked for {@link NATIVE_HIDDEN_GRACE_MS}. */
+	private paused = false;
+	private awayTimer: unknown = null;
 
-	constructor(private readonly options: MobileNativeOptions) {}
+	constructor(private readonly options: MobileNativeOptions) {
+		this.models = {
+			acquire: (endpointId, paneId) => {
+				const handle = options.native.models.acquire(endpointId, paneId);
+				this.handles.add(handle);
+				if (this.paused) handle.pause?.();
+				return {
+					...handle,
+					release: () => {
+						this.handles.delete(handle);
+						handle.release();
+					},
+				};
+			},
+		};
+	}
 
 	mount(container: HTMLElement): void {
 		this.container = container;
@@ -322,10 +371,15 @@ export class MobileNativeSurface implements SessionSurface {
 		};
 		this.offs.push(watcher.onAvailability?.(mine) ?? (() => undefined), watcher.onMembership(mine));
 		const presence = this.options.presence;
-		if (presence && watcher.looking) {
+		if (presence) {
 			// Seen as on desktop: the core's `herdr.seen` label is raised to the
-			// turn while the tab is in front, which turns a done row idle everywhere.
-			const look = (): void => this.look(presence.looking(container));
+			// turn while the tab is in front, which turns a done row idle
+			// everywhere. And a tab nobody looks at stops polling its transcript.
+			const look = (): void => {
+				const looking = presence.looking(container);
+				if (watcher.looking) this.look(looking);
+				this.away(!looking);
+			};
 			this.offs.push(presence.watch(container, look));
 			look();
 		}
@@ -335,10 +389,42 @@ export class MobileNativeSurface implements SessionSurface {
 	unmount(): void {
 		for (const off of this.offs) off();
 		this.offs = [];
+		this.clearAway();
+		this.paused = false;
 		this.look(false);
 		this.showMessage(null);
 		this.detachSurface();
 		this.container = null;
+	}
+
+	/**
+	 * Nobody looks at the tab (`away`), or somebody does again. Away for
+	 * {@link NATIVE_HIDDEN_GRACE_MS}, its models' tails pause and its
+	 * subagents stop being followed; looked at again, they read at once.
+	 */
+	private away(away: boolean): void {
+		if (!away) {
+			this.clearAway();
+			if (!this.paused) return;
+			this.paused = false;
+			for (const handle of this.handles) handle.resume?.();
+			void this.surface?.setVisible(true);
+			return;
+		}
+		if (this.paused || this.awayTimer !== null) return;
+		const timers = this.options.timers ?? HOST_TIMERS;
+		this.awayTimer = timers.set(() => {
+			this.awayTimer = null;
+			this.paused = true;
+			for (const handle of this.handles) handle.pause?.();
+			void this.surface?.setVisible(false);
+		}, NATIVE_HIDDEN_GRACE_MS);
+	}
+
+	private clearAway(): void {
+		if (this.awayTimer === null) return;
+		(this.options.timers ?? HOST_TIMERS).clear(this.awayTimer);
+		this.awayTimer = null;
 	}
 
 	/** Tells the watcher whether this tab is looked at, once per change. */
@@ -367,7 +453,8 @@ export class MobileNativeSurface implements SessionSurface {
 	}
 
 	private attachSurface(container: HTMLElement): void {
-		const { options } = this;
+		// The connection's models, each hold tracked so an unwatched tab pauses them.
+		const options = { ...this.options, native: { ...this.options.native, models: this.models } };
 		const surface = new NativePaneSurface({
 			app: options.app,
 			identity: { paneId: options.paneId, endpointId: options.endpointId, mode: 'control' },
@@ -389,7 +476,10 @@ export class MobileNativeSurface implements SessionSurface {
 			notify: (message) => (options.notify ? options.notify(message) : new Notice(message)),
 		});
 		this.surface = surface;
-		void surface.attach(container);
+		void surface.attach(container).then(() => {
+			// Attached while nobody looks (the view came back behind another tab).
+			if (this.paused && this.surface === surface) void surface.setVisible(false);
+		});
 	}
 
 	/**
