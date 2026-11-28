@@ -1046,6 +1046,62 @@ button.herdr-native-session-context {
  * with the button that loads another page. Scoped to the view and the TOC to
  * outrank the readable-width sizer it sits in.
  */
+/*
+ * The session's header (Lasse, 2026-11-29), as Claude Code's TUI opens a
+ * session: the mascot in Claude's orange beside three lines, the agent and
+ * its version, the model and effort, the folder and its branch. The mascot's
+ * block characters join only at a line height of 1, in the monospace font.
+ */
+.herdr-native-session-header {
+	align-items: center;
+	display: flex;
+	gap: var(--size-4-3);
+	margin: var(--size-4-2) 0 var(--size-4-4);
+}
+
+.herdr-native-view .herdr-native-session-header.herdr-is-hidden,
+.herdr-native-view .herdr-native-session-header .herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-view .herdr-native-session-header-mascot {
+	overflow: visible;
+	background: none;
+	border: none;
+	color: #d77757;
+	flex: 0 0 auto;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-medium);
+	line-height: 1;
+	margin: 0;
+	padding: 0;
+	white-space: pre;
+}
+
+.herdr-native-session-header-lines {
+	display: flex;
+	flex-direction: column;
+	font-size: var(--font-ui-small);
+	gap: 1px;
+	line-height: var(--line-height-tight);
+	min-width: 0;
+}
+
+.herdr-native-session-header-line {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-native-session-header-title {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+
+.herdr-native-session-header-muted {
+	color: var(--text-muted);
+}
+
 .herdr-native-earlier {
 	align-items: center;
 	color: var(--text-muted);

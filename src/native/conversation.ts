@@ -570,6 +570,14 @@ export interface SessionInfo {
 	 * when its readout asked for it.
 	 */
 	contextReport?: ContextBreakdown;
+	/**
+	 * Where the session runs and with what, for the header at the top of the
+	 * transcript (Lasse, 2026-11-29, as Claude's TUI opens): the agent's own
+	 * version, its working folder on the host, and that folder's git branch.
+	 */
+	agentVersion?: string;
+	cwd?: string;
+	gitBranch?: string;
 }
 
 /**

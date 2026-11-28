@@ -868,6 +868,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 				const message = isRecord(parsed.message) ? parsed.message : null;
 				const content = message?.content;
 				if (parsed.isSidechain !== true) {
+					reader.origin(parsed);
 					reader.user(parsed);
 					if (parsed.isMeta === true) resumes.meta(parsed);
 				}
@@ -1011,7 +1012,10 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 				// A sidechain's answers are a subagent's, not the session's model.
 				const mainChain = parsed.isSidechain !== true;
 				const ts = stringField(parsed, 'timestamp');
-				if (mainChain) reader.reply(message, stringField(parsed, 'effort'));
+				if (mainChain) {
+					reader.origin(parsed);
+					reader.reply(message, stringField(parsed, 'effort'));
+				}
 				// Content before any prompt (a transcript read from the middle) still
 				// belongs somewhere: it opens a turn with no prompt of its own.
 				const turn = draft.current() ?? draft.open(messageId || 'turn-0', '', ts);
