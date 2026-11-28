@@ -23,6 +23,32 @@ export function saveRelayAddress(app: App, runtimeId: string, address: string): 
 	app.saveLocalStorage(RELAY_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
 }
 
+const VAULT_FOLDER_KEY = 'gjetr-host-vault:';
+
+/**
+ * The vault's folder on the host as this device was told it, for a runtime
+ * that names none (the built-in one of a phone with no synced settings);
+ * empty when none.
+ */
+export function hostVaultFolder(app: App, runtimeId: string): string {
+	return storedString(app, VAULT_FOLDER_KEY + runtimeId);
+}
+
+export function saveHostVaultFolder(app: App, runtimeId: string, folder: string): void {
+	const trimmed = folder.trim().replace(/\/+$/, '');
+	app.saveLocalStorage(VAULT_FOLDER_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
+}
+
+/**
+ * The runtime a connection is built with: the synced one, and where it names
+ * no vault path on the host, the folder this device was given. Everything
+ * downstream reads `remoteVaultPath` (starting here, note links, mentions).
+ */
+export function withHostVaultFolder<R extends { remoteVaultPath: string }>(runtime: R, folder: string): R {
+	if (runtime.remoteVaultPath.trim() || !folder.trim()) return runtime;
+	return { ...runtime, remoteVaultPath: folder.trim() };
+}
+
 const LIST_KEY = 'gjetr-sheet-list';
 
 /**

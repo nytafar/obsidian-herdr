@@ -11,12 +11,19 @@
  * device keeps for itself. `data.json` is read and never written here, so a
  * synced file is left exactly as desktop wrote it.
  */
-import { Notice, Plugin } from 'obsidian';
+import { Notice, Plugin, type WorkspaceLeaf } from 'obsidian';
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { AgentSheet, type AgentSheetModel } from './agentSheet';
 import { MobileConnection } from './connection';
 import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
-import { relayAddress, relayUrl, saveRelayAddress } from './device';
+import {
+	hostVaultFolder,
+	relayAddress,
+	relayUrl,
+	saveHostVaultFolder,
+	saveRelayAddress,
+	withHostVaultFolder,
+} from './device';
 import { addNavbarAgentsButton } from './navbarButton';
 import { createNativeSurface } from './nativeSurface';
 import {
@@ -69,9 +76,18 @@ export default class GjetrMobilePlugin extends Plugin {
 		app: this.app,
 		connection: () => this.connection,
 		settings: () => this.synced,
-		openAgent: (paneId, surface) => this.openAgent(paneId, surface),
+		openAgent: (paneId, surface, into) => this.openAgent(paneId, surface, into),
 		changed: () => this.changed(),
 	});
+
+	/**
+	 * Starts the runtime's default agent at the vault root on the host, as the
+	 * desktop list's + does, and opens it in `leaf` when given (the empty tab
+	 * the tap came from), else in the session tab.
+	 */
+	async startDefaultAgent(leaf?: WorkspaceLeaf): Promise<void> {
+		await this.agents.startAtRoot(undefined, leaf);
+	}
 
 	onload(): void {
 		// On a phone the ribbon is the menu behind the last button of the
@@ -83,6 +99,11 @@ export default class GjetrMobilePlugin extends Plugin {
 			id: 'show-agents',
 			name: 'Show agents',
 			callback: () => this.showAgents(),
+		});
+		this.addCommand({
+			id: 'new-agent',
+			name: 'New agent',
+			callback: () => void this.startDefaultAgent(),
 		});
 		addNavbarAgentsButton(this, () => this.showAgents());
 		this.registerView(
@@ -135,7 +156,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	private connect(): void {
 		this.connection?.dispose();
 		this.connection = null;
-		const runtime = this.runtime;
+		// A runtime that names no vault path on the host takes the one this device was given.
+		const runtime = withHostVaultFolder(this.runtime, hostVaultFolder(this.app, this.runtime.id));
 		const url = relayUrl(relayAddress(this.app, runtime.id));
 		if (url !== null) {
 			this.connection = new MobileConnection({
@@ -163,12 +185,18 @@ export default class GjetrMobilePlugin extends Plugin {
 	 * current tab. A phone shows one tab at a time, so reusing the current one
 	 * keeps the tab count from growing with every agent looked at.
 	 */
-	private async openAgent(paneId: string, surface: SessionSurfaceKind = 'native'): Promise<void> {
+	private async openAgent(
+		paneId: string,
+		surface: SessionSurfaceKind = 'native',
+		into?: WorkspaceLeaf,
+	): Promise<void> {
 		const { workspace } = this.app;
-		const open = workspace
-			.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)
-			.find((leaf) => (leaf.getViewState().state as Partial<SessionViewState> | undefined)?.paneId === paneId);
-		const leaf = open ?? workspace.getLeaf(false);
+		const open = into
+			? undefined
+			: workspace
+					.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)
+					.find((leaf) => (leaf.getViewState().state as Partial<SessionViewState> | undefined)?.paneId === paneId);
+		const leaf = into ?? open ?? workspace.getLeaf(false);
 		if (!open) {
 			const state: SessionViewState = { paneId, surface };
 			await leaf.setViewState({ type: MOBILE_SESSION_VIEW_TYPE, active: true, state: { ...state } });
@@ -202,6 +230,11 @@ export default class GjetrMobilePlugin extends Plugin {
 			tabLabels: this.agents.tabLabels(),
 			vaultPath: this.agents.vaultPath(),
 			listOptions: this.agents.listOptions(),
+			statusMs: (paneId) => this.agents.statusMs(paneId),
+			// Asked for only where the synced runtime names no vault path on the host.
+			vaultFolder: runtime.remoteVaultPath.trim() ? null : hostVaultFolder(this.app, runtime.id),
+			vaultGuess: this.agents.vaultGuess(),
+			startIssue: this.agents.startIssue(),
 		};
 	}
 
@@ -215,6 +248,10 @@ export default class GjetrMobilePlugin extends Plugin {
 				saveRelayAddress(this.app, this.runtime.id, address);
 				this.connect();
 			},
+			setVaultFolder: (folder) => {
+				saveHostVaultFolder(this.app, this.runtime.id, folder);
+				this.connect();
+			},
 			setRuntime: (id) => {
 				const chosen = this.candidates.find((candidate) => candidate.id === id);
 				if (!chosen) return;
@@ -225,6 +262,8 @@ export default class GjetrMobilePlugin extends Plugin {
 			openAgent: (paneId) => void this.openAgent(paneId),
 			showRowMenu: (paneId, at, closeSheet) => this.agents.showRowMenu(paneId, at, closeSheet),
 			setListOptions: (options) => this.agents.setListOptions(options),
+			startAgent: () => void this.startDefaultAgent(),
+			showStartMenu: (at, closeSheet) => void this.agents.showStartMenu(at, closeSheet),
 			onChange: (listener) => this.onChange(listener),
 		}).open();
 	}
