@@ -2518,6 +2518,51 @@ button.herdr-native-session-context {
 	color: var(--text-muted);
 }
 
+/* "New agent" at the top of the sheet: a wide button and its chevron, with
+   the reason under them when nothing can start. */
+.herdr-agent-sheet-new {
+	padding-bottom: var(--size-4-3);
+}
+
+.herdr-agent-sheet-new-bar {
+	display: flex;
+	gap: var(--size-2-2);
+}
+
+.herdr-agent-sheet-new-button {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-2);
+	min-height: 44px;
+	-webkit-touch-callout: none;
+	user-select: none;
+}
+
+.herdr-agent-sheet-new-more {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+}
+
+.herdr-agent-sheet-new-icon {
+	display: inline-flex;
+}
+
+.herdr-agent-sheet-new-why {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding-top: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-agent-sheet-new-set {
+	flex: none;
+}
+
 /* The connection line, with the sort and group button at its right. */
 .herdr-agent-sheet-head {
 	display: flex;

@@ -11,7 +11,10 @@
  */
 import { Menu, Notice, TFolder, type App, type Plugin, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
 import type { ActionHost, Requester } from '../actions';
+import { buildCatalog, defaultEntry, launchOf, programsToProbe, type AgentLaunch, type CatalogEntry } from '../agents/catalog';
+import { probeOverHc, readHcTemplates } from '../agents/hcProbe';
 import { HcActions } from '../hc/actions';
+import { startMenuItems } from '../views/startMenu';
 import { DEFAULT_SETTINGS, withoutRemovedSettings, type HerdrSettings } from '../settings';
 import { closeConfirmation } from '../views/rowMenu';
 import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
@@ -25,6 +28,7 @@ import {
 	listOptions,
 	menuRow,
 	sheetRowMenu,
+	startIssue,
 	type SheetListOptions,
 	type SheetMenuItem,
 } from './sheetModel';
@@ -48,8 +52,11 @@ export interface MobileAgentsHost {
 	app: App;
 	connection(): MobileConnection | null;
 	settings(): HerdrSettings;
-	/** Shows an agent in the session tab, the one already showing it or the current one. */
-	openAgent(paneId: string, surface: SessionSurfaceKind): Promise<void>;
+	/**
+	 * Shows an agent in the session tab: `into` when given (the empty tab a
+	 * start came from), else the one already showing it, else the current one.
+	 */
+	openAgent(paneId: string, surface: SessionSurfaceKind, into?: WorkspaceLeaf): Promise<void>;
 	/** Something the sheet shows has changed. */
 	changed(): void;
 }
@@ -63,8 +70,11 @@ export function mobileActionHost(
 		notice(message: string): void;
 		openAgent(paneId: string): Promise<void>;
 		closeTabs(paneId: string): void;
+		/** The runtime's default agent from its catalog; absent, Claude. */
+		defaultAgent?: () => Promise<AgentLaunch | null>;
 	},
 ): ActionHost {
+	const defaultAgent = deps.defaultAgent;
 	const request: Requester = (method, params) => connection.client.request(method, params);
 	return {
 		// A started agent opens in the session tab, which is what a phone is for.
@@ -82,11 +92,89 @@ export function mobileActionHost(
 		forgetPane: (paneId) => connection.scope.forget(paneId),
 		sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
 		now: () => Date.now(),
+		...(defaultAgent ? { defaultAgent: () => defaultAgent() } : {}),
 	};
 }
 
+/** The catalog's probe, once per connection, as desktop asks it once per connection. */
+const probes = new WeakMap<MobileConnection, Promise<CatalogEntry[]>>();
+
 export class MobileAgents {
 	constructor(private readonly host: MobileAgentsHost) {}
+
+	/**
+	 * The runtime's agent catalog, built as desktop builds it for herdr-core:
+	 * the built-ins and the synced settings' own entries, checked on the host
+	 * with one `machine.exec`, and hc's templates. Unverified while not connected.
+	 */
+	catalog(connection: MobileConnection): Promise<CatalogEntry[]> {
+		const settings = this.host.settings();
+		const build = (probe: Parameters<typeof buildCatalog>[0]['probe']): CatalogEntry[] =>
+			buildCatalog({ runtime: connection.runtime, settings, probe });
+		if (connection.state !== 'connected') return Promise.resolve(build(null));
+		let cached = probes.get(connection);
+		if (!cached) {
+			const client = connection.client;
+			const programs = programsToProbe('herdr-core', settings);
+			cached = Promise.all([
+				probeOverHc(client, programs, connection.runtime.remoteVaultPath),
+				readHcTemplates(client),
+			]).then(([probe, templates]) => build({ ...probe, templates }));
+			probes.set(connection, cached);
+		}
+		return cached;
+	}
+
+	/** What a tap on "New agent" starts: the catalog's default, or null when nothing can start. */
+	async defaultLaunch(connection: MobileConnection): Promise<AgentLaunch | null> {
+		const entry = defaultEntry(await this.catalog(connection));
+		return entry ? launchOf(entry.profile) : null;
+	}
+
+	/** Why "New agent" cannot start now, or null; the sheet shows it under the button. */
+	startIssue(): string | null {
+		const connection = this.host.connection();
+		return startIssue({
+			connected: connection?.state === 'connected',
+			runtimeVaultPath: connection?.runtime.remoteVaultPath ?? '',
+		});
+	}
+
+	/**
+	 * Starts an agent at the vault root on the host: `launch`, else the
+	 * catalog's default, as the desktop list's + does. It opens in `into`
+	 * when given, else in the session tab as an opened agent does.
+	 */
+	async startAtRoot(launch?: AgentLaunch, into?: WorkspaceLeaf): Promise<void> {
+		const connection = this.host.connection();
+		const issue = this.startIssue();
+		if (!connection || issue) {
+			new Notice(`Gjetr: ${issue ?? 'Not connected.'}`);
+			return;
+		}
+		await this.actions(connection, into).startAgentHere(connection.runtime.remoteVaultPath.trim(), launch);
+	}
+
+	/** The catalog as a menu, the default checked, as the desktop + button's right-click menu. */
+	async showStartMenu(at: { x: number; y: number }, closeSheet: () => void): Promise<void> {
+		const connection = this.host.connection();
+		if (!connection) return;
+		const catalog = await this.catalog(connection);
+		const menu = new Menu();
+		for (const item of startMenuItems(catalog)) {
+			menu.addItem((entry) => {
+				entry.setTitle(item.title).setIcon(item.icon).setChecked(item.checked).setDisabled(item.disabled);
+				const launch = item.launch;
+				if (launch) {
+					entry.onClick(() => {
+						closeSheet();
+						void this.startAtRoot(launch);
+					});
+				}
+			});
+		}
+		menu.showAtPosition(at);
+	}
 
 	/** How the sheet groups and sorts: this device's choice, else the synced settings'. */
 	listOptions(): SheetListOptions {
@@ -183,17 +271,29 @@ export class MobileAgents {
 		);
 	}
 
-	private actions(connection: MobileConnection): HcActions {
+	/** The vault folder the agents' folders suggest, for the connection form's "use" button; empty when none. */
+	vaultGuess(): string {
+		const connection = this.host.connection();
+		return connection ? this.inferredVaultPath(connection) : '';
+	}
+
+	/** When an agent's status last changed, as the core's snapshot said; for the "recent" order. */
+	statusMs(paneId: string): number | undefined {
+		return this.host.connection()?.scope.terminal(paneId)?.statusMs;
+	}
+
+	private actions(connection: MobileConnection, into?: WorkspaceLeaf): HcActions {
 		const host = mobileActionHost(connection, {
 			settings: () => this.host.settings(),
 			vaultName: () => this.host.app.vault.getName(),
 			notice: (message) => {
 				new Notice(message);
 			},
-			openAgent: (paneId) => this.host.openAgent(paneId, 'native'),
+			openAgent: (paneId) => this.host.openAgent(paneId, 'native', into),
 			closeTabs: (paneId) => {
 				for (const leaf of this.sessionLeaves(paneId)) leaf.detach();
 			},
+			defaultAgent: () => this.defaultLaunch(connection),
 		});
 		return new HcActions(host, () => connection.scope);
 	}
