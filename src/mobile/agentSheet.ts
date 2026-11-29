@@ -111,33 +111,31 @@ export interface AgentSheetHost {
 /** Registered once per load; `addIcon` is global and idempotent. */
 let kindIconsRegistered = false;
 
-export class AgentSheet extends Modal {
+/**
+ * The agent list itself: "New agent", the status line, the rows, the
+ * pairing screen and the settings page behind the gear. Drawn into the
+ * sheet on a phone ({@link AgentSheet}) and into the left sidebar on a
+ * tablet (`./agentListPane.ts`); `dismiss` is what a pick does to what it is
+ * in: the sheet closes, the sidebar stays.
+ */
+export class AgentListBody {
 	private unsubscribe: (() => void) | null = null;
 	private unbindPress: (() => void) | null = null;
 	/** True while the address field is shown, so a live update does not wipe what is being typed. */
 	private editingAddress = false;
 
 	constructor(
-		app: App,
 		private readonly host: AgentSheetHost,
-	) {
-		super(app);
-	}
+		private readonly contentEl: HTMLElement,
+		private readonly dismiss: () => void,
+	) {}
 
-	onOpen(): void {
+	/** Draws the list and keeps it current until {@link detach}. */
+	attach(): void {
 		if (!kindIconsRegistered) {
 			registerKindIcons(addIcon);
 			kindIconsRegistered = true;
 		}
-		this.modalEl.addClass('herdr-agent-sheet');
-		// No title and no close button (the stylesheet hides both): the handle
-		// says it is a sheet, and swiping down, back or a tap outside closes it.
-		// The handle goes in the modal's header, empty otherwise: Obsidian binds
-		// a phone modal's swipe-down to that element, so it must stay.
-		this.modalEl.setAttribute('aria-label', 'Agents');
-		const header = this.modalEl.querySelector<HTMLElement>('.modal-header') ?? this.modalEl;
-		const handle = header.createDiv({ cls: 'herdr-agent-sheet-handle', attr: { 'aria-hidden': 'true' } });
-		header.prepend(handle);
 		// Bound once on the content, which outlives every render of the rows.
 		this.unbindPress = bindLongPress(this.contentEl, {
 			selector: `${ROW_SELECTOR}, ${NEW_SELECTOR}`,
@@ -150,11 +148,11 @@ export class AgentSheet extends Modal {
 				const el = target as HTMLElement;
 				// A long press on "New agent" is the catalog, as the desktop +'s right click.
 				if (el.matches(NEW_SELECTOR)) {
-					if (!(el as HTMLButtonElement).disabled) this.host.showStartMenu(at, () => this.close());
+					if (!(el as HTMLButtonElement).disabled) this.host.showStartMenu(at, () => this.dismiss());
 					return;
 				}
 				const paneId = el.dataset.paneId;
-				if (paneId) this.host.showRowMenu(paneId, at, () => this.close());
+				if (paneId) this.host.showRowMenu(paneId, at, () => this.dismiss());
 			},
 		});
 		this.unsubscribe = this.host.onChange(() => {
@@ -163,13 +161,12 @@ export class AgentSheet extends Modal {
 		this.render();
 	}
 
-	onClose(): void {
+	detach(): void {
 		this.unbindPress?.();
 		this.unbindPress = null;
 		this.unsubscribe?.();
 		this.unsubscribe = null;
 		this.contentEl.empty();
-		this.host.onClosed?.();
 	}
 
 	private render(): void {
@@ -238,7 +235,7 @@ export class AgentSheet extends Modal {
 		if (model.pairAgain) {
 			const pair = head.createEl('button', { cls: 'mod-cta herdr-agent-sheet-pair-again', text: 'Pair again' });
 			pair.addEventListener('click', () => {
-				this.close();
+				this.dismiss();
 				this.host.pairAgain();
 			});
 		}
@@ -311,7 +308,7 @@ export class AgentSheet extends Modal {
 			text: model.statusLabel,
 		});
 		row.addEventListener('click', () => {
-			this.close();
+			this.dismiss();
 			this.host.openAgent(model.paneId);
 		});
 	}
@@ -357,12 +354,12 @@ export class AgentSheet extends Modal {
 		start.disabled = issue !== null;
 		more.disabled = issue !== null;
 		start.addEventListener('click', () => {
-			this.close();
+			this.dismiss();
 			this.host.startAgent();
 		});
 		more.addEventListener('click', () => {
 			const box = more.getBoundingClientRect();
-			this.host.showStartMenu({ x: box.left, y: box.bottom }, () => this.close());
+			this.host.showStartMenu({ x: box.left, y: box.bottom }, () => this.dismiss());
 		});
 		// "Not connected." is already the status line; only the folder needs saying.
 		if (issue === NO_VAULT_FOLDER_REASON) {
@@ -431,7 +428,7 @@ export class AgentSheet extends Modal {
 		setIcon(paste.createSpan({ cls: 'herdr-agent-sheet-new-icon' }), 'clipboard-paste');
 		paste.createSpan({ text: 'Paste pairing link' });
 		paste.addEventListener('click', () => {
-			this.close();
+			this.dismiss();
 			this.host.pastePairLink();
 		});
 		wrap.createDiv({
@@ -471,11 +468,43 @@ export class AgentSheet extends Modal {
 	/** The connection settings (`./settingsPage.ts`), drawn into the sheet. */
 	private renderAddressForm(model: AgentSheetModel): void {
 		renderConnectionSettings(this.contentEl, model, this.host, {
-			close: () => this.close(),
+			close: () => this.dismiss(),
 			rerender: () => this.render(),
 			stopEditing: () => {
 				this.editingAddress = false;
 			},
 		});
+	}
+}
+
+/** The agent list as a sheet over whatever is on screen, on a phone (ADR-0013). */
+export class AgentSheet extends Modal {
+	private body: AgentListBody | null = null;
+
+	constructor(
+		app: App,
+		private readonly host: AgentSheetHost,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.modalEl.addClass('herdr-agent-sheet');
+		// No title and no close button (the stylesheet hides both): the handle
+		// says it is a sheet, and swiping down, back or a tap outside closes it.
+		// The handle goes in the modal's header, empty otherwise: Obsidian binds
+		// a phone modal's swipe-down to that element, so it must stay.
+		this.modalEl.setAttribute('aria-label', 'Agents');
+		const header = this.modalEl.querySelector<HTMLElement>('.modal-header') ?? this.modalEl;
+		const handle = header.createDiv({ cls: 'herdr-agent-sheet-handle', attr: { 'aria-hidden': 'true' } });
+		header.prepend(handle);
+		this.body = new AgentListBody(this.host, this.contentEl, () => this.close());
+		this.body.attach();
+	}
+
+	onClose(): void {
+		this.body?.detach();
+		this.body = null;
+		this.host.onClosed?.();
 	}
 }

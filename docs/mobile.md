@@ -29,7 +29,9 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   gear for [the phone's settings](#the-phones-settings). The status line at
   the bottom names the runtime and switches between runtimes when the phone
   knows several. A long press on a row offers the native view, the terminal,
-  pin and terminate.
+  pin and terminate. On a tablet the list sits in the left sidebar instead,
+  as on the desktop: **Gjetr: Show agents** and the agents button on a
+  session tab reveal it, and the sidebar's pin keeps it open.
 - **The native view**: tap an agent and its Claude Code session opens as
   Markdown, the same renderer as on desktop: wikilinks into your vault, tool
   calls folded, the to-do list, the table of contents, find, and turn by turn

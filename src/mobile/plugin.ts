@@ -14,10 +14,11 @@
  * synced file is left exactly as desktop wrote it.
  */
 import { appStore, resolvePhoneSettings, type PhoneSettings } from './phoneSettings';
-import { Notice, Plugin, type WorkspaceLeaf } from 'obsidian';
+import { Notice, Platform, Plugin, type WorkspaceLeaf } from 'obsidian';
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
 import { PhoneSettingTab } from './settingsPage';
+import { AgentListPane, MOBILE_AGENTS_VIEW_TYPE } from './agentListPane';
 import { MobileConnection } from './connection';
 import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
 import {
@@ -214,6 +215,8 @@ export default class GjetrMobilePlugin extends Plugin {
 					},
 				}),
 		);
+		// A tablet keeps the list in the left sidebar, as the desktop does (ADR-0013).
+		this.registerView(MOBILE_AGENTS_VIEW_TYPE, (leaf) => new AgentListPane(leaf, () => this.sheetHost()));
 		// Obsidian is frozen in the background on mobile and the socket goes
 		// with it; coming back in front, or back online, is when to look.
 		this.registerDomEvent(document, 'visibilitychange', () => {
@@ -222,6 +225,7 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
 		this.app.workspace.onLayoutReady(() => {
 			this.agents.register(this);
+			if (Platform.isTablet) void this.openAgentPane(false);
 			void this.start();
 		});
 	}
@@ -531,7 +535,27 @@ export default class GjetrMobilePlugin extends Plugin {
 		};
 	}
 
+	/**
+	 * The agent list in the left sidebar on a tablet, made the first time and
+	 * shown when `reveal`. Never held: `getLeavesOfType` finds it.
+	 */
+	private async openAgentPane(reveal: boolean): Promise<void> {
+		const workspace = this.app.workspace;
+		let leaf = workspace.getLeavesOfType(MOBILE_AGENTS_VIEW_TYPE).at(0) ?? null;
+		if (!leaf) {
+			leaf = workspace.getLeftLeaf(false);
+			if (!leaf) return;
+			await leaf.setViewState({ type: MOBILE_AGENTS_VIEW_TYPE, active: reveal });
+		}
+		if (reveal) await workspace.revealLeaf(leaf);
+	}
+
 	private showAgents(): void {
+		// A tablet has the list in its left sidebar, and no navigation bar for the sheet's button.
+		if (Platform.isTablet) {
+			void this.openAgentPane(true);
+			return;
+		}
 		// One sheet at a time: a second tap shows the same agents again.
 		this.sheet?.close();
 		const sheet = new AgentSheet(this.app, {
