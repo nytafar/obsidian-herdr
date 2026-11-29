@@ -104,6 +104,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	 * depend on `hasSynced`, so it is drawn again once the settings are read.
 	 */
 	private settingTab: PhoneSettingTab | null = null;
+	/** Ends a "Scan with camera" still under way: its input, and the photo being read. */
+	private cancelScan: (() => void) | null = null;
 	/**
 	 * The agent sheet while it is open. A modal is not a view: it outlives the
 	 * plugin unless it is closed, and one left open by an update would be
@@ -225,6 +227,9 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// A camera still open, or a photo still being read, must not reach a plugin that is gone.
+		this.cancelScan?.();
+		this.cancelScan = null;
 		this.sheet?.close();
 		this.sheet = null;
 		this.alerts.stop();
@@ -300,7 +305,9 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** "Scan with camera": the phone's camera app, then the code read from its photo. */
 	private scanPairingCode(): void {
-		scanWithCamera(document, (text) => {
+		this.cancelScan?.();
+		this.cancelScan = scanWithCamera(document, (text) => {
+			this.cancelScan = null;
 			if (text === null) {
 				new Notice('Gjetr: no code found in the photo. Try again closer to the screen, or paste the link.');
 				return;

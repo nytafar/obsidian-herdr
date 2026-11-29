@@ -70,9 +70,10 @@ export async function readQrFromPhoto(doc: Document, file: Blob): Promise<string
  * Opens the phone's camera app for a photo, then reads the code in it. Must
  * run inside a tap's handler: a browser opens a file input only for one.
  * `onText` gets the code's text, or null when the photo had none; nothing is
- * called when the camera was closed without a photo.
+ * called when the camera was closed without a photo. The returned cancel
+ * removes the input and drops a photo still being read (the plugin unloads).
  */
-export function scanWithCamera(doc: Document, onText: (text: string | null) => void): void {
+export function scanWithCamera(doc: Document, onText: (text: string | null) => void): () => void {
 	// One at a time: a camera closed without a photo leaves its input behind
 	// on some phones, with no event to say so; the next scan clears it.
 	doc.querySelectorAll('.herdr-qr-input').forEach((old) => old.remove());
@@ -80,15 +81,23 @@ export function scanWithCamera(doc: Document, onText: (text: string | null) => v
 	// The back camera, straight away, rather than a choice of gallery or camera.
 	input.setAttribute('capture', 'environment');
 	input.addClass('herdr-qr-input');
+	let cancelled = false;
+	const answer = (text: string | null): void => {
+		if (!cancelled) onText(text);
+	};
 	input.addEventListener(
 		'change',
 		() => {
 			const file = input.files?.[0];
 			input.remove();
-			if (!file) return;
-			void readQrFromPhoto(doc, file).then(onText, () => onText(null));
+			if (!file || cancelled) return;
+			void readQrFromPhoto(doc, file).then(answer, () => answer(null));
 		},
 		{ once: true },
 	);
 	input.click();
+	return () => {
+		cancelled = true;
+		input.remove();
+	};
 }
