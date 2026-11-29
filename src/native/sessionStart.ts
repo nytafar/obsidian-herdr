@@ -94,7 +94,9 @@ export class SessionStartReads {
 	private status: AgentStatus | null = null;
 	private start: SessionInfo | null = null;
 	private reads = 0;
-	private busy = false;
+	/** The read in flight, by its number; null when none is. */
+	private reading: number | null = null;
+	private readCount = 0;
 	private timer: HostTimer | null = null;
 	private subject: StartSubject | null = null;
 
@@ -126,7 +128,7 @@ export class SessionStartReads {
 
 	/** Stops reading: the view detached. */
 	stop(): void {
-		this.busy = false;
+		this.reading = null;
 		clearTimer(this.timer);
 		this.timer = null;
 		this.subject = null;
@@ -136,19 +138,26 @@ export class SessionStartReads {
 
 	private maybeRead(): void {
 		const subject = this.subject;
-		if (!subject?.paneId || this.busy || this.timer) return;
+		if (!subject?.paneId || this.reading !== null || this.timer) return;
 		if (complete(withStartInfo(subject.info, this.start))) return;
 		if (this.reads >= (this.options.reads ?? READS_PER_STATUS)) return;
 		const read = this.options.reader();
 		if (!read) return;
 		this.reads++;
-		this.busy = true;
+		const token = ++this.readCount;
+		this.reading = token;
 		const key = this.key;
 		void read(subject.paneId)
 			.catch(() => null)
 			.then((info) => {
-				this.busy = false;
-				if (key !== this.key) return;
+				// Only this read's own end frees the way; a stopped one's does not.
+				if (this.reading === token) this.reading = null;
+				// The session moved while it read: its answer is dropped, and the
+				// session now shown gets the read it waited for.
+				if (key !== this.key) {
+					this.maybeRead();
+					return;
+				}
 				const read = info !== null && Object.keys(info).length > 0;
 				// A later read is newer: its fields replace what an earlier one said.
 				if (read) this.start = { ...(this.start ?? {}), ...info };
