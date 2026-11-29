@@ -486,6 +486,26 @@ describe('the WSL target (ADR-0016)', () => {
 		expect(remoteVaultPathIssue(wsl)).toBeNull();
 	});
 
+	it('refuses a vault inside a distro when no distribution is named (review F5)', () => {
+		// Ubuntu's vault with Debian as the default: the empty setting would run in Debian.
+		const vault = '\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault';
+		const unnamed = { target: 'wsl' as const, remoteVaultPath: '', host: '' };
+		expect(runtimeVaultPath(unnamed, vault)).toBe('');
+		expect(runtimeVaultPath(unnamed, '\\\\wsl$\\Ubuntu\\home\\alice\\Vault')).toBe('');
+		const issue = remoteVaultPathIssue(unnamed, vault);
+		expect(issue).toBe(
+			'the vault is inside the WSL distribution Ubuntu, so name that distribution, or set the vault path in WSL',
+		);
+		expect(runtimeIssues({ ...newRuntime('herdr-core', 'wsl', []), host: '' }, vault)).toEqual([issue]);
+		// Naming the distribution maps it; an explicit vault path wins either way.
+		expect(remoteVaultPathIssue({ ...unnamed, host: 'Ubuntu' }, vault)).toBeNull();
+		expect(runtimeVaultPath({ ...unnamed, host: 'Ubuntu' }, vault)).toBe('/home/alice/Vault');
+		expect(remoteVaultPathIssue({ ...unnamed, remoteVaultPath: '/home/alice/Vault' }, vault)).toBeNull();
+		expect(runtimeVaultPath({ ...unnamed, remoteVaultPath: '/home/alice/Vault' }, vault)).toBe('/home/alice/Vault');
+		// Another distro named says which one the vault is in.
+		expect(remoteVaultPathIssue({ ...unnamed, host: 'Debian' }, vault)).toMatch(/distribution Ubuntu.*set the vault path in WSL/);
+	});
+
 	it('names and places it', () => {
 		const wsl = { ...newRuntime('herdr-core', 'wsl', []), host: 'Ubuntu' };
 		expect(runtimeDisplayName(wsl)).toBe('herdr-core in Ubuntu');

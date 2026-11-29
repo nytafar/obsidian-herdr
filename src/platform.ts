@@ -472,19 +472,30 @@ export function wslExecutable(env: NodeJS.ProcessEnv): string {
 	return nodePath().win32.join(winVar(env, 'SystemRoot') || 'C:\\Windows', 'System32', 'wsl.exe');
 }
 
+const WSL_SHARE = /^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]([^\\/]+)([\\/].*)?$/i;
+
+/**
+ * The distribution a `\\wsl.localhost\<distro>\…` (or `\\wsl$\<distro>\…`)
+ * path lies in, or null for any other path.
+ */
+export function wslShareDistro(windowsPath: string): string | null {
+	return WSL_SHARE.exec(windowsPath)?.[1] ?? null;
+}
+
 /**
  * A Windows path as WSL mounts it by default: `C:\Users\me\Vault` →
- * `/mnt/c/Users/me/Vault`. Null for anything that is not a drive path (a
- * UNC path, `\\wsl.localhost\Ubuntu\home\me`, maps to its distro path when
- * it is one). A changed `[automount] root` is the user's to set.
+ * `/mnt/c/Users/me/Vault`. A path inside a distribution,
+ * `\\wsl.localhost\Ubuntu\home\me`, maps to its distro path only when
+ * `distro` names that distribution: with none named `wsl.exe` uses the default
+ * one, which this cannot tell, and the same folder in another distro would
+ * silently be other files (review F5). Null for anything else (a network
+ * share). A changed `[automount] root` is the user's to set.
  */
 export function wslPathOf(windowsPath: string, distro = ''): string | null {
-	const unc = /^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]([^\\/]+)([\\/].*)?$/i.exec(windowsPath);
+	const unc = WSL_SHARE.exec(windowsPath);
 	if (unc) {
-		// A vault inside one distro means nothing to another. With no distro
-		// named, the default one is meant, which this cannot tell, so it trusts.
 		const wanted = distro.trim();
-		if (wanted && unc[1]?.toLowerCase() !== wanted.toLowerCase()) return null;
+		if (!wanted || unc[1]?.toLowerCase() !== wanted.toLowerCase()) return null;
 		return (unc[2] ?? '/').replace(/\\/g, '/') || '/';
 	}
 	const drive = /^([A-Za-z]):(?:[\\/](.*))?$/.exec(windowsPath);

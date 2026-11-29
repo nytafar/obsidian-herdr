@@ -492,6 +492,23 @@ describe('herdr-core actions', () => {
 		expect(calls.some((call) => call.method === 'machine.exec')).toBe(false);
 	});
 
+	it('refuses to start in a vault inside a distro when no WSL distribution is named (review F5)', async () => {
+		const { host, calls, notices } = actionHost(() => ({ address: 't12' }));
+		const vault = '\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault';
+		const wsl = { ...LOCAL_HC, target: 'wsl' as const, host: '', remoteVaultPath: '' };
+		const unnamed = new HcActions({ ...host, runtime: () => wsl, localVaultPath: () => vault }, () => ({ space: null }));
+		expect(await unnamed.startAgentHere('/home/alice/Vault/notes')).toBeNull();
+		expect(calls.some((call) => call.method === 'terminal.run')).toBe(false);
+		expect(notices[0]).toBe(
+			'Gjetr: the vault is inside the WSL distribution Ubuntu, so name that distribution, or set the vault path in WSL. Set it in the plugin settings.',
+		);
+		const named = new HcActions(
+			{ ...host, runtime: () => ({ ...wsl, host: 'Ubuntu' }), localVaultPath: () => vault },
+			() => ({ space: null }),
+		);
+		expect(await named.startAgentHere('/home/alice/Vault/notes')).not.toBeNull();
+	});
+
 	it('leaves out herdr.space in cwd mode and retries a taken name once', async () => {
 		const { HcError } = await import('../src/hc/connection');
 		let first = true;
