@@ -23,6 +23,7 @@
 import { connect, type Socket } from 'node:net';
 import { homedir } from 'node:os';
 
+import { ipcPath } from '../platform';
 import { LineSplitter } from './lineSplitter';
 import { herdrVersionAtLeast } from './version';
 import {
@@ -369,7 +370,7 @@ export class HerdrClient {
 		}
 
 		return new Promise<T>((resolve, reject) => {
-			const socket = connect(this.socketPath);
+			const socket = connect(ipcPath(this.socketPath, process.platform));
 			const splitter = new LineSplitter(MAX_LINE_BYTES);
 			let settled = false;
 
@@ -628,7 +629,7 @@ export class HerdrClient {
 		if (this.disposed || this.stream || this.subscriptions.length === 0) return;
 		this.streamState = this.streamState === 'reconnecting' ? 'reconnecting' : 'connecting';
 
-		const socket = connect(this.socketPath);
+		const socket = connect(ipcPath(this.socketPath, process.platform));
 		this.stream = socket;
 		const splitter = new LineSplitter(MAX_LINE_BYTES);
 		let acked = false;

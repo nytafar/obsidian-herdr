@@ -66,7 +66,8 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-	const dir = mkdtempSync(join(tmpdir(), 'oh-claude-kind-'));
+	// The real path: macOS's tmpdir is under a /var symlink, Windows' a short 8.3 name.
+	const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'oh-claude-kind-')));
 	dirs.push(dir);
 	return dir;
 }
@@ -422,7 +423,7 @@ describe('the claude kind over a fake claude', () => {
 		await prompt(h, paneId, 'BASH');
 		await waitFor(() => status(h, paneId) === 'blocked', 'blocked');
 		const request = h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request;
-		expect(request?.project?.file).toBe(`${h.dir}/.claude/settings.local.json`);
+		expect(request?.project?.file).toBe(join(h.dir, '.claude', 'settings.local.json'));
 		await answer(h, paneId, { type: 'allow-project' });
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		const sent = JSON.stringify(lastResponse(h));
@@ -431,7 +432,8 @@ describe('the claude kind over a fake claude', () => {
 		expect(sent).not.toContain('"destination":"session"');
 	});
 
-	it('names the git root’s settings file for an agent in a subfolder, as Claude writes it', async () => {
+	// Claude's rule needs uids to leave the folder; Windows has none.
+	it.skipIf(process.platform === 'win32')('names the git root’s settings file for an agent in a subfolder, as Claude writes it', async () => {
 		const h = harness();
 		// Below the harness's home, which as a git root would keep the file in the folder.
 		const vault = join(h.dir, 'vault');
@@ -779,7 +781,8 @@ describe('the claude kind over a fake claude', () => {
 		expect(second.stored[second.runtimeId]).toEqual([]);
 	});
 
-	it('resumes an agent started in a symlinked folder, whose transcript Claude keeps under the real path', async () => {
+	// Symlinked folders: POSIX layout.
+	it.skipIf(process.platform === 'win32')('resumes an agent started in a symlinked folder, whose transcript Claude keeps under the real path', async () => {
 		const h = harness();
 		const real = join(h.dir, 'real');
 		mkdirSync(real);
@@ -1080,7 +1083,8 @@ describe('the claude kind over a fake claude', () => {
 });
 
 describe('claudeEnv and ids', () => {
-	it('drops what a parent Claude or herdr pane set, keeps user configuration, and puts the binary first on PATH', () => {
+	// POSIX PATH fixture; the Windows case is the next test.
+	it.skipIf(process.platform === 'win32')('drops what a parent Claude or herdr pane set, keeps user configuration, and puts the binary first on PATH', () => {
 		const env = claudeEnv(
 			{ PATH: '/usr/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', HERDR_PANE_ID: 'w1:p1', CLAUDE_CODE_USE_BEDROCK: '1' },
 			'/home/u/.local/bin/claude',

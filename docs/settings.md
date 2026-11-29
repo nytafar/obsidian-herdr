@@ -65,14 +65,15 @@ have none, and say "Not active" by **Use this runtime**.
 |---|---|
 | Name | What the switcher, the status bar and the list call it. Empty uses a name derived from kind and host, which the empty field shows greyed. |
 | Kind | Herdr, herdr-core (hc), or Claude, run by Obsidian, which starts Claude Code itself with no multiplexer. |
-| Target | This machine or an SSH host. Not shown for Claude run by Obsidian, which is this machine only. |
+| Target | This machine, an SSH host, or (herdr-core on Windows only) a WSL distribution on this machine. Not shown for Claude run by Obsidian, which is this machine only. herdr over SSH needs macOS or Linux on the Obsidian side. |
 | Claude binary | Claude run by Obsidian only. An override for auto-discovery of `claude`, empty to search. |
 | Permission mode | Claude run by Obsidian only. What its agents may do without asking; the default asks for every tool that needs a permission, on the native view's waiting card. |
 | Terminal view | Claude run by Obsidian only. Not available yet: its agents open in the native view. |
-| Socket path / Remote socket path | herdr only. The server's socket on the target. Default `~/.config/herdr/herdr.sock`. |
-| Herdr binary / Remote herdr binary | An override for discovery, empty to search: locally Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH; over SSH the remote PATH, then Homebrew, /usr/local/bin and ~/.local/bin on the remote host. |
+| Socket path / Remote socket path | herdr only. The server's socket on the target. Default `~/.config/herdr/herdr.sock`; on Windows herdr's own `%APPDATA%\herdr\herdr.sock`, the file that names its pipe. |
+| Herdr binary / Remote herdr binary | An override for discovery, empty to search: locally Homebrew, /usr/local/bin, ~/.local/bin, a login-shell PATH, then the other usual install folders (on Windows: the usual install folders, then the PATH in the registry); over SSH the remote PATH, then Homebrew, /usr/local/bin and ~/.local/bin on the remote host. |
 | Hc binary / Remote hc binary | herdr-core only. The same for `hc`: locally the usual places and a login-shell PATH; over SSH `hc` or `herdr-core` on the remote PATH, then ~/.local/bin. |
 | SSH host, Remote vault path | SSH targets only. The vault path is required for folder actions. |
+| Distribution, Hc binary in WSL, Vault path in WSL | WSL targets only (herdr-core, Obsidian on Windows). The distribution as `wsl -l` names it, empty for the default; hc inside it, empty for its PATH then ~/.local/bin; the vault's path inside it, empty for the WSL mount of the vault (`/mnt/c/…`). |
 | Workspace ID / Space | Pins the workspace (herdr) or space (herdr-core). Empty resolves by the vault folder's name, then by working directories inside the vault. |
 | Claude session hook | herdr-core only. Whether the hook that lets the native view follow Claude in its terminals is installed on the runtime's machine, and **Review** to install, update or remove it. The active runtime only. See [runtimes.md](runtimes.md#the-claude-session-hook). |
 | Default agent | herdr and herdr-core only. What the + button and **Start agent here** start on this runtime. **First installed** (the default) is the first agent CLI of its catalog found on its machine; a choice it cannot start falls back to it. |

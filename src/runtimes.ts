@@ -23,14 +23,19 @@
  * decisions over it, all tested in `tests/runtimes.test.ts`.
  */
 
+import { wslPathOf, wslShareDistro } from './platform';
+
 /** What runs on the target. */
 export type RuntimeKind = 'herdr' | 'herdr-core' | 'claude';
 
-/** Where it runs. */
-export type RuntimeTarget = 'local' | 'ssh';
+/**
+ * Where it runs: this machine, an SSH host, or a WSL distribution on this
+ * Windows machine (herdr-core only, reached through `wsl.exe`; ADR-0016).
+ */
+export type RuntimeTarget = 'local' | 'ssh' | 'wsl';
 
 export const RUNTIME_KINDS: readonly RuntimeKind[] = ['herdr', 'herdr-core', 'claude'];
-export const RUNTIME_TARGETS: readonly RuntimeTarget[] = ['local', 'ssh'];
+export const RUNTIME_TARGETS: readonly RuntimeTarget[] = ['local', 'ssh', 'wsl'];
 
 /** What the settings tab shows for a kind. Product names keep their case. */
 export const RUNTIME_KIND_LABELS: Record<RuntimeKind, string> = {
@@ -45,7 +50,15 @@ export const RUNTIME_KIND_LABELS: Record<RuntimeKind, string> = {
  * processes, so it is `local` only (ADR-0007).
  */
 export function kindTargets(kind: RuntimeKind): readonly RuntimeTarget[] {
-	return kind === 'claude' ? ['local'] : RUNTIME_TARGETS;
+	if (kind === 'claude') return ['local'];
+	// herdr's API is a socket, which Windows cannot reach inside WSL 2; hc
+	// speaks over stdio, which `wsl.exe` carries.
+	return kind === 'herdr' ? ['local', 'ssh'] : RUNTIME_TARGETS;
+}
+
+/** Whether a target's files and paths are another machine's: SSH, or a WSL distribution. */
+export function isRemoteTarget(target: RuntimeTarget): boolean {
+	return target !== 'local';
 }
 
 /**
@@ -87,6 +100,7 @@ export function normalizePermissionMode(value: unknown): ClaudePermissionMode {
 export const RUNTIME_TARGET_LABELS: Record<RuntimeTarget, string> = {
 	local: 'This machine',
 	ssh: 'SSH host',
+	wsl: 'WSL on this machine',
 };
 
 /** The local herdr's id, from before the registry existed and kept for good. */
@@ -485,11 +499,13 @@ export function runtimeDisplayName(runtime: RuntimeConfig): string {
 	const kind = runtime.kind === 'herdr' ? 'herdr' : 'herdr-core';
 	if (runtime.target === 'local') return `Local ${kind}`;
 	const host = runtime.host.trim();
+	if (runtime.target === 'wsl') return host.length > 0 ? `${kind} in ${host}` : `${kind} in WSL`;
 	return host.length > 0 ? `${kind} on ${host}` : `${kind} over SSH`;
 }
 
 /** Where a runtime runs, for status lines: `local` or `ssh <host>`. */
 export function runtimeLocation(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
+	if (runtime.target === 'wsl') return `wsl ${runtime.host.trim() || '(default)'}`;
 	return runtime.target === 'ssh' ? `ssh ${runtime.host.trim()}` : 'local';
 }
 
@@ -501,12 +517,29 @@ export function runtimeSummary(runtime: RuntimeConfig): string {
 	const kind = RUNTIME_KIND_LABELS[runtime.kind];
 	if (runtime.target === 'local') return `${kind} on this machine`;
 	const host = runtime.host.trim();
+	if (runtime.target === 'wsl') return `${kind} in WSL, ${host.length > 0 ? host : 'the default distribution'}`;
 	return host.length > 0 ? `${kind} over SSH to ${host}` : `${kind} over SSH, no host yet`;
 }
 
 /**
- * Why an `ssh` runtime cannot turn a vault folder into a remote cwd, or null
- * when it can (PRD S5, M19).
+ * The vault's path as the runtime's machine sees it: the remote vault path on
+ * `ssh`; on `wsl` the one set, else the vault's own path as WSL mounts it
+ * (`C:\\Users\\me\\Vault` → `/mnt/c/Users/me/Vault`); undefined on `local`.
+ */
+export function runtimeVaultPath(
+	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath' | 'host'>,
+	localVaultPath: string,
+): string | undefined {
+	if (runtime.target === 'local') return undefined;
+	if (runtime.target === 'ssh') return runtime.remoteVaultPath;
+	return runtime.remoteVaultPath.trim() || (wslPathOf(localVaultPath, runtime.host) ?? '');
+}
+
+/**
+ * Why an `ssh` or `wsl` runtime cannot turn a vault folder into a cwd on its
+ * machine, or null when it can (PRD S5, M19). On `wsl` an empty vault path
+ * means the automatic `/mnt/<drive>` mapping, which only the local vault path
+ * can confirm.
  *
  * With `remoteVaultPath` empty, path resolution would fall back to the local
  * base path and hand a macOS path to a Linux host. Refusing beats silently
@@ -514,11 +547,24 @@ export function runtimeSummary(runtime: RuntimeConfig): string {
  * actions, the settings status and the runtime form all ask this.
  */
 export function remoteVaultPathIssue(
-	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath'>,
+	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath' | 'host'>,
+	localVaultPath?: string,
 ): string | null {
-	if (runtime.target !== 'ssh') return null;
+	if (runtime.target === 'local') return null;
 	if (runtime.remoteVaultPath.trim()) return null;
-	return 'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host';
+	if (runtime.target === 'ssh') {
+		return 'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host';
+	}
+	// `wsl`: the vault's own path as WSL mounts it, unless it has none (a
+	// network share, or a folder inside a distribution that is not named:
+	// another one, or none, which is the default one, review F5). Unknown
+	// without the local path, where the caller has none to give.
+	if (localVaultPath === undefined || wslPathOf(localVaultPath, runtime.host) !== null) return null;
+	const distro = wslShareDistro(localVaultPath);
+	if (distro) {
+		return `the vault is inside the WSL distribution ${distro}, so name that distribution, or set the vault path in WSL`;
+	}
+	return 'WSL does not mount this vault where it can be found, so set the vault path in WSL';
 }
 
 /**
@@ -527,8 +573,12 @@ export function remoteVaultPathIssue(
  * nothing is. Whether the kind exists in this build is the kind registry's
  * question, not this one.
  */
-export function runtimeIssues(runtime: RuntimeConfig): string[] {
+export function runtimeIssues(runtime: RuntimeConfig, localVaultPath?: string): string[] {
 	const issues: string[] = [];
+	if (runtime.target === 'wsl') {
+		const vault = remoteVaultPathIssue(runtime, localVaultPath);
+		return vault ? [vault] : [];
+	}
 	if (runtime.target !== 'ssh') return issues;
 	if (runtime.host.trim().length === 0) issues.push('the runtime has no SSH host');
 	// An empty remote binary is searched for on the remote host, not missing.
@@ -578,7 +628,7 @@ export interface RuntimeSwitcher {
 /** The switcher for the registry as it is now. */
 export function runtimeSwitcher(settings: RuntimeSettings): RuntimeSwitcher {
 	const active = activeRuntimeOf(settings);
-	const remote = active.target === 'ssh';
+	const remote = isRemoteTarget(active.target);
 	const icon = remote ? 'server' : 'laptop';
 	const entries = settings.runtimes.map((runtime) => ({
 		id: runtime.id,

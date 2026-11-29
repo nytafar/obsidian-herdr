@@ -26,6 +26,7 @@ import {
 	type AgentCatalogSettings,
 	type AgentProbe,
 	type UserAgentProfile,
+	windowsCommandIssue,
 } from '../src/agents/catalog';
 import {
 	parseProbeOutput,
@@ -247,6 +248,30 @@ describe('profiles and launches', () => {
 		expect(programs).toContain('cursor-agent');
 		expect(programs.filter((program) => program === 'codex')).toHaveLength(1);
 		expect(programs.at(-1)).toBe('~/bin/x');
+	});
+});
+
+describe('Windows program paths (review F2)', () => {
+	const paths = ['C:\\Tools\\agent.exe', 'C:/Tools/agent.exe', 'C:\\Program Files\\My Agent\\agent.exe'];
+
+	it('takes a Windows program path in a user entry on herdr-core, and probes it', () => {
+		for (const command of paths) {
+			expect(kindIssue(userProfile(user({ command })), 'herdr-core')).toBeNull();
+		}
+		const programs = programsToProbe('herdr-core', settingsOf({ agentProfiles: paths.map((command, index) => user({ id: `w${index}`, command })) }));
+		expect(programs.slice(-3)).toEqual(paths);
+		// The POSIX rules stand: an option, a quote, a shell character.
+		expect(kindIssue(userProfile(user({ command: '-x' })), 'herdr-core')).toBe('not a plain command: -x');
+		expect(kindIssue(userProfile(user({ command: "C:\\it's\\a.exe" })), 'herdr-core')).not.toBeNull();
+		expect(kindIssue(userProfile(user({ command: 'C:\\a;calc.exe' })), 'herdr-core')).not.toBeNull();
+	});
+
+	it('takes letters of any script, and still no curly quote', () => {
+		expect(windowsCommandIssue('C:\\Users\\Jørgen\\bin\\agent.exe')).toBeNull();
+		expect(windowsCommandIssue('C:\\Users\\Åse Øvrebø\\agent.exe')).toBeNull();
+		expect(windowsCommandIssue('C:\\Users\\O\u2019Brien\\agent.exe')).not.toBeNull();
+		expect(windowsCommandIssue('C:\\Users\\O\u2018Brien\\agent.exe')).not.toBeNull();
+		expect(windowsCommandIssue('C:\\Tools\\a\u201Cb.exe')).not.toBeNull();
 	});
 });
 
@@ -495,7 +520,8 @@ describe('the probe commands', () => {
 		expect((await probeLocal(['qwen'], {}, deps)).found).toEqual(new Set(['qwen']));
 	});
 
-	it('runs the remote script under sh: shims resolved from the vault root, fallbacks counted', () => {
+	// Runs the probe script under sh, which Windows has not.
+	it.skipIf(process.platform === 'win32')('runs the remote script under sh: shims resolved from the vault root, fallbacks counted', () => {
 		const home = mkdtempSync(join(tmpdir(), 'oh-probe-'));
 		try {
 			const bin = join(home, 'bin');

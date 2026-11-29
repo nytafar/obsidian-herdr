@@ -27,6 +27,12 @@ import {
 	runtimeIssues,
 	runtimeSwitcher,
 	type RuntimeConfig,
+	isRemoteTarget,
+	kindTargets,
+	runtimeLocation,
+	runtimeSummary,
+	runtimeVaultPath,
+	remoteVaultPathIssue,
 } from '../src/runtimes';
 import { parseTerminalState } from '../src/views/terminalView';
 import { normalizePinnedPanes, pinnedPaneIds, withoutRemovedSettings } from '../src/settings';
@@ -437,5 +443,75 @@ describe('withLiveName: a rename shows before the next reconnect', () => {
 	it('keeps the snapshot’s name for a runtime no longer in the settings', () => {
 		const snapshot = { ...defaultLocalRuntime(), id: 'rt-gone', name: 'Gone' };
 		expect(withLiveName({ runtimes: [], activeRuntime: '' }, snapshot).name).toBe('Gone');
+	});
+});
+
+describe('the WSL target (ADR-0016)', () => {
+	it('is herdr-core only: herdr needs a socket WSL 2 does not share, Claude runs here', () => {
+		expect(kindTargets('herdr-core')).toContain('wsl');
+		expect(kindTargets('herdr')).not.toContain('wsl');
+		expect(kindTargets('claude')).toEqual(['local']);
+		expect(isRemoteTarget('wsl')).toBe(true);
+		expect(isRemoteTarget('local')).toBe(false);
+	});
+
+	it('loads a stored WSL runtime, and reads a herdr one as local', () => {
+		const base = { id: 'rt-w', name: '', host: 'Ubuntu', binary: '', socketPath: '', remoteVaultPath: '', workspace: '' };
+		expect(normalizeRuntime({ ...base, kind: 'herdr-core', target: 'wsl' })?.target).toBe('wsl');
+		expect(normalizeRuntime({ ...base, kind: 'herdr', target: 'wsl' })?.target).toBe('local');
+	});
+
+	it('maps the vault to its WSL mount unless a path is set', () => {
+		const wsl = { target: 'wsl' as const, remoteVaultPath: '', host: '' };
+		expect(runtimeVaultPath(wsl, 'C:\\Users\\me\\Vault')).toBe('/mnt/c/Users/me/Vault');
+		expect(runtimeVaultPath({ ...wsl, remoteVaultPath: '/home/me/vault' }, 'C:\\Users\\me\\Vault')).toBe('/home/me/vault');
+		expect(runtimeVaultPath({ target: 'ssh', remoteVaultPath: '/srv/v', host: 'x' }, 'C:\\v')).toBe('/srv/v');
+		expect(runtimeVaultPath({ target: 'local', remoteVaultPath: '/srv/v', host: '' }, 'C:\\v')).toBeUndefined();
+	});
+
+	it('maps a vault inside a distro only for that distro', () => {
+		const vault = '\\\\wsl.localhost\\Ubuntu\\home\\me\\Vault';
+		expect(runtimeVaultPath({ target: 'wsl', remoteVaultPath: '', host: 'Ubuntu' }, vault)).toBe('/home/me/Vault');
+		expect(runtimeVaultPath({ target: 'wsl', remoteVaultPath: '', host: 'Debian' }, vault)).toBe('');
+	});
+
+	it('refuses folder paths on WSL when the vault has no mount there', () => {
+		const wsl = { target: 'wsl' as const, remoteVaultPath: '', host: 'Debian' };
+		// A network share, and a folder inside another distro: nothing to map.
+		expect(remoteVaultPathIssue(wsl, '\\\\nas\\share\\Vault')).toMatch(/set the vault path in WSL/);
+		expect(remoteVaultPathIssue(wsl, '\\\\wsl.localhost\\Ubuntu\\home\\me\\Vault')).toMatch(/WSL/);
+		expect(remoteVaultPathIssue(wsl, 'C:\\Users\\me\\Vault')).toBeNull();
+		expect(remoteVaultPathIssue({ ...wsl, remoteVaultPath: '/srv/v' }, '\\\\nas\\share\\Vault')).toBeNull();
+		// Without the local path the mapping cannot be judged, so nothing is refused.
+		expect(remoteVaultPathIssue(wsl)).toBeNull();
+	});
+
+	it('refuses a vault inside a distro when no distribution is named (review F5)', () => {
+		// Ubuntu's vault with Debian as the default: the empty setting would run in Debian.
+		const vault = '\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault';
+		const unnamed = { target: 'wsl' as const, remoteVaultPath: '', host: '' };
+		expect(runtimeVaultPath(unnamed, vault)).toBe('');
+		expect(runtimeVaultPath(unnamed, '\\\\wsl$\\Ubuntu\\home\\alice\\Vault')).toBe('');
+		const issue = remoteVaultPathIssue(unnamed, vault);
+		expect(issue).toBe(
+			'the vault is inside the WSL distribution Ubuntu, so name that distribution, or set the vault path in WSL',
+		);
+		expect(runtimeIssues({ ...newRuntime('herdr-core', 'wsl', []), host: '' }, vault)).toEqual([issue]);
+		// Naming the distribution maps it; an explicit vault path wins either way.
+		expect(remoteVaultPathIssue({ ...unnamed, host: 'Ubuntu' }, vault)).toBeNull();
+		expect(runtimeVaultPath({ ...unnamed, host: 'Ubuntu' }, vault)).toBe('/home/alice/Vault');
+		expect(remoteVaultPathIssue({ ...unnamed, remoteVaultPath: '/home/alice/Vault' }, vault)).toBeNull();
+		expect(runtimeVaultPath({ ...unnamed, remoteVaultPath: '/home/alice/Vault' }, vault)).toBe('/home/alice/Vault');
+		// Another distro named says which one the vault is in.
+		expect(remoteVaultPathIssue({ ...unnamed, host: 'Debian' }, vault)).toMatch(/distribution Ubuntu.*set the vault path in WSL/);
+	});
+
+	it('names and places it', () => {
+		const wsl = { ...newRuntime('herdr-core', 'wsl', []), host: 'Ubuntu' };
+		expect(runtimeDisplayName(wsl)).toBe('herdr-core in Ubuntu');
+		expect(runtimeDisplayName({ ...wsl, host: '' })).toBe('herdr-core in WSL');
+		expect(runtimeLocation(wsl)).toBe('wsl Ubuntu');
+		expect(runtimeSummary({ ...wsl, host: '' })).toBe('herdr-core (hc) in WSL, the default distribution');
+		expect(runtimeIssues(wsl)).toEqual([]);
 	});
 });

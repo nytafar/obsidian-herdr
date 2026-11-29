@@ -2594,3 +2594,205 @@ and `tests/codexFixtures.test.ts` pins the facts below that rest on them.
   `item/tool/requestUserInput`); its `ThreadItem` statuses include
   `declined`, and `TurnStatus` is `completed|interrupted|failed|inProgress`.
   The app-server was read from its schema, not run.
+
+## Windows, WSL and where programs are (issue #121)
+
+Measured on `pakkesel`, Windows 11 26H2 (build 26300), 2026-11-29, with
+herdr 0.9.5 (`install.ps1`), hc 0.1.22 (`install.ps1`), Claude Code 2.1.332
+(native `install.ps1`), Codex 0.172.0 (npm), Node 26.13.1 and Obsidian
+1.15.1 (winget), over an elevated OpenSSH session. Sources for the install
+paths of every tool and method are in the vault finding `platform-paths`.
+`src/platform.ts` holds what follows; nothing else asks `process.platform`
+about paths, PATH or executables.
+
+**herdr on Windows**
+
+- `herdr status server --json` reports `"socket":
+  "C:\\Users\\marti\\AppData\\Roaming\\herdr\\herdr.sock"`. That file is a
+  marker (its content is `<pid>:<nanos>`), not a socket: `net.connect` to it
+  fails with `ENOTSOCK`. The API listens on the named pipe `\\.\pipe\` + that
+  exact path, `\\.\pipe\C:\Users\marti\AppData\Roaming\herdr\herdr.sock`,
+  which answers `ping` (`{"type":"pong","version":"0.9.5","protocol":22,…}`),
+  `workspace.create`, `pane.list` and `workspace.close` one request per
+  connection, as on Unix. A client pipe `…\herdr-client.sock` sits beside it.
+  `ipcPath()` turns the path into the pipe at `net.connect` only; the default
+  socket on Windows is `%APPDATA%\herdr\herdr.sock` (`XDG_CONFIG_HOME` wins),
+  and the settings' stored POSIX default counts as "the default" there.
+- The terminal seam works unchanged: `herdr terminal session observe|control
+  <pane> --cols 80 --rows 24` streams `{"bytes":…}` frames, and control input
+  (`terminal.input`) reaches the pane's PowerShell. (`herdr terminal attach`
+  is the one documented as unsupported on Windows; the plugin never uses it.)
+- A pane's `cwd` is reported with a trailing backslash: `C:\Users\marti\`.
+  A cwd sent as `C:/Users/marti/Documents` is accepted and reported back as
+  `C:\Users\marti\Documents\`. The default pane shell is PowerShell.
+- `herdr server --help` has `--allow-unelevated-clients`: a server started
+  elevated refuses ordinary clients of the same account unless told
+  otherwise. Obsidian runs unelevated, so a herdr started from an elevated
+  console will not let the plugin in.
+
+**hc on Windows**
+
+- `hc.exe` and `herdr-core.exe` in `%LOCALAPPDATA%\Programs\herdr-core`
+  (put on the user's Path by the installer). Its pipe is
+  `\\.\pipe\herdr-core-marti-default.sock`; the plugin never dials it,
+  since `hc connect` over stdio is the seam (ADR-0005), and that works
+  unchanged: hello, `events.subscribe` with its snapshot, `terminal.run`,
+  `terminal.kill`, `terminal.rm`.
+- A cwd sent as `C:/Users/marti/Documents` is kept as sent; one started from
+  `C:\Users\marti` is reported as `C:\Users\marti` (no trailing backslash).
+- `hc connect` with no core running, from an elevated SSH session, exits 5
+  with `{"error":{"hint":"open Herdr on that Windows machine, or run 'hc
+  server start' there in a normal desktop terminal; then reconnect",
+  "kind":"unavailable","message":"refusing to start an elevated Windows
+  core over SSH while this user has a desktop session: …"}}`. The plugin
+  shows that line as its message and hint (`hcErrorText`). From Obsidian
+  itself, unelevated, `hc connect` does start the core: connected in 1.5 s
+  with no core running before (measured in Obsidian 1.15.1, 2026-11-29). The
+  core outlives Obsidian, and an elevated SSH client (`ssh host hc.exe
+  connect`) attaches to a core the desktop started.
+- hc runs a `terminal.run` `line` with `cmd.exe /d /s /c` on Windows (its
+  schema says so; the POSIX launch line failed with "'SHELL' is not
+  recognized"). The plugin starts agents on a Windows core with
+  `powershell.exe -NoLogo -NoExit -ExecutionPolicy Bypass -Command <…>` as
+  argv instead (`windowsAgentArgv`): the PATH is set to the registry's
+  machine and user Path plus `%USERPROFILE%\.local\bin`, then `& '<program>'
+  '<arg>'…`. It knows the core is Windows from `process.platform` for a local
+  core, and asks an SSH core once per connection with `machine.exec {line:
+  "echo %OS%"}`, which prints `Windows_NT` only from `cmd.exe`. hc's hello
+  has no OS field.
+- Over SSH, a runtime whose remote hc binary is `hc.exe` or a `C:\` path
+  sends `hc.exe connect` with no `sh -c` (Windows OpenSSH runs commands in
+  `cmd.exe`): snapshot in 0.44 s from Linux and from macOS.
+- `machine.exec` runs `sh`, which a Windows core does not have (`spawn_failed:
+  cannot start sh`), so the agent probe over hc and the remote `/` catalog do
+  not work against a Windows core; a local Windows runtime probes this
+  machine's files instead.
+
+**Claude's hooks and the native view on Windows** (measured in Obsidian 1.15.1
+on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
+
+- Claude runs a hook's `command` in Windows PowerShell:
+  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+  "<command>; if (-not $?) { … }"`. In an hc terminal the hook sees
+  `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` (`\\.\pipe\herdr-core-<user>-default.sock`)
+  and `CLAUDE_PID`, which equals hc's `foreground.pid` for the terminal.
+  SessionStart runs after the folder-trust question, not before it, and
+  before the "Try the new fullscreen renderer?" question.
+- The plugin's session hook (ADR-0006) has a PowerShell twin,
+  `%USERPROFILE%\.claude\hooks\obsidian-herdr-session.ps1`, with the entry
+  `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File
+  'C:/Users/<user>/.claude/hooks/obsidian-herdr-session.ps1'`, the path in
+  single quotes with any `'` doubled: Claude's own `powershell -Command`
+  would expand a `$` or a backtick inside double quotes. Measured on
+  pakkesel (2026-11-29) by spawning `powershell.exe -Command "<entry>; if
+  (-not $?) { exit 1 }"` from Node as Claude does: scripts under
+  `Claude$Data`, ``a`b c`` and `it's $(calc) ${x}` each ran, and
+  `$PSCommandPath` was the written path. In Obsidian with Claude Code
+  2.1.332 the single-quoted entry replaced the old double-quoted one through
+  the plugin's Update, and the hook labelled an hc terminal as before. With no
+  process groups, it asks `hc get` for the foreground pid to skip a Claude
+  started from another one's tool shell. Measured: the label carries the
+  Windows transcript path, the pid matches, and the tab moves to the native
+  view on its own and reads the transcript.
+- herdr's own Claude integration on Windows is PowerShell too:
+  `herdr integration install claude` writes
+  `~\.claude\hooks\herdr-agent-state.ps1` and the entry `powershell
+  -NoProfile -ExecutionPolicy Bypass -File "…\herdr-agent-state.ps1"
+  session`. Without it, a herdr pane reports no `agent_session`, so the
+  native view has no session to show. With it, `agent_session` is
+  `{source: "herdr:claude", kind: "id", value: <uuid>}`.
+- "Run in a PowerShell window": a `powershell.exe` spawned from Obsidian,
+  detached or not, gets NUL for stdin and exits at once, `-NoExit` or not.
+  `cmd.exe /d /c start "Gjetr" "<powershell>" -NoExit -NoProfile
+  -EncodedCommand <base64>` opens a window (Windows Terminal, titled
+  "Gjetr", visible) that runs the installer; `cmd.exe` exits 0 once it is
+  open.
+
+**Finding programs**
+
+- Claude's Windows installer puts `claude.exe` in
+  `%USERPROFILE%\.local\bin` and does **not** add it to the PATH ("Native
+  installation exists but C:\Users\marti\.local\bin is not in your PATH").
+  So an agent's own shell does not find `claude` either: herdr's pane typed
+  `& claude` and got "not recognized". A pane the plugin creates on a local
+  Windows herdr gets `env.Path` = the extra PATH, that folder, the
+  registry's current machine and user Path (one read serves 30 s, waited
+  for at most 3 s; left out when it cannot be read), then Obsidian's Path
+  (`tab.create`/`pane.split` take `env`; `agent.start` takes no program). With it Claude starts, herdr detects it (`agent: claude`,
+  `blocked` on its folder-trust question) and the native view shows that
+  question as a card.
+  herdr, hc and npm add their folders to the user's Path in the registry,
+  which a running Obsidian does not see until it restarts.
+  Measured in Obsidian on pakkesel, herdr 0.9.5, 2026-11-29: a pane created
+  with `env.Path` gets exactly that Path. A user-Path entry added to the
+  registry after Obsidian and the herdr server started reached the pane
+  (tab and split) only through the plugin's read, and an npm `codex` started
+  there as `node.exe …\npm\node_modules\@openai\codex\bin\codex.js`. The
+  first new tab took 577 ms with the cold PowerShell read; a split and an
+  agent start within 30 s took 71 and 109 ms. herdr reports a split pane's cwd
+  with a trailing backslash and a new tab's root pane without one.
+- The search on Windows: the settings' extra PATH (`;`-separated), then the
+  install folders (`.local\bin`, herdr-core, herdr's `Programs\Herdr\bin`
+  junction and `.herdr\…\current`, Codex, WinGet links, npm, pnpm, Volta,
+  Scoop, Chocolatey, `Program Files\nodejs`), then Obsidian's own PATH and
+  the registry's current one (`reg.exe query` of HKLM's Session Manager and
+  HKCU's `Environment`, `%VAR%` expanded) in place of the login shell. File
+  names are tried as `.exe`, `.com`, `.cmd`, `.bat`; `.ps1` and the
+  extensionless sh script npm writes are never candidates. Measured with the
+  PATH cut to `C:\WINDOWS\system32;C:\WINDOWS`: herdr, hc, claude and codex
+  are all found from the folders alone.
+- A copied environment is a plain object, so the PATH key is whatever is
+  there (`Path`), and a child gets exactly one.
+- Every child is spawned with `windowsHide: true`; without it each console
+  program started from Obsidian opens a console window.
+
+**Spawning a `.cmd`**
+
+- `execFile` of `codex.cmd` throws `EINVAL` (Node 26.13.1; since the April
+  2024 security release Node refuses `.bat`/`.cmd` without `shell`), and
+  `execFile('codex')` is `ENOENT` (libuv tries `.com` and `.exe` only).
+- npm 12's shim ends `"%_prog%"  "%dp0%\node_modules\@openai\codex\bin\codex.js" %*`,
+  `_prog` being the `node.exe` beside it or `node`. `spawnCommand()` reads it
+  and runs `node.exe <script>` directly (measured: `codex-cli 0.172.0`); a
+  shim whose target is an `.exe` (`@anthropic-ai/claude-code`) runs that exe;
+  Volta's `volta run %~n0 %*` runs `volta run <tool>`; anything else is an
+  error naming the `.exe` to set. Only the `claude` kind spawns an agent
+  CLI itself; herdr and hc start agents in their own shells, where `.cmd`
+  is fine.
+- Obsidian 1.15.1's Electron has the RunAsNode fuse off
+  (`ELECTRON_RUN_AS_NODE=1 Obsidian.exe -e …` ran nothing), so a Node script
+  needs a real `node.exe`.
+
+**Paths**
+
+- A path that starts with a drive letter or `\\` is a Windows path, whatever
+  machine it came from; `src/paths.ts` compares it canonical (`/`,
+  upper-case drive, trailing separators trimmed, the root as `C:`), case
+  insensitively. POSIX paths are untouched. Folder actions send canonical
+  cwds (`C:/Users/me/Vault/Folder`), which herdr and hc accept as above.
+
+**Not on Windows**
+
+- herdr over SSH: its API is forwarded as a Unix socket (`ssh -L` into
+  `/tmp`). The runtime says so and points to herdr-core over SSH, whose
+  transport is `ssh.exe`'s own pipes (`C:\Windows\System32\OpenSSH\ssh.exe`
+  is on the PATH by default).
+- The `claude` kind's terminal view and shell tabs (no `script(1)`); Get
+  started offers "Run in a PowerShell window" instead, through `cmd.exe /d
+  /c start` as described above.
+- Claude's "always allow in this project" leaves the folder only where there
+  are uids (`projectRoot.ts`), so on Windows the rule stays in the cwd.
+
+**WSL (ADR-0016, not measured: pakkesel has no WSL)**
+
+- A WSL 2 Unix socket is not reachable from Windows, so herdr in WSL is not
+  offered. herdr-core is: the `wsl` target runs `%SystemRoot%\System32\wsl.exe
+  [-d <distro>] --exec sh -c '<remoteConnectScript>'`, the same script as
+  over SSH, with no shell on either side, and everything above the
+  connection follows the SSH path. The vault path in the distribution
+  defaults to the drive mount (`C:\Users\me\Vault` → `/mnt/c/Users/me/Vault`)
+  or the distro path of a `\\wsl.localhost\<distro>\…` vault when the
+  runtime names that distribution. With the distribution left empty such a
+  vault is refused (`wsl.exe` would use the default distribution, which the
+  plugin cannot tell, and the same folder there is other files): name the
+  distribution or set the vault path in WSL.

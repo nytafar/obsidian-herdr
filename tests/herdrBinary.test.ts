@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildSpawnPath,
+	expandHome,
 	discoverHerdr,
 	parsePlainStatus,
 	probeServer,
@@ -81,6 +82,32 @@ describe('resolveHerdrBinary (M2)', () => {
 		);
 		expect(resolved).toEqual({ path: '/opt/mine/bin/herdr', source: 'extra-path' });
 		expect(calls).toHaveLength(0);
+	});
+
+	it('prefers the login shell PATH over the folders added in the platforms round', async () => {
+		// The login shell finds /usr/bin/herdr; ~/.cargo/bin is a later folder
+		// that holds another copy. The shell's answer wins, as before.
+		const resolved = await resolveHerdrBinary(
+			{},
+			deps(['/usr/bin/herdr', '/Users/test/.cargo/bin/herdr'], {
+				env: { SHELL: '/bin/zsh' },
+				responses: {
+					'/bin/zsh -lic printf %s "$PATH"': { stdout: '/usr/bin:/Users/test/.cargo/bin\n', stderr: '', code: 0 },
+				},
+			}),
+		);
+		expect(resolved).toEqual({ path: '/usr/bin/herdr', source: 'login-shell' });
+	});
+
+	it('searches the added folders when the login shell finds nothing', async () => {
+		const resolved = await resolveHerdrBinary(
+			{},
+			deps(['/Users/test/.cargo/bin/herdr'], {
+				env: { SHELL: '/bin/zsh' },
+				responses: { '/bin/zsh -lic printf %s "$PATH"': { stdout: '/usr/bin\n', stderr: '', code: 0 } },
+			}),
+		);
+		expect(resolved).toEqual({ path: '/Users/test/.cargo/bin/herdr', source: 'directory' });
 	});
 
 	it('falls back to the login shell PATH, which Dock-launched Obsidian lacks', async () => {
@@ -402,5 +429,14 @@ describe('discoverHerdr', () => {
 		expect(result.status?.protocol).toBe(19);
 		expect(result.socketPath).toBe('/Users/test/.config/herdr/herdr.sock');
 		expect(result.error).toBeNull();
+	});
+});
+
+describe('expandHome', () => {
+	it('expands ~\\ on Windows, where a binary override may be written that way', () => {
+		expect(expandHome('~\\.local\\bin\\hc.exe', 'C:\\Users\\me', 'win32')).toBe('C:\\Users\\me\\.local\\bin\\hc.exe');
+		expect(expandHome('~/.local/bin/hc', '/home/me', 'linux')).toBe('/home/me/.local/bin/hc');
+		// Not a home path on macOS or Linux, where a backslash is part of a name.
+		expect(expandHome('~\\x', '/home/me', 'linux')).toBe('~\\x');
 	});
 });

@@ -126,7 +126,7 @@ export function renderGetStartedCard(parent: HTMLElement, model: GetStartedModel
 	command(install, model.install.command);
 	const ways = install.createDiv({ cls: 'herdr-get-started-actions' });
 	button(ways, 'Copy', 'copy');
-	offerButton(ways, 'Run in a terminal tab', 'terminal', model.install.terminal);
+	offerButton(ways, model.install.terminalLabel, 'terminal', model.install.terminal);
 	offerButton(ways, 'Ask Claude', 'ask-claude', model.install.askClaude);
 	if (model.install.askClaude.available) {
 		install.createDiv({
@@ -175,14 +175,19 @@ export class GetStartedModal extends Modal {
 		this.contentEl.addEventListener('click', this.onClick);
 		this.unsubscribe = this.flow.subscribe(() => this.draw());
 		this.draw();
-		this.flow.ensureScanned();
+		// Every time: the user may have installed something since it last looked.
+		void this.flow.rescan();
 	}
 
 	private readonly onClick = (event: MouseEvent): void => {
 		const action = getStartedActionOf(event.target);
 		if (!action) return;
 		// Each of these opens or switches something; the modal is in the way.
-		if (action !== 'copy' && action !== 'check-again') this.close();
+		// A PowerShell window opens outside Obsidian, and "Check again" here is
+		// the next step, so the modal stays for it.
+		const stays =
+			action === 'copy' || action === 'check-again' || (action === 'terminal' && this.flow.model().install.opensWindow);
+		if (!stays) this.close();
 		void runGetStartedAction(this.flow, action);
 	};
 

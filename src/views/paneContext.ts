@@ -27,6 +27,7 @@ import { nativeViewBlock, type RuntimeKindAdapter } from '../runtime/kind';
 import type { EndpointResolver } from '../runtime/endpoints';
 import { agentFormat, type AgentFormat } from '../agents/format';
 import { defaultAgentFormat } from '../agents/catalog';
+import { isRemoteTarget, runtimeVaultPath } from '../runtimes';
 import type { PaneWhere } from '../native/paneSurface';
 import type { PaneGlance, PaneSnapshot } from '../native/sessionWatcher';
 import { ScreenAnswerer } from '../native/screenAnswer';
@@ -211,8 +212,8 @@ export class PaneContext {
 	/** The vault's path on the pane's machine when that is another one, else ''. */
 	remoteVaultPath(): string {
 		const runtime = this.endpoint()?.runtime;
-		if (runtime?.target !== 'ssh') return '';
-		return runtime.remoteVaultPath.trim().replace(/\/+$/, '');
+		if (!runtime || !isRemoteTarget(runtime.target)) return '';
+		return (runtimeVaultPath(runtime, this.host.vaultPath()) ?? '').trim().replace(/\/+$/, '');
 	}
 
 	/**

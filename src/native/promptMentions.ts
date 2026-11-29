@@ -13,6 +13,8 @@
  * tested as a table.
  */
 
+import { pathInside, trimTrailingSlashes } from '../paths';
+
 /** The file being mentioned and the pane it is being mentioned to. */
 export interface MentionInput {
 	/** Absolute path of the file on the pane's host. */
@@ -30,12 +32,8 @@ export interface MentionInput {
  * is part of the test.
  */
 export function mentionPath(input: MentionInput): string {
-	const cwd = input.cwd.replace(/\/+$/, '');
-	if (cwd === '') return input.path;
-	const prefix = `${cwd}/`;
-	if (!input.path.startsWith(prefix)) return input.path;
-	const relative = input.path.slice(prefix.length);
-	return relative === '' ? input.path : relative;
+	if (trimTrailingSlashes(input.cwd) === '') return input.path;
+	return pathInside(input.path, input.cwd) ?? input.path;
 }
 
 /**
@@ -57,6 +55,5 @@ export function vaultFileAbsolutePath(input: {
 	filePath: string;
 }): string | null {
 	if (input.vaultPath === '') return null;
-	const base = input.vaultPath.replace(/\/+$/, '');
-	return `${base}/${input.filePath}`;
+	return `${trimTrailingSlashes(input.vaultPath)}/${input.filePath}`;
 }

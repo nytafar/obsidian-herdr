@@ -28,9 +28,10 @@
 
 import {
 	SESSION_HOOK_FILE,
+	SESSION_HOOK_FILE_WINDOWS,
 	SESSION_HOOK_VERSION,
 	sessionHookEntry,
-	sessionHookScript,
+	sessionHookScriptFor,
 	sessionHookScriptVersion,
 	type ClaudeHookGroup,
 } from './hookScript';
@@ -48,7 +49,7 @@ function isObject(value: unknown): value is JsonObject {
 /** A command hook that runs our script. */
 export function isSessionHookCommand(hook: unknown): boolean {
 	if (!isObject(hook) || hook.type !== 'command' || typeof hook.command !== 'string') return false;
-	return hook.command.includes(SESSION_HOOK_FILE);
+	return hook.command.includes(SESSION_HOOK_FILE) || hook.command.includes(SESSION_HOOK_FILE_WINDOWS);
 }
 
 type Parsed = { ok: true; root: JsonObject; created: boolean } | { ok: false; reason: string };
@@ -347,7 +348,7 @@ export function sessionHookStatus(
 	if (ours.length !== 1 || !sameJson(ours[0], sessionHookEntry(scriptPath))) {
 		return outdated('the settings entry differs from the one this plugin writes');
 	}
-	if (scriptVersion === SESSION_HOOK_VERSION && scriptText !== sessionHookScript()) {
+	if (scriptVersion === SESSION_HOOK_VERSION && scriptText !== sessionHookScriptFor(scriptPath)) {
 		return outdated('the script was changed after it was installed');
 	}
 	const newer = scriptVersion > SESSION_HOOK_VERSION ? ', by a newer version of the plugin' : '';
