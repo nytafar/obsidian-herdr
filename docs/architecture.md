@@ -2192,6 +2192,24 @@ these are the facts it relies on.
   herdr card's button trusted a fresh folder. Unlike the spike, the dangling
   `AskUserQuestion` was there in both hc questions and missing in both herdr
   ones.
+- **A numbered start-up choice (2026-11-29).** Claude 2.1.332 asks "Try
+  the new fullscreen renderer?" at start-up where `tui` is unset in its user
+  settings and the upsell has been shown fewer times than its cap
+  (`fullscreenUpsellSeenCount` in `~/.claude.json`, as the 2.1.332 binary
+  reads them): the question, three `· `
+  lines, `❯ 1. Yes, try it` / `  2. Not now` and `Enter to confirm · Esc to
+  cancel`, as read off Lasse's Windows screen; not reproduced on Linux, where
+  `tui` is set. The waiting card stood for it and said it could read no
+  dialog until this. Read as a
+  `choice` (`ChoiceDialog`) only when no other dialog parses: the hint as the
+  last line, rows one line each, numbered from 1, one cursor; the question and
+  body from a rule of `─` above, or else only the lines directly above the
+  rows. A list under a settings picker's `▔` rule ("Switch model?") is never
+  one. The card offers every row in Claude's words; a press moves to the row
+  with `up`/`down`, reads the cursor there and the screen still showing the
+  same question, body and rows, and presses `enter` once. Nothing in a
+  transcript answers it, so the screen moving on is the outcome ("Sent. The
+  terminal moved on.").
 
 ## Model, effort, permission mode and context
 
