@@ -388,18 +388,26 @@ step can be acted on:
 2. **Service running.** **Start the relay** runs `gjetr-relay service
    install`. On Linux without lingering the relay stops at logout; the
    checklist shows `sudo loginctl enable-linger $USER` to copy. A service
-   still on the old binary after an update gets **Restart the relay**, the
-   same command.
+   still on the old binary after an update (its `status` reports a
+   `daemon_version` other than the installed binary's) gets **Restart the
+   relay**, the same command.
 3. **herdr-core found** by the relay.
 4. **Published on the tailnet.** Each failed Tailscale check with its fix;
    with every check passed, **Publish** runs `gjetr-relay tailscale setup`.
+   When its HTTPS port already serves something else, the fix is the
+   suggested `gjetr-relay tailscale setup --https <port>` on the host; the
+   relay's commands find the publication on that port afterwards.
 5. **Reachable from here**: this machine fetches the relay's `/status`.
 6. **Pair a device**: a name, then a QR code and the link. Scan it with the
    phone's camera app or with **Scan with camera** in Gjetr on the phone, or
    copy the link and use **Paste pairing link** there. The link carries the
    runtime's id, the vault's folder on the host (the remote vault path, or
    this vault's folder for a local runtime) and the space, so a phone
-   without synced settings knows them. The code expires after ten minutes.
+   without synced settings knows them. The code expires after ten minutes;
+   closing the checklist or pairing again cancels it before that. Over SSH
+   the cancel reaches the host with relay 1.0.0-beta.3 or newer
+   (`pair --wait --watch-stdin`); with an older relay the code stays
+   usable until it expires.
 7. **Devices**, each with **Revoke**. A revoked phone is dropped at once,
    deletes its keys and offers to pair again.
 

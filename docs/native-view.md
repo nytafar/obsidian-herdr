@@ -49,7 +49,9 @@ while the agent is idle and **Queue** while it is working; a queued prompt is
 picked up mid-turn and shown inline once the agent takes it. Shift+Enter
 inserts a line break. On a touch screen Return is the line break and the
 Send button sends (a hardware keyboard's Ctrl+Enter or Cmd+Enter still
-does); a tap on Send or Stop leaves the keyboard up. The box is disabled with a reason when the pane has no
+does), until a hardware keyboard is used, as on an iPad: from then on
+Return sends. A press on Send, Stop or the box's pickers leaves the keyboard
+up. The box is disabled with a reason when the pane has no
 agent, and while the agent is blocked on a question the card handles. On
 Claude run by Obsidian a **Stop** button sits beside it while a turn runs:
 it interrupts the turn, keeps what Claude had written so far, and leaves the
@@ -217,8 +219,13 @@ the connection dropped under it, comes back failed and waits for you to
 check the conversation: it is never sent twice by itself. While the
 connection is down a row waits, and goes once it is back. Images are kept
 with their rows up to about 2 MB per agent; a row whose images did not fit
-comes back without them, failed, to be edited. On a touch screen Return is
-a line break and **Send** sends.
+comes back without them, failed, to be edited. The queue is kept per host:
+rows queued for a relay the phone has since replaced come back held, and are
+never sent to the new host by themselves. A prompt being written, images
+included, is kept through a switch to the terminal and back. On a touch
+screen Return is a line break and **Send** sends, until a hardware keyboard
+is used: from its first key, Return sends and Shift+Return is a line break.
+The phone setting **Return key** fixes it either way.
 
 The box has an attach button that opens the device's image picker (one or
 several images). A photo is drawn again at most 2048 px a side and sent as
@@ -234,8 +241,8 @@ The waiting card answers questions, permissions, plans and the trust prompt
 from the screen, as on desktop (ADR-0009), with the same checks before any
 key. **Stop**, shown while a turn runs, presses Esc, Claude's own interrupt
 key, and only after the core says the agent is working: on a dialog Esc
-would be an answer. "Trust new folders automatically" is off on mobile,
-which keeps no settings of its own.
+would be an answer. "Trust new folders automatically" is always off on
+mobile.
 
 The `/` and `@` suggestions work as on desktop, from the host's commands and
 skills and this vault's files.
@@ -296,15 +303,18 @@ A native tab belongs to the runtime it was opened on. When you switch the
 active runtime, a tab on the other one keeps what it shows, its status line
 says the runtime is not connected, and its prompt box is disabled; it never
 shows a pane of the newly active runtime that happens to have the same id. It
-picks up again when its runtime is active once more.
+picks up again when its runtime is active once more. On a phone a session
+tab keeps to the host it was opened on in the same way, and offers **Switch
+to it** ([mobile.md](mobile.md#limits-to-know-about)).
 
 ## Limits
 
 - **Local panes only, on herdr.** A remote herdr keeps the terminal view; the
   setting says so. herdr-core reads its transcripts over its connection, so
   its SSH runtimes have the view.
-- **herdr-core over SSH:** a transcript over 64 MB cannot be read (hc's
-  `file.read` limit), and a single transcript line over 8 MB is skipped. When
+- **herdr-core over SSH, and on a phone:** a transcript over 64 MB cannot be
+  read (hc's `file.read` limit), and a single transcript line over 8 MB is
+  skipped, also by **Load earlier turns**. When
   the file is over 64 MB, or its first line is over 8 MB, nothing can be read
   and the view says so where it would say "No turns in this session yet."; the
   terminal view still follows the agent. The remote needs `sh`, `awk` and `tr`
