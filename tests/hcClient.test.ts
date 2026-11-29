@@ -481,6 +481,17 @@ describe('herdr-core actions', () => {
 		expect(opened).toEqual(['t12']);
 	});
 
+	it('starts the agent through PowerShell when Obsidian runs on Windows', async () => {
+		const { host, calls } = actionHost(() => ({ address: 't12', name: 'notes-2' }));
+		const actions = new HcActions({ ...host, platform: () => 'win32' }, () => ({ space: null }));
+		await actions.startAgentHere('C:/Users/me/Vault/notes');
+		const run = calls.find((call) => call.method === 'terminal.run')?.params;
+		expect(run?.argv).toEqual(windowsAgentArgv('claude'));
+		expect(run?.line).toBeUndefined();
+		// A local core needs no question: nothing but terminal.run was sent.
+		expect(calls.some((call) => call.method === 'machine.exec')).toBe(false);
+	});
+
 	it('leaves out herdr.space in cwd mode and retries a taken name once', async () => {
 		const { HcError } = await import('../src/hc/connection');
 		let first = true;

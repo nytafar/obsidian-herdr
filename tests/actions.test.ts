@@ -110,6 +110,8 @@ function fake(options: {
 	agentPanes?: AgentPaneSummary[];
 	/** The runtime's default agent from its catalog (issue #125); absent is Claude. */
 	defaultAgent?: StartAgentOptions | null;
+	/** This machine's OS; absent is not Windows. */
+	platform?: NodeJS.Platform;
 } = {}): Fake {
 	const calls: { method: string; params: unknown }[] = [];
 	const generations: number[] = [];
@@ -138,6 +140,7 @@ function fake(options: {
 	const host: ActionHost = {
 		settings: () => options.settings ?? settings(),
 		runtime: () => options.runtime ?? defaultLocalRuntime(),
+		...(options.platform ? { platform: () => options.platform as NodeJS.Platform } : {}),
 		workspaceId: () => (options.workspaceId === undefined ? 'w4' : options.workspaceId),
 		request: <T,>(method: string, params: unknown): Promise<T> =>
 			over(client.generation)<T>(method, params),
@@ -307,6 +310,26 @@ describe('HerdrActions.newTabHere', () => {
 			},
 		]);
 		expect(f.notices[0]).toContain('notes');
+	});
+
+	it('gives a tab on a local Windows herdr a Path its agent is found on', async () => {
+		const f = fake({
+			platform: 'win32',
+			responses: { 'tab.create': { tab: { tab_id: 'w4:t9', label: 'notes' } } },
+		});
+		await f.actions.newTabHere(`${VAULT}/notes`);
+		const env = (f.calls[0]?.params as { env?: { Path?: string } }).env;
+		const profile = process.env.USERPROFILE;
+		if (profile) expect(env?.Path?.split(';')).toContain(`${profile}\\.local\\bin`);
+		else expect(env).toBeUndefined();
+		// Not over SSH, where the pane's own login shell sets the PATH.
+		const ssh = fake({
+			platform: 'win32',
+			runtime: { ...defaultLocalRuntime(), target: 'ssh', host: 'xl', remoteVaultPath: VAULT },
+			responses: { 'tab.create': { tab: { tab_id: 'w4:t9', label: 'notes' } } },
+		});
+		await ssh.actions.newTabHere(`${VAULT}/notes`);
+		expect((ssh.calls[0]?.params as { env?: unknown }).env).toBeUndefined();
 	});
 
 	it('does nothing without a scoped workspace', async () => {

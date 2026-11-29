@@ -202,7 +202,7 @@ export class HcActions implements RuntimeActions {
 	 */
 	private coreIsWindows(send: Requester): Promise<boolean> {
 		const target = this.host.runtime().target;
-		if (target === 'local') return Promise.resolve(process.platform === 'win32');
+		if (target === 'local') return Promise.resolve(this.host.platform?.() === 'win32');
 		if (target !== 'ssh') return Promise.resolve(false);
 		const key = this.scope() ?? this;
 		let known = this.windowsCores.get(key);
