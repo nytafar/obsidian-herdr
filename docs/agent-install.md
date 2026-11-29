@@ -15,7 +15,7 @@ and follow it.
 
 ## For the agent
 
-Desktop only, macOS or Linux. Work through the steps in order, and report
+Desktop only: macOS, Linux or Windows. Work through the steps in order, and report
 at the end in the shape given under "Report".
 
 ### 1. Find the vault
@@ -26,6 +26,7 @@ Obsidian's own vault list is `obsidian.json`:
 - Linux: `~/.config/obsidian/obsidian.json`, or
   `~/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json` (Flatpak),
   or `~/snap/obsidian/current/.config/obsidian/obsidian.json` (Snap)
+- Windows: `%APPDATA%\obsidian\obsidian.json`
 
 Its `vaults` object maps ids to `{path, ts, open?}`. Use the one vault
 there is. If there are several, ask the user which one, and offer the one
@@ -80,14 +81,17 @@ entry already there, write it back.
 
 Obsidian reads the plugin list when a vault opens.
 
-- **Obsidian is not running** (`pgrep -x obsidian` / `pgrep -f Obsidian`):
+- **Obsidian is not running** (`pgrep -x obsidian` / `pgrep -f Obsidian`;
+  Windows: `Get-Process Obsidian`):
   nothing to do. The plugins load on the next start.
 - **Obsidian is running**: it has to reopen the vault. Ask the user before
   you restart it. With a yes, quit it (macOS: `osascript -e 'quit app
   "Obsidian"'`; Linux: end the Obsidian process normally, never with
-  `kill -9`), wait until it is gone, then start it again (macOS: `open -a
-  Obsidian`; Linux: `obsidian`, `flatpak run md.obsidian.Obsidian` or the
-  desktop launcher, whichever it was started as). Obsidian saves notes as
+  `kill -9`; Windows: close its window, or `Stop-Process -Name Obsidian`
+  without `-Force`), wait until it is gone, then start it again (macOS:
+  `open -a Obsidian`; Linux: `obsidian`, `flatpak run md.obsidian.Obsidian`
+  or the desktop launcher, whichever it was started as; Windows: the Start
+  menu, or `%LOCALAPPDATA%\Programs\Obsidian\Obsidian.exe`). Obsidian saves notes as
   they are typed, so nothing is lost. Without a yes, tell them to restart
   it themselves.
 
@@ -109,7 +113,9 @@ Gjetr shows agents from a runtime. It never installs one, and neither do
 you: report what is there and let the user decide.
 
 Look on the PATH and in `/opt/homebrew/bin`, `/usr/local/bin` and
-`~/.local/bin` for:
+`~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`,
+`%LOCALAPPDATA%\Programs\herdr-core`, `%LOCALAPPDATA%\Programs\Herdr\bin`
+and `%APPDATA%\npm`) for:
 
 - `hc` or `herdr-core` (herdr-core);
 - `herdr` (the herdr TUI);
