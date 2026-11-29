@@ -53,7 +53,7 @@ const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.w
  * ChaCha20-Poly1305 and SHA-256 (about 45 KB, which nothing imported before),
  * `qrcode-generator` for the pairing code (about 21 KB), and the phone's
  * pairing and encrypted transport with the desktop's setup checklist (about
- * 50 KB), up from 1,216,461 bytes. Before that, `main.js` on 2026-11-28 with the `/` list checked against Claude Code
+ * 50 KB), 1,332,234 bytes up from 1,216,461. Before that, `main.js` on 2026-11-28 with the `/` list checked against Claude Code
  * 2.1.332: its built-ins and bundled skills, their aliases and the chip on
  * each row (about 2.5 KB). The mobile half (ADR-0012) and the 0.7 work had
  * already brought the bundle to 1,180,464 bytes, within 1.5 KB of the old
@@ -76,7 +76,7 @@ const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.w
  * after #63 (Brotli-compressing the inlined ghostty wasm) landed: the bundle we
  * actually intend to ship, not the pre-#63 one (issue #64).
  */
-const MAIN_JS_BASELINE_BYTES = 1_331_923;
+const MAIN_JS_BASELINE_BYTES = 1_332_234;
 
 /**
  * About 15% above the baseline, rounded. Leaves room for ordinary feature

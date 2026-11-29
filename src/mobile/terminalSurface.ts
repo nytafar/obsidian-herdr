@@ -372,6 +372,15 @@ export class MobileTerminalSurface implements SessionSurface {
 		if (!el) return;
 		el.empty();
 		if (!status) return;
+		// A relay that refused this phone's key: only a new pairing helps.
+		const { connection } = this.context;
+		const issue = connection.relayIssue;
+		if (issue?.pairAgain) {
+			el.createDiv({ cls: 'herdr-mobile-terminal-status-text', text: issue.text });
+			const pair = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Pair again' });
+			pair.addEventListener('click', () => connection.pairAgain());
+			return;
+		}
 		const text = el.createDiv({ cls: 'herdr-mobile-terminal-status-text', text: status.text });
 		if (status.detail) text.createDiv({ cls: 'herdr-mobile-terminal-status-detail', text: status.detail });
 		const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Reconnect' });

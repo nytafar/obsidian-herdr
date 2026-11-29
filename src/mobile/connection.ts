@@ -11,7 +11,12 @@ import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
 import type { HcProcess, HcSpawn } from '../hc/connection';
 import { HcScope } from '../hc/scope';
 import { loadSpaces } from '../hc/spaces';
-import { webSocketHcProcess, type RelayClose, type RelaySessionKeys } from '../hc/webSocketProcess';
+import {
+	webSocketHcProcess,
+	type HcWebSocketConstructor,
+	type RelayClose,
+	type RelaySessionKeys,
+} from '../hc/webSocketProcess';
 import type { PaneState } from '../herdr/scope';
 import type { RelayCloseKind, RelayHello } from '../relay/protocol';
 import type { RuntimeConfig } from '../runtimes';
@@ -44,6 +49,9 @@ export interface MobileConnectionOptions {
 	onRelayHello?: (hello: RelayHello) => void;
 	/** "Pair again" was asked for, in the sheet or a session tab. */
 	pairAgain?: () => void;
+	/** The global `WebSocket` and the window's timers unless a test says otherwise. */
+	WebSocketImpl?: HcWebSocketConstructor;
+	timers?: HcTimers;
 }
 
 /** A transport for a surface that needs a connection of its own (a terminal attach is one per tab). */
@@ -94,7 +102,7 @@ export class MobileConnection {
 			// The relay runs `hc connect` itself; this only names the transport.
 			argv: ['relay', options.url],
 			spawn: () => this.dial(true),
-			timers: WINDOW_TIMERS,
+			timers: options.timers ?? WINDOW_TIMERS,
 			retryDelay: (backoff) => {
 				const kind = this.pendingClose;
 				this.pendingClose = null;
@@ -171,6 +179,7 @@ export class MobileConnection {
 			return refusedProcess(new Error(relayIssueLine(this.lastCloseKind, relay.hostLabel, true)?.text ?? 'not paired'));
 		}
 		return webSocketHcProcess(this.options.url, {
+			WebSocketImpl: this.options.WebSocketImpl,
 			keys: relay?.keys ?? null,
 			onClose: (close) => this.closed(close, events),
 			onHello: (hello) => {
