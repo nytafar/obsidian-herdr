@@ -56,6 +56,7 @@ describe('phone settings', () => {
 			toolGroups: 'collapse',
 			// The desktop's 20 px and floating box are not the phone's.
 			promptStyle: 'rounded',
+			returnKey: 'auto',
 			terminalFontSize: 13,
 			terminalTheme: 'nord',
 		});

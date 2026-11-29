@@ -247,6 +247,7 @@ the value it would have anyway:
 | Open agents in | What a tapped agent shows first: the native view or the terminal. |
 | Tool groups | How a turn's tool calls look in the native view. |
 | Prompt box | Rounded, or a low strip that leaves more room. |
+| Return key | Automatic: a new line on the on-screen keyboard; with a hardware keyboard (an iPad's), Return sends and Shift+Return is a new line. Or always Sends, or always New line. |
 | Terminal font size | 11 to 18 px. Larger gives fewer columns. |
 | Terminal theme | The terminal tab's colours. |
 
