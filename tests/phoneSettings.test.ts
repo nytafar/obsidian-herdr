@@ -1,0 +1,84 @@
+/**
+ * The phone's own settings (ADR-0015): an override wins, then the phone
+ * default, then the synced value over the built-in defaults.
+ */
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
+import {
+	PHONE_SETTINGS,
+	PHONE_SETTING_KEYS,
+	baselineLabel,
+	phoneOverride,
+	resolvePhoneSettings,
+	setPhoneOverride,
+	type PhoneStore,
+} from '../src/mobile/phoneSettings';
+
+function store(): PhoneStore & { map: Map<string, unknown> } {
+	const map = new Map<string, unknown>();
+	return {
+		map,
+		loadLocalStorage: (key) => map.get(key) ?? null,
+		saveLocalStorage: (key, value) => {
+			if (value === null) map.delete(key);
+			else map.set(key, value);
+		},
+	};
+}
+
+function shared(overrides: Partial<HerdrSettings> = {}): HerdrSettings {
+	return { ...structuredClone(DEFAULT_SETTINGS), ...overrides };
+}
+
+describe('phone settings', () => {
+	it('each has exactly one of a shared value and a phone default', () => {
+		for (const key of PHONE_SETTING_KEYS) {
+			const spec = PHONE_SETTINGS[key] as { shared?: unknown; phoneDefault?: unknown };
+			expect([spec.shared !== undefined, spec.phoneDefault !== undefined].filter(Boolean)).toHaveLength(1);
+		}
+	});
+
+	it('follow the desktop, except the phone defaults, until overridden', () => {
+		const s = store();
+		const desktop = shared({
+			defaultView: 'terminal',
+			nativeToolGroups: 'collapse',
+			terminalTheme: 'nord',
+			terminalFontSize: 20,
+			nativePromptBoxStyle: 'floating',
+			notifications: { ...DEFAULT_SETTINGS.notifications, done: { notice: false, os: true } },
+		});
+		expect(resolvePhoneSettings(s, desktop)).toEqual({
+			notifyBlocked: true,
+			notifyDone: false,
+			openIn: 'terminal',
+			toolGroups: 'collapse',
+			// The desktop's 20 px and floating box are not the phone's.
+			promptStyle: 'rounded',
+			terminalFontSize: 13,
+			terminalTheme: 'nord',
+		});
+		setPhoneOverride(s, 'openIn', 'native');
+		setPhoneOverride(s, 'terminalFontSize', 16);
+		setPhoneOverride(s, 'notifyDone', true);
+		expect(resolvePhoneSettings(s, desktop)).toMatchObject({ openIn: 'native', terminalFontSize: 16, notifyDone: true });
+		setPhoneOverride(s, 'openIn', null);
+		expect(resolvePhoneSettings(s, desktop).openIn).toBe('terminal');
+	});
+
+	it('keeps the prompt style where the phone kept it before, and ignores what is not an option', () => {
+		const s = store();
+		s.map.set('gjetr-prompt-style', 'divided');
+		expect(phoneOverride(s, 'promptStyle')).toBe('divided');
+		s.map.set('gjetr-phone:terminalFontSize', '99');
+		expect(phoneOverride(s, 'terminalFontSize')).toBeNull();
+		s.map.set('gjetr-phone:terminalTheme', 'not json');
+		expect(phoneOverride(s, 'terminalTheme')).toBeNull();
+	});
+
+	it('names the choice of not overriding after what it gives', () => {
+		expect(baselineLabel('openIn', shared({ defaultView: 'terminal' }), true)).toBe('Same as desktop (Terminal)');
+		expect(baselineLabel('openIn', shared(), false)).toBe('Default (Native view)');
+		expect(baselineLabel('terminalFontSize', shared(), true)).toBe('Phone default (13 px)');
+	});
+});

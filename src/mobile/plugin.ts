@@ -13,9 +13,11 @@
  * trial, which this release still connects to (spec-relay-daemon, section 6). `data.json` is read and never written here, so a
  * synced file is left exactly as desktop wrote it.
  */
+import { appStore, resolvePhoneSettings, type PhoneSettings } from './phoneSettings';
 import { Notice, Plugin, type WorkspaceLeaf } from 'obsidian';
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
-import { AgentSheet, type AgentSheetModel } from './agentSheet';
+import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
+import { PhoneSettingTab } from './settingsPage';
 import { MobileConnection } from './connection';
 import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
 import {
@@ -94,6 +96,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	private readonly listeners = new Set<() => void>();
 	/** The synced settings as read at load; the mobile half never writes them. */
 	private synced: HerdrSettings = DEFAULT_SETTINGS;
+	/** Whether a `data.json` was found: the vault syncs plugin settings to this phone. */
+	private hasSynced = false;
 	/**
 	 * The agent sheet while it is open. A modal is not a view: it outlives the
 	 * plugin unless it is closed, and one left open by an update would be
@@ -104,7 +108,16 @@ export default class GjetrMobilePlugin extends Plugin {
 	private navbar: NavbarAgentsButton | null = null;
 	/** Notices on blocked and done (`./agentAlerts.ts`), over the connection's scope. */
 	private readonly alerts = new AgentAlerts({
-		settings: () => this.synced.notifications,
+		// The notices as this phone has them (ADR-0015); a phone has no OS notification.
+		settings: () => {
+			const phone = this.phone();
+			const { notifications } = this.synced;
+			return {
+				...notifications,
+				blocked: { ...notifications.blocked, notice: phone.notifyBlocked },
+				done: { ...notifications.done, notice: phone.notifyDone },
+			};
+		},
 		inFront: (paneId) => this.inFront(paneId),
 		showNotice: (message, onTap) => {
 			const notice = new Notice(message);
@@ -138,6 +151,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.addRibbonIcon('bot', 'Show agents', () => this.showAgents());
 		// The same id as the desktop command, so a hotkey or a mobile quick
 		// action chosen on one device means the same thing on the other.
+		// The phone's settings in Obsidian's own settings too (ADR-0015).
+		this.addSettingTab(new PhoneSettingTab(this.app, this, () => this.sheetHost()));
 		this.addCommand({
 			id: 'show-agents',
 			name: 'Show agents',
@@ -183,6 +198,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
 					showAgents: () => this.showAgents(),
 					notConnected: () => this.notConnected(),
+					phone: () => this.phone(),
 					agentName: (paneId) => {
 						const scope = this.connection?.scope;
 						return sessionTitle(paneId, scope?.get(paneId), scope?.terminal(paneId));
@@ -209,9 +225,41 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.connection = null;
 	}
 
+	/** This phone's settings as they are now (ADR-0015). */
+	phone(): PhoneSettings {
+		return resolvePhoneSettings(appStore(this.app), this.synced);
+	}
+
+	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
+	phoneSettingsChanged(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
+			if (leaf.view instanceof MobileSessionView) leaf.view.settingsChanged();
+		}
+		this.changed();
+	}
+
+	/**
+	 * A vault sync wrote `data.json` from another device (ADR-0015): read it
+	 * again. Reconnects only when the runtime this phone stands on changed.
+	 */
+	override async onExternalSettingsChange(): Promise<void> {
+		const before = JSON.stringify(this.runtime);
+		await this.readSettings();
+		if (JSON.stringify(this.runtime) !== before) this.connect();
+		else this.phoneSettingsChanged();
+	}
+
 	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
 	private async start(): Promise<void> {
+		await this.readSettings();
+		this.connect();
+	}
+
+	/** Reads `data.json` and picks this device's runtime; connects nothing. */
+	private async readSettings(): Promise<void> {
 		const stored = (await this.loadData()) as unknown;
+		// Whether this vault's settings reach the phone at all: they name what "same as desktop" is.
+		this.hasSynced = typeof stored === 'object' && stored !== null;
 		this.synced = mobileSettings(stored);
 		const settings = migrateRuntimes(stored);
 		this.cores = settings.runtimes.filter((runtime) => runtime.kind === 'herdr-core');
@@ -226,7 +274,6 @@ export default class GjetrMobilePlugin extends Plugin {
 			wanted.map((id) => candidates.find((runtime) => runtime.id === id)).find((runtime) => runtime) ??
 			candidates.at(0) ??
 			own;
-		this.connect();
 	}
 
 	/** This device's own runtime, named after the host it paired with. */
@@ -389,7 +436,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	 */
 	private async openAgent(
 		paneId: string,
-		surface: SessionSurfaceKind = 'native',
+		surface: SessionSurfaceKind = this.phone().openIn,
 		into?: WorkspaceLeaf,
 	): Promise<void> {
 		const { workspace } = this.app;
@@ -452,6 +499,18 @@ export default class GjetrMobilePlugin extends Plugin {
 		// One sheet at a time: a second tap shows the same agents again.
 		this.sheet?.close();
 		const sheet = new AgentSheet(this.app, {
+			...this.sheetHost(),
+			onClosed: () => {
+				if (this.sheet === sheet) this.sheet = null;
+			},
+		});
+		this.sheet = sheet;
+		sheet.open();
+	}
+
+	/** What the sheet and the settings tab act through. */
+	sheetHost(): AgentSheetHost {
+		return {
 			model: () => this.model(),
 			setRelayAddress: (address) => {
 				if (address.trim().length > 0 && relayUrl(address) === null) {
@@ -480,11 +539,12 @@ export default class GjetrMobilePlugin extends Plugin {
 			startAgent: () => void this.startDefaultAgent(),
 			showStartMenu: (at, closeSheet) => void this.agents.showStartMenu(at, closeSheet),
 			onChange: (listener) => this.onChange(listener),
-			onClosed: () => {
-				if (this.sheet === sheet) this.sheet = null;
+			phoneSettings: {
+				shared: () => this.synced,
+				synced: () => this.hasSynced,
+				store: appStore(this.app),
+				changed: () => this.phoneSettingsChanged(),
 			},
-		});
-		this.sheet = sheet;
-		sheet.open();
+		};
 	}
 }

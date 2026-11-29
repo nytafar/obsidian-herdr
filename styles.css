@@ -3642,3 +3642,29 @@ button.herdr-agent-sheet-runtime {
 .herdr-relay-setup-footer {
 	margin-top: var(--size-4-3);
 }
+
+/* The agent sheet's settings page: back to the agents. A link, not one of
+   the phone's full-width buttons. */
+.herdr-agent-sheet button.herdr-agent-sheet-back {
+	width: auto;
+	display: flex;
+	margin-left: 0;
+	margin-right: auto;
+	align-items: center;
+	gap: var(--size-2-1);
+	height: auto;
+	margin-bottom: var(--size-4-2);
+	padding: var(--size-2-2) 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+}
+
+.herdr-agent-sheet-back-icon {
+	display: inline-flex;
+}
+
+/* The connection form inside Obsidian's settings tab on mobile: rows of its own. */
+.herdr-phone-connection {
+	display: block;
+}

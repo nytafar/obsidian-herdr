@@ -31,6 +31,14 @@
  * photo is scaled to 2048 px a side and encoded again before it goes
  * (`../native/imageScale.ts`), as pasted images go: `terminal.put`.
  */
+import {
+	MOBILE_PROMPT_STYLES,
+	appStore,
+	phoneOverride,
+	setPhoneOverride,
+	type MobilePromptStyle,
+	type PhoneSettings,
+} from './phoneSettings';
 import { Notice, type App, type Menu, type WorkspaceLeaf } from 'obsidian';
 import type { ComposerLook } from '../native/composerLook';
 import { TocModal } from './tocModal';
@@ -333,6 +341,8 @@ export function connectionSenders(
 /** What {@link MobileNativeSurface} is built from; the context, narrowed, so a test builds one. */
 export interface MobileNativeOptions {
 	app: App;
+	/** This phone's settings (ADR-0015); absent, the baselines. */
+	phone?: () => PhoneSettings;
 	paneId: string;
 	/** The runtime the agent is on, which is what a session model is keyed by beside the pane. */
 	endpointId: string;
@@ -562,7 +572,8 @@ export class MobileNativeSurface implements SessionSurface {
 				.onClick(() => this.openToc()),
 		);
 		// The prompt box's two looks on a phone, kept on the device.
-		const current = mobilePromptStyle(this.options.app);
+		const store = appStore(this.options.app);
+		const current = this.options.phone?.().promptStyle ?? mobilePromptStyle(this.options.app);
 		for (const style of MOBILE_PROMPT_STYLES) {
 			menu.addItem((item) =>
 				item
@@ -570,7 +581,7 @@ export class MobileNativeSurface implements SessionSurface {
 					.setTitle(MOBILE_PROMPT_STYLE_TITLES[style])
 					.setChecked(style === current)
 					.onClick(() => {
-						saveMobilePromptStyle(this.options.app, style);
+						setPhoneOverride(store, 'promptStyle', style);
 						this.surface?.refresh();
 					}),
 			);
@@ -656,7 +667,7 @@ export class MobileNativeSurface implements SessionSurface {
 			sendIcon: 'corner-down-left',
 			iconsOnly: true,
 			// The look chosen on this device: Claude's app's rounded card, or the low strip.
-			composer: () => mobileComposerLook(mobilePromptStyle(options.app)),
+			composer: () => mobileComposerLook(options.phone?.().promptStyle ?? mobilePromptStyle(options.app)),
 			sender: options.sender,
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
@@ -671,7 +682,7 @@ export class MobileNativeSurface implements SessionSurface {
 			openInTerminal: () => options.showTerminal(),
 			// Nothing is answered unasked from a device that keeps no settings.
 			autoTrustFolders: () => false,
-			presentation: () => normalizeToolGroupPresentation(undefined),
+			presentation: () => options.phone?.().toolGroups ?? normalizeToolGroupPresentation(undefined),
 			vaultPath: () => options.remoteVaultPath(),
 			linkSourcePath: () => linkSourcePath(options.cwd(), options.remoteVaultPath()),
 			leaf: options.leaf,
@@ -749,25 +760,14 @@ export function mobilePromptSource(options: {
 	};
 }
 
-/** The prompt box's looks on a phone: the rounded card (Claude's app) and the low strip. */
-export const MOBILE_PROMPT_STYLES = ['rounded', 'divided'] as const;
-export type MobilePromptStyle = (typeof MOBILE_PROMPT_STYLES)[number];
-
 const MOBILE_PROMPT_STYLE_TITLES: Record<MobilePromptStyle, string> = {
 	rounded: 'Prompt box: rounded',
 	divided: 'Prompt box: strip',
 };
 
-const PROMPT_STYLE_KEY = 'gjetr-prompt-style';
-
 /** This device's prompt box look; the rounded card until another is chosen. */
 export function mobilePromptStyle(app: App): MobilePromptStyle {
-	const stored: unknown = app.loadLocalStorage(PROMPT_STYLE_KEY);
-	return MOBILE_PROMPT_STYLES.find((style) => style === stored) ?? 'rounded';
-}
-
-function saveMobilePromptStyle(app: App, style: MobilePromptStyle): void {
-	app.saveLocalStorage(PROMPT_STYLE_KEY, style);
+	return phoneOverride(appStore(app), 'promptStyle') ?? 'rounded';
 }
 
 /** The composer look a phone style comes to: the rounded card reads its context as a ring. */
@@ -805,6 +805,7 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
 		},
 		leaf: () => leaf,
+		...(context.phone ? { phone: context.phone } : {}),
 		presence: DOCUMENT_PRESENCE,
 		...(context.onChange
 			? {

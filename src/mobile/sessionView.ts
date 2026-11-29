@@ -7,6 +7,7 @@
  * `terminalSurface.ts`), built from a {@link SessionSurfaceFactory}, so the
  * two can be worked on apart.
  */
+import type { PhoneSettings } from './phoneSettings';
 import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { PANE_VIEW_NAMES } from '../native/renderMode';
 import type { ReadingPosition } from '../native/surface';
@@ -44,6 +45,8 @@ export interface SessionSurfaceContext {
 	onChange?: (listener: () => void) => () => void;
 	/** Shows the other surface in this tab, for a switch of the surface's own. */
 	switchSurface?: () => void;
+	/** This phone's settings as they are now (ADR-0015); absent, every one at its baseline (a test). */
+	phone?: () => PhoneSettings;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -108,6 +111,8 @@ export interface SessionViewHost {
 	/** What the tab is called for an agent. */
 	agentName(paneId: string): string;
 	/** Opens the agent sheet over this tab, to look at or switch to another agent. */
+	/** This phone's settings (ADR-0015), handed to each surface. */
+	phone?: () => PhoneSettings;
 	showAgents(): void;
 	/**
 	 * Why there is no connection, when the plugin knows more than "not
@@ -319,6 +324,11 @@ export class MobileSessionView extends ItemView {
 	}
 
 	/** Shows `to` in this tab, the other surface when left out, and keeps the choice. */
+	/** The phone's settings changed: build the surface again with them. */
+	settingsChanged(): void {
+		this.remount();
+	}
+
 	switchTo(to: SessionSurfaceKind = otherSurface(this.state.surface)): void {
 		if (to === this.state.surface) return;
 		this.state = { ...this.state, surface: to };
@@ -421,6 +431,7 @@ export class MobileSessionView extends ItemView {
 			owner: this,
 			onChange: (listener) => this.host.onChange(listener),
 			switchSurface: () => this.switchTo(),
+			...(this.host.phone ? { phone: this.host.phone } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 		const key = `${connection.runtime.id}\n${paneId}`;

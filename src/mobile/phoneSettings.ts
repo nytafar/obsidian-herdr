@@ -1,0 +1,198 @@
+/**
+ * The phone's own settings (ADR-0015): the taste settings a phone may set
+ * for itself, kept in Obsidian's local storage and never in `data.json`,
+ * which the mobile half never writes.
+ *
+ * Each resolves, first that has a value: this phone's override; the phone
+ * default, for the few a desktop's value is wrong for on a small screen; the
+ * shared value in `data.json` (over the built-in defaults, `mobileSettings`).
+ * A vault whose `data.json` never reaches the phone reads the built-in
+ * defaults as the shared values.
+ *
+ * Nothing here needs Node or the DOM.
+ */
+import type { App } from 'obsidian';
+import type { HerdrSettings } from '../settings';
+import { PANE_VIEW_NAMES, type PaneView } from '../native/renderMode';
+import type { ToolGroupPresentation } from '../native/toolCalls';
+import { TERMINAL_THEMES, TERMINAL_THEME_LABELS, type TerminalThemeName } from '../views/renderer/themes';
+
+/** The prompt box's looks on a phone: the rounded card (Claude's app) and the low strip. */
+export const MOBILE_PROMPT_STYLES = ['rounded', 'divided'] as const;
+export type MobilePromptStyle = (typeof MOBILE_PROMPT_STYLES)[number];
+
+export interface PhoneSettings {
+	/** A notice when an agent is blocked. */
+	notifyBlocked: boolean;
+	/** A notice when an agent finished its turn. */
+	notifyDone: boolean;
+	/** What a tapped agent opens in. */
+	openIn: PaneView;
+	toolGroups: ToolGroupPresentation;
+	promptStyle: MobilePromptStyle;
+	/** Terminal font size in pixels. */
+	terminalFontSize: number;
+	terminalTheme: TerminalThemeName;
+}
+
+export type PhoneSettingKey = keyof PhoneSettings;
+
+export interface PhoneOption<T> {
+	value: T;
+	label: string;
+}
+
+/**
+ * One setting: its options, and either the shared value it follows or the
+ * phone default it starts from. Exactly one of `shared` and `phoneDefault`.
+ */
+export interface PhoneSettingSpec<T> {
+	name: string;
+	desc: string;
+	options: readonly PhoneOption<T>[];
+	shared?: (settings: HerdrSettings) => T;
+	phoneDefault?: T;
+}
+
+const ON_OFF: readonly PhoneOption<boolean>[] = [
+	{ value: true, label: 'On' },
+	{ value: false, label: 'Off' },
+];
+
+export const MOBILE_FONT_SIZES = [11, 12, 13, 14, 15, 16, 18] as const;
+
+export const PHONE_SETTINGS: { readonly [K in PhoneSettingKey]: PhoneSettingSpec<PhoneSettings[K]> } = {
+	notifyBlocked: {
+		name: 'Notify when an agent is blocked',
+		desc: 'A notice when an agent waits for an answer. Tap it to open the agent.',
+		options: ON_OFF,
+		shared: (settings) => settings.notifications.blocked.notice,
+	},
+	notifyDone: {
+		name: 'Notify when an agent is done',
+		desc: 'A notice when an agent finished its turn.',
+		options: ON_OFF,
+		shared: (settings) => settings.notifications.done.notice,
+	},
+	openIn: {
+		name: 'Open agents in',
+		desc: 'What a tapped agent shows first. Either can switch to the other from the tab.',
+		options: [
+			{ value: 'native', label: PANE_VIEW_NAMES.native },
+			{ value: 'terminal', label: PANE_VIEW_NAMES.terminal },
+		],
+		shared: (settings) => settings.defaultView,
+	},
+	toolGroups: {
+		name: 'Tool groups',
+		desc: 'What a turn’s tool calls look like in the native view.',
+		options: [
+			{ value: 'highlight', label: 'Highlight changes and sources' },
+			{ value: 'collapse', label: 'Collapse everything' },
+		],
+		shared: (settings) => settings.nativeToolGroups,
+	},
+	promptStyle: {
+		name: 'Prompt box',
+		desc: 'The rounded card, as in Claude’s app, or a low strip that leaves more room for the conversation.',
+		options: [
+			{ value: 'rounded', label: 'Rounded' },
+			{ value: 'divided', label: 'Strip' },
+		],
+		phoneDefault: 'rounded',
+	},
+	terminalFontSize: {
+		name: 'Terminal font size',
+		desc: 'In pixels. A larger size gives fewer columns, and the agent redraws to fit them.',
+		options: MOBILE_FONT_SIZES.map((size) => ({ value: size, label: `${size} px` })),
+		phoneDefault: 13,
+	},
+	terminalTheme: {
+		name: 'Terminal theme',
+		desc: 'The terminal tab’s colours. Obsidian follows the vault’s theme.',
+		options: TERMINAL_THEMES.map((theme) => ({ value: theme, label: TERMINAL_THEME_LABELS[theme] })),
+		shared: (settings) => settings.terminalTheme,
+	},
+};
+
+export const PHONE_SETTING_KEYS = Object.keys(PHONE_SETTINGS) as PhoneSettingKey[];
+
+/** Where an override is kept. The prompt style keeps the key it had before this module. */
+function storageKey(key: PhoneSettingKey): string {
+	return key === 'promptStyle' ? 'gjetr-prompt-style' : `gjetr-phone:${key}`;
+}
+
+/** Reads and writes this device's overrides; `App` in the plugin, a map in a test. */
+export interface PhoneStore {
+	loadLocalStorage(key: string): unknown;
+	saveLocalStorage(key: string, value: unknown): void;
+}
+
+/** The stored override when it is one of the setting's options, else null. */
+export function phoneOverride<K extends PhoneSettingKey>(store: PhoneStore, key: K): PhoneSettings[K] | null {
+	const raw = store.loadLocalStorage(storageKey(key));
+	if (raw === null || raw === undefined) return null;
+	let value: unknown = raw;
+	// The prompt style was stored as the bare string; the others as JSON.
+	if (key !== 'promptStyle' && typeof raw === 'string') {
+		try {
+			value = JSON.parse(raw);
+		} catch {
+			return null;
+		}
+	}
+	const spec = PHONE_SETTINGS[key] as PhoneSettingSpec<PhoneSettings[K]>;
+	const option = spec.options.find((candidate) => candidate.value === value);
+	return option ? option.value : null;
+}
+
+/** Stores an override, or clears it with null so the setting follows again. */
+export function setPhoneOverride<K extends PhoneSettingKey>(
+	store: PhoneStore,
+	key: K,
+	value: PhoneSettings[K] | null,
+): void {
+	if (value === null) {
+		store.saveLocalStorage(storageKey(key), null);
+		return;
+	}
+	store.saveLocalStorage(storageKey(key), key === 'promptStyle' ? value : JSON.stringify(value));
+}
+
+/** A setting's value without this phone's override: the phone default, or the shared value. */
+export function phoneBaseline<K extends PhoneSettingKey>(key: K, shared: HerdrSettings): PhoneSettings[K] {
+	const spec = PHONE_SETTINGS[key] as PhoneSettingSpec<PhoneSettings[K]>;
+	if (spec.phoneDefault !== undefined) return spec.phoneDefault;
+	const value = spec.shared?.(shared);
+	// A hand-edited data.json may hold anything: an unknown value is the first option.
+	const option = spec.options.find((candidate) => candidate.value === value);
+	return option ? option.value : (spec.options[0] as PhoneOption<PhoneSettings[K]>).value;
+}
+
+/** Every setting as this phone uses it now. */
+export function resolvePhoneSettings(store: PhoneStore, shared: HerdrSettings): PhoneSettings {
+	const resolved = {} as Record<PhoneSettingKey, unknown>;
+	for (const key of PHONE_SETTING_KEYS) resolved[key] = phoneOverride(store, key) ?? phoneBaseline(key, shared);
+	return resolved as unknown as PhoneSettings;
+}
+
+/**
+ * What the "not overridden" choice is called: the phone's own default, the
+ * desktop's value when this vault's `data.json` reaches the phone, else the
+ * built-in default.
+ */
+export function baselineLabel<K extends PhoneSettingKey>(key: K, shared: HerdrSettings, synced: boolean): string {
+	const spec = PHONE_SETTINGS[key] as PhoneSettingSpec<PhoneSettings[K]>;
+	const value = phoneBaseline(key, shared);
+	const label = spec.options.find((option) => option.value === value)?.label ?? String(value);
+	if (spec.phoneDefault !== undefined) return `Phone default (${label})`;
+	return synced ? `Same as desktop (${label})` : `Default (${label})`;
+}
+
+/** Local storage through Obsidian, per vault and per device. */
+export function appStore(app: App): PhoneStore {
+	return {
+		loadLocalStorage: (key) => app.loadLocalStorage(key) as unknown,
+		saveLocalStorage: (key, value) => app.saveLocalStorage(key, value),
+	};
+}

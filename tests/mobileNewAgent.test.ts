@@ -58,7 +58,7 @@ function rig(remoteVaultPath = VAULT, found = '1\nok\n') {
 		},
 	};
 	const connection = { runtime, scope, client, state: 'connected', agents: () => scope.list() } as unknown as MobileConnection;
-	const openAgent = vi.fn((_paneId: string, _surface: string, _into?: WorkspaceLeaf) => Promise.resolve());
+	const openAgent = vi.fn((_paneId: string, _surface?: string, _into?: WorkspaceLeaf) => Promise.resolve());
 	const app = {
 		...fakeLocalStorage(),
 		vault: { getName: () => 'oh-test' },
@@ -83,14 +83,14 @@ describe('New agent from the sheet', () => {
 		const runs = calls.filter((call) => call.method === 'terminal.run').map((call) => call.params);
 		expect(runs).toHaveLength(2);
 		expect(runs[0]).toMatchObject({ cwd: VAULT, labels: { 'obsidian-herdr.agent': 'claude' } });
-		expect(openAgent).toHaveBeenCalledWith('t9', 'native', undefined);
+		expect(openAgent).toHaveBeenCalledWith('t9', undefined, undefined);
 	});
 
 	it('opens the new agent in the leaf it was asked from', async () => {
 		const { agents, openAgent } = rig();
 		const leaf = { id: 'empty-tab' } as unknown as WorkspaceLeaf;
 		await agents.startAtRoot(undefined, leaf);
-		expect(openAgent).toHaveBeenCalledWith('t9', 'native', leaf);
+		expect(openAgent).toHaveBeenCalledWith('t9', undefined, leaf);
 	});
 
 	it('lists hc templates in the catalog, after the built-ins found', async () => {

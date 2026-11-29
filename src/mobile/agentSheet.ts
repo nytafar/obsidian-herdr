@@ -20,6 +20,7 @@ import { iconForKind, isKindIcon, kindStatusLabel, registerKindIcons } from '../
 import { SECTION_LABEL } from '../views/listMenu';
 import type { RowGroup, RowModel } from '../views/rowModel';
 import { bindLongPress } from './longPress';
+import { renderConnectionSettings, renderPhoneSettings, type PhoneSettingsHost } from './settingsPage';
 import { NO_VAULT_FOLDER_REASON, sheetGroups, sheetListMenu, type SheetListOptions } from './sheetModel';
 
 const ROW_SELECTOR = '.herdr-agent-sheet-row';
@@ -36,11 +37,6 @@ export type SheetRelay =
 	| { mode: 'plain' }
 	| { mode: 'none' };
 
-/** A pairing date as a person reads it; the stored text when it is not a date. */
-function pairedOn(iso: string): string {
-	const date = new Date(iso);
-	return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
-}
 
 /** What the sheet shows, read fresh at every render. */
 export interface AgentSheetModel {
@@ -106,6 +102,8 @@ export interface AgentSheetHost {
 	onChange(listener: () => void): () => void;
 	/** The sheet closed, by the user or by the plugin's unload. */
 	onClosed?(): void;
+	/** "This phone" on the settings page behind the gear (ADR-0015); absent, the page has only the connection. */
+	phoneSettings?: PhoneSettingsHost;
 }
 
 /** Registered once per load; `addIcon` is global and idempotent. */
@@ -176,7 +174,11 @@ export class AgentSheet extends Modal {
 		contentEl.empty();
 
 		const reachable = model.relay.mode === 'paired' || model.relay.mode === 'plain';
-		if (!reachable || this.editingAddress) {
+		if (this.editingAddress) {
+			this.renderSettingsPage(model, reachable);
+			return;
+		}
+		if (!reachable) {
 			this.renderStatus(model, false);
 			this.renderAddressForm(model);
 			return;
@@ -390,107 +392,34 @@ export class AgentSheet extends Modal {
 	}
 
 	/**
-	 * The connection settings. A paired relay is shown with its host, this
-	 * device's name and the pairing date, and "Forget this relay"; a revoked
-	 * one says so and offers a new pairing. Without keys: "Paste pairing link",
-	 * and the plain address of an unpaired relay (the trial). For a runtime
-	 * that names no vault path on the host, the vault's folder there, which
-	 * starting agents needs. All of it is kept on this device only. The folder
-	 * is offered from what the agents' folders suggest.
+	 * The gear's page: back to the agents (when there are any to go back to),
+	 * whose connection this is, the connection, then this phone's own settings.
 	 */
-	private renderAddressForm(model: AgentSheetModel): void {
+	private renderSettingsPage(model: AgentSheetModel, reachable: boolean): void {
 		const { contentEl } = this;
-		let address = model.relayAddress;
-		let folder = model.vaultFolder ?? '';
-		const relay = model.relay;
-		if (relay.mode === 'paired') {
-			new Setting(contentEl)
-				.setName(`Paired with ${relay.hostLabel || 'a relay'}`)
-				.setDesc(`As ${relay.deviceName}, since ${pairedOn(relay.pairedAt)}. The keys are kept on this device only.`)
-				.addButton((button) =>
-					button
-						.setButtonText('Forget this relay')
-						.setDestructive()
-						.onClick(() => {
-							this.editingAddress = false;
-							this.host.forgetRelay();
-							this.render();
-						}),
-				);
-			if (relay.warning) contentEl.createDiv({ cls: 'herdr-agent-sheet-empty mod-warning', text: relay.warning });
-		} else {
-			if (relay.mode === 'revoked') {
-				contentEl.createDiv({
-					cls: 'herdr-agent-sheet-empty mod-warning',
-					text: `This phone was revoked on ${relay.hostLabel || 'the host'}. Its keys were deleted; pair again to reconnect.`,
-				});
-			} else {
-				contentEl.createDiv({
-					cls: 'herdr-agent-sheet-empty',
-					text: 'Pair this phone with the relay on the host: on the desktop, open "Set up phone access", then scan the pairing code with this phone\'s camera or paste its link.',
-				});
-			}
-			new Setting(contentEl).addButton((button) =>
-				button
-					.setButtonText(relay.mode === 'revoked' ? 'Pair again' : 'Paste pairing link')
-					.setCta()
-					.onClick(() => {
-						this.close();
-						if (relay.mode === 'revoked') this.host.pairAgain();
-						else this.host.pastePairLink();
-					}),
-			);
-		}
-		if (relay.mode === 'none' || relay.mode === 'plain') {
-			new Setting(contentEl)
-				.setName('Unpaired relay address (trial)')
-				.setDesc('The address of a relay without keys. Stored on this device only.')
-				.addText((text) =>
-					text
-						.setPlaceholder('wss://host.example.ts.net:18765/path')
-						.setValue(address)
-						.onChange((value) => {
-							address = value;
-						}),
-				);
-		}
-		if (model.vaultFolder !== null) {
-			const guess = model.vaultGuess;
-			const setting = new Setting(contentEl)
-				.setName('Vault folder on the host')
-				.setDesc('Where this vault is on the host, for starting agents in its folders. Stored on this device only.');
-			setting.addText((text) => {
-				text
-					.setPlaceholder(guess || '/home/you/vault')
-					.setValue(folder)
-					.onChange((value) => {
-						folder = value;
-					});
-				if (guess && guess !== folder) {
-					setting.addButton((button) =>
-						button.setButtonText(`Use ${guess}`).onClick(() => {
-							folder = guess;
-							text.setValue(guess);
-						}),
-					);
-				}
+		if (reachable) {
+			const back = contentEl.createEl('button', { cls: 'herdr-agent-sheet-back', attr: { type: 'button' } });
+			setIcon(back.createSpan({ cls: 'herdr-agent-sheet-back-icon' }), 'chevron-left');
+			back.createSpan({ text: 'Agents' });
+			back.addEventListener('click', () => {
+				this.editingAddress = false;
+				this.render();
 			});
 		}
-		new Setting(contentEl).addButton((button) =>
-			button
-				.setButtonText('Connect')
-				.setCta()
-				.onClick(() => {
-					this.editingAddress = false;
-					// Each one saves and connects again; a press with nothing changed reconnects.
-					const folderChanged = model.vaultFolder !== null && folder.trim() !== model.vaultFolder;
-					if (folderChanged) this.host.setVaultFolder(folder);
-					const plain = relay.mode === 'none' || relay.mode === 'plain';
-					if (plain && (address.trim() !== model.relayAddress || !folderChanged)) this.host.setRelayAddress(address);
-					// Paired, a press with nothing changed reconnects through the folder's path.
-					else if (!plain && !folderChanged) this.host.setVaultFolder(folder);
-					this.render();
-				}),
-		);
+		this.renderStatus(model, false);
+		new Setting(contentEl).setName('Connection').setHeading();
+		this.renderAddressForm(model);
+		if (this.host.phoneSettings) renderPhoneSettings(contentEl, this.host.phoneSettings);
+	}
+
+	/** The connection settings (`./settingsPage.ts`), drawn into the sheet. */
+	private renderAddressForm(model: AgentSheetModel): void {
+		renderConnectionSettings(this.contentEl, model, this.host, {
+			close: () => this.close(),
+			rerender: () => this.render(),
+			stopEditing: () => {
+				this.editingAddress = false;
+			},
+		});
 	}
 }
