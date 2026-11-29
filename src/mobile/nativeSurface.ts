@@ -62,7 +62,7 @@ import { builtinCatalog } from '../agents/claude/commands';
 import { HcCommandCatalog } from '../hc/commandCatalog';
 import type { CommandCatalogSource } from '../native/commandCatalog';
 import { PromptSuggest, type PromptSuggestOptions } from '../native/promptSuggest';
-import type { PromptInputAttachment } from '../native/promptBox';
+import type { PromptDraft, PromptInputAttachment } from '../native/promptBox';
 import { screenSettingsSender } from '../native/screenSettings';
 import type { SessionSettingsSender } from '../native/sessionSettings';
 import { deviceCommandUsage, saveDeviceCommandUsed } from './device';
@@ -432,6 +432,8 @@ export class MobileNativeSurface implements SessionSurface {
 	private messageEl: HTMLElement | null = null;
 	/** A reading position given before the view was up; null for none. */
 	private pendingPosition: ReadingPosition | null = null;
+	/** A draft carried over from the surface this one replaced, until the native view is up. */
+	private pendingDraft: PromptDraft | null = null;
 	/** The connection strip over the view (`./connectionStatus.ts`); empty while connected. */
 	private statusEl: HTMLElement | null = null;
 	/** What the strip shows, so it is redrawn only when that changes. */
@@ -616,6 +618,17 @@ export class MobileNativeSurface implements SessionSurface {
 		return this.surface ? this.surface.readingPosition() : this.pendingPosition;
 	}
 
+	/** The prompt being written, to carry over when the tab is built again. */
+	draft(): PromptDraft | null {
+		return this.surface ? this.surface.draft() : this.pendingDraft;
+	}
+
+	/** Puts a carried-over draft back, once the native view is up. */
+	restoreDraft(draft: PromptDraft): void {
+		if (this.surface) this.surface.restoreDraft(draft);
+		else this.pendingDraft = draft;
+	}
+
 	/** Goes back to where the reader was, once the conversation is drawn. */
 	restoreReadingPosition(position: ReadingPosition): void {
 		if (this.surface) this.surface.restoreReadingPosition(position);
@@ -695,6 +708,8 @@ export class MobileNativeSurface implements SessionSurface {
 		});
 		if (this.pendingPosition) surface.restoreReadingPosition(this.pendingPosition);
 		this.pendingPosition = null;
+		if (this.pendingDraft) surface.restoreDraft(this.pendingDraft);
+		this.pendingDraft = null;
 	}
 
 	/**

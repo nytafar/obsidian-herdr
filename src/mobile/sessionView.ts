@@ -8,6 +8,7 @@
  * two can be worked on apart.
  */
 import type { PhoneSettings } from './phoneSettings';
+import type { PromptDraft } from '../native/promptBox';
 import { ItemView, type App, type Component, type Menu, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { PANE_VIEW_NAMES } from '../native/renderMode';
 import type { ReadingPosition } from '../native/surface';
@@ -60,6 +61,16 @@ export interface SessionSurface {
 	restoreReadingPosition?(position: ReadingPosition): void;
 	/** Adds the surface's own entries to the tab's menu, while it is mounted. */
 	onMenu?(menu: Menu): void;
+	/** The prompt being written, where the surface has a prompt box; null when it is empty. */
+	draft?(): PromptDraft | null;
+	restoreDraft?(draft: PromptDraft): void;
+}
+
+/** The phone settings a mounted surface is built with; the others take effect elsewhere. */
+const SURFACE_SETTINGS = ['toolGroups', 'promptStyle', 'terminalFontSize', 'terminalTheme'] as const;
+
+function surfaceSettingsKey(phone: PhoneSettings | undefined): string {
+	return phone ? JSON.stringify(SURFACE_SETTINGS.map((key) => phone[key])) : '';
 }
 
 /**
@@ -134,6 +145,8 @@ export class MobileSessionView extends ItemView {
 	private surface: SessionSurface | null = null;
 	/** The connection the mounted surface was built on; a different one means a remount. */
 	private mountedOn: MobileConnection | null = null;
+	/** The phone settings the mounted surface was built with ({@link SURFACE_SETTINGS}). */
+	private mountedSettings = '';
 	/** Runtime and pane of the mounted surface, which its reading position is kept under. */
 	private mountedKey: string | null = null;
 	private switchButton: HTMLElement | null = null;
@@ -324,9 +337,16 @@ export class MobileSessionView extends ItemView {
 	}
 
 	/** Shows `to` in this tab, the other surface when left out, and keeps the choice. */
-	/** The phone's settings changed: build the surface again with them. */
+	/**
+	 * The phone's settings, or the synced ones under them, changed: build the
+	 * surface again when one it is built with changed, keeping the prompt
+	 * being written. A notice setting or a synced pin leaves the tab alone.
+	 */
 	settingsChanged(): void {
+		if (surfaceSettingsKey(this.host.phone?.()) === this.mountedSettings) return;
+		const draft = this.surface?.draft?.() ?? null;
 		this.remount();
+		if (draft) this.surface?.restoreDraft?.(draft);
 	}
 
 	switchTo(to: SessionSurfaceKind = otherSurface(this.state.surface)): void {
@@ -424,6 +444,7 @@ export class MobileSessionView extends ItemView {
 		}
 		this.refreshTitle();
 		this.mountedOn = connection;
+		this.mountedSettings = surfaceSettingsKey(this.host.phone?.());
 		this.surface = this.host.surfaces[surface]({
 			app: this.app,
 			paneId,

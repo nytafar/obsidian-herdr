@@ -504,6 +504,24 @@ describe('PromptBox with a queue', () => {
 		expect(box.text).toBe('queued words\nmy draft');
 		expect(box.attachedImages).toEqual([IMAGE]);
 	});
+
+	it('hands its draft over to a box built again, text and images, and an empty one as null', () => {
+		const first = hostEl();
+		const box = new PromptBox({ paneId: () => 'w1:p1', sender: recordingSender(), notify: () => {} });
+		box.mount(first.host);
+		expect(box.draft()).toBeNull();
+		input(first.el).value = 'half a thought';
+		box.restore('', [IMAGE]);
+		const draft = box.draft();
+		expect(draft).toEqual({ text: 'half a thought', images: [IMAGE] });
+		box.destroy();
+		const second = hostEl();
+		const again = new PromptBox({ paneId: () => 'w1:p1', sender: recordingSender(), notify: () => {} });
+		again.mount(second.host);
+		if (draft) again.restore(draft.text, draft.images, false);
+		expect(again.text).toBe('half a thought');
+		expect(again.attachedImages).toEqual([IMAGE]);
+	});
 });
 
 async function surfaceOn(model: FakeModel, queues: PromptQueues, sender: PromptSender) {
