@@ -200,7 +200,7 @@ built-in commands until it does; it never offers this machine's commands.
 
 On a phone or tablet, tapping an agent in the agent sheet opens its session
 in the native view, the same renderer as on desktop, over the relay
-(ADR-0012). As on an SSH herdr-core runtime, the session comes from the
+(ADR-0012; [mobile.md](mobile.md) has the setup). As on an SSH herdr-core runtime, the session comes from the
 Claude session hook's label and the transcript is read on the host with
 `file.read`; `/clear` and `--resume` are followed, and a reconnect after the
 app was in the background reads the session again. An agent whose terminal

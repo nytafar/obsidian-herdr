@@ -244,6 +244,10 @@ A herdr-core runtime connects to `hc`, the headless herdr runtime, through
 `hc connect`: on this machine directly, on another over `ssh -T`. There is no
 socket to set and nothing to forward.
 
+It is also the runtime Obsidian on a phone can reach: there the same entry is
+connected through a relay on the host, not over SSH. See
+[mobile.md](mobile.md).
+
 ### Setting one up
 
 1. In **Settings → Gjetr → Runtimes**, add a runtime and set **Kind** to

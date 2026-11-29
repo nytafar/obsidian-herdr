@@ -2,7 +2,8 @@
 
 Start with **Settings → Gjetr**: the line at the top says whether the active
 runtime is connected, and clicking it opens that runtime's page, whose Status
-group shows every problem below.
+group shows every problem below. On a phone, see
+[mobile.md](mobile.md#troubleshooting).
 
 **"Herdr binary not found", or terminals never start.** Obsidian was launched
 from the Dock and has no login `PATH`. Set the local runtime's **Herdr binary**

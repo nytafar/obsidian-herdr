@@ -2,7 +2,8 @@
 
 The day-to-day: the agent list, terminals, the native view, starting agents
 and notifications. Where something works on one runtime only, it says so;
-[runtimes.md](runtimes.md) has the full picture per runtime.
+[runtimes.md](runtimes.md) has the full picture per runtime. This page is
+about the desktop; [mobile.md](mobile.md) covers Obsidian on a phone.
 
 ## The agent list
 
