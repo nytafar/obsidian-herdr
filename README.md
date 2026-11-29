@@ -12,12 +12,26 @@ and config, and keep running when Obsidian closes.
 No herdr yet? Run Claude Code directly from Obsidian to get up and running
 straight away.
 
+On your phone, Obsidian shows the same agents and the same sessions, live:
+read what an agent did, answer what it asks, and send it the next prompt.
+
 **Get it:** [Gjetr in Obsidian's community plugins](https://community.obsidian.md/plugins/gjetr).
 
 ![A research note open in the centre, with a Claude Code session beside it in the native view showing the sources table it wrote. In the left sidebar, the agent list groups four Claude Code and Codex agents by herdr tab, and the + menu offers Claude Code, Codex, Pi and Copilot.](images/screenshot.webp)
 
+<!-- SCREENSHOT (mobile): two or three phone screens side by side: the agent
+sheet over a note, a Claude Code session in the native view, the terminal
+with its key bar, in images/ as WebP, with alt text that says what is on
+screen. Also replace images/screenshot.webp above if there is a new desktop
+one. `grep -n "CHECK BEFORE RELEASE\|SCREENSHOT"
+README.md docs/mobile.md` lists every open marker. -->
+
 **Remote:** run agents on another machine over SSH, with the vault kept in sync
 there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
+
+**Phone:** follow and steer agents on a herdr-core machine from Obsidian on
+Android or iOS, over your own Tailscale network. See the
+[mobile guide](docs/mobile.md).
 
 ## What you get
 
@@ -36,23 +50,38 @@ there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-mach
   right click offers every agent CLI installed on that machine plus your own
   entries. Any folder in the file explorer can start one too.
 - **Notifications** when an agent is blocked on you, or done.
+- **On your phone**: the agent list as a sheet over whatever you are reading,
+  the native view with its prompt box, pickers and waiting card, terminal
+  tabs with a key bar for what a phone keyboard lacks, and starting agents
+  from the sheet or from a note's menu. The agents run on your machine with
+  herdr-core; the phone is a window onto them. [docs/mobile.md](docs/mobile.md)
+  has what it needs and how to set it up.
 
 ## Where agents run
 
-| Runtime | Machine | Terminal | Native view | Keeps running when Obsidian closes |
-|---|---|---|---|---|
-| herdr | this machine | yes | yes | yes |
-| herdr | over SSH | yes | no | yes |
-| herdr-core (`hc`) | this machine or over SSH | yes | yes, with the Claude session hook | yes |
-| Claude, run by Obsidian | this machine | Linux only | yes | no |
+| Runtime | Machine | Terminal | Native view | Keeps running when Obsidian closes | From your phone |
+|---|---|---|---|---|---|
+| herdr | this machine | yes | yes | yes | no |
+| herdr | over SSH | yes | no | yes | no |
+| herdr-core (`hc`) | this machine or over SSH | yes | yes, with the Claude session hook | yes | yes, through the relay |
+| Claude, run by Obsidian | this machine | Linux only | yes | no | no |
 
 The native view is for Claude Code; every other agent CLI gets the terminal.
-You can add several runtimes and switch between them; one is active at a time.
+You can add several runtimes and switch between them; one is active at a time,
+and each device remembers its own.
 Details per runtime are in [docs/runtimes.md](docs/runtimes.md).
+
+A phone cannot run agents or open SSH connections, so it reaches herdr-core
+through `gjetr-relay`, a small program on the machine the agents run on,
+published to your Tailscale network only and paired with each phone. Android
+and iOS stop Obsidian in the background, so the phone is connected while
+Obsidian is on screen and reconnects when you come back; the agents keep
+working either way. See [docs/mobile.md](docs/mobile.md).
 
 **Requirements:** Obsidian desktop 1.14.4 or newer on macOS or Linux, and one of:
 herdr 0.8.0 or newer, already running; herdr-core; or Claude Code. Over SSH:
-key-based login that does not prompt.
+key-based login that does not prompt. On a phone or tablet: Obsidian mobile
+1.14.4 or newer, a herdr-core machine with the relay, and Tailscale on both.
 
 ## Install
 
@@ -61,6 +90,12 @@ plugins → Browse**, search for **Gjetr**, then install and enable it, or start
 from [its page in the directory](https://community.obsidian.md/plugins/gjetr).
 Obsidian keeps it updated from there. The plugin id was `herdr` through 0.5;
 settings saved under that id carry over on the first load as `gjetr`.
+
+On a phone it is the same plugin from the same place, in Obsidian mobile's
+community plugins. Installed there it shows an agents button and nothing to
+connect to until the phone is paired with your machine:
+[docs/mobile.md](docs/mobile.md#setting-it-up) walks through it, starting at
+the desktop.
 
 For builds before they reach the directory, add `nytafar/obsidian-herdr` to
 [BRAT](https://github.com/TfTHacker/obsidian42-brat) as a beta plugin.
@@ -94,19 +129,24 @@ docs. **Settings → Gjetr** shows what the plugin found.
   [docs/runtimes.md](docs/runtimes.md).
 - Terminal modes, placement, engines and themes:
   [docs/usage.md](docs/usage.md) and [docs/settings.md](docs/settings.md).
+- The relay by hand on a headless host, its devices and revoking one:
+  [docs/mobile.md](docs/mobile.md#by-hand-without-the-checklist).
 
 ## What it won't do
 
 - Change how herdr or herdr-core behave outside Obsidian. All scoping to your
   vault happens in the plugin.
-- Download, install or update anything by itself.
+- Download, install or update anything by itself. That includes the phone
+  relay: you see its install command and run it.
+- Put your machine on the internet. The relay listens on the machine itself
+  and is published to your tailnet only.
 - Answer an agent's questions or permission prompts for you.
 - Touch an agent's config without asking: the Claude session hook is installed
   only after you agree.
 
 ## What it uses on your machine
 
-The plugin is desktop only because agents run outside Obsidian:
+On desktop, agents run outside Obsidian, so the plugin reaches outside it:
 
 - **Programs**: it starts `herdr`, `hc`, `ssh`, `claude` and the agent CLIs you
   pick as child processes, and asks your login shell for its `PATH` to find
@@ -120,8 +160,20 @@ The plugin is desktop only because agents run outside Obsidian:
 - **The clipboard**: it writes to it when you press a copy button. It never
   reads it.
 
-The plugin itself sends nothing over the network, except SSH to the hosts you
-add. The agents it starts reach whatever their own CLIs reach.
+On desktop the plugin itself sends nothing over the network, except SSH to
+the hosts you add and, in the phone setup, one status request to the relay's
+address on your tailnet. The agents it starts reach whatever their own CLIs
+reach.
+
+On a phone the plugin starts nothing and reads no files outside the vault. It
+opens WebSocket connections to one place, the relay address it was paired
+with, and everything it shows comes from there. It keeps on the device, in
+Obsidian's local storage for that vault and never in the synced settings: the
+relay's address and the pairing keys, which runtime is active, how the sheet
+is sorted, and prompts queued for an agent. Other plugins in the same vault on
+that phone can read that storage, the keys included.
+<!-- CHECK BEFORE RELEASE (relay): the status request and the pairing keys are
+from the relay spec; confirm against what landed on branch gjetr-relay. -->
 
 ## Docs
 
@@ -131,6 +183,8 @@ add. The agents it starts reach whatever their own CLIs reach.
   prompt box, the waiting card, and its limits.
 - [docs/runtimes.md](docs/runtimes.md): adding and switching runtimes, SSH,
   herdr-core, Claude run by Obsidian.
+- [docs/mobile.md](docs/mobile.md): Gjetr on your phone: what it does, what it
+  needs, setting up the relay and pairing, and troubleshooting.
 - [docs/settings.md](docs/settings.md): every setting on one line.
 - [docs/troubleshooting.md](docs/troubleshooting.md): the messages you may see.
 - [docs/architecture.md](docs/architecture.md) and
