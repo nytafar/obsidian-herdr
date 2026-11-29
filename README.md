@@ -99,11 +99,12 @@ from [its page in the directory](https://community.obsidian.md/plugins/gjetr).
 Obsidian keeps it updated from there. The plugin id was `herdr` through 0.5;
 settings saved under that id carry over on the first load as `gjetr`.
 
-On a phone it is the same plugin from the same place, in Obsidian mobile's
-community plugins. Installed there it shows an agents button and nothing to
-connect to until the phone is paired with your machine:
-[docs/mobile.md](docs/mobile.md#setting-it-up) walks through it, starting at
-the desktop.
+On a phone it is the same plugin, in Obsidian mobile's community plugins.
+Phone support is in the 0.9 betas: until 0.9.0 is released, install those
+through BRAT, below, on the phone and on the desktop. Installed on the phone,
+Gjetr shows an agents button whose sheet starts the pairing: you click the
+phone icon in Gjetr on the desktop and scan the code it shows.
+[docs/mobile.md](docs/mobile.md#setting-it-up) walks through it.
 
 For builds before they reach the directory, add `nytafar/obsidian-herdr` to
 [BRAT](https://github.com/TfTHacker/obsidian42-brat) as a beta plugin.
@@ -180,10 +181,9 @@ opens WebSocket connections to one place, the relay address it was paired
 with, and everything it shows comes from there. It keeps on the device, in
 Obsidian's local storage for that vault and never in the synced settings: the
 relay's address and the pairing keys, which runtime is active, how the sheet
-is sorted, and prompts queued for an agent. Other plugins in the same vault on
-that phone can read that storage, the keys included.
-<!-- CHECK BEFORE RELEASE (relay): the status request and the pairing keys are
-from the relay spec; confirm against what landed on branch gjetr-relay. -->
+is sorted, the phone's own settings, and prompts queued for an agent. Other
+plugins in the same vault on that phone can read that storage, the keys
+included.
 
 ## Docs
 

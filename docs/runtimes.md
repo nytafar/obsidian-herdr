@@ -374,8 +374,10 @@ daemon on the runtime's host (`relay/README.md` in this repository). The
 relay listens on loopback, Tailscale publishes it on your tailnet with
 `tailscale serve`, and each phone pairs with its own key.
 
-**Set up** on the runtime's page, the command **Gjetr: Set up phone
-access**, or the line in Get started opens a checklist. Each step runs the
+The phone icon at the top of the agent list, **Set up** on the runtime's
+page, the command **Gjetr: Set up phone access**, or the line in Get started
+opens a checklist. It is offered for herdr-core on this machine or over SSH,
+not through WSL. Each step runs the
 installed `gjetr-relay` CLI on the runtime's host (directly, or over SSH
 with the same options as the hc connection) and only the first unfinished
 step can be acted on:
@@ -391,14 +393,18 @@ step can be acted on:
    with every check passed, **Publish** runs `gjetr-relay tailscale setup`.
 5. **Reachable from here**: this machine fetches the relay's `/status`.
 6. **Pair a device**: a name, then a QR code and the link. Scan it with the
-   phone's camera, or copy the link and paste it in Gjetr on the phone
-   (**Pair with a relay**). The code expires after ten minutes.
+   phone's camera app or with **Scan with camera** in Gjetr on the phone, or
+   copy the link and use **Paste pairing link** there. The link carries the
+   runtime's id, the vault's folder on the host (the remote vault path, or
+   this vault's folder for a local runtime) and the space, so a phone
+   without synced settings knows them. The code expires after ten minutes.
 7. **Devices**, each with **Revoke**. A revoked phone is dropped at once,
    deletes its keys and offers to pair again.
 
-On the phone, the agent sheet's connection settings show the paired relay
-and **Forget this relay**. A runtime with only a relay address and no keys
-still connects, as an "unpaired relay (trial)".
+On the phone, **Connection** in its settings (the gear in the agent sheet)
+shows the paired relay and **Forget this relay**. A runtime with only a relay
+address and no keys still connects, as an "unpaired relay (trial)". The rest
+is in [mobile.md](mobile.md).
 
 ### Checking by hand
 

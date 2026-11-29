@@ -121,7 +121,7 @@ export class PastePairLinkModal extends Modal {
 		if (this.why) contentEl.createDiv({ cls: 'herdr-pair-error mod-warning', text: this.why });
 		contentEl.createDiv({
 			cls: 'herdr-pair-note',
-			text: 'On the desktop, open "Set up phone access" and show a pairing code. Scan it with this phone\'s camera, or copy its link and paste it here.',
+			text: 'On the desktop, click the phone icon at the top of Gjetr\'s agent list and show a pairing code. Scan it with this phone\'s camera, or copy its link and paste it here.',
 		});
 		let text = '';
 		const error = contentEl.createDiv({ cls: 'herdr-pair-error mod-warning' });

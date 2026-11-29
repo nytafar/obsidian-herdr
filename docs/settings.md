@@ -20,6 +20,14 @@ lives with what it describes. The root says which runtime is active and
 whether it is connected; that runtime's page says how, at its top; the
 runtime list marks the active runtime and the ones with problems.
 
+Gjetr keeps its settings in the vault, in `.obsidian/plugins/gjetr/data.json`.
+When a vault sync replaces that file with another device's, Gjetr reads it
+again at once and applies what changed, without a restart. Which runtime is
+active is each device's own choice, kept on the device, so another device
+switching runtimes does not switch this one. On a phone the settings are a
+page of their own, kept on the phone only; see
+[mobile.md](mobile.md#the-phones-settings).
+
 ## Active runtime
 
 | Setting | Meaning |
@@ -76,7 +84,7 @@ have none, and say "Not active" by **Use this runtime**.
 | SSH host, Remote vault path | SSH targets only. The vault path is required for folder actions. |
 | Distribution, Hc binary in WSL, Vault path in WSL | WSL targets only (herdr-core, Obsidian on Windows). The distribution as `wsl -l` names it, empty for the default; hc inside it, empty for its PATH then ~/.local/bin; the vault's path inside it, empty for the WSL mount of the vault (`/mnt/c/…`). |
 | Workspace ID / Space | Pins the workspace (herdr) or space (herdr-core). Empty resolves by the vault folder's name, then by working directories inside the vault. |
-| Phone access | herdr-core only. **Set up** opens the phone access checklist: install `gjetr-relay` on the runtime's host, run it as a service, publish it on the tailnet, pair a phone and revoke devices. Also the command **Gjetr: Set up phone access**. See [runtimes.md](runtimes.md#phone-access). |
+| Phone access | herdr-core on this machine or over SSH. **Set up** opens the phone access checklist: install `gjetr-relay` on the runtime's host, run it as a service, publish it on the tailnet, pair a phone and revoke devices. Also the phone icon at the top of the agent list and the command **Gjetr: Set up phone access**. See [runtimes.md](runtimes.md#phone-access). |
 | Claude session hook | herdr-core only. Whether the hook that lets the native view follow Claude in its terminals is installed on the runtime's machine, and **Review** to install, update or remove it. The active runtime only. See [runtimes.md](runtimes.md#the-claude-session-hook). |
 | Default agent | herdr and herdr-core only. What the + button and **Start agent here** start on this runtime. **First installed** (the default) is the first agent CLI of its catalog found on its machine; a choice it cannot start falls back to it. |
 | Problems | What the runtime's setup lacks, such as an SSH host or the remote vault path folder actions need, or a kind this build cannot run; else "None.". Updated as you type. |
