@@ -13,7 +13,7 @@
  * imports nothing.
  *
  * Paths are POSIX unless they say otherwise: a path that starts with a drive
- * letter (`C:\`, `C:/`) or `\\` is a Windows path (issue #121), whichever
+ * letter (`C:\`, `C:/`), `\\` or a canonical UNC `//server/share` is a Windows path (issue #121), whichever
  * machine it came from, and is compared in its canonical form
  * ({@link canonicalPath}): forward slashes, an upper-case drive letter, and
  * case ignored. A POSIX path is never touched. Under a remote runtime paths
@@ -21,9 +21,16 @@
  * the path itself rather than this machine's `node:path`.
  */
 
-/** Whether a path is a Windows one: a drive letter, or a UNC `\\server\share`. */
+/**
+ * Whether a path is a Windows one: a drive letter, or a UNC `\\server\share`.
+ * A UNC path's canonical spelling, `//server/share` ({@link canonicalPath}),
+ * counts too, or a canonical vault root would read as POSIX and lose its
+ * share once joined and normalised (review F1). A POSIX path starting with
+ * exactly `//` and two segments is the price: POSIX leaves `//` to the
+ * implementation, and no herdr, hc or vault path on Linux or macOS has one.
+ */
 export function isWindowsPath(path: string): boolean {
-	return /^[A-Za-z]:(?:[\\/]|$)/.test(path) || path.startsWith('\\\\');
+	return /^[A-Za-z]:(?:[\\/]|$)/.test(path) || path.startsWith('\\\\') || /^\/\/[^/\\]+[/\\][^/\\]/.test(path);
 }
 
 /**

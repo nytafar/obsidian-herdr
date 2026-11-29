@@ -100,6 +100,32 @@ describe('Windows paths through their callers (issue #121)', () => {
 		expect(normalizePosixPath('\\\\srv\\share\\a\\..')).toBe('//srv/share');
 	});
 
+	it('keeps a UNC vault on its share through folder resolution (review F1)', () => {
+		const roots = { basePath: '\\\\server\\share\\Vault' };
+		expect(resolveFolderPath('', roots)).toBe('//server/share/Vault');
+		expect(resolveFolderPath('Folder', roots)).toBe('//server/share/Vault/Folder');
+		expect(resolveFolderPath('Folder/../Other', roots)).toBe('//server/share/Vault/Other');
+		// Mixed separators and a trailing one come out the same.
+		expect(resolveFolderPath('Folder', { basePath: '\\\\server/share\\Vault\\' })).toBe(
+			'//server/share/Vault/Folder',
+		);
+		// The canonical spelling is still Windows, and normalising it is a fixed point.
+		expect(isWindowsPath('//server/share/Vault')).toBe(true);
+		expect(normalizePosixPath('//server/share/Vault/Folder')).toBe('//server/share/Vault/Folder');
+		expect(normalizePosixPath('//server/share/..')).toBe('//server/share');
+		// Compared case-insensitively against the cwd herdr reports back.
+		expect(samePath('//Server/Share/Vault/Folder', '\\\\server\\share\\vault\\folder\\')).toBe(true);
+		expect(pathInside('\\\\SERVER\\share\\vault\\Folder\\a.md', '//server/share/Vault')).toBe('Folder/a.md');
+		expect(isUnder('\\\\server\\share\\Vault\\Folder\\', '//server/share/vault')).toBe(true);
+	});
+
+	it('still reads a POSIX path with a single leading slash as POSIX', () => {
+		expect(isWindowsPath('/server/share')).toBe(false);
+		expect(isWindowsPath('//')).toBe(false);
+		expect(isWindowsPath('//server')).toBe(false);
+		expect(normalizePosixPath('/a//b/../c')).toBe('/a/c');
+	});
+
 	it('matches a pane cwd under a Windows vault, not a sibling', () => {
 		expect(isUnder('c:\\users\\alice\\notes\\Research', 'C:\\Users\\Alice\\Notes')).toBe(true);
 		expect(isUnder('C:\\Users\\Alice\\Notes-old', 'C:\\Users\\Alice\\Notes')).toBe(false);

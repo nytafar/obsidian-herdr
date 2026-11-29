@@ -174,12 +174,21 @@ export function normalizePosixPath(path: string): string {
 	if (isWindowsPath(path)) {
 		const canonical = canonicalPath(path);
 		const drive = /^[A-Z]:/.exec(canonical)?.[0];
-		if (drive) return `${drive}${normalizePosixPath(`/${canonical.slice(drive.length)}`)}`;
+		if (drive) return `${drive}${normalizeSegments(`/${canonical.slice(drive.length)}`)}`;
 		// A UNC path: `//server/share` stays its root.
 		const unc = /^\/\/[^/]+\/[^/]+/.exec(canonical)?.[0] ?? canonical;
-		const rest = normalizePosixPath(`/${canonical.slice(unc.length)}`);
+		const rest = normalizeSegments(`/${canonical.slice(unc.length)}`);
 		return rest === '/' ? unc : `${unc}${rest}`;
 	}
+	return normalizeSegments(path);
+}
+
+/**
+ * The POSIX half of {@link normalizePosixPath}, also used for the part of a
+ * Windows path after its root: that part is never itself a Windows path, even
+ * when it starts with `//` (`C://Users` would otherwise read as a UNC share).
+ */
+function normalizeSegments(path: string): string {
 	const absolute = path.startsWith('/');
 	const parts: string[] = [];
 	for (const segment of path.split('/')) {
