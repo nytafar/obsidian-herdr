@@ -80,7 +80,11 @@ plugin) holds general plugin conventions.
 - herdr-core: `hc` 0.1.21 (generation 1, as of 2026-11-28) at `~/.local/bin/hc`, a symlink to
   `herdr-core`; `asher` has 0.1.17 in `/root/.local/bin`, not on its
   non-interactive SSH PATH. Live checks may start terminals named `oh-test-*`
-  here and remove only those; never `hc update` or `hc server stop|restart`,
+  here and remove only those. One exception (Lasse, 2026-11-29): `npm run
+  screenshots` starts the named agents in `scripts/screenshots/scenario.mjs`
+  in a `tindved` space of its own, refuses if a name is live already, and
+  removes only the terminals it started, by address, and its own space.
+  Never `hc update` or `hc server stop|restart`,
   and nothing is started on `asher`.
 - Remote test host: `lasse@xl`, herdr at `/home/lasse/.local/bin/herdr` (not on
   the non-interactive PATH), vault at `/home/lasse/hvelv`.
