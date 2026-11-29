@@ -13,7 +13,8 @@
 		"test:watch": "vitest",
 		"gen:types": "node scripts/gen-types.mjs",
 		"install-dev": "node scripts/install-dev.mjs",
-		"record-screens": "node scripts/record-screens.mjs"
+		"record-screens": "node scripts/record-screens.mjs",
+		"screenshots": "node scripts/screenshots/run.mjs"
 	},
 	"keywords": [
 		"obsidian",
