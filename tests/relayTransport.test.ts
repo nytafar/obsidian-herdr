@@ -294,6 +294,8 @@ describe('pairing with a relay', () => {
 			deviceName: 'Pixel',
 			runtimeId: 'rt-1',
 			hostLabel: 'oma',
+			vaultPath: '',
+			space: '',
 		};
 	}
 

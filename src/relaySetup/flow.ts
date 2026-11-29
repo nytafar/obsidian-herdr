@@ -34,7 +34,7 @@
  * {@link RelaySetupHost}.
  */
 import { MIN_RELAY_VERSION, relayVersionOutdated } from '../relay/version';
-import { RELAY_PROTOCOLS } from '../relay/protocol';
+import { RELAY_PROTOCOLS, withHostFacts } from '../relay/protocol';
 import { RelayCliError, type RelayCli, type RelayCliStream } from './cli';
 
 /** The relay's official installer (relay/install.sh on the default branch). */
@@ -481,6 +481,12 @@ export interface RelaySetupHost {
 	readonly cli: RelayCli;
 	readonly runtimeId: string;
 	runtimeName(): string;
+	/**
+	 * The vault's folder on the runtime's host and its space, which the
+	 * pairing link carries to a phone without the synced settings (ADR-0015);
+	 * empty where not known.
+	 */
+	hostFacts(): { vaultPath: string; space: string };
 	/** `GET <url>` from this machine, its body as JSON; throws when unreachable. */
 	fetchJson(url: string): Promise<unknown>;
 	copy(text: string): Promise<void>;
@@ -719,7 +725,7 @@ export class RelaySetupFlow {
 				this.pairState = {
 					state: 'showing',
 					deviceName: str(event.device_name) || deviceName,
-					link: str(event.link),
+					link: withHostFacts(str(event.link), this.host.hostFacts()),
 					expiresAt: Number.isNaN(expires) ? this.host.now() + 10 * 60_000 : expires,
 				};
 				break;

@@ -19,6 +19,7 @@ import {
 	inviteId,
 	pairConfirmation,
 	parsePairLink,
+	withHostFacts,
 	parsePairLinkText,
 	readPaired,
 	relayCloseKind,
@@ -443,6 +444,27 @@ describe('the pairing link', () => {
 		const parsed = parsePairLink({ action: 'gjetr-pair', v: '1', u: 'wss://h:1/', k: key, s: secret, n: 'Phone' });
 		expect(parsed?.hostLabel).toBe('h');
 		expect(parsed?.runtimeId).toBe('');
+		expect(parsed?.vaultPath).toBe('');
+		expect(parsed?.space).toBe('');
+	});
+
+	it('carries the vault folder and space on the host, refusing control characters (ADR-0015)', () => {
+		const base = { v: '1', u: 'wss://h:1/', k: key, s: secret, n: 'Phone' };
+		const parsed = parsePairLink({ ...base, p: ' /home/lasse/my vault ', w: 'hvelv' });
+		expect(parsed?.vaultPath).toBe('/home/lasse/my vault');
+		expect(parsed?.space).toBe('hvelv');
+		expect(parsePairLink({ ...base, p: '/x\n/y' })?.vaultPath).toBe('');
+	});
+
+	it('the desktop adds the host facts to a link, once, and a phone reads them back', () => {
+		const relayLink = link();
+		const out = withHostFacts(relayLink, { vaultPath: '/home/lasse/my vault', space: 'hvelv' });
+		expect(out).not.toContain('+');
+		const parsed = parsePairLinkText(out);
+		expect(parsed?.vaultPath).toBe('/home/lasse/my vault');
+		expect(parsed?.space).toBe('hvelv');
+		expect(withHostFacts(out, { vaultPath: '/other', space: 'other' })).toBe(out);
+		expect(withHostFacts(relayLink, { vaultPath: ' ', space: '' })).toBe(relayLink);
 	});
 });
 

@@ -7,7 +7,7 @@
  * Which runtime: the one asked for; else the active one when it is
  * herdr-core; else the registry's first herdr-core runtime. None: a notice.
  */
-import { Notice, requestUrl, type App } from 'obsidian';
+import { FileSystemAdapter, Notice, requestUrl, type App } from 'obsidian';
 import { GET_STARTED_COMMAND_NAME, type GetStartedFlow } from '../getStarted/flow';
 import { spawnHcProcess } from '../hc/spawnProcess';
 import { resolveHerdrBinary } from '../herdr/binary';
@@ -32,6 +32,16 @@ export function relaySetupRuntime(settings: RuntimeSettings, wanted?: string): R
 	const active = runtimeById(settings, settings.activeRuntime);
 	if (active?.kind === 'herdr-core') return active;
 	return settings.runtimes.find((runtime) => runtime.kind === 'herdr-core') ?? null;
+}
+
+/**
+ * The vault's folder on the runtime's host: the remote vault path over SSH,
+ * this vault's own folder when the host is this machine.
+ */
+function hostVaultPath(app: App, runtime: RuntimeConfig): string {
+	if (runtime.target === 'ssh') return runtime.remoteVaultPath;
+	const adapter = app.vault.adapter;
+	return adapter instanceof FileSystemAdapter ? adapter.getBasePath() : '';
 }
 
 export function openRelaySetup(deps: RelaySetupDeps, runtimeId?: string): void {
@@ -60,6 +70,7 @@ export function openRelaySetup(deps: RelaySetupDeps, runtimeId?: string): void {
 		cli,
 		runtimeId: runtime.id,
 		runtimeName: () => runtimeDisplayName(runtime),
+		hostFacts: () => ({ vaultPath: hostVaultPath(deps.app, runtime), space: runtime.workspace }),
 		fetchJson: async (url) => {
 			const response = await requestUrl({ url, throw: true });
 			return response.json as unknown;

@@ -77,7 +77,7 @@ stdout and exits 0. On failure it exits non-zero and prints
 |---|---|
 | `serve [--port N]` | Runs the daemon (the service runs this) |
 | `status` | Whether the daemon runs, its version and port, hc, Tailscale, device and session counts |
-| `pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--wait]` | Makes an invite and prints the `obsidian://gjetr-pair?…` link. `--wait` blocks until a device pairs or the invite expires |
+| `pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait]` | Makes an invite and prints the `obsidian://gjetr-pair?…` link. `--vault-path` and `--space` go into the link, so a phone without the vault's synced settings knows where the vault is on this host and which space is its own. `--wait` blocks until a device pairs or the invite expires |
 | `devices` | Lists devices, revoked ones included |
 | `revoke <id>` | Revokes a device; its live sessions close with 4002 at once |
 | `service install\|uninstall\|status` | The per-user service |

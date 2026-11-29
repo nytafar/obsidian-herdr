@@ -50,6 +50,27 @@ export function withHostVaultFolder<R extends { remoteVaultPath: string }>(runti
 	return { ...runtime, remoteVaultPath: folder.trim() };
 }
 
+const SPACE_KEY = 'gjetr-host-space:';
+
+/**
+ * The herdr-core space on the host as a pairing link named it (ADR-0015),
+ * for a runtime that names none; empty when none.
+ */
+export function hostSpace(app: App, runtimeId: string): string {
+	return storedString(app, SPACE_KEY + runtimeId);
+}
+
+export function saveHostSpace(app: App, runtimeId: string, space: string): void {
+	const trimmed = space.trim();
+	app.saveLocalStorage(SPACE_KEY + runtimeId, trimmed.length > 0 ? trimmed : null);
+}
+
+/** The runtime with this device's space, unless the runtime names its own. */
+export function withHostSpace<R extends { workspace: string }>(runtime: R, space: string): R {
+	if (runtime.workspace.trim() || !space.trim()) return runtime;
+	return { ...runtime, workspace: space.trim() };
+}
+
 const LIST_KEY = 'gjetr-sheet-list';
 
 /**

@@ -205,7 +205,7 @@ func TestDoctorShape(t *testing.T) {
 }
 
 func TestPairLink(t *testing.T) {
-	link := PairLink("wss://oma.x.ts.net:18767/", "KKK", "SSS", "Lasse's S22+ phone", "rt-1", "oma")
+	link := PairLink("wss://oma.x.ts.net:18767/", "KKK", "SSS", "Lasse's S22+ phone", LinkHost{RuntimeID: "rt-1", HostLabel: "oma"})
 	want := "obsidian://gjetr-pair?v=1&u=wss%3A%2F%2Foma.x.ts.net%3A18767%2F&k=KKK&s=SSS&n=Lasse%27s%20S22%2B%20phone&r=rt-1&h=oma"
 	if link != want {
 		t.Fatal(link)
@@ -215,7 +215,12 @@ func TestPairLink(t *testing.T) {
 	if q.Get("n") != "Lasse's S22+ phone" || q.Get("u") != "wss://oma.x.ts.net:18767/" {
 		t.Fatal(q)
 	}
-	if strings.Contains(PairLink("wss://h:1/", "k", "s", "n", "", "h"), "&r=") {
-		t.Fatal("empty runtime written")
+	if l := PairLink("wss://h:1/", "k", "s", "n", LinkHost{HostLabel: "h"}); strings.Contains(l, "&r=") || strings.Contains(l, "&p=") || strings.Contains(l, "&w=") {
+		t.Fatal("empty field written: " + l)
+	}
+	full := PairLink("wss://h:1/", "k", "s", "n", LinkHost{HostLabel: "h", VaultPath: "/home/lasse/my vault", Space: "hvelv"})
+	fu, _ := url.Parse(full)
+	if fu.Query().Get("p") != "/home/lasse/my vault" || fu.Query().Get("w") != "hvelv" || strings.Contains(full, "+") {
+		t.Fatal(full)
 	}
 }
