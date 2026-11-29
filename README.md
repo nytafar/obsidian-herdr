@@ -17,11 +17,11 @@ read what an agent did, answer what it asks, and send it the next prompt.
 
 **Get it:** [Gjetr in Obsidian's community plugins](https://community.obsidian.md/plugins/gjetr).
 
-![Obsidian with the vault's file tree in the left sidebar and the agent list docked under it: six Claude Code agents grouped under four herdr tab names, each with its task and folder, one of them blocked. In the centre, a wiki note. Beside it, one agent's session in the native view: a table that checks each claim in the note against its source book, with page anchors and a verdict per row, above the prompt box. The note's outline is in the right sidebar.](images/desktop-1-agents-beside-note.webp)
+![Obsidian with the vault's file tree in the left sidebar and the agent list docked under it: seven Claude Code agents grouped under four tab names, each with its task and folder, one blocked and one working. In the centre, a note on a medicinal guild: a table of six plants with their traditional uses, sources and site needs. Beside it, one agent's session in the native view: a table that checks each plant's use against the source notes and its site against the soil sensor readings, with a verdict per row. In its prompt box, /guild is typed, and a menu lists three of the vault's own skills.](images/desktop-1-agents-beside-note.webp)
 
 <p>
-  <img src="images/mobile-1-agent-sheet.webp" width="31%" alt="The agent sheet slid up over a note on a phone: the runtime's name, a New agent button, the space's name, and seven agents grouped under four tab names, each with its task and folder and marked Blocked, Done, Idle or Working.">
-  <img src="images/mobile-2-native-view.webp" width="31%" alt="An agent's answer in the native view on a phone: a drafted paragraph as formatted text with links to its sources, a one-line message box under it, and the agents button in the navigation bar showing a count of three.">
+  <img src="images/mobile-1-agent-sheet.webp" width="31%" alt="The agent sheet slid up over a note on a phone: a New agent button with sort and settings beside it, the runtime's and the space's names, and seven agents grouped under four tab names, each with its task and folder and marked Blocked, Done, Working or Idle.">
+  <img src="images/mobile-2-native-view.webp" width="31%" alt="An agent's answer in the native view on a phone: a drafted section for a plant note, quoted, with links to the interview, plants and sensor notes it rests on, follow-up suggestions under it, a one-line message box, and the agents button in the navigation bar showing a count of three.">
   <img src="images/mobile-4-terminal-keybar.webp" width="31%" alt="The same agent's terminal on a phone: Claude Code's own screen with the draft, its follow-ups and its input line, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.">
 </p>
 
@@ -60,7 +60,7 @@ Android or iOS, over your own Tailscale network. See the
   herdr-core; the phone is a window onto them. [docs/mobile.md](docs/mobile.md)
   has what it needs and how to set it up.
 
-![An agent waiting on a question in the native view, beside the note it is working from. Under the session header and the prompt, a card headed "Claude asked a question" asks which source body to map first and offers three choices, each with a one-line description, then a field for your own answer with Send, Cancel and Open in terminal. In the agent list under the file tree, that agent's row is marked blocked.](images/desktop-3-question-card.webp)
+![An agent waiting on a question in the native view, beside the note it read: a trial plan comparing three candidate guilds by place, water, light, first harvest and labour. Under the session header and the prompt, a card headed "Claude asked a question" asks which guild should go first, offers three choices, each with a one-line trade-off, and has an answer of your own half typed in its field, with Send, Cancel and Open in terminal. In the agent list under the file tree, that agent's row is marked blocked.](images/desktop-3-question-card.webp)
 
 ## Where agents run
 
