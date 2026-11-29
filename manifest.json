@@ -1,10 +1,10 @@
 {
 	"id": "gjetr",
 	"name": "Gjetr",
-	"version": "0.8.0-beta.13",
+	"version": "0.8.0",
 	"minAppVersion": "1.14.4",
 	"description": "Run persistent agents in your vault locally or remotely using herdr or herdr-core.",
 	"author": "Lasse",
 	"authorUrl": "https://github.com/nytafar",
-	"isDesktopOnly": false
+	"isDesktopOnly": true
 }

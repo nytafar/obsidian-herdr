@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcKeyName, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
@@ -361,6 +361,30 @@ describe('the herdr-core kind', () => {
 		]);
 	});
 
+	it('runs a WSL runtime through wsl.exe --exec, the same script as over SSH (ADR-0016)', async () => {
+		const wsl = { ...newRuntime('herdr-core', 'wsl', [], () => 0.75), host: 'Ubuntu' };
+		const argv = (await spawnedArgv(endpointOf(wsl))) ?? [];
+		expect(argv.slice(0, 6)).toEqual(['C:\\Windows\\System32\\wsl.exe', '-d', 'Ubuntu', '--exec', 'sh', '-c']);
+		expect(argv[6]).toContain('command -v hc || command -v herdr-core');
+		const defaultDistro = (await spawnedArgv(endpointOf({ ...wsl, host: '', binary: '~/bin/hc' }))) ?? [];
+		expect(defaultDistro.slice(1, 4)).toEqual(['--exec', 'sh', '-c']);
+		expect(defaultDistro[4]).toBe('exec "$HOME"/bin/hc connect');
+	});
+
+	it('says why a WSL runtime cannot run off Windows or without WSL', () => {
+		const wsl = newRuntime('herdr-core', 'wsl', [], () => 0.75);
+		const found = { binary: null, status: null, identity: null, socketPath: '', error: null };
+		const on = (platform: NodeJS.Platform, exists: boolean) =>
+			createHerdrCoreKind({
+				...kindHost(fakeSpawner().spawn, manualTimers().timers),
+				platform,
+				exists: () => exists,
+			}).connection?.discoveryIssue(endpointOf(wsl), found);
+		expect(on('darwin', true)).toMatch(/only when Obsidian is on Windows/);
+		expect(on('win32', false)).toMatch(/wsl\.exe was not found/);
+		expect(on('win32', true)).toBeNull();
+	});
+
 	it('refuses a tab on an SSH runtime with no host, with that reason', () => {
 		const kind = createHerdrCoreKind(kindHost(fakeSpawner().spawn, manualTimers().timers));
 		expect(() =>
@@ -371,12 +395,12 @@ describe('the herdr-core kind', () => {
 	it('finds an undiscovered local binary for a tab itself, whichever runtime is active (a cold start)', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'oh-hc-'));
 		try {
-			const hc = join(dir, 'hc');
+			const hc = join(dir, process.platform === 'win32' ? 'hc.exe' : 'hc');
 			writeFileSync(hc, '#!/bin/sh\n');
 			chmodSync(hc, 0o755);
 			// Nothing discovered and nothing connected: the session searches,
 			// the extra PATH included (a machine's own hc may be found first).
-			expect(await spawnedArgv(endpointOf(LOCAL_HC), dir)).toEqual([expect.stringMatching(/\/hc$/), 'connect']);
+			expect(await spawnedArgv(endpointOf(LOCAL_HC), dir)).toEqual([expect.stringMatching(/[\\/]hc(?:\.exe)?$/), 'connect']);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -508,6 +532,34 @@ describe('herdr-core actions', () => {
 		expect(started).toEqual({ paneId: 't12', name: 'notes-2', kind: 'claude' });
 		expect(notices[0]).toContain('started claude agent "notes-2"');
 		expect(opened).toEqual(['t12']);
+	});
+
+	it('starts the agent through PowerShell when Obsidian runs on Windows', async () => {
+		const { host, calls } = actionHost(() => ({ address: 't12', name: 'notes-2' }));
+		const actions = new HcActions({ ...host, platform: () => 'win32' }, () => ({ space: null }));
+		await actions.startAgentHere('C:/Users/me/Vault/notes');
+		const run = calls.find((call) => call.method === 'terminal.run')?.params;
+		expect(run?.argv).toEqual(windowsAgentArgv('claude'));
+		expect(run?.line).toBeUndefined();
+		// A local core needs no question: nothing but terminal.run was sent.
+		expect(calls.some((call) => call.method === 'machine.exec')).toBe(false);
+	});
+
+	it('refuses to start in a vault inside a distro when no WSL distribution is named (review F5)', async () => {
+		const { host, calls, notices } = actionHost(() => ({ address: 't12' }));
+		const vault = '\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault';
+		const wsl = { ...LOCAL_HC, target: 'wsl' as const, host: '', remoteVaultPath: '' };
+		const unnamed = new HcActions({ ...host, runtime: () => wsl, localVaultPath: () => vault }, () => ({ space: null }));
+		expect(await unnamed.startAgentHere('/home/alice/Vault/notes')).toBeNull();
+		expect(calls.some((call) => call.method === 'terminal.run')).toBe(false);
+		expect(notices[0]).toBe(
+			'Gjetr: the vault is inside the WSL distribution Ubuntu, so name that distribution, or set the vault path in WSL. Set it in the plugin settings.',
+		);
+		const named = new HcActions(
+			{ ...host, runtime: () => ({ ...wsl, host: 'Ubuntu' }), localVaultPath: () => vault },
+			() => ({ space: null }),
+		);
+		expect(await named.startAgentHere('/home/alice/Vault/notes')).not.toBeNull();
 	});
 
 	it('leaves out herdr.space in cwd mode and retries a taken name once', async () => {
@@ -670,5 +722,64 @@ describe('herdr-core actions', () => {
 		expect(hcTerminalName('notes')).toBe('notes');
 		expect(agentLaunchLine('cursor')).toContain("-ic 'cursor-agent; exec");
 		expect(() => agentLaunchLine('rm -rf /')).toThrow();
+	});
+
+	it('connects to a Windows SSH host without sh when the remote binary is a Windows program', () => {
+		expect(remoteConnectCommand('hc.exe')).toBe('hc.exe connect');
+		expect(remoteConnectCommand('C:\\Users\\me\\AppData\\Local\\Programs\\herdr-core\\hc.exe')).toBe(
+			'C:\\Users\\me\\AppData\\Local\\Programs\\herdr-core\\hc.exe connect',
+		);
+		expect(remoteConnectCommand('C:\\Program Files\\hc\\hc.exe')).toBe('"C:\\Program Files\\hc\\hc.exe" connect');
+		expect(() => remoteConnectCommand('C:\\x&calc\\hc.exe')).toThrow();
+		// Anything else keeps the POSIX script.
+		expect(remoteConnectCommand('')).toMatch(/^sh -c /);
+		expect(remoteConnectCommand('~/.local/bin/hc')).toMatch(/^sh -c /);
+	});
+
+	it('launches through PowerShell on a Windows core, every word quoted', () => {
+		expect(windowsAgentArgv('cursor')).toEqual([
+			'powershell.exe',
+			'-NoLogo',
+			'-NoExit',
+			'-ExecutionPolicy',
+			'Bypass',
+			'-Command',
+			`${WINDOWS_PATH_PREFIX} & 'cursor-agent'`,
+		]);
+		expect(windowsAgentArgv('cursor').join(' ')).not.toContain('"');
+		expect(windowsAgentArgv('claude', ['--resume', 'abc-1'], '~/bin/my-claude').at(-1)).toBe(
+			`${WINDOWS_PATH_PREFIX} & (Join-Path $HOME 'bin/my-claude') '--resume' 'abc-1'`,
+		);
+		expect(() => windowsAgentArgv('claude', ["x'; rm"])).toThrow();
+		expect(() => windowsAgentArgv('rm -rf /')).toThrow();
+	});
+
+	it('launches a custom Windows program path on a Windows core, quoted literally (review F2)', () => {
+		const head = (argv: string[]): string => (argv.at(-1) ?? '').slice(WINDOWS_PATH_PREFIX.length);
+		expect(head(windowsAgentArgv('codex', [], 'C:\\Tools\\agent.exe'))).toBe(" & 'C:\\Tools\\agent.exe'");
+		expect(head(windowsAgentArgv('codex', [], 'C:/Tools/agent.exe'))).toBe(" & 'C:/Tools/agent.exe'");
+		expect(head(windowsAgentArgv('codex', ['--yolo'], 'C:\\Program Files (x86)\\My Agent\\agent.cmd'))).toBe(
+			" & 'C:\\Program Files (x86)\\My Agent\\agent.cmd' '--yolo'",
+		);
+		expect(head(windowsAgentArgv('codex', [], '~\\bin\\agent.exe'))).toBe(" & (Join-Path $HOME 'bin\\agent.exe')");
+		// Still nothing PowerShell would read inside single quotes, or as an option.
+		for (const bad of ["C:\\it's\\a.exe", 'C:\\a\u2019b.exe', 'C:\\$x\\a.exe', 'C:\\a`b.exe', 'C:\\a;b.exe', '-C:\\a.exe', '-x\\a.exe', 'C:\\a"b.exe']) {
+			expect(() => windowsAgentArgv('codex', [], bad)).toThrow();
+		}
+		// The POSIX launch line keeps its own rules: no Windows path, no space.
+		expect(() => agentLaunchLine('codex', [], 'C:\\Tools\\agent.exe')).toThrow();
+		expect(() => agentLaunchLine('codex', [], '/opt/my agent/agent')).toThrow();
+	});
+
+	it('asks a core whether it runs on Windows with one cmd-or-sh line', async () => {
+		const asked: unknown[] = [];
+		const answer = (stdout: string) => async <T,>(method: string, params: unknown): Promise<T> => {
+			asked.push({ method, params });
+			return { stdout: btoa(stdout) } as T;
+		};
+		expect(await hcCoreIsWindows(answer('Windows_NT\r\n'))).toBe(true);
+		expect(await hcCoreIsWindows(answer('%OS%\n'))).toBe(false);
+		expect(asked[0]).toEqual({ method: 'machine.exec', params: { line: 'echo %OS%', timeout: 5 } });
+		expect(await hcCoreIsWindows(async () => Promise.reject(new Error('unknown method')))).toBe(false);
 	});
 });

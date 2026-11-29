@@ -20,6 +20,7 @@
 import type { DiscoveryResult } from './herdr/binary';
 import type { PaneState, ResolutionMethod, ScopeEventMap, Unsubscribe } from './herdr/scope';
 import {
+	isRemoteTarget,
 	LOCAL_RUNTIME_ID,
 	runtimeById,
 	runtimeLocation,
@@ -81,7 +82,7 @@ export function resolveEndpoint(id: string, settings: RuntimeSettings): Endpoint
 
 /** True when the endpoint's runtime lives on another machine. */
 export function isRemoteEndpoint(endpoint: Pick<Endpoint, 'runtime'>): boolean {
-	return endpoint.runtime.target === 'ssh';
+	return isRemoteTarget(endpoint.runtime.target);
 }
 
 /** Short human name for status lines and tooltips: `local` or `ssh <host>`. */

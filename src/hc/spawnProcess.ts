@@ -12,7 +12,11 @@ import type { HcSpawn } from './connection';
 export const spawnHcProcess: HcSpawn = (argv, env) => {
 	const [file, ...args] = argv;
 	if (!file) throw new Error('no herdr-core command to run');
-	const child = nodeSpawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env: env ?? process.env });
+	const child = nodeSpawn(file, args, {
+		stdio: ['pipe', 'pipe', 'pipe'],
+		env: env ?? process.env,
+		windowsHide: true,
+	});
 	let exited = false;
 	const exitHandlers: ((exit: { code: number | null; signal: string | null; error?: Error }) => void)[] =
 		[];

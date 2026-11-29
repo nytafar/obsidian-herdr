@@ -11,7 +11,7 @@ import { FileSystemAdapter, Notice, requestUrl, type App } from 'obsidian';
 import { GET_STARTED_COMMAND_NAME, type GetStartedFlow } from '../getStarted/flow';
 import { spawnHcProcess } from '../hc/spawnProcess';
 import { resolveHerdrBinary } from '../herdr/binary';
-import { runtimeById, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
+import { offersPhoneAccess, runtimeById, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
 import { RELAY_BINARY_NAME, RelayCli } from './cli';
 import { RelaySetupFlow } from './flow';
@@ -28,10 +28,10 @@ export interface RelaySetupDeps {
 /** The herdr-core runtime the checklist is for, or null when the registry has none. */
 export function relaySetupRuntime(settings: RuntimeSettings, wanted?: string): RuntimeConfig | null {
 	const asked = wanted ? runtimeById(settings, wanted) : undefined;
-	if (asked?.kind === 'herdr-core') return asked;
+	if (asked && offersPhoneAccess(asked)) return asked;
 	const active = runtimeById(settings, settings.activeRuntime);
-	if (active?.kind === 'herdr-core') return active;
-	return settings.runtimes.find((runtime) => runtime.kind === 'herdr-core') ?? null;
+	if (active && offersPhoneAccess(active)) return active;
+	return settings.runtimes.find((runtime) => offersPhoneAccess(runtime)) ?? null;
 }
 
 /**
@@ -51,7 +51,7 @@ export function openRelaySetup(deps: RelaySetupDeps, runtimeId?: string): void {
 		return;
 	}
 	const cli = new RelayCli({
-		target: { target: runtime.target, host: runtime.host, binary: runtime.relayBinary ?? '' },
+		target: { target: runtime.target === 'ssh' ? 'ssh' : 'local', host: runtime.host, binary: runtime.relayBinary ?? '' },
 		spawn: spawnHcProcess,
 		findLocal: async () =>
 			(await resolveHerdrBinary({ binaryName: RELAY_BINARY_NAME, extraPath: deps.settings.extraPath }))?.path ?? null,

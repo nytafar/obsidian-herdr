@@ -169,6 +169,7 @@ export class HerdrSettingTab extends PluginSettingTab {
 		const { plugin } = this;
 		return {
 			kindUnavailable: (kind) => plugin.endpoints.kindUnavailable(kind),
+			vaultPath: () => plugin.vaultPath(),
 			activate: (id) => plugin.switchRuntime(id),
 			save: () => plugin.saveSettings(),
 			refreshRuntimes: () => plugin.refreshRuntimes(),

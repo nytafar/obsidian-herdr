@@ -44,7 +44,7 @@ import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import type { CommandCatalogSource } from '../native/commandCatalog';
 import type { PaneSession } from '../views/paneTerminal';
-import { issueSentence, type ClaudePermissionMode, type RuntimeConfig, type RuntimeKind } from '../runtimes';
+import { isRemoteTarget, issueSentence, type ClaudePermissionMode, type RuntimeConfig, type RuntimeKind } from '../runtimes';
 import type { DiscoveryResult } from '../herdr/binary';
 import type { TabLabels } from '../tabLabels';
 import type { AgentProbe } from '../agents/catalog';
@@ -613,6 +613,6 @@ export function nativeViewBlock(
 		return { remote: false, kindReason: adapter.nativeUnavailable ?? NATIVE_NO_SESSION_REASON };
 	}
 	if (nativeAdapterFor(adapter, endpoint)) return { remote: false, kindReason: null };
-	if (endpoint.runtime.target === 'ssh') return { remote: true, kindReason: null };
+	if (isRemoteTarget(endpoint.runtime.target)) return { remote: true, kindReason: null };
 	return { remote: false, kindReason: NATIVE_NO_TRANSCRIPT_REASON };
 }

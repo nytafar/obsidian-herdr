@@ -365,10 +365,11 @@ describe('image files on this machine (#144)', () => {
 			const paths = await files.write([IMAGE, { ...IMAGE, mediaType: 'image/jpeg' }]);
 
 			expect(paths).toHaveLength(2);
-			expect(paths[0]).toMatch(/\/images\/image-[0-9a-f-]+\.png$/);
+			expect(paths[0]).toMatch(/[\\/]images[\\/]image-[0-9a-f-]+\.png$/);
 			expect(paths[1]).toMatch(/\.jpg$/);
 			expect(readFileSync(paths[0] as string).toString('base64')).toBe(PIXEL);
-			expect(statSync(paths[0] as string).mode & 0o777).toBe(0o600);
+			// Windows has no POSIX mode bits to check.
+			if (process.platform !== 'win32') expect(statSync(paths[0] as string).mode & 0o777).toBe(0o600);
 			// Nothing goes at once: Claude may still be reading.
 			files.release(paths);
 			expect(paths.every((path) => existsSync(path))).toBe(true);

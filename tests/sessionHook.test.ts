@@ -8,7 +8,7 @@
  */
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,6 +20,7 @@ import {
 	sessionHookEntry,
 	sessionHookScript,
 	sessionHookScriptVersion,
+	sessionHookScriptWindows,
 } from '../src/sessionHook/hookScript';
 import {
 	addSessionHook,
@@ -33,6 +34,7 @@ import {
 	claudePathsFor,
 	hcHookMachine,
 	inspectSessionHook,
+	NO_POSIX_SHELL,
 	planInstall,
 	planRemove,
 	type HookMachine,
@@ -101,6 +103,91 @@ function edited(result: ReturnType<typeof addSessionHook>): string {
 	return result.text;
 }
 
+/**
+ * The words PowerShell's argument mode makes of one statement, as Claude Code
+ * on Windows runs a hook: `powershell.exe -Command "<command>; if …"`. A model
+ * of the parser for what a path can hold: `'…'` is literal with `''` for `'`;
+ * in `"…"` and bare words a backtick escapes the next character and `$name`,
+ * `${…}` or `$(…)` is expanded (to nothing here, no such variable); a `;`
+ * outside quotes ends the statement. Words then reach the nested
+ * `powershell -File` unchanged: PowerShell 5.1 quotes a native argument with
+ * a space in `"…"`, and a forward-slashed path has no `"` or trailing `\`.
+ */
+function powerShellWords(command: string): string[] {
+	const words: string[] = [];
+	let word: string | null = null;
+	let i = 0;
+	const add = (text: string): void => {
+		word = (word ?? '') + text;
+	};
+	const expand = (): void => {
+		// At a `$`: skip the variable or subexpression, which expands to nothing.
+		const next = command[i + 1] ?? '';
+		if (next === '{' || next === '(') {
+			const close = command.indexOf(next === '{' ? '}' : ')', i);
+			i = close === -1 ? command.length : close + 1;
+		} else if (/[A-Za-z0-9_?:]/.test(next)) {
+			i++;
+			while (i < command.length && /[A-Za-z0-9_:]/.test(command[i] ?? '')) i++;
+		} else {
+			add('$');
+			i++;
+		}
+	};
+	while (i < command.length) {
+		const c = command[i] ?? '';
+		if (/\s/.test(c) || c === ';') {
+			if (word !== null) words.push(word);
+			word = null;
+			if (c === ';') break;
+			i++;
+		} else if (c === "'") {
+			add('');
+			i++;
+			for (;;) {
+				const q = command[i];
+				if (q === undefined) break;
+				if (q === "'" && command[i + 1] === "'") {
+					add("'");
+					i += 2;
+				} else if (q === "'") {
+					i++;
+					break;
+				} else {
+					add(q);
+					i++;
+				}
+			}
+		} else if (c === '"') {
+			add('');
+			i++;
+			while (i < command.length && command[i] !== '"') {
+				const d = command[i] ?? '';
+				if (d === '`') {
+					add(command[i + 1] ?? '');
+					i += 2;
+				} else if (d === '$') expand();
+				else {
+					add(d);
+					i++;
+				}
+			}
+			i++;
+		} else if (c === '`') {
+			add(command[i + 1] ?? '');
+			i += 2;
+		} else if (c === '$') {
+			add('');
+			expand();
+		} else {
+			add(c);
+			i++;
+		}
+	}
+	if (word !== null) words.push(word);
+	return words;
+}
+
 describe('the generated script and entry', () => {
 	it('carries the version marker it is checked by', () => {
 		expect(sessionHookScriptVersion(sessionHookScript())).toBe(SESSION_HOOK_VERSION);
@@ -120,13 +207,35 @@ describe('the generated script and entry', () => {
 		expect(sessionHookCommand("/Users/a b/it's/x.sh")).toBe(`sh '/Users/a b/it'\\''s/x.sh'`);
 	});
 
+	it('hands PowerShell the Windows script path literally: $, backtick, space and apostrophe (review F3)', () => {
+		const paths = [
+			'C:\\Users\\marti\\.claude\\hooks\\obsidian-herdr-session.ps1',
+			'C:\\Claude$Data\\hooks\\obsidian-herdr-session.ps1',
+			'C:\\Claude${x}\\$(calc)\\obsidian-herdr-session.ps1',
+			'C:\\a`b\\hooks\\obsidian-herdr-session.ps1',
+			'C:\\Users\\Jo Ann\\.claude\\hooks\\obsidian-herdr-session.ps1',
+			"C:\\Users\\O'Brien\\.claude\\hooks\\obsidian-herdr-session.ps1",
+			"C:\\it's $here; `n x\\obsidian-herdr-session.ps1",
+		];
+		for (const path of paths) {
+			// Claude appends `; if (-not $?) { … }`, a statement of its own.
+			const words = powerShellWords(`${sessionHookCommand(path)}; if (-not $?) { exit 1 }`);
+			expect(words.slice(0, -1)).toEqual(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
+			expect(words.at(-1)).toBe(path.replace(/\\/g, '/'));
+		}
+		expect(sessionHookCommand("C:\\O'Brien\\x.ps1")).toBe(
+			"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File 'C:/O''Brien/x.ps1'",
+		);
+	});
+
 	it('parses as POSIX sh', () => {
 		const result = spawnSync('sh', ['-n'], { input: sessionHookScript() });
 		expect(result.status).toBe(0);
 	});
 });
 
-describe('the script, run by sh', () => {
+// The hook is a POSIX sh script; hc's Windows hook is not written yet.
+describe.skipIf(process.platform === 'win32')('the script, run by sh', () => {
 	let dir = '';
 	let script = '';
 	let out = '';
@@ -277,7 +386,19 @@ describe('the script, run by sh', () => {
 		execFileSync('mkdir', ['-p', join(home, '.local', 'bin')]);
 		writeFileSync(join(home, '.local', 'bin', 'herdr-core'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_HC_OUT"\n');
 		chmodSync(join(home, '.local', 'bin', 'herdr-core'), 0o755);
-		expect(labelOf(run(start({}), { PATH: '/usr/bin:/bin', HOME: home }).args)).not.toBeNull();
+		// A PATH with the system's tools but no hc, which a machine with hc
+		// installed system-wide (`/usr/bin/hc`) would otherwise put first.
+		const system = join(dir, 'system-bin');
+		execFileSync('mkdir', ['-p', system]);
+		const linked = new Set(['hc', 'herdr-core']);
+		for (const root of ['/usr/bin', '/bin']) {
+			for (const name of readdirSync(root)) {
+				if (linked.has(name)) continue;
+				linked.add(name);
+				symlinkSync(join(root, name), join(system, name));
+			}
+		}
+		expect(labelOf(run(start({}), { PATH: system, HOME: home }).args)).not.toBeNull();
 	});
 });
 
@@ -627,8 +748,83 @@ describe('hcHookMachine', () => {
 		const { request, calls } = fakeRequest({
 			'machine.exec': () => ({ code: 0, stdout: b64('/home/u\n/srv/c\n'), stderr: '' }),
 		});
-		await expect(hcHookMachine(request).environment()).resolves.toEqual({ home: '/home/u', claudeConfigDir: '/srv/c' });
+		await expect(hcHookMachine(request).environment()).resolves.toEqual({
+			home: '/home/u',
+			claudeConfigDir: '/srv/c',
+			windows: false,
+		});
 		expect(calls[0]?.[1].argv).toEqual(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+	});
+
+	it('asks PowerShell on a Windows core, and plans the PowerShell hook there', async () => {
+		const { request, calls } = fakeRequest({
+			'machine.exec': (params) => {
+				if ((params.argv as string[])[0] === 'sh') {
+					throw new HcError('machine.exec', {
+						code: -32000,
+						message: 'cannot start sh: program not found',
+						data: { kind: 'spawn_failed' },
+					});
+				}
+				return { code: 0, stdout: b64('C:\\Users\\marti\r\n\r\n'), stderr: '' };
+			},
+		});
+		const env = await hcHookMachine(request).environment();
+		expect(env).toEqual({ home: 'C:\\Users\\marti', claudeConfigDir: '', windows: true });
+		expect((calls[1]?.[1].argv as string[])[0]).toBe('powershell.exe');
+		const paths = claudePathsFor(env.home, env.claudeConfigDir, true);
+		expect(paths).toEqual({
+			configDir: 'C:\\Users\\marti\\.claude',
+			settingsPath: 'C:\\Users\\marti\\.claude\\settings.json',
+			scriptPath: 'C:\\Users\\marti\\.claude\\hooks\\obsidian-herdr-session.ps1',
+			fromEnv: false,
+		});
+		expect(claudePathsFor('C:\\Users\\marti', 'D:\\claude\\', true).configDir).toBe('D:\\claude');
+		expect(() => claudePathsFor('C:\\Users\\marti', 'claude', true)).toThrow('not an absolute path');
+		const plan = planInstall({ paths, settingsText: null, scriptText: null, status: sessionHookStatus(null, null, paths.scriptPath) });
+		if (!plan.ok) throw new Error(plan.reason);
+		expect(plan.script).toBe(sessionHookScriptWindows());
+		expect(plan.entry.hooks[0]?.command).toBe(
+			"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File 'C:/Users/marti/.claude/hooks/obsidian-herdr-session.ps1'",
+		);
+		// Installed as planned, it reads as installed; the .ps1 counts as ours.
+		expect(sessionHookStatus(plan.settingsAfter, plan.script, paths.scriptPath).state).toBe('installed');
+		expect(installedSessionHookGroups(plan.settingsAfter)).toHaveLength(1);
+		// An entry from before review F3, double-quoted, is ours and outdated: install replaces it.
+		const before = plan.settingsAfter.replace(
+			"-File 'C:/Users/marti/.claude/hooks/obsidian-herdr-session.ps1'",
+			'-File \\"C:/Users/marti/.claude/hooks/obsidian-herdr-session.ps1\\"',
+		);
+		expect(before).not.toBe(plan.settingsAfter);
+		expect(sessionHookStatus(before, plan.script, paths.scriptPath).state).toBe('outdated');
+	});
+
+	it('writes a PowerShell hook that carries the version marker and nothing for stdout', () => {
+		const script = sessionHookScriptWindows();
+		expect(sessionHookScriptVersion(script)).toBe(SESSION_HOOK_VERSION);
+		expect(script).toContain(`'${SESSION_LABEL_KEY}=' + $label`);
+		// No Write-Host or Write-Output: a SessionStart hook's stdout is the model's context.
+		expect(script).not.toMatch(/Write-(Host|Output)|echo /);
+		expect(script.includes('${')).toBe(false);
+	});
+
+	it('reads a label whose transcript is a Windows path', () => {
+		const label = JSON.stringify({ v: 1, session: 's1', pid: 42, transcript: 'C:\\Users\\me\\.claude\\projects\\C--x\\s1.jsonl' });
+		expect(parseSessionLabel(label)?.transcriptPath).toBe('C:\\Users\\me\\.claude\\projects\\C--x\\s1.jsonl');
+		expect(parseSessionLabel(JSON.stringify({ v: 1, session: 's1', pid: 42, transcript: 'x\\s1.jsonl' }))).toBeNull();
+	});
+
+	it('says the hook needs sh when the core has none, as a Windows core has not', async () => {
+		const windows = fakeRequest({
+			'machine.exec': () => {
+				throw new HcError('machine.exec', {
+					code: -32000,
+					message: 'cannot start sh: program not found',
+					data: { kind: 'spawn_failed' },
+				});
+			},
+		});
+		await expect(hcHookMachine(windows.request).environment()).rejects.toThrow(NO_POSIX_SHELL);
 	});
 
 	it('reads a missing file as null and passes other errors on', async () => {

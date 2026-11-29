@@ -15,7 +15,7 @@ import type { DiscoveryDeps, DiscoveryResult } from '../src/herdr/binary';
 import type { TerminalSession } from '../src/bridge/terminalSession';
 import { remoteHerdrCommand, SshTunnel } from '../src/herdr/ssh';
 import { WorkspaceScope } from '../src/herdr/scope';
-import { createHerdrKind, type HerdrKindHost } from '../src/runtime/herdrKind';
+import { createHerdrKind, HERDR_SSH_ON_WINDOWS, type HerdrKindHost } from '../src/runtime/herdrKind';
 import type { Endpoint } from '../src/connection';
 import {
 	HERDR_CAPABILITIES,
@@ -107,6 +107,13 @@ describe('the herdr kind (ADR-0004)', () => {
 		expect(driver.discoveryIssue(local, FOUND)).toBeNull();
 		// Over SSH only `ssh` is needed here.
 		expect(driver.discoveryIssue(xl, MISSING)).toBeNull();
+	});
+
+	it('says herdr over SSH needs macOS or Linux on this side, pointing to herdr-core', () => {
+		const windows = createHerdrKind(host({ discoveryDeps: { ...machine([]), os: 'win32' } })).connection;
+		expect(windows?.discoveryIssue(xl, FOUND)).toBe(HERDR_SSH_ON_WINDOWS);
+		expect(HERDR_SSH_ON_WINDOWS).toContain('herdr-core over SSH');
+		expect(windows?.discoveryIssue(local, FOUND)).toBeNull();
 	});
 
 	it('forwards the runtime’s socket over SSH, and opens the local one directly', () => {

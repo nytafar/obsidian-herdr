@@ -49,6 +49,7 @@
  * dialogs from the screen"; the finding `answering-on-screen`.
  */
 
+import { pathInside, trimTrailingSlashes } from '../paths';
 import {
 	wrappedEquals,
 	type ChoiceDialog,
@@ -480,10 +481,8 @@ function needsContent(tool: string): boolean {
 
 /** `file` relative to `folder` when it lies inside it, else null. Write and Edit show it so. */
 function relativeTo(file: string, folder: string): string | null {
-	const base = folder.replace(/\/+$/, '');
-	if (!base || !file.startsWith(`${base}/`)) return null;
-	const rest = file.slice(base.length + 1);
-	return rest || null;
+	if (!trimTrailingSlashes(folder)) return null;
+	return pathInside(file, folder);
 }
 
 /** The ellipsis a runtime may cut a long message with. */

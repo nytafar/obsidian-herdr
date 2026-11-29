@@ -22,6 +22,7 @@
  * approve-with-feedback (it switches the session to auto mode).
  */
 
+import { pathInside, trimTrailingSlashes } from '../paths';
 import { joinWrapped, type PermissionDialog, type QuestionDialog, type ScreenDialog, type ScreenRow } from '../agents/screenDialog';
 import type { PendingCall } from '../agents/format';
 import { questionsFromInput, type PendingQuestion, type PendingQuestionOption } from './pendingRequest';
@@ -356,8 +357,9 @@ export function inputAgrees(
 	const want = expectation.input[field];
 	if (typeof got !== 'string' || typeof want !== 'string') return false;
 	if (bare(got) === bare(want)) return true;
-	const base = expectation.cwd.replace(/\/+$/, '');
-	return field === 'file_path' && base !== '' && got.startsWith(`${base}/`) && bare(got.slice(base.length + 1)) === bare(want);
+	if (field !== 'file_path' || !trimTrailingSlashes(expectation.cwd)) return false;
+	const inside = pathInside(got, expectation.cwd);
+	return inside !== null && bare(inside) === bare(want);
 }
 
 /**
