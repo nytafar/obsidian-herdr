@@ -30,7 +30,7 @@
  * reusable from the remote profile.
  */
 
-import { lastPathSegment, trimTrailingSlashes } from '../paths';
+import { isUnderPath, lastPathSegment } from '../paths';
 import { sameCacheBadge } from './cacheBadge';
 import type { HerdrEvent } from './client';
 import type { AgentInfo, AgentStatus, PaneInfo, WorkspaceInfo } from './types.gen';
@@ -177,10 +177,7 @@ const RELEVANT: (keyof PaneState)[] = [
 
 /** True when `cwd` is the root itself or sits below it. Not a string prefix. */
 export function isUnder(cwd: string, root: string): boolean {
-	if (!cwd || !root) return false;
-	const normalRoot = trimTrailingSlashes(root);
-	if (cwd === normalRoot) return true;
-	return cwd.startsWith(`${normalRoot}/`);
+	return isUnderPath(cwd, root);
 }
 
 /**

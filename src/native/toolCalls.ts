@@ -36,7 +36,7 @@ import {
 	type TurnEntry,
 } from './conversation';
 import { toolKindOf, type ToolTable } from '../agents/format';
-import { trimTrailingSlashes } from '../paths';
+import { pathInside, trimTrailingSlashes } from '../paths';
 import type { AgentStatus } from '../herdr/types.gen';
 
 export type { ToolKind } from './conversation';
@@ -408,10 +408,8 @@ function firstLine(text: string): string {
  * is not "inside" anything.
  */
 export function vaultRelativePath(path: string, vaultPath: string): string | null {
-	const root = trimTrailingSlashes(vaultPath);
-	if (!root || !path.startsWith(`${root}/`)) return null;
-	const relative = path.slice(root.length + 1);
-	return relative || null;
+	if (!trimTrailingSlashes(vaultPath)) return null;
+	return pathInside(path, vaultPath);
 }
 
 /**

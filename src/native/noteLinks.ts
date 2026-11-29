@@ -22,7 +22,7 @@
 import type { App, PaneType, WorkspaceLeaf } from 'obsidian';
 import { parseLinktext } from 'obsidian';
 import { findObsidianUris, soleObsidianUri } from './obsidianUri';
-import { trimTrailingSlashes } from '../paths';
+import { pathInside, trimTrailingSlashes } from '../paths';
 
 /**
  * The plugin's page preview source, registered in `main.ts`. What the Page
@@ -196,10 +196,9 @@ function linkLeafCandidates(
  * last `/` — so the trailing slash is the whole of the "file".
  */
 export function linkSourcePath(cwd: string, vaultPath: string): string {
-	const root = trimTrailingSlashes(vaultPath);
-	const dir = trimTrailingSlashes(cwd);
-	if (!root || !dir.startsWith(`${root}/`)) return '';
-	return `${dir.slice(root.length + 1)}/`;
+	if (!trimTrailingSlashes(vaultPath)) return '';
+	const inside = pathInside(trimTrailingSlashes(cwd), vaultPath);
+	return inside === null ? '' : `${inside}/`;
 }
 
 /** DOM node types, as numbers: tests run with no `Node` global. */

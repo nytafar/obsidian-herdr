@@ -17,7 +17,7 @@
  * {@link ActionHost}, and the module stays unit testable against a fake client.
  */
 
-import { lastPathSegment, trimTrailingSlashes } from './paths';
+import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
 import { HerdrError } from './herdr/client';
@@ -156,8 +156,21 @@ export function agentLabel(options: StartAgentOptions): string {
 	return options.label?.trim() || options.kind || FALLBACK_AGENT_KIND;
 }
 
-/** Joins path segments with `/` and collapses `.`, `..` and duplicate slashes. */
+/**
+ * Joins path segments with `/` and collapses `.`, `..` and duplicate slashes.
+ * A Windows path (`C:\\…`) is canonicalised first and keeps its drive as the
+ * root: `C:\\a\\..\\b\\` → `C:/b`, `C:\\` → `C:/`.
+ */
 export function normalizePosixPath(path: string): string {
+	if (isWindowsPath(path)) {
+		const canonical = canonicalPath(path);
+		const drive = /^[A-Z]:/.exec(canonical)?.[0];
+		if (drive) return `${drive}${normalizePosixPath(`/${canonical.slice(drive.length)}`)}`;
+		// A UNC path: `//server/share` stays its root.
+		const unc = /^\/\/[^/]+\/[^/]+/.exec(canonical)?.[0] ?? canonical;
+		const rest = normalizePosixPath(`/${canonical.slice(unc.length)}`);
+		return rest === '/' ? unc : `${unc}${rest}`;
+	}
 	const absolute = path.startsWith('/');
 	const parts: string[] = [];
 	for (const segment of path.split('/')) {
@@ -191,7 +204,7 @@ export interface PathRoots {
  */
 export function resolveFolderPath(vaultRelativePath: string, roots: PathRoots): string {
 	const relative = vaultRelativePath.trim();
-	if (relative.startsWith('/')) return normalizePosixPath(relative);
+	if (relative.startsWith('/') || isWindowsPath(relative)) return normalizePosixPath(relative);
 	const root = trimTrailingSlashes(roots.remoteVaultPath?.trim() || roots.basePath);
 	if (!root) return normalizePosixPath(relative);
 	// The vault root itself comes through as '' or '/' from TFolder.isRoot().
@@ -271,7 +284,7 @@ export function chooseSplitTarget(
 	for (const pane of panes) {
 		if (!pane.paneId || !pane.tabId) continue;
 		const seq = typeof pane.statusChangedSeq === 'number' ? pane.statusChangedSeq : 0;
-		const sameFolder = pane.cwd ? normalizePosixPath(pane.cwd) === folder : false;
+		const sameFolder = pane.cwd ? samePath(normalizePosixPath(pane.cwd), folder) : false;
 		const tally = tabs.get(pane.tabId);
 		if (!tally) {
 			tabs.set(pane.tabId, {
