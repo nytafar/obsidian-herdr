@@ -15,6 +15,7 @@ import type { App } from 'obsidian';
 import type { HerdrSettings } from '../settings';
 import { PANE_VIEW_NAMES, type PaneView } from '../native/renderMode';
 import type { ToolGroupPresentation } from '../native/toolCalls';
+import type { ReturnKeyMode } from '../native/promptBox';
 import { TERMINAL_THEMES, TERMINAL_THEME_LABELS, type TerminalThemeName } from '../views/renderer/themes';
 
 /** The prompt box's looks on a phone: the rounded card (Claude's app) and the low strip. */
@@ -33,6 +34,8 @@ export interface PhoneSettings {
 	/** Terminal font size in pixels. */
 	terminalFontSize: number;
 	terminalTheme: TerminalThemeName;
+	/** What Return does in the prompt box. */
+	returnKey: ReturnKeyMode;
 }
 
 export type PhoneSettingKey = keyof PhoneSettings;
@@ -100,6 +103,16 @@ export const PHONE_SETTINGS: { readonly [K in PhoneSettingKey]: PhoneSettingSpec
 			{ value: 'divided', label: 'Strip' },
 		],
 		phoneDefault: 'rounded',
+	},
+	returnKey: {
+		name: 'Return key',
+		desc: 'What Return does in the prompt box. Automatic: a new line on the on-screen keyboard; with a hardware keyboard, Return sends and Shift+Return is a new line.',
+		options: [
+			{ value: 'auto', label: 'Automatic' },
+			{ value: 'send', label: 'Sends' },
+			{ value: 'newline', label: 'New line' },
+		],
+		phoneDefault: 'auto',
 	},
 	terminalFontSize: {
 		name: 'Terminal font size',

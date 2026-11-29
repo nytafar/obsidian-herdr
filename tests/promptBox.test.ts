@@ -12,6 +12,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { hostEl, type FakeElement } from './fixtures/dom';
 import {
 	isSendKey,
+	noteKeyboardKey,
+	resetKeyboardSeen,
+	returnIsNewline,
+	type ReturnKeyMode,
 	keepsTypingFocus,
 	PromptBox,
 	promptBoxState,
@@ -370,6 +374,8 @@ describe('PromptBox: sending', () => {
 	});
 
 	it('makes Return a newline on a touch screen, where mod+enter and Send still send', async () => {
+		// Earlier tests' Shift+Enter would count as a hardware keyboard.
+		resetKeyboardSeen();
 		expect(isSendKey({ key: 'Enter' }, true)).toBe(false);
 		expect(isSendKey({ key: 'Enter', shiftKey: true }, true)).toBe(false);
 		expect(isSendKey({ key: 'Enter', ctrlKey: true }, true)).toBe(true);
@@ -399,6 +405,44 @@ describe('PromptBox: sending', () => {
 		input(el).dispatch('keydown', { key: 'Enter' });
 		await Promise.resolve();
 		expect(sender.sent).toHaveLength(2);
+	});
+
+	it('sends on Return on a touch screen once a hardware keyboard is seen, Shift+Return a newline (iPad)', async () => {
+		resetKeyboardSeen();
+		expect(returnIsNewline('auto', true, false)).toBe(true);
+		expect(returnIsNewline('auto', true, true)).toBe(false);
+		expect(returnIsNewline('auto', false, false)).toBe(false);
+		expect(returnIsNewline('send', true, false)).toBe(false);
+		expect(returnIsNewline('newline', false, true)).toBe(true);
+		// An input method's keystrokes and a plain letter tell nothing.
+		expect(noteKeyboardKey({ key: 'a' })).toBe(false);
+		expect(noteKeyboardKey({ key: 'Shift', keyCode: 229 })).toBe(false);
+
+		const sender = fakeSender();
+		const { el, host } = hostEl();
+		let mode: ReturnKeyMode = 'auto';
+		const box = new PromptBox({ paneId: () => 'w4:p1', sender, coarsePointer: () => true, returnKey: () => mode });
+		box.mount(host);
+		box.setStatus('idle');
+		input(el).value = 'from the soft keyboard';
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([]);
+		// A capital letter typed on the iPad's keyboard: its Shift comes first.
+		input(el).dispatch('keydown', { key: 'Shift' });
+		input(el).dispatch('keydown', { key: 'Enter', shiftKey: true });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([]);
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([{ paneId: 'w4:p1', text: 'from the soft keyboard' }]);
+		// The phone's setting overrides it.
+		mode = 'newline';
+		input(el).value = 'two\nlines';
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toHaveLength(1);
+		resetKeyboardSeen();
 	});
 
 	it('keeps the focus in the text area on a touch press of Send, not on a mouse press', () => {

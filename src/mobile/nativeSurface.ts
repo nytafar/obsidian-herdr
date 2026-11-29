@@ -687,6 +687,7 @@ export class MobileNativeSurface implements SessionSurface {
 			...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
 			...(options.queues ? { queues: options.queues } : {}),
 			// A phone's way to attach a photo, made fit to send first.
+			returnKey: () => options.phone?.().returnKey ?? 'auto',
 			images: {
 				imagePicker: true,
 				prepareImage: (file) => fitImage(file, canvasCodec(container.ownerDocument)),

@@ -47,6 +47,11 @@
  * would be no way to write a second line. The primary pointer decides it, read
  * at the keystroke (`(pointer: coarse)`), so a desktop with a mouse is as
  * above; there, Send sends, and a hardware keyboard's mod+enter still does.
+ * **Until a hardware keyboard is seen**: an iPad's attached keyboard sends
+ * keys a soft keyboard never does (Shift, Tab, the arrows, Escape, the
+ * modifiers), and from the first of them Return sends again and shift+Return
+ * is the newline, as on a desktop. A phone setting (`returnKey`) can fix it
+ * either way instead.
  * A keystroke with key code 229 is an input method's too: WebKit and Android
  * keyboards can send the committing enter after `compositionend`.
  *
@@ -160,6 +165,11 @@ export interface PromptBoxOptions {
 	 */
 	coarsePointer?: () => boolean;
 	/**
+	 * What a plain Return does where the pointer is a finger: `auto` is a
+	 * newline until a hardware keyboard is seen, then a send. Left out, `auto`.
+	 */
+	returnKey?: () => ReturnKeyMode;
+	/**
 	 * An attach button that opens the device's image picker (a phone has no
 	 * other way to attach a photo; desktop pastes and drops). Left out, no
 	 * button.
@@ -178,6 +188,51 @@ export interface PromptBoxOptions {
 	 * (`./imageScale.ts`). Left out, a file is taken as it is.
 	 */
 	prepareImage?: (file: ImageFile) => Promise<ImageFile>;
+}
+
+/** What a plain Return does on a touch screen (a phone setting). */
+export type ReturnKeyMode = 'auto' | 'send' | 'newline';
+
+/**
+ * Keys only a hardware keyboard sends: a soft keyboard's shift changes the
+ * letters without a keystroke of its own, and it has no Tab, arrows or Escape.
+ */
+const HARDWARE_ONLY_KEYS: ReadonlySet<string> = new Set([
+	'Shift',
+	'Control',
+	'Alt',
+	'Meta',
+	'CapsLock',
+	'Tab',
+	'Escape',
+	'ArrowUp',
+	'ArrowDown',
+	'ArrowLeft',
+	'ArrowRight',
+]);
+
+let hardwareKeyboardSeen = false;
+
+/** Notes a keystroke; true once one has come from a hardware keyboard, for as long as the app runs. */
+export function noteKeyboardKey(event: { key: string; shiftKey?: boolean; isComposing?: boolean; keyCode?: number }): boolean {
+	if (event.isComposing || event.keyCode === 229) return hardwareKeyboardSeen;
+	if (HARDWARE_ONLY_KEYS.has(event.key) || (event.key === 'Enter' && event.shiftKey)) hardwareKeyboardSeen = true;
+	return hardwareKeyboardSeen;
+}
+
+/** For tests: forget the keyboard. */
+export function resetKeyboardSeen(): void {
+	hardwareKeyboardSeen = false;
+}
+
+/**
+ * Whether a plain Return is a newline here: with `newline` always; with
+ * `auto` on a touch screen until a hardware keyboard is seen; never with `send`.
+ */
+export function returnIsNewline(mode: ReturnKeyMode, touch: boolean, keyboardSeen: boolean): boolean {
+	if (mode === 'newline') return true;
+	if (mode === 'send') return false;
+	return touch && !keyboardSeen;
 }
 
 /** Whether the window `el` is in has a coarse primary pointer: a finger. */
@@ -439,11 +494,17 @@ export class PromptBox {
 			});
 		}
 		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
+		// Anywhere in the window: a shortcut before the box is focused tells too.
+		const doc = inputEl.ownerDocument as Document | undefined;
+		if (doc) this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
 		this.component.registerDomEvent(inputEl, 'keydown', (event: KeyboardEvent) => {
+			const keyboardSeen = noteKeyboardKey(event);
 			// The popover owns the enter while it is open: it picks a suggestion
 			// with it (#98), and the prompt is not finished yet.
 			if (this.attachment?.isShowing?.()) return;
-			if (event.key !== 'Enter' || !isSendKey(event, coarse())) return;
+			if (event.key !== 'Enter') return;
+			const newline = returnIsNewline(this.options.returnKey?.() ?? 'auto', coarse(), keyboardSeen);
+			if (!isSendKey(event, newline)) return;
 			event.preventDefault();
 			void this.send();
 		});

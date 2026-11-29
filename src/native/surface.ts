@@ -202,6 +202,8 @@ export interface NativePaneSurfaceOptions {
 	 * out, images are pasted and dropped only, as they are.
 	 */
 	images?: Pick<PromptBoxOptions, 'imagePicker' | 'prepareImage'>;
+	/** What a plain Return does on a touch screen (`PromptBoxOptions.returnKey`): a phone's setting. */
+	returnKey?: PromptBoxOptions['returnKey'];
 }
 
 /**
@@ -410,6 +412,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			// The rounded style's `+` holds the permission mode, which has no pill there.
 			plusItems: () => this.sessionBar?.modeMenuSection() ?? Promise.resolve(null),
 			...this.options.images,
+			...(this.options.returnKey ? { returnKey: this.options.returnKey } : {}),
 		});
 		this.promptBox.mount(root);
 		if (this.pendingDraft) this.promptBox.restore(this.pendingDraft.text, this.pendingDraft.images, false);
