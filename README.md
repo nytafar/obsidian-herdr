@@ -19,6 +19,9 @@ straight away.
 **Remote:** run agents on another machine over SSH, with the vault kept in sync
 there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
 
+**Windows:** herdr, herdr-core and Claude Code run natively, and herdr-core also
+inside WSL. See [Windows and WSL](docs/runtimes.md#windows-and-wsl).
+
 ## What you get
 
 - **Terminals**: any agent's live terminal as an Obsidian tab, to type in or
@@ -52,10 +55,10 @@ Details per runtime are in [docs/runtimes.md](docs/runtimes.md).
 
 **Requirements:** Obsidian desktop 1.14.4 or newer on macOS, Linux or
 Windows, and one of: herdr 0.8.0 or newer, already running; herdr-core; or
-Claude Code. Over SSH: key-based login that does not prompt. Windows is
-newer and less tested: herdr, herdr-core and Claude run natively, herdr-core
-also inside WSL, and herdr over SSH and Claude's terminal view are macOS and
-Linux only ([docs/runtimes.md](docs/runtimes.md#windows-and-wsl)).
+Claude Code. Over SSH: key-based login that does not prompt. Windows support
+is new in 0.8.0 and less tested than macOS and Linux. herdr over SSH and
+Claude's terminal view are not available there
+([docs/runtimes.md](docs/runtimes.md#windows-and-wsl)).
 
 ## Install
 
@@ -113,7 +116,9 @@ The plugin is desktop only because agents run outside Obsidian:
 
 - **Programs**: it starts `herdr`, `hc`, `ssh`, `claude` and the agent CLIs you
   pick as child processes, and asks your login shell for its `PATH` to find
-  them.
+  them. On Windows it reads the `Path` from the registry instead, starts
+  agents on herdr-core through `powershell.exe`, and reaches WSL through
+  `wsl.exe`.
 - **Files outside the vault**: it reads herdr's socket and Claude Code's
   session transcripts, checks which agent CLIs are installed, and keeps
   short-lived SSH forwarding sockets in `/tmp`. Outside the vault it writes only
