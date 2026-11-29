@@ -1029,7 +1029,7 @@ describe('on macOS, until it is verified there', () => {
 
 describe('on Windows', () => {
 	it('offers no terminal view and no shell, and says why', () => {
-		const h = harness({ host: { ptyPlatform: null } });
+		const h = harness({ host: { ptyPlatform: null, platform: 'win32' } });
 		expect(h.kind.terminalUnavailable).toBe(CLAUDE_TERMINAL_UNAVAILABLE);
 		expect(CLAUDE_TERMINAL_UNAVAILABLE).toContain('Windows');
 		expect(h.kind.capabilities.shells).toBe(false);

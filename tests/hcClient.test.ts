@@ -318,12 +318,12 @@ describe('the herdr-core kind', () => {
 	it('finds an undiscovered local binary for a tab itself, whichever runtime is active (a cold start)', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'oh-hc-'));
 		try {
-			const hc = join(dir, 'hc');
+			const hc = join(dir, process.platform === 'win32' ? 'hc.exe' : 'hc');
 			writeFileSync(hc, '#!/bin/sh\n');
 			chmodSync(hc, 0o755);
 			// Nothing discovered and nothing connected: the session searches,
 			// the extra PATH included (a machine's own hc may be found first).
-			expect(await spawnedArgv(endpointOf(LOCAL_HC), dir)).toEqual([expect.stringMatching(/\/hc$/), 'connect']);
+			expect(await spawnedArgv(endpointOf(LOCAL_HC), dir)).toEqual([expect.stringMatching(/[\\/]hc(?:\.exe)?$/), 'connect']);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

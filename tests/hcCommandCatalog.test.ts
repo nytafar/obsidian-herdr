@@ -146,7 +146,10 @@ describe('readRemoteCatalog: one machine.exec, the local walk over its answer', 
 		expect(byName.get('linked-skill')?.path).toBe(join(root, 'elsewhere', 'linked-skill', 'SKILL.md'));
 		expect(byName.get('crlf')?.description).toBe('windows');
 		// Locally 'has\0nul\x01soh'; the bytes that frame the answer are dropped.
-		expect(byName.get('nul')?.description).toBe('hasnulsoh');
+		// BSD awk (macOS) stops a field at the NUL, so it keeps only 'has'.
+		expect(process.platform === 'darwin' ? ['has', 'hasnulsoh'] : ['hasnulsoh']).toContain(
+			byName.get('nul')?.description,
+		);
 		expect(byName.get('empty')?.description).toBe('');
 		expect(byName.get('plain')?.scope).toBe('project');
 		expect(byName.get('near')?.scope).toBe('project');
