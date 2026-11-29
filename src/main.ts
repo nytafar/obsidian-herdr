@@ -25,6 +25,7 @@ import {
 	type HerdrSettings,
 } from './settings';
 import { HerdrSettingTab } from './settingsTab/tab';
+import { applyExternalChange } from './settingsTab/effects';
 import {
 	ConnectionCoordinator,
 	endpointOf,
@@ -553,6 +554,21 @@ export default class HerdrPlugin extends Plugin {
 		};
 		if (adopted || renderMode.migrated || runtimes.migrated || agents.migrated) await this.saveSettings();
 		if (adopted) new Notice('Gjetr: settings from the plugin\'s old "herdr" folder were carried over.');
+	}
+
+	/**
+	 * A vault sync wrote `data.json` from another device (ADR-0015). Read it
+	 * again, keep this device's own choices (`loadSettings` reads the active
+	 * runtime from local storage), and run what each changed setting needs.
+	 * The object stays the same one, since views hold it.
+	 */
+	override async onExternalSettingsChange(): Promise<void> {
+		const live = this.settings;
+		const before = structuredClone(live);
+		await this.loadSettings();
+		this.settings = Object.assign(live, this.settings);
+		applyExternalChange(before, this.settings, this);
+		this.settingTab?.update();
 	}
 
 	async saveSettings() {

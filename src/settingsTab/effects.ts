@@ -231,3 +231,44 @@ function runEffect(key: ControlKey, effect: SettingEffect, host: SettingsHost): 
 			return;
 	}
 }
+
+/**
+ * What a `data.json` changed under the plugin needs (ADR-0015): a vault sync
+ * wrote it from another device, and Obsidian called
+ * `onExternalSettingsChange`. Every control key whose value differs runs its
+ * own effect, as the tab's write would have. A change to the runtime list or
+ * the active runtime's config redraws what names the runtimes, and reconnects
+ * when the active one changed, which is the case for the active id too.
+ * Pins and the agent catalog's lists redraw the list. Each effect runs once.
+ */
+export function applyExternalChange(before: HerdrSettings, after: HerdrSettings, host: SettingsHost): void {
+	const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+	const done = new Set<string>();
+	const once = (name: string, run: () => void): void => {
+		if (done.has(name)) return;
+		done.add(name);
+		run();
+	};
+	for (const key of Object.keys(SETTING_EFFECTS) as ControlKey[]) {
+		if (same(readSetting(before, key), readSetting(after, key))) continue;
+		const effect = (SETTING_EFFECTS[key] as SettingSpec).effect;
+		// A terminal setting names its own change; the others are one redraw each.
+		once(effect === 'terminal' ? `terminal:${key}` : effect, () => runEffect(key, effect, host));
+	}
+	if (!same(before.runtimes, after.runtimes) || before.activeRuntime !== after.activeRuntime) {
+		once('runtimes', () => host.refreshRuntimes());
+		const active = (settings: HerdrSettings): unknown =>
+			settings.runtimes.find((runtime) => runtime.id === settings.activeRuntime);
+		if (before.activeRuntime !== after.activeRuntime || !same(active(before), active(after))) {
+			once('reconnect', () => host.scheduleReconnect());
+		}
+	}
+	if (
+		!same(before.pinnedPanes, after.pinnedPanes) ||
+		!same(before.agentProfiles, after.agentProfiles) ||
+		!same(before.hiddenAgents, after.hiddenAgents) ||
+		!same(before.defaultAgents, after.defaultAgents)
+	) {
+		once('agent-list', () => host.refreshAgentList());
+	}
+}
