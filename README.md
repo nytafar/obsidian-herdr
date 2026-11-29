@@ -20,7 +20,8 @@ straight away.
 there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
 
 **Windows:** herdr, herdr-core and Claude Code run natively, and herdr-core also
-inside WSL. See [Windows and WSL](docs/runtimes.md#windows-and-wsl).
+inside WSL. The [Windows setup guide](docs/windows.md) takes you from install
+to the native view.
 
 ## What you get
 
@@ -58,7 +59,7 @@ Windows, and one of: herdr 0.8.0 or newer, already running; herdr-core; or
 Claude Code. Over SSH: key-based login that does not prompt. Windows support
 is new in 0.8.0 and less tested than macOS and Linux. herdr over SSH and
 Claude's terminal view are not available there
-([docs/runtimes.md](docs/runtimes.md#windows-and-wsl)).
+([docs/windows.md](docs/windows.md)).
 
 ## Install
 
@@ -139,6 +140,7 @@ add. The agents it starts reach whatever their own CLIs reach.
   prompt box, the waiting card, and its limits.
 - [docs/runtimes.md](docs/runtimes.md): adding and switching runtimes, SSH,
   herdr-core, Claude run by Obsidian.
+- [docs/windows.md](docs/windows.md): setting up on Windows, WSL included.
 - [docs/settings.md](docs/settings.md): every setting on one line.
 - [docs/troubleshooting.md](docs/troubleshooting.md): the messages you may see.
 - [docs/architecture.md](docs/architecture.md) and

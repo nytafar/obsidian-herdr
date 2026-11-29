@@ -505,7 +505,8 @@ ps -eo pid,ppid,args | grep -E 'oh-pty|script -q' | grep -v grep
 
 ## Windows and WSL
 
-Newer and less tested than macOS and Linux (issue #121).
+Newer and less tested than macOS and Linux (issue #121). For setting up step
+by step, see [windows.md](windows.md).
 
 - **Finding programs.** Besides the PATH Obsidian started with, the plugin
   reads the PATH from the registry, so a program installed while Obsidian
