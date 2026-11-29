@@ -153,7 +153,7 @@ function sharedOf(connection: MobileConnection, app: App): SharedNative {
 			native,
 			sender: senders.sender,
 			client: connection.client,
-			store: deviceQueueStore(app),
+			store: deviceQueueStore(app, connection.hostId),
 		});
 		entry = { native, senders, queues };
 		shared.set(connection, entry);

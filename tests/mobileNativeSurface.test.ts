@@ -262,7 +262,7 @@ describe('the native view on mobile', () => {
 			files,
 		);
 		const storage = fakeLocalStorage();
-		const queues = connectionQueues({ native, sender: senders.sender, client, store: deviceQueueStore(storage), notify: () => {} });
+		const queues = connectionQueues({ native, sender: senders.sender, client, store: deviceQueueStore(storage, 'device-relay#K'), notify: () => {} });
 		const { surface, el } = mount(native, 't1', senders, { queues });
 		await vi.waitFor(() => expect(el.find('herdr-native-prompt-send').textContent).toBe('Queue'));
 		el.find('herdr-native-prompt-input').value = 'Then the tests';
@@ -270,7 +270,7 @@ describe('the native view on mobile', () => {
 		await vi.waitFor(() => expect(el.textContent).toContain('Then the tests'));
 		expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
 		// On the device, under the runtime and the pane.
-		expect([...storage.store.keys()]).toEqual(['gjetr-prompt-queue:device-relay\nt1']);
+		expect([...storage.store.keys()]).toEqual(['gjetr-prompt-queue:device-relay#K\nt1']);
 
 		event('status', 't1', { status: { state: 'done', app: 'claude-code' }, records: {}, reported: true });
 		await vi.waitFor(() =>
@@ -312,12 +312,12 @@ describe('the native view on mobile', () => {
 			files,
 		);
 		const storage = fakeLocalStorage({
-			'gjetr-prompt-queue:device-relay\nt1': JSON.stringify([
+			'gjetr-prompt-queue:device-relay#K\nt1': JSON.stringify([
 				{ text: 'Went out', images: [], error: null, sending: true },
 				{ text: 'Waiting', images: [], error: null, sending: false },
 			]),
 		});
-		const queues = connectionQueues({ native, sender: senders.sender, client, store: deviceQueueStore(storage), notify: () => {} });
+		const queues = connectionQueues({ native, sender: senders.sender, client, store: deviceQueueStore(storage, 'device-relay#K'), notify: () => {} });
 		const queue = queues.queue('device-relay', 't1');
 		expect(queue.rows.map((row) => [row.text, row.error])).toEqual([
 			['Went out', RESTORED_IN_FLIGHT],

@@ -24,6 +24,12 @@ export type { SessionSurfaceKind } from './surfaceSwitch';
 export interface SessionViewState {
 	paneId: string;
 	surface: SessionSurfaceKind;
+	/**
+	 * The host the agent is on (`MobileConnection.hostId`): a pane id means
+	 * another terminal, or none, on another host. Empty in a tab saved before
+	 * tabs said so; such a tab takes the host it is first shown on.
+	 */
+	host?: string;
 }
 
 /** What a surface gets to work with. */
@@ -130,6 +136,11 @@ export interface SessionViewHost {
 	 * connected" (a relay that revoked this phone), with "Pair again".
 	 */
 	notConnected?(): { text: string; pairAgain: (() => void) | null } | null;
+	/**
+	 * What a tab for an agent on `host`, not the host connected now, says,
+	 * with the switch to that host's runtime when this phone has it.
+	 */
+	elsewhere?(host: string): { text: string; switchTo: (() => void) | null };
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -137,7 +148,13 @@ function parseState(state: unknown): SessionViewState {
 	return {
 		paneId: typeof record.paneId === 'string' ? record.paneId : '',
 		surface: record.surface === 'terminal' ? 'terminal' : 'native',
+		host: typeof record.host === 'string' ? record.host : '',
 	};
+}
+
+/** Whether a tab saved for `host` shows an agent of the host connected now; a tab that names none does. */
+export function sameHost(host: string | undefined, current: string | null | undefined): boolean {
+	return !host || host === current;
 }
 
 export class MobileSessionView extends ItemView {
@@ -157,6 +174,12 @@ export class MobileSessionView extends ItemView {
 	private shownTitle = '';
 	/** The last name the core gave this tab's pane, for while it cannot. */
 	private knownTitle: { paneId: string; title: string } | null = null;
+	/**
+	 * The prompt being written when the surface went (a switch to the
+	 * terminal, a remount), under the host and pane it was written for, until
+	 * a surface with a prompt box is mounted for them again.
+	 */
+	private keptDraft: { key: string; draft: PromptDraft } | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -170,6 +193,16 @@ export class MobileSessionView extends ItemView {
 		return this.state.paneId;
 	}
 
+	/** The host of the agent this tab shows; empty while it has not been shown on one. */
+	get hostId(): string {
+		return this.state.host ?? '';
+	}
+
+	/** Whether the agent this tab shows is on the host connected now. */
+	private onCurrentHost(): boolean {
+		return sameHost(this.state.host, this.host.connection()?.hostId);
+	}
+
 	getViewType(): string {
 		return MOBILE_SESSION_VIEW_TYPE;
 	}
@@ -177,6 +210,8 @@ export class MobileSessionView extends ItemView {
 	getDisplayText(): string {
 		const paneId = this.state.paneId;
 		if (!paneId) return 'Agent';
+		// Another host's core has another agent under this address, or none.
+		if (!this.onCurrentHost()) return this.knownTitle?.paneId === paneId ? this.knownTitle.title : paneId;
 		const name = this.host.agentName(paneId);
 		// With no connection (a revoke, a drop) the core cannot name the pane
 		// and the name falls back to its address: keep the last real one.
@@ -344,9 +379,7 @@ export class MobileSessionView extends ItemView {
 	 */
 	settingsChanged(): void {
 		if (surfaceSettingsKey(this.host.phone?.()) === this.mountedSettings) return;
-		const draft = this.surface?.draft?.() ?? null;
 		this.remount();
-		if (draft) this.surface?.restoreDraft?.(draft);
 	}
 
 	switchTo(to: SessionSurfaceKind = otherSurface(this.state.surface)): void {
@@ -412,6 +445,12 @@ export class MobileSessionView extends ItemView {
 		// change of agent remounts.
 		const key = this.mountedKey;
 		this.mountedKey = null;
+		// The prompt being written stays with the tab (ovis: a switch to the
+		// terminal and back, a settings remount), never with another agent.
+		if (key && this.surface?.draft) {
+			const draft = this.surface.draft();
+			this.keptDraft = draft ? { key, draft } : null;
+		}
 		if (key && this.surface?.readingPosition) {
 			const reading = this.surface.readingPosition();
 			if (reading) readingPositions.set(key, reading);
@@ -442,6 +481,15 @@ export class MobileSessionView extends ItemView {
 			}
 			return;
 		}
+		if (!sameHost(this.state.host, connection.hostId)) {
+			this.showElsewhere(this.state.host ?? '', connection);
+			return;
+		}
+		if (!this.state.host) {
+			// A tab saved before tabs named their host: it is this one's now.
+			this.state = { ...this.state, host: connection.hostId };
+			this.app.workspace.requestSaveLayout();
+		}
 		this.refreshTitle();
 		this.mountedOn = connection;
 		this.mountedSettings = surfaceSettingsKey(this.host.phone?.());
@@ -455,9 +503,34 @@ export class MobileSessionView extends ItemView {
 			...(this.host.phone ? { phone: this.host.phone } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
-		const key = `${connection.runtime.id}\n${paneId}`;
+		const key = `${connection.hostId}\n${paneId}`;
 		this.mountedKey = key;
 		const reading = readingPositions.get(key);
 		if (reading) this.surface.restoreReadingPosition?.(reading);
+		const kept = this.keptDraft;
+		if (kept?.key === key && this.surface.restoreDraft) {
+			this.keptDraft = null;
+			this.surface.restoreDraft(kept.draft);
+		}
+	}
+
+	/**
+	 * The tab's agent is on another host than the one connected now: nothing
+	 * is mounted, since the same address here is another terminal, and the
+	 * tab says where its agent is.
+	 */
+	private showElsewhere(host: string, connection: MobileConnection): void {
+		this.mountedOn = connection;
+		this.refreshTitle();
+		const elsewhere = this.host.elsewhere?.(host) ?? {
+			text: 'This agent is on another host than the one this phone is connected to now.',
+			switchTo: null,
+		};
+		const empty = this.contentEl.createDiv({ cls: 'herdr-mobile-session-empty', text: elsewhere.text });
+		const switchTo = elsewhere.switchTo;
+		if (switchTo) {
+			const button = empty.createDiv().createEl('button', { cls: 'mod-cta', text: 'Switch to it' });
+			button.addEventListener('click', () => switchTo());
+		}
 	}
 }

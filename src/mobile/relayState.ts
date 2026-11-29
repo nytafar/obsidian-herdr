@@ -85,3 +85,23 @@ export function relayIssueLine(kind: RelayCloseKind | null, host: string, stoppe
 			return null;
 	}
 }
+
+/**
+ * What a terminal tab does when its own socket was closed by the relay with
+ * `kind`, which the attach session cannot read from the error: the same
+ * policy as the event connection, said in the tab's status, before the
+ * first attach too. Null leaves it to the session (a network drop, hc
+ * exiting; a refused key, which the event connection deals with).
+ */
+export function terminalRetry(kind: RelayCloseKind | null, host: string): { delayMs: number; message: string } | null {
+	switch (kind) {
+		case 'too-many':
+			return { delayMs: TOO_MANY_RETRY_MS, message: relayIssueLine(kind, host, false)?.text ?? '' };
+		case 'hc-missing':
+			return { delayMs: HC_MISSING_RETRY_MS, message: `${relayIssueLine(kind, host, false)?.text ?? ''} Trying again in a minute.` };
+		case 'shutting-down':
+			return { delayMs: 1000, message: 'The relay is restarting; trying again.' };
+		default:
+			return null;
+	}
+}

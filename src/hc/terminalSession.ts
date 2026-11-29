@@ -137,6 +137,13 @@ export interface HcTerminalSessionOptions {
 	 * {@link HcTerminalSession.resize}.
 	 */
 	provisionalSize?: boolean;
+	/**
+	 * What the transport knows of a failure that the error does not say: a
+	 * relay's close code (spec-relay-daemon, section 1). A delay and the
+	 * words for it retry after that delay, before the first attach too; null
+	 * leaves the failure to the usual handling.
+	 */
+	retryAfter?: (error: unknown) => { delayMs: number; message: string } | null;
 }
 
 type Listener<K extends keyof TerminalSessionEventMap> = (...args: TerminalSessionEventMap[K]) => void;
@@ -721,7 +728,9 @@ export class HcTerminalSession {
 		// Before an attach on it, `connect` (or the attach) reports the failure:
 		// the call it was waiting on rejects a moment after this.
 		if (this.attachedOn !== connection) return;
-		this.scheduleRetry(`herdr-core connection lost: ${error?.message ?? 'closed'}`);
+		const told = this.options.retryAfter?.(error) ?? null;
+		if (told) this.scheduleRetry(told.message, told.delayMs);
+		else this.scheduleRetry(`herdr-core connection lost: ${error?.message ?? 'closed'}`);
 	}
 
 	/**
@@ -739,6 +748,11 @@ export class HcTerminalSession {
 			this.finish(`the program exited: ${error.message}`);
 			return;
 		}
+		const told = this.options.retryAfter?.(error) ?? null;
+		if (told) {
+			this.scheduleRetry(told.message, told.delayMs);
+			return;
+		}
 		if (this.everAttached || isTransient(error)) {
 			this.scheduleRetry(messageOf(error));
 			return;
@@ -746,11 +760,17 @@ export class HcTerminalSession {
 		this.finish(messageOf(error));
 	}
 
-	private scheduleRetry(message: string): void {
+	/** Tries again after the backoff; or after `delayMs`, saying `message` as it is. */
+	private scheduleRetry(message: string, delayMs?: number): void {
 		if (this.retryTimer !== null || this.disposed || this.ended) return;
-		this.showClosed(`${message}; trying again`);
-		const delay = this.backoff;
-		this.backoff = Math.min(this.backoff * 2, RETRY_MAX_MS);
+		this.showClosed(delayMs === undefined ? `${message}; trying again` : message);
+		let delay: number;
+		if (delayMs === undefined) {
+			delay = this.backoff;
+			this.backoff = Math.min(this.backoff * 2, RETRY_MAX_MS);
+		} else {
+			delay = delayMs;
+		}
 		this.retryTimer = this.timers.setTimeout(() => {
 			this.retryTimer = null;
 			if (this.disposed || this.ended) return;

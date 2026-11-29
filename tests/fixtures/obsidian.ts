@@ -192,7 +192,11 @@ export const Keymap = {
 	},
 };
 
-export class View extends Component {}
+export class View extends Component {
+	setState(_state: unknown, _result: unknown): Promise<void> {
+		return Promise.resolve();
+	}
+}
 
 export class ItemView extends View {
 	constructor(public leaf: unknown) {

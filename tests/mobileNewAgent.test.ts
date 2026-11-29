@@ -32,7 +32,7 @@ function base64(text: string): string {
 	return btoa(binary);
 }
 
-function rig(remoteVaultPath = VAULT, found = '1\nok\n') {
+function rig(remoteVaultPath = VAULT, found = '1\nok\n', settings: () => typeof DEFAULT_SETTINGS = () => DEFAULT_SETTINGS) {
 	const runtime: RuntimeConfig = {
 		id: 'device-relay',
 		name: 'herdr-core',
@@ -67,7 +67,7 @@ function rig(remoteVaultPath = VAULT, found = '1\nok\n') {
 	const agents = new MobileAgents({
 		app,
 		connection: () => connection,
-		settings: () => DEFAULT_SETTINGS,
+		settings,
 		openAgent,
 		changed: () => {},
 	});
@@ -98,6 +98,15 @@ describe('New agent from the sheet', () => {
 		const catalog = await agents.catalog(connection);
 		expect(catalog[0]?.isDefault).toBe(true);
 		expect(catalog.map((entry) => entry.profile.name)).toContain('review');
+	});
+
+	it('builds the catalog from the settings as they are now, a synced default included, probing once', async () => {
+		let settings = DEFAULT_SETTINGS;
+		const { agents, connection, calls } = rig(VAULT, '1\nok\n', () => settings);
+		expect((await agents.catalog(connection))[0]?.profile.id).toBe('claude');
+		settings = { ...DEFAULT_SETTINGS, defaultAgents: { 'device-relay': 'template:review' } };
+		expect((await agents.catalog(connection))[0]?.profile.id).toBe('template:review');
+		expect(calls.filter((call) => call.method === 'machine.exec')).toHaveLength(1);
 	});
 
 	it('starts nothing without a vault folder on the host', async () => {

@@ -401,6 +401,27 @@ describe('the herdr-core terminal session', () => {
 			expect(h.pending.size).toBe(0);
 		});
 
+		it('tries again after the delay the transport names, before the first attach too (a relay’s 4029)', async () => {
+			let told: { delayMs: number; message: string } | null = {
+				delayMs: 10_000,
+				message: 'Too many open sessions. Trying again in 10 seconds.',
+			};
+			const h = harness('control', {}, ['hc', 'connect'], { retryAfter: () => told });
+			h.nextCores.push((core) => {
+				core.silent = true;
+			});
+			h.session.start();
+			await settle();
+			h.core().exit(4029);
+			await settle();
+			expect(h.events).toEqual(['closed Too many open sessions. Trying again in 10 seconds.']);
+			told = null;
+			expect(h.fire(10_000)).toBe(1);
+			await settle();
+			expect(h.events.some((event) => event.startsWith('frame'))).toBe(true);
+			await h.session.dispose();
+		});
+
 		it('says why when the process cannot even be spawned', async () => {
 			const { timers } = manualTimers();
 			const session = new HcTerminalSession({

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeLocalStorage } from './fixtures/localStorage';
 import {
 	deviceQueueStore,
+	KEPT_FROM_BEFORE,
 	IMAGES_NOT_KEPT,
 	RESTORED_IN_FLIGHT,
 	rowsFromStore,
@@ -52,14 +53,14 @@ describe('queued prompts kept on the device', () => {
 		expect(rowsFromStore(null)).toEqual([]);
 	});
 
-	it('writes one key per runtime and pane, clears it when the queue empties, and saves the text alone over the quota', () => {
+	it('writes one key per host and pane, clears it when the queue empties, and saves the text alone over the quota', () => {
 		const storage = fakeLocalStorage();
-		const store = deviceQueueStore(storage);
+		const store = deviceQueueStore(storage, 'relay#K');
 		store.save('relay', 't1', [row('hello', { images: [image(10)] })]);
 		store.save('relay', 't2', [row('other')]);
 		expect(store.load('relay', 't1')).toEqual([{ text: 'hello', images: [image(10)], error: null }]);
 		store.save('relay', 't2', []);
-		expect([...storage.store.keys()]).toEqual(['gjetr-prompt-queue:relay\nt1']);
+		expect([...storage.store.keys()]).toEqual(['gjetr-prompt-queue:relay#K\nt1']);
 
 		let full = true;
 		const quota = {
@@ -69,9 +70,24 @@ describe('queued prompts kept on the device', () => {
 				storage.saveLocalStorage(key, data);
 			},
 		};
-		deviceQueueStore(quota).save('relay', 't3', [row('big', { images: [image(10)] })]);
+		deviceQueueStore(quota, 'relay#K').save('relay', 't3', [row('big', { images: [image(10)] })]);
 		expect(store.load('relay', 't3')).toEqual([{ text: 'big', images: [], error: IMAGES_NOT_KEPT }]);
 		full = false;
+	});
+
+	it('keeps a replaced relay’s rows from the next relay’s pane of the same name, and holds back rows from before', () => {
+		const storage = fakeLocalStorage();
+		deviceQueueStore(storage, 'device-relay#A').save('device-relay', 't1', [row('for host A')]);
+		expect(deviceQueueStore(storage, 'device-relay#B').load('device-relay', 't1')).toEqual([]);
+		expect(deviceQueueStore(storage, 'device-relay#A').load('device-relay', 't1')).toEqual([
+			{ text: 'for host A', images: [], error: null },
+		]);
+		// Kept under the runtime's id alone, by an older Gjetr: moved once, never sent by itself.
+		storage.saveLocalStorage('gjetr-prompt-queue:device-relay\nt2', JSON.stringify([{ text: 'old', images: [], error: null, sending: false }]));
+		const store = deviceQueueStore(storage, 'device-relay#B');
+		expect(store.load('device-relay', 't2')).toEqual([{ text: 'old', images: [], error: KEPT_FROM_BEFORE }]);
+		expect(storage.loadLocalStorage('gjetr-prompt-queue:device-relay\nt2')).toBeNull();
+		expect(store.load('device-relay', 't2')).toEqual([{ text: 'old', images: [], error: KEPT_FROM_BEFORE }]);
 	});
 
 	it('restores rows behind any held, and sends only the ones without an error', async () => {

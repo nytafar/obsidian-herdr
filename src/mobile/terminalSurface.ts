@@ -31,6 +31,7 @@ import { endpointOf } from '../connection';
 import type { TerminalStartOptions } from '../bridge/terminalSession';
 import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
 import type { RelayTransport } from './connection';
+import { terminalRetry } from './relayState';
 import {
 	PaneTerminal,
 	type PaneSession,
@@ -120,6 +121,7 @@ function defaultDeps(container: HTMLElement): TerminalSurfaceDeps {
 				provisionalSize: options.provisionalSize,
 				spawn: transport.spawn,
 				timers,
+				retryAfter: () => terminalRetry(transport.lastClose(), transport.hostLabel),
 			}),
 		createRenderer: (options) => new XtermJsRenderer(options),
 		observeBox: (element, changed) => {
