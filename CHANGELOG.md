@@ -41,6 +41,8 @@ natively, and herdr-core also inside WSL.
 
 ### Fixed
 
+- **With one reused terminal tab**, a reload brings back the agent it showed
+  last, not the first one it ever showed.
 - **A tab on a runtime other than the first local one** binds to that runtime
   as soon as it knows it. Its title follows its pane, and a herdr-core
   terminal moves to the native view when the session hook labels it, without
