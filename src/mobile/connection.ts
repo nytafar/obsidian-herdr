@@ -8,11 +8,14 @@
  * in the background and the socket dropped.
  */
 import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
+import type { HcProcess, HcSpawn } from '../hc/connection';
 import { HcScope } from '../hc/scope';
 import { loadSpaces } from '../hc/spaces';
-import { webSocketHcSpawn } from '../hc/webSocketProcess';
+import { webSocketHcProcess, type RelayClose, type RelaySessionKeys } from '../hc/webSocketProcess';
 import type { PaneState } from '../herdr/scope';
+import type { RelayCloseKind, RelayHello } from '../relay/protocol';
 import type { RuntimeConfig } from '../runtimes';
+import { needsPairing, relayIssueLine, relayRetryDelay, type RelayIssueLine } from './relayState';
 
 /** Timers on the window: the mobile half is view code, with no Node behind it. */
 const WINDOW_TIMERS: HcTimers = {
@@ -30,6 +33,42 @@ export interface MobileConnectionOptions {
 	vaultName: string;
 	/** Something a view shows has changed: state, error or rows. */
 	onChange: () => void;
+	/**
+	 * The paired relay's keys and the host's name for messages; null or absent
+	 * is plain mode, the unpaired `websocat` trial (spec section 6).
+	 */
+	relay?: { keys: RelaySessionKeys; hostLabel: string } | null;
+	/** A close only a new pairing can answer (4001, 4002, 4003), from any socket of this connection. */
+	onPairingLost?: (kind: RelayCloseKind) => void;
+	/** The relay answered a handshake. */
+	onRelayHello?: (hello: RelayHello) => void;
+	/** "Pair again" was asked for, in the sheet or a session tab. */
+	pairAgain?: () => void;
+}
+
+/** A transport for a surface that needs a connection of its own (a terminal attach is one per tab). */
+export interface RelayTransport {
+	/** For labels only: the relay's URL. */
+	url: string;
+	spawn: HcSpawn;
+}
+
+/** A process that ends at once with `error`, after the caller has listened. */
+function refusedProcess(error: Error): HcProcess {
+	const exits: ((exit: { code: number | null; signal: string | null; error?: Error }) => void)[] = [];
+	void Promise.resolve().then(() => {
+		for (const handler of exits) handler({ code: null, signal: null, error });
+	});
+	return {
+		write: () => undefined,
+		end: () => undefined,
+		kill: () => undefined,
+		onStdout: () => undefined,
+		onStderr: () => undefined,
+		onExit: (handler) => {
+			exits.push(handler);
+		},
+	};
 }
 
 export class MobileConnection {
@@ -41,14 +80,28 @@ export class MobileConnection {
 	private connectedOnceValue = false;
 	/** What goes with the connection, said once on {@link dispose}. */
 	private readonly disposers = new Set<() => void>();
+	/** The event connection's last close not yet read by the retry policy. */
+	private pendingClose: RelayCloseKind | null = null;
+	/** The close before it, with no session in between (4020 and 4400 look at it). */
+	private previousClose: RelayCloseKind | null = null;
+	/** The last close of any socket since the last session came up; null while up. */
+	private lastCloseKind: RelayCloseKind | null = null;
+	private helloValue: RelayHello | null = null;
 
 	constructor(private readonly options: MobileConnectionOptions) {
 		const { runtime } = options;
 		this.client = new HcClient({
 			// The relay runs `hc connect` itself; this only names the transport.
 			argv: ['relay', options.url],
-			spawn: webSocketHcSpawn(options.url),
+			spawn: () => this.dial(true),
 			timers: WINDOW_TIMERS,
+			retryDelay: (backoff) => {
+				const kind = this.pendingClose;
+				this.pendingClose = null;
+				const delay = relayRetryDelay(kind, backoff, this.previousClose);
+				this.previousClose = kind;
+				return delay;
+			},
 		});
 		this.scope = new HcScope({
 			space: runtime.workspace,
@@ -64,9 +117,78 @@ export class MobileConnection {
 		return this.options.runtime;
 	}
 
-	/** The relay's URL, for a surface that needs a connection of its own (a terminal attach is one per tab). */
+	/** The relay's URL, for labels. */
 	get url(): string {
 		return this.options.url;
+	}
+
+	/** Whether this connection runs the Noise handshake with paired keys; false in plain mode. */
+	get paired(): boolean {
+		return Boolean(this.options.relay);
+	}
+
+	/** The relay's answer to the last handshake; null before one, and in plain mode. */
+	get relayHello(): RelayHello | null {
+		return this.helloValue;
+	}
+
+	/** A dial of its own on this connection's relay and keys, for a terminal tab. */
+	transport(): RelayTransport {
+		return { url: this.options.url, spawn: () => this.dial(false) };
+	}
+
+	/**
+	 * What the relay's last close means for the person holding the phone, when
+	 * it needs words of its own: not paired, revoked, hc missing, too many
+	 * sessions, a protocol error that stopped the redial. Null while connected.
+	 */
+	get relayIssue(): RelayIssueLine | null {
+		if (this.client.state === 'connected') return null;
+		return relayIssueLine(this.lastCloseKind, this.options.relay?.hostLabel ?? '', this.client.stopped);
+	}
+
+	/** "Reconnect": at once, even after the redial stopped (4400 twice). */
+	reconnect(): void {
+		if (this.disposed) return;
+		if (this.client.stopped) {
+			// Not for a refused key: that needs a new pairing, not another try.
+			if (needsPairing(this.lastCloseKind)) return;
+			this.client.redial();
+		} else {
+			this.resumed();
+		}
+	}
+
+	/** "Pair again". */
+	pairAgain(): void {
+		this.options.pairAgain?.();
+	}
+
+	private dial(events: boolean): HcProcess {
+		const relay = this.options.relay;
+		// A key the relay refused is not offered again until the phone pairs anew.
+		if (relay && needsPairing(this.lastCloseKind)) {
+			return refusedProcess(new Error(relayIssueLine(this.lastCloseKind, relay.hostLabel, true)?.text ?? 'not paired'));
+		}
+		return webSocketHcProcess(this.options.url, {
+			keys: relay?.keys ?? null,
+			onClose: (close) => this.closed(close, events),
+			onHello: (hello) => {
+				this.helloValue = hello;
+				this.options.onRelayHello?.(hello);
+			},
+		});
+	}
+
+	private closed(close: RelayClose, events: boolean): void {
+		if (this.disposed || close.byUs) return;
+		if (close.kind === 'protocol-error') console.warn(`Gjetr: relay protocol error (${close.code ?? '-'}): ${close.reason}`);
+		if (events) this.pendingClose = close.kind;
+		if (close.kind !== 'normal') this.lastCloseKind = close.kind;
+		if (this.options.relay && needsPairing(close.kind)) {
+			this.options.onPairingLost?.(close.kind);
+		}
+		this.options.onChange();
 	}
 
 	get state(): HcClientState {
@@ -103,6 +225,8 @@ export class MobileConnection {
 		};
 		client.on('connected', () => {
 			this.connectedOnceValue = true;
+			this.previousClose = null;
+			this.lastCloseKind = null;
 			spaces();
 			changed();
 		});

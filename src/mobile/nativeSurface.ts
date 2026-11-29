@@ -367,6 +367,8 @@ export interface MobileNativeOptions {
 		onChange(listener: () => void): () => void;
 		/** Dials again now, for the strip's button. */
 		reconnect(): void;
+		/** A new pairing, for a relay that refused this phone's key. */
+		pairAgain?(): void;
 	};
 	/** What the wait before pausing a tab nobody looks at runs on; the window's when left out. */
 	timers?: HcTimers;
@@ -502,7 +504,7 @@ export class MobileNativeSurface implements SessionSurface {
 		const link = this.options.connection;
 		if (!el || !link) return;
 		const status = link.status();
-		const key = status ? `${status.text}\n${status.detail ?? ''}\n${status.reconnect}` : '';
+		const key = status ? `${status.text}\n${status.detail ?? ''}\n${status.reconnect}\n${status.pairAgain === true}` : '';
 		if (key === this.shownStatus) return;
 		this.shownStatus = key;
 		el.empty();
@@ -512,6 +514,11 @@ export class MobileNativeSurface implements SessionSurface {
 		if (status.reconnect) {
 			const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Reconnect' });
 			button.addEventListener('click', () => link.reconnect());
+		}
+		if (status.pairAgain && link.pairAgain) {
+			const pair = link.pairAgain.bind(link);
+			const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Pair again' });
+			button.addEventListener('click', () => pair());
 		}
 	}
 
@@ -807,9 +814,11 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 								state: connection.state,
 								error: connection.error,
 								connectedOnce: connection.connectedOnce,
+								relayIssue: connection.relayIssue,
 							}),
 						onChange: context.onChange,
-						reconnect: () => connection.resumed(),
+						reconnect: () => connection.reconnect(),
+						pairAgain: () => connection.pairAgain(),
 					},
 				}
 			: {}),

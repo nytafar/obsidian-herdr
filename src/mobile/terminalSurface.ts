@@ -8,8 +8,9 @@
  * relay per tab where desktop has one `hc connect` child (ADR-0005). What this
  * file adds is what a phone needs around them:
  *
- * - **The relay.** Each start dials `connection.url` with its own socket; the
- *   relay runs one `hc connect` per socket.
+ * - **The relay.** Each start dials the connection's relay with its own
+ *   socket and the same keys (`connection.transport()`); the relay runs one
+ *   `hc connect` per socket.
  * - **The engine.** xterm.js always: ghostty-web decodes its wasm with Node's
  *   zlib, which a phone does not have.
  * - **Coming back.** Obsidian freezes in the background and the socket drops,
@@ -29,7 +30,7 @@
 import { endpointOf } from '../connection';
 import type { TerminalStartOptions } from '../bridge/terminalSession';
 import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
-import { webSocketHcSpawn } from '../hc/webSocketProcess';
+import type { RelayTransport } from './connection';
 import {
 	PaneTerminal,
 	type PaneSession,
@@ -73,8 +74,8 @@ export type BoxObserver = (element: HTMLElement, changed: () => void) => () => v
 
 export interface TerminalSurfaceDeps {
 	window: SurfaceWindow;
-	/** The attach session for one start, dialling `url`. */
-	createSession(options: TerminalStartOptions, url: string, timers: HcSessionTimers): PaneSession;
+	/** The attach session for one start, dialling the relay through `transport`. */
+	createSession(options: TerminalStartOptions, transport: RelayTransport, timers: HcSessionTimers): PaneSession;
 	createRenderer(options: RendererOptions): TerminalRenderer;
 	observeBox: BoxObserver;
 	/** Finger scrolling on the terminal's element; a tap calls `onTap`. Returns the teardown. */
@@ -108,16 +109,16 @@ function defaultDeps(container: HTMLElement): TerminalSurfaceDeps {
 	const win = container.win;
 	return {
 		window: win,
-		createSession: (options, url, timers) =>
+		createSession: (options, transport, timers) =>
 			new HcTerminalSession({
 				// The relay runs `hc connect` itself; this only names the transport.
-				argv: ['relay', url],
+				argv: ['relay', transport.url],
 				target: options.target,
 				mode: options.mode,
 				cols: options.cols,
 				rows: options.rows,
 				provisionalSize: options.provisionalSize,
-				spawn: webSocketHcSpawn(url),
+				spawn: transport.spawn,
 				timers,
 			}),
 		createRenderer: (options) => new XtermJsRenderer(options),
@@ -180,7 +181,7 @@ export class MobileTerminalSurface implements SessionSurface {
 			cls: 'herdr-mobile-terminal-selection',
 			attr: { role: 'toolbar', 'aria-label': 'Selection' },
 		});
-		const url = connection.url;
+		const transport = connection.transport();
 		const timers: HcSessionTimers = {
 			setTimeout: (callback, ms) => win.setTimeout(callback, ms),
 			clearTimeout: (handle) => win.clearTimeout(handle as number),
@@ -213,7 +214,7 @@ export class MobileTerminalSurface implements SessionSurface {
 				onIdentityChanged: () => undefined,
 			},
 			scheduler,
-			createSession: (options) => deps.createSession(options, url, timers),
+			createSession: (options) => deps.createSession(options, transport, timers),
 			createRenderer: (options) => {
 				const renderer = new MobileInputRenderer(deps.createRenderer(options), this.latch, this.alt);
 				this.renderer = renderer;
