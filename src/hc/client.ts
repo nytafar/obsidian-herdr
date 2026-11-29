@@ -76,6 +76,12 @@ export interface HcClientOptions {
 	timers?: HcTimers;
 	/** Called once per client when the core speaks another generation. */
 	onMismatch?: (mismatch: HcMismatch) => void;
+	/**
+	 * How long to wait before the next redial, given the backoff's own delay;
+	 * null stops redialling until {@link HcClient.redial}. The backoff by
+	 * default. The mobile relay reads its close codes here.
+	 */
+	retryDelay?: (backoffMs: number) => number | null;
 }
 
 export type HcClientState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disposed';
@@ -91,6 +97,8 @@ export class HcClient {
 	private backoff = RECONNECT_INITIAL_MS;
 	private mismatchReported = false;
 	private lastErrorValue: Error | null = null;
+	/** {@link HcClientOptions.retryDelay} said to stop: nothing redials until {@link redial}. */
+	private stoppedValue = false;
 	private stateValue: HcClientState = 'idle';
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
 	private readonly timers: HcTimers;
@@ -118,6 +126,11 @@ export class HcClient {
 
 	get lastError(): Error | null {
 		return this.lastErrorValue;
+	}
+
+	/** Whether redialling stopped and waits for {@link redial}. */
+	get stopped(): boolean {
+		return this.stoppedValue;
 	}
 
 	/** The herdr kind's socket; herdr-core's transport finds its own. */
@@ -164,6 +177,19 @@ export class HcClient {
 	retryNow(): void {
 		if (this.disposed || !this.streaming || this.retryTimer === null) return;
 		this.clearTimer('retry');
+		this.backoff = RECONNECT_INITIAL_MS;
+		void this.startStream();
+	}
+
+	/**
+	 * Redials now, whatever the backoff or a stop said: the user asked. Does
+	 * nothing while connected or before {@link subscribe}.
+	 */
+	redial(): void {
+		if (this.disposed || !this.streaming || this.stateValue === 'connected') return;
+		if (this.retryTimer === null && !this.stoppedValue) return;
+		this.clearTimer('retry');
+		this.stoppedValue = false;
 		this.backoff = RECONNECT_INITIAL_MS;
 		void this.startStream();
 	}
@@ -345,6 +371,7 @@ export class HcClient {
 			this.subscription = subscription;
 			this.backoff = RECONNECT_INITIAL_MS;
 			this.lastErrorValue = null;
+			this.stoppedValue = false;
 			this.stateValue = 'connected';
 			this.emit('connected');
 		} catch (error) {
@@ -388,10 +415,15 @@ export class HcClient {
 		if (this.retryTimer !== null) return;
 		const delay = this.backoff;
 		this.backoff = Math.min(this.backoff * 2, RECONNECT_MAX_MS);
+		const chosen = this.options.retryDelay ? this.options.retryDelay(delay) : delay;
+		if (chosen === null) {
+			this.stoppedValue = true;
+			return;
+		}
 		this.retryTimer = this.timers.set(() => {
 			this.retryTimer = null;
 			void this.startStream();
-		}, delay);
+		}, chosen);
 	}
 
 	/** Any sign of life on the stream pushes the stall deadline out. */

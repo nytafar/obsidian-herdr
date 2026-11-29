@@ -7,8 +7,10 @@
  * folder and the bundle test hold that line.
  *
  * It reaches the same herdr-core runtime entries desktop wrote (kind
- * herdr-core, target ssh), through a relay on the host whose address this
- * device keeps for itself. `data.json` is read and never written here, so a
+ * herdr-core, target ssh), through a relay on the host: a `gjetr-relay` this
+ * device paired with (its keys kept on this device, `./relayStore.ts`, the
+ * session under Noise), or, unpaired, the plain address of the `websocat`
+ * trial, which this release still connects to (spec-relay-daemon, section 6). `data.json` is read and never written here, so a
  * synced file is left exactly as desktop wrote it.
  */
 import { Notice, Plugin, type WorkspaceLeaf } from 'obsidian';
@@ -39,10 +41,23 @@ import { createTerminalSurface } from './lazyTerminal';
 import { sessionTitle } from './sessionTitle';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
+import { PAIR_ACTION, parsePairLink, type PairLink, type RelayCloseKind } from '../relay/protocol';
+import { PairError } from '../relay/pairing';
+import { relayVersionOutdated, MIN_RELAY_VERSION } from '../relay/version';
+import { forgetRelay, markRelayRevoked, noteRelayVersion, storedRelay } from './relayStore';
+import { pairDevice, pairingRuntimeId } from './relayPairing';
+import { PairConfirmModal, PastePairLinkModal } from './pairModal';
+import type { SheetRelay } from './agentSheet';
 
-/** The runtimes mobile can reach: a core on a host, where a relay can run. */
-function reachable(settings: RuntimeSettings): RuntimeConfig[] {
-	return settings.runtimes.filter((runtime) => runtime.kind === 'herdr-core' && runtime.target === 'ssh');
+/**
+ * The runtimes mobile can reach: a core on a host, where a relay can run, and
+ * a desktop's own core (target local) once this device paired with the relay
+ * beside it, since the setup flow pairs those too.
+ */
+function reachable(settings: RuntimeSettings, paired: (id: string) => boolean): RuntimeConfig[] {
+	return settings.runtimes.filter(
+		(runtime) => runtime.kind === 'herdr-core' && (runtime.target === 'ssh' || paired(runtime.id)),
+	);
 }
 
 /**
@@ -51,7 +66,7 @@ function reachable(settings: RuntimeSettings): RuntimeConfig[] {
  * only the relay address it was given. The relay names the host; with no vault
  * path on that host, the scope is the space named like the vault.
  */
-const DEVICE_RUNTIME: RuntimeConfig = {
+export const DEVICE_RUNTIME: RuntimeConfig = {
 	id: 'device-relay',
 	name: 'herdr-core',
 	kind: 'herdr-core',
@@ -70,6 +85,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	private runtime: RuntimeConfig = DEVICE_RUNTIME;
 	/** The synced registry's runtimes this device can reach. */
 	private candidates: RuntimeConfig[] = [];
+	/** Every herdr-core runtime of the synced registry, which a pairing link may name. */
+	private cores: RuntimeConfig[] = [];
 	private connection: MobileConnection | null = null;
 	private readonly listeners = new Set<() => void>();
 	/** The synced settings as read at load; the mobile half never writes them. */
@@ -123,6 +140,20 @@ export default class GjetrMobilePlugin extends Plugin {
 			name: 'Show agents',
 			callback: () => this.showAgents(),
 		});
+		// A pairing link, pasted by hand where the camera does not open it.
+		this.addCommand({
+			id: 'pair-with-relay',
+			name: 'Pair with a relay',
+			callback: () => this.openPastePairLink(),
+		});
+		this.registerObsidianProtocolHandler(PAIR_ACTION, (params) => {
+			const link = parsePairLink(params);
+			if (!link) {
+				new Notice('Gjetr: that pairing link cannot be read. Show a new pairing code on the desktop.');
+				return;
+			}
+			this.askToPair(link);
+		});
 		this.addCommand({
 			id: 'new-agent',
 			name: 'New agent',
@@ -148,6 +179,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					onChange: (listener) => this.onChange(listener),
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
 					showAgents: () => this.showAgents(),
+					notConnected: () => this.notConnected(),
 					agentName: (paneId) => {
 						const scope = this.connection?.scope;
 						return sessionTitle(paneId, scope?.get(paneId), scope?.terminal(paneId));
@@ -179,15 +211,107 @@ export default class GjetrMobilePlugin extends Plugin {
 		const stored = (await this.loadData()) as unknown;
 		this.synced = mobileSettings(stored);
 		const settings = migrateRuntimes(stored);
-		const candidates = reachable(settings);
+		this.cores = settings.runtimes.filter((runtime) => runtime.kind === 'herdr-core');
+		const candidates = reachable(settings, (id) => storedRelay(this.app, id) !== null);
+		// This device's own runtime joins them once it paired with a relay of its own.
+		const own = this.deviceRuntime();
+		if (storedRelay(this.app, own.id) && !candidates.some((runtime) => runtime.id === own.id)) candidates.push(own);
 		this.candidates = candidates;
 		// This device's own choice, else the vault's, else the first that fits.
 		const wanted = [deviceActiveRuntime(this.app), settings.activeRuntime];
 		this.runtime =
 			wanted.map((id) => candidates.find((runtime) => runtime.id === id)).find((runtime) => runtime) ??
 			candidates.at(0) ??
-			DEVICE_RUNTIME;
+			own;
 		this.connect();
+	}
+
+	/** This device's own runtime, named after the host it paired with. */
+	private deviceRuntime(): RuntimeConfig {
+		const host = storedRelay(this.app, DEVICE_RUNTIME.id)?.relay.hostLabel ?? '';
+		return host ? { ...DEVICE_RUNTIME, name: `herdr-core on ${host}` } : DEVICE_RUNTIME;
+	}
+
+	/** "Pair this phone with <host>?" for a link, from the camera or pasted. */
+	private askToPair(link: PairLink): void {
+		new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen)).open();
+	}
+
+	/** The field for a pairing link, with why it is asked for when there is a reason. */
+	private openPastePairLink(why: string | null = null): void {
+		new PastePairLinkModal(this.app, (link) => this.askToPair(link), why).open();
+	}
+
+	/** Pairs, stores the keys, makes the runtime active here and connects; null when it worked, else what to say. */
+	private async pair(link: PairLink): Promise<string | null> {
+		const runtimeId = pairingRuntimeId(link, this.cores, DEVICE_RUNTIME.id);
+		try {
+			await pairDevice(link, { store: this.app, runtimeId, client: `gjetr ${this.manifest.version}` });
+		} catch (error) {
+			if (error instanceof PairError) return error.message;
+			return `The pairing failed: ${error instanceof Error ? error.message : String(error)}`;
+		}
+		// Paired, the plain address of the trial has no more use for this runtime.
+		saveRelayAddress(this.app, runtimeId, '');
+		saveDeviceActiveRuntime(this.app, runtimeId);
+		if (runtimeId === DEVICE_RUNTIME.id) {
+			const own = this.deviceRuntime();
+			this.candidates = [...this.candidates.filter((c) => c.id !== own.id), own];
+			this.runtime = own;
+		} else {
+			const named = this.cores.find((c) => c.id === runtimeId);
+			if (named && !this.candidates.some((c) => c.id === runtimeId)) this.candidates = [...this.candidates, named];
+			this.runtime = named ?? this.runtime;
+		}
+		new Notice(`Gjetr: paired with ${link.hostLabel}.`);
+		this.connect();
+		return null;
+	}
+
+	/** "Forget this relay": the keys go, and the runtime has no relay on this device. */
+	private forgetRelay(): void {
+		forgetRelay(this.app, this.runtime.id);
+		this.connect();
+	}
+
+	/** A key the relay refused: 4002 deletes it, as the spec says; 4001 keeps it for a new pairing to reuse. */
+	private pairingLost(runtimeId: string, kind: RelayCloseKind): void {
+		if (kind !== 'revoked') return;
+		markRelayRevoked(this.app, runtimeId);
+		// After the socket's own close has run its course.
+		void Promise.resolve().then(() => {
+			if (this.runtime.id === runtimeId) this.connect();
+		});
+	}
+
+	/** Why a session tab has no connection, when it is more than "not connected". */
+	private notConnected(): { text: string; pairAgain: (() => void) | null } | null {
+		const stored = storedRelay(this.app, this.runtime.id);
+		if (stored?.state !== 'revoked') return null;
+		const text = `This phone was revoked on ${stored.relay.hostLabel || 'the host'}.`;
+		return { text, pairAgain: () => this.openPastePairLink(text) };
+	}
+
+	/** What the sheet's connection settings say about this runtime's relay. */
+	private sheetRelay(): SheetRelay {
+		const stored = storedRelay(this.app, this.runtime.id);
+		if (stored?.state === 'paired') {
+			const { hostLabel, deviceName, pairedAt } = stored.relay;
+			const version = this.connection?.relayHello?.relay || stored.relay.relayVersion;
+			return {
+				mode: 'paired',
+				hostLabel,
+				deviceName,
+				pairedAt,
+				warning: relayVersionOutdated(version)
+					? `The relay is ${version}; this Gjetr expects ${MIN_RELAY_VERSION} or newer. Update it on the host.`
+					: null,
+			};
+		}
+		if (stored?.state === 'revoked') {
+			return { mode: 'revoked', hostLabel: stored.relay.hostLabel, deviceName: stored.relay.deviceName };
+		}
+		return { mode: relayAddress(this.app, this.runtime.id).trim() ? 'plain' : 'none' };
 	}
 
 	private connect(): void {
@@ -196,13 +320,35 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.connection = null;
 		// A runtime that names no vault path on the host takes the one this device was given.
 		const runtime = withHostVaultFolder(this.runtime, hostVaultFolder(this.app, this.runtime.id));
-		const url = relayUrl(relayAddress(this.app, runtime.id));
+		const stored = storedRelay(this.app, runtime.id);
+		// Paired: the relay's URL and keys. Revoked: nothing until a new pairing. Else the plain address.
+		const url =
+			stored?.state === 'paired'
+				? stored.relay.url
+				: stored?.state === 'revoked'
+					? null
+					: relayUrl(relayAddress(this.app, runtime.id));
 		if (url !== null) {
+			const paired = stored?.state === 'paired' ? stored.relay : null;
 			this.connection = new MobileConnection({
 				runtime,
 				url,
 				vaultName: this.app.vault.getName(),
 				onChange: () => this.changed(),
+				relay: paired
+					? {
+							keys: {
+								relayKey: paired.relayKey,
+								device: paired.device,
+								deviceName: paired.deviceName,
+								client: `gjetr ${this.manifest.version}`,
+							},
+							hostLabel: paired.hostLabel,
+						}
+					: null,
+				onPairingLost: (kind) => this.pairingLost(runtime.id, kind),
+				onRelayHello: (hello) => noteRelayVersion(this.app, runtime.id, hello.relay),
+				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
 			});
 			this.alerts.watch(this.connection.scope, runtime.id);
 			this.connection.start();
@@ -254,8 +400,14 @@ export default class GjetrMobilePlugin extends Plugin {
 		const runtime = this.runtime;
 		const connection = this.connection;
 		const address = relayAddress(this.app, runtime.id);
+		const relay = this.sheetRelay();
+		const issue = connection?.relayIssue ?? null;
 		let status = 'Not connected';
-		if (connection) {
+		if (relay.mode === 'revoked') {
+			status = `This phone was revoked on ${relay.hostLabel || 'the host'}.`;
+		} else if (issue && connection?.state !== 'connected') {
+			status = issue.text;
+		} else if (connection) {
 			if (connection.state === 'connected') status = connection.scopeLabel ?? 'Connected';
 			// A drop with agents still listed is usually seconds long: say so
 			// quietly and keep the rows, instead of an error over a full list.
@@ -270,6 +422,8 @@ export default class GjetrMobilePlugin extends Plugin {
 			runtimes: this.candidates.map((candidate) => ({ id: candidate.id, name: runtimeDisplayName(candidate) })),
 			activeRuntime: runtime.id,
 			relayAddress: address,
+			relay,
+			pairAgain: relay.mode === 'revoked' || issue?.pairAgain === true,
 			status,
 			connected: connection?.state === 'connected',
 			agents: connection?.agents() ?? [],
@@ -296,6 +450,9 @@ export default class GjetrMobilePlugin extends Plugin {
 				saveRelayAddress(this.app, this.runtime.id, address);
 				this.connect();
 			},
+			pastePairLink: () => this.openPastePairLink(),
+			pairAgain: () => this.openPastePairLink(this.model().status),
+			forgetRelay: () => this.forgetRelay(),
 			setVaultFolder: (folder) => {
 				saveHostVaultFolder(this.app, this.runtime.id, folder);
 				this.connect();

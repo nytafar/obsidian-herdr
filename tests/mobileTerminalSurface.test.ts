@@ -213,8 +213,8 @@ function setup() {
 	let clock = 1_000;
 	const deps: TerminalSurfaceDeps = {
 		window: win,
-		createSession: (options, url) => {
-			const session = new FakeSession(options, url);
+		createSession: (options, transport) => {
+			const session = new FakeSession(options, transport.url);
 			sessions.push(session);
 			return session;
 		},
@@ -249,6 +249,12 @@ function setup() {
 	};
 	const connection = {
 		url: 'wss://relay.example/secret',
+		transport: () => ({
+			url: 'wss://relay.example/secret',
+			spawn: () => {
+				throw new Error('not in this test');
+			},
+		}),
 		runtime: {
 			id: 'rt-1',
 			name: 'core',

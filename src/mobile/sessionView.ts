@@ -109,6 +109,11 @@ export interface SessionViewHost {
 	agentName(paneId: string): string;
 	/** Opens the agent sheet over this tab, to look at or switch to another agent. */
 	showAgents(): void;
+	/**
+	 * Why there is no connection, when the plugin knows more than "not
+	 * connected" (a relay that revoked this phone), with "Pair again".
+	 */
+	notConnected?(): { text: string; pairAgain: (() => void) | null } | null;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -386,10 +391,16 @@ export class MobileSessionView extends ItemView {
 		if (this.switchButton) drawSwitch(this.switchButton, otherSurface(surface));
 		const connection = this.host.connection();
 		if (!paneId || !connection) {
-			this.contentEl.createDiv({
+			const why = paneId ? this.host.notConnected?.() ?? null : null;
+			const empty = this.contentEl.createDiv({
 				cls: 'herdr-mobile-session-empty',
-				text: paneId ? 'Not connected.' : 'No agent is chosen.',
+				text: why?.text ?? (paneId ? 'Not connected.' : 'No agent is chosen.'),
 			});
+			const pairAgain = why?.pairAgain;
+			if (pairAgain) {
+				const button = empty.createDiv().createEl('button', { cls: 'mod-cta', text: 'Pair again' });
+				button.addEventListener('click', () => pairAgain());
+			}
 			return;
 		}
 		this.refreshTitle();
