@@ -1012,6 +1012,12 @@ export class TerminalView extends ItemView {
 		if (previous.paneId && (previous.paneId !== identity.paneId || previous.endpointId !== identity.endpointId)) {
 			this.plugin.terminalTabReleased(previous.paneId, previous.endpointId);
 		}
+		// The scope and watcher subscriptions belong to the endpoint. A tab binds
+		// in `onOpen`, before its state names the runtime, when the endpoint is
+		// still the default `local`: on any other runtime it found no session and
+		// held no subscription at all until the next reconnect, so an hc label
+		// arriving never moved it to the native view (measured on Windows).
+		if (previous.endpointId !== identity.endpointId) this.bindScope();
 		const surface = this.surfaces.current;
 		if (surface && surface !== (this.terminal as PaneSurface)) {
 			// Built for another kind: dropped, and built again for this one below.
