@@ -15,7 +15,7 @@ import {
 	MAX_FRAME_PAYLOAD,
 	type Frame,
 } from '../src/hc/frames';
-import { describeExit, HcConnection, HcError, HcTimeoutError, HELLO_TIMEOUT_MS } from '../src/hc/connection';
+import { describeExit, HcConnection, HcError, hcErrorText, HcTimeoutError, HELLO_TIMEOUT_MS } from '../src/hc/connection';
 import { attachTerminal, EVENTS_INITIAL_CREDIT, subscribeEvents, type HcEvent } from '../src/hc/streams';
 import { FakeCore, fakeSpawner, HELLO_RESULT, manualTimers, RpcError, settle } from './fixtures/fakeHc';
 
@@ -171,6 +171,20 @@ describe('HcConnection', () => {
 		);
 
 		expect(describeExit(['hc'], { code: 127, signal: null }, '')).toContain('not installed');
+	});
+
+	it('reads hc’s JSON error line as its message and hint, and names a WSL transport briefly', () => {
+		// hc 0.1.22 on Windows, over an elevated SSH session (measured 2026-11-29).
+		const line =
+			'{"error":{"hint":"open Herdr on that Windows machine, or run \'hc server start\' there in a normal desktop terminal; then reconnect","kind":"unavailable","message":"refusing to start an elevated Windows core over SSH while this user has a desktop session: the desktop app could not access it"}}';
+		expect(hcErrorText(line)).toBe(
+			"refusing to start an elevated Windows core over SSH while this user has a desktop session: the desktop app could not access it; open Herdr on that Windows machine, or run 'hc server start' there in a normal desktop terminal; then reconnect",
+		);
+		expect(hcErrorText('{"error":{"hint":"see `hc --help`","kind":"usage","message":"bad"}}')).toBe('bad');
+		expect(hcErrorText('plain words')).toBe('plain words');
+		expect(describeExit(['C:\\Windows\\System32\\wsl.exe', '-d', 'Ubuntu', '--exec', 'sh', '-c', 'x'], { code: 1, signal: null }, '')).toBe(
+			'wsl -d Ubuntu exited with code 1',
+		);
 	});
 
 	it('finds the hello reply behind a login banner, even on the banner’s own line', async () => {

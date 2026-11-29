@@ -52,7 +52,7 @@ import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf } from 
 import type HerdrPlugin from '../main';
 import type { ConnectionClient, ConnectionScope, EndpointSession } from '../connection';
 import type { TabLabels } from '../tabLabels';
-import { activeRuntimeOf, issueSentence, runtimeSwitcher } from '../runtimes';
+import { activeRuntimeOf, issueSentence, offersPhoneAccess, runtimeSwitcher } from '../runtimes';
 import { ConfirmModal, PromptModal } from './modals';
 import type { RowMenuItem } from './rowMenu';
 import { RowDispatcher, type PaneRef, type RowDispatchHost } from './rowDispatch';
@@ -267,7 +267,7 @@ export class AgentListView extends ItemView {
 		}
 		// Phone access is a herdr-core runtime's: the relay runs beside hc.
 		const active = this.plugin.settings.runtimes.find((runtime) => runtime.id === this.plugin.settings.activeRuntime);
-		this.phoneButtonEl?.toggleClass('herdr-hidden', active?.kind !== 'herdr-core');
+		this.phoneButtonEl?.toggleClass('herdr-hidden', !active || !offersPhoneAccess(active));
 		const el = this.endpointToggleEl;
 		if (!el) return;
 		const switcher = runtimeSwitcher(this.plugin.settings);

@@ -25,3 +25,25 @@ jobs:
             - run: npm ci
             - run: npm run build --if-present
             - run: npm run lint
+
+    # Build, tests and lint on each OS the plugin runs on (issue #121). Tests
+    # that need sh, Unix sockets or POSIX signals skip themselves on Windows.
+    platforms:
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest, windows-latest]
+        runs-on: ${{ matrix.os }}
+
+        steps:
+            - run: git config --global core.autocrlf false
+            - uses: actions/checkout@v6
+            - name: Use Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: 24.x
+                  cache: 'npm'
+            - run: npm ci
+            - run: npm run build
+            - run: npm test
+            - run: npx eslint src tests

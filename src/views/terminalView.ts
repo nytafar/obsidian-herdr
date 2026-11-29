@@ -592,6 +592,15 @@ export class TerminalView extends ItemView {
 	 * life so a switch to native and back re-attaches the same lifecycle.
 	 */
 	private readonly surfaces = new PaneSurfaceHolder((kind) => this.createSurface(kind));
+	/**
+	 * The runtime kind the native surface was built for. Its dependencies (the
+	 * waiting card's responder, the prompt box's Stop) are chosen when it is
+	 * built, and a tab builds it before its state names the runtime, when the
+	 * kind reads as herdr's; {@link setIdentity} rebuilds it when the kind turns
+	 * out to be another (measured on Windows: "Ask Claude" showed its request
+	 * with no Allow or Deny).
+	 */
+	private nativeBuiltFor: string | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: HerdrPlugin) {
 		super(leaf);
@@ -722,6 +731,7 @@ export class TerminalView extends ItemView {
 	/** The adapter for a kind: the tab's own lifecycle, or a fresh native view. */
 	private createSurface(kind: PaneSurfaceKind): PaneSurface {
 		if (kind === 'terminal') return this.terminal;
+		this.nativeBuiltFor = this.context.kind().kind;
 		return new NativePaneSurface({
 			...this.context.surfaceDependencies(),
 			// The view's own app, per the Obsidian guidelines, for the Markdown it
@@ -863,6 +873,7 @@ export class TerminalView extends ItemView {
 		await super.setState(state, result);
 		const parsed = parseTerminalState(state);
 		if (!parsed) return;
+		const before = JSON.stringify(this.getState());
 		this.storedView = parsed.view ?? null;
 		this.storedEngine = parsed.engine ?? null;
 		// A change clears the old pane's output, retitles through
@@ -870,6 +881,11 @@ export class TerminalView extends ItemView {
 		// The endpoint may have moved too, and native is local-only (ADR-0002),
 		// so the view is re-decided after it.
 		await this.setIdentity(parsed);
+		// Obsidian saves the layout after `setViewState` only when the view
+		// type changes (read in 1.15.1's `WorkspaceLeaf.setViewState`), so the
+		// reuse tab mode, which points the one tab at another pane, was restored
+		// on the first pane it ever showed.
+		if (JSON.stringify(this.getState()) !== before) this.app.workspace.requestSaveLayout();
 	}
 
 	protected override async onOpen(): Promise<void> {
@@ -1002,8 +1018,18 @@ export class TerminalView extends ItemView {
 		if (previous.paneId && (previous.paneId !== identity.paneId || previous.endpointId !== identity.endpointId)) {
 			this.plugin.terminalTabReleased(previous.paneId, previous.endpointId);
 		}
+		// The scope and watcher subscriptions belong to the endpoint. A tab binds
+		// in `onOpen`, before its state names the runtime, when the endpoint is
+		// still the default `local`: on any other runtime it found no session and
+		// held no subscription at all until the next reconnect, so an hc label
+		// arriving never moved it to the native view (measured on Windows).
+		if (previous.endpointId !== identity.endpointId) this.bindScope();
 		const surface = this.surfaces.current;
-		if (surface && surface !== (this.terminal as PaneSurface)) await surface.setIdentity(identity);
+		if (surface && surface !== (this.terminal as PaneSurface)) {
+			// Built for another kind: dropped, and built again for this one below.
+			if (this.nativeBuiltFor !== this.context.kind().kind) await this.surfaces.release();
+			else await surface.setIdentity(identity);
+		}
 		await this.showSurface();
 	}
 

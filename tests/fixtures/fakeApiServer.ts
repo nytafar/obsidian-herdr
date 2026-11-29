@@ -9,6 +9,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { ipcPath } from '../../src/platform';
 import { join } from 'node:path';
 
 export interface RecordedRequest {
@@ -77,7 +78,8 @@ export class FakeApiServer {
 		this.server = server;
 		await new Promise<void>((resolve, reject) => {
 			server.once('error', reject);
-			server.listen(this.path, () => resolve());
+			// On Windows the client dials \\.\pipe\<path>, as it does for herdr there.
+			server.listen(ipcPath(this.path, process.platform), () => resolve());
 		});
 		return this.path;
 	}

@@ -87,6 +87,8 @@ export function mobileActionHost(
 		takenAgentNames: () => connection.scope.agentNames(),
 		agentPanes: () => connection.scope.list(),
 		vaultName: () => deps.vaultName(),
+		// gjetr-relay runs on macOS and Linux only, beside the core it reaches.
+		posixCore: true,
 		notice: (message) => deps.notice(message),
 		openTerminal: (paneId) => deps.openAgent(paneId),
 		detachTerminalLeaves: (paneId) => deps.closeTabs(paneId),

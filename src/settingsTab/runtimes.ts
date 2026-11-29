@@ -41,6 +41,7 @@ import {
 	type HerdrSettings,
 } from '../settings';
 import {
+	offersPhoneAccess,
 	activeRuntimeOf,
 	CLAUDE_PERMISSION_MODE_LABELS,
 	DEFAULT_HERDR_SOCKET,
@@ -56,9 +57,29 @@ import {
 	type RuntimeConfig,
 	type RuntimeKind,
 } from '../runtimes';
+import { isWindows, type HostOs } from '../platform';
 import type { TabKey } from './effects';
 import { blockOf } from './lists';
 import { runtimeKey, type RuntimeField } from './runtimeKeys';
+
+/** "Leave empty to search …": where this machine's search looks for a program. */
+export function searchSentence(os: HostOs = process.platform): string {
+	return isWindows(os)
+		? 'Leave empty to search the usual install folders, then the PATH in the registry.'
+		: 'Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin, a login-shell PATH and other usual install folders.';
+}
+
+/** The targets the dropdown offers: WSL only where Obsidian runs on Windows. */
+function targetOptions(os: HostOs = process.platform): Record<string, string> {
+	const options: Record<string, string> = { ...RUNTIME_TARGET_LABELS };
+	if (!isWindows(os)) delete options.wsl;
+	return options;
+}
+
+/** How the extra PATH entries are separated on this machine. */
+function extraPathDescription(os: HostOs = process.platform): string {
+	return `${isWindows(os) ? 'Semicolon' : 'Colon'}-separated directories put before PATH for every process the plugin spawns, so your agents find their tools.`;
+}
 
 /** The page's name, and the first step of every runtime page's path. */
 export const RUNTIMES_PAGE = 'Runtimes';
@@ -67,6 +88,8 @@ export const RUNTIMES_PAGE = 'Runtimes';
 export interface RuntimesHost {
 	/** Why runtimes of this kind cannot connect in this build, or null when they can. */
 	kindUnavailable(kind: RuntimeKind): string | null;
+	/** This machine's vault path, which tells whether WSL mounts the vault. */
+	vaultPath?(): string;
 	/** Makes the runtime the active one and reconnects at once, as the switcher does. */
 	activate(id: string): Promise<void>;
 	/** Persists the settings as they now are. */
@@ -136,8 +159,12 @@ export function runtimesPage(settings: () => HerdrSettings, host: RuntimesHost):
 				items: [
 					{
 						name: 'Extra PATH entries',
-						desc: 'Colon-separated directories put before PATH for every process the plugin spawns, so your agents find their tools.',
-						control: { type: 'text', key: 'extraPath', placeholder: '/opt/homebrew/bin:/usr/local/bin' },
+						desc: extraPathDescription(),
+						control: {
+							type: 'text',
+							key: 'extraPath',
+							placeholder: isWindows(process.platform) ? 'C:\\Tools;C:\\Other' : '/opt/homebrew/bin:/usr/local/bin',
+						},
 					},
 				],
 			},
@@ -193,7 +220,7 @@ function removedRuntimePage(id: string, name: string): SettingDefinitionPage<Tab
 /** What keeps a runtime from working: its kind missing from this build, then its own gaps. */
 function problemsOf(runtime: RuntimeConfig, host: RuntimesHost): string[] {
 	const unavailable = host.kindUnavailable(runtime.kind);
-	return [...(unavailable ? [unavailable] : []), ...runtimeIssues(runtime)];
+	return [...(unavailable ? [unavailable] : []), ...runtimeIssues(runtime, host.vaultPath?.())];
 }
 
 /**
@@ -278,24 +305,26 @@ export function runtimePage(
 				},
 				{
 					name: 'Target',
-					desc: 'Where it runs: this machine, or a host reached over SSH.',
-					aliases: ['SSH', 'remote host'],
+					desc: isWindows(process.platform)
+						? 'Where it runs: this machine, a host reached over SSH, or a WSL distribution (herdr-core only). herdr over SSH needs macOS or Linux here.'
+						: 'Where it runs: this machine, or a host reached over SSH.',
+					aliases: ['SSH', 'remote host', 'WSL'],
 					// Claude run by Obsidian runs here only (ADR-0007).
 					visible: when((r) => r.kind !== 'claude'),
-					control: { type: 'dropdown', key: runtimeKey(id, 'target'), options: { ...RUNTIME_TARGET_LABELS } },
+					control: { type: 'dropdown', key: runtimeKey(id, 'target'), options: targetOptions() },
 				},
 			],
 		},
 		variant(herdrOn('local'), [
 			text(
 				'Socket path',
-				'Unix socket of the running herdr server. Leave the default unless you start herdr with a custom socket.',
+				'Socket of the running herdr server (on Windows, the file that names its pipe). Leave the default unless you start herdr with a custom socket.',
 				DEFAULT_HERDR_SOCKET,
 				'socketPath',
 			),
 			text(
 				'Herdr binary',
-				'Absolute path to the herdr executable. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH. Set it if Obsidian was launched from the Dock and cannot find herdr.',
+				`Absolute path to the herdr executable. ${searchSentence()} Set it if Obsidian cannot find herdr.`,
 				'Auto-discover',
 				'binary',
 			),
@@ -321,7 +350,7 @@ export function runtimePage(
 		variant(coreOn('local'), [
 			text(
 				'Hc binary',
-				'Absolute path to the hc executable. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH.',
+				`Absolute path to the hc executable. ${searchSentence()}`,
 				'hc',
 				'binary',
 			),
@@ -337,7 +366,7 @@ export function runtimePage(
 			text('SSH host', SSH_HOST_DESC, 'user@host', 'host'),
 			text(
 				'Remote hc binary',
-				'Path to hc on the remote host. Leave empty to use hc or herdr-core from the non-interactive SSH PATH, then ~/.local/bin.',
+				'Path to hc on the remote host. Leave empty to use hc or herdr-core from the non-interactive SSH PATH, then ~/.local/bin. For a Windows host, enter hc.exe or its full path.',
 				'hc',
 				'binary',
 			),
@@ -350,6 +379,27 @@ export function runtimePage(
 				'relayBinary',
 			),
 		]),
+		variant(coreOn('wsl'), [
+			text(
+				'Distribution',
+				'The WSL distribution hc runs in, as `wsl -l` lists it. Leave empty for the default one.',
+				'Default',
+				'host',
+			),
+			text(
+				'Hc binary in WSL',
+				'Path to hc inside the distribution. Leave empty to use hc or herdr-core from its PATH, then ~/.local/bin.',
+				'hc',
+				'binary',
+			),
+			text(
+				'Vault path in WSL',
+				'Path of this vault inside the distribution. Leave empty to use the vault as WSL mounts it, /mnt/c/… for C:\\….',
+				'/mnt/c/…',
+				'remoteVaultPath',
+			),
+			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
+		]),
 		// The fields of a `claude` runtime (ADR-0007): no socket, no workspace, no host.
 		{
 			type: 'group',
@@ -357,7 +407,7 @@ export function runtimePage(
 			items: [
 				text(
 					'Claude binary',
-					'Absolute path to the claude executable. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH.',
+					`Absolute path to the claude executable. ${searchSentence()}`,
 					'Auto-discover',
 					'binary',
 				),
@@ -380,7 +430,7 @@ export function runtimePage(
 				{
 					name: 'Phone access',
 					desc: 'Reach this runtime from Gjetr on your phone through gjetr-relay on its host, over your tailnet, with a key paired per device.',
-					visible: when((r) => r.kind === 'herdr-core'),
+					visible: when((r) => offersPhoneAccess(r)),
 					render: (setting) => {
 						setting.addButton((button) =>
 							button

@@ -41,7 +41,12 @@ function commandFile(description: string, hint?: string): string {
 	return `---\ndescription: ${description}\n${hint === undefined ? '' : `argument-hint: ${hint}\n`}---\n\nDo it.\n`;
 }
 
+// The remote layout holds names Windows cannot (`"` in a file name), and the
+// remote side runs under sh: POSIX only.
+const posixOnly = process.platform === 'win32';
+
 beforeAll(() => {
+	if (posixOnly) return;
 	root = realpathSync(mkdtempSync(join(tmpdir(), 'herdr-remote-catalog-')));
 	home = join(root, 'home with space');
 	config = join(root, 'other config');
@@ -103,7 +108,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-	rmSync(root, { recursive: true, force: true });
+	if (root) rmSync(root, { recursive: true, force: true });
 });
 
 /**
@@ -126,7 +131,7 @@ async function overFakeCore(env: Record<string, string | undefined>, at = cwd): 
 	}
 }
 
-describe('readRemoteCatalog: one machine.exec, the local walk over its answer', () => {
+describe.skipIf(posixOnly)('readRemoteCatalog: one machine.exec, the local walk over its answer', () => {
 	it('reads what the local walk reads of the same home and cwd', async () => {
 		const remote = await overFakeCore({ HOME: home, CLAUDE_CONFIG_DIR: undefined });
 		const local = loadCommandCatalog({ home, cwd });
@@ -146,7 +151,10 @@ describe('readRemoteCatalog: one machine.exec, the local walk over its answer', 
 		expect(byName.get('linked-skill')?.path).toBe(join(root, 'elsewhere', 'linked-skill', 'SKILL.md'));
 		expect(byName.get('crlf')?.description).toBe('windows');
 		// Locally 'has\0nul\x01soh'; the bytes that frame the answer are dropped.
-		expect(byName.get('nul')?.description).toBe('hasnulsoh');
+		// BSD awk (macOS) stops a field at the NUL, so it keeps only 'has'.
+		expect(process.platform === 'darwin' ? ['has', 'hasnulsoh'] : ['hasnulsoh']).toContain(
+			byName.get('nul')?.description,
+		);
 		expect(byName.get('empty')?.description).toBe('');
 		expect(byName.get('plain')?.scope).toBe('project');
 		expect(byName.get('near')?.scope).toBe('project');

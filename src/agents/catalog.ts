@@ -185,16 +185,46 @@ export interface CatalogEntry {
 const PLAIN_ARG = /^[A-Za-z0-9._=/:@+,-]+$/;
 /** A program: a name or a path, `~/` allowed at the front, never an option. */
 const PLAIN_PROGRAM = /^(~\/)?[A-Za-z0-9._+/-]+$/;
+/**
+ * A Windows program path (review F2): a drive (`C:\` or `C:/`) or `~\` at the
+ * front, either separator, and the spaces and parentheses of `Program Files
+ * (x86)`. Nothing PowerShell reads inside single quotes (`'`, and the curly
+ * quotes it takes as `'`, are punctuation, not letters), and no `$`,
+ * backtick, `;` or `&`, so the word is plain wherever it ends up. Letters and
+ * digits of any script, for a folder like `C:\Users\Jørgen`.
+ */
+const WINDOWS_PROGRAM = /^(?:[A-Za-z]:[\\/]|~[\\/])?[\p{L}\p{N}._+ ()\\/-]+$/u;
 
 /** Why an argument cannot be used, or null. */
 export function argIssue(arg: string): string | null {
 	return PLAIN_ARG.test(arg) ? null : `not a plain argument: ${arg}`;
 }
 
-/** Why a program cannot be used, or null. */
-export function commandIssue(command: string): string | null {
+/** Why a program cannot go into the POSIX launch line, or null. */
+export function posixCommandIssue(command: string): string | null {
 	if (command.startsWith('-') || !PLAIN_PROGRAM.test(command)) return `not a plain command: ${command}`;
 	return null;
+}
+
+/** Why a program cannot go into the PowerShell launch on a Windows core, or null. */
+export function windowsCommandIssue(command: string): string | null {
+	if (posixCommandIssue(command) === null) return null;
+	// A Windows path says so: a drive, `~\`, or a backslash. A bare name with
+	// a space (`rm -rf /`) is not a program anywhere.
+	const windowsShaped = /^(?:[A-Za-z]:|~\\)/.test(command) || command.includes('\\');
+	if (!windowsShaped || command.startsWith('-') || command.trim() !== command || !WINDOWS_PROGRAM.test(command)) {
+		return `not a plain command: ${command}`;
+	}
+	return null;
+}
+
+/**
+ * Why a program cannot be used on any machine, or null: a plain POSIX program,
+ * or a Windows program path. Which machine a runtime is on is only known at
+ * launch, where the launch line holds the program to its own rules.
+ */
+export function commandIssue(command: string): string | null {
+	return posixCommandIssue(command) === null ? null : windowsCommandIssue(command);
 }
 
 /** Splits the settings' argument field on whitespace. */
@@ -372,6 +402,7 @@ export function programsToProbe(kind: RuntimeKind, settings: Pick<AgentCatalogSe
 
 /** Where the probe's answer is shown: "on this machine", "on xl". */
 export function machinePhrase(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
+	if (runtime.target === 'wsl') return `in WSL${runtime.host.trim() ? ` (${runtime.host.trim()})` : ''}`;
 	return runtime.target === 'ssh' && runtime.host.trim() ? `on ${runtime.host.trim()}` : 'on this machine';
 }
 

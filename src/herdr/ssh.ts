@@ -199,7 +199,7 @@ export const defaultProbe: ProbeSocket = (path, timeoutMs) =>
 export function defaultDeps(): SshTunnelDeps {
 	return {
 		spawn: (file, args, options) =>
-			spawn(file, args, { env: options.env, stdio: ['ignore', 'ignore', 'pipe'] }),
+			spawn(file, args, { env: options.env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }),
 		probe: defaultProbe,
 		removeFile: async (path) => {
 			await rm(path, { force: true });
@@ -217,6 +217,7 @@ export function defaultDeps(): SshTunnelDeps {
 					stdio: ['ignore', 'pipe', 'ignore'],
 					signal,
 					timeout: timeoutMs,
+					windowsHide: true,
 				});
 				let out = '';
 				let failed = false;

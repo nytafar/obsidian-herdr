@@ -202,7 +202,7 @@ export function describeExit(
 	const err: (Error & { code?: string }) | undefined = exit.error;
 	if (err?.code === 'ENOENT') return `${argv[0] ?? 'hc'} was not found (${command})`;
 	if (err) return `could not start ${command}: ${err.message}`;
-	const said = lastLine(stderr);
+	const said = hcErrorText(lastLine(stderr));
 	if (said) return `${command} exited: ${said}`;
 	if (exit.code === 127) return `${command} exited: herdr-core is not installed there`;
 	if (exit.signal) return `${command} ended by ${exit.signal}`;
@@ -216,7 +216,31 @@ export function describeExit(
 export function commandLabel(argv: readonly string[]): string {
 	const first = argv[0] ?? '';
 	if (first === 'ssh' || first.endsWith('/ssh')) return `ssh ${argv.at(-2) ?? ''}`.trim();
+	if (/(?:^|[\\/])wsl(?:\.exe)?$/i.test(first)) {
+		const distro = argv.indexOf('-d');
+		return distro === -1 ? 'wsl' : `wsl -d ${argv[distro + 1] ?? ''}`;
+	}
 	return argv.join(' ');
+}
+
+/**
+ * hc's own error line, `{"error":{"kind":…,"message":…,"hint":…}}`, as a
+ * sentence: the message, then the hint. On Windows the hint is how to start
+ * the core (measured with hc 0.1.22: "open Herdr on that Windows machine, or
+ * run 'hc server start' there in a normal desktop terminal"). Any other line
+ * is returned as it is.
+ */
+export function hcErrorText(line: string): string {
+	if (!line.startsWith('{')) return line;
+	try {
+		const parsed = JSON.parse(line) as { error?: { message?: unknown; hint?: unknown } } | null;
+		const message = typeof parsed?.error?.message === 'string' ? parsed.error.message.trim() : '';
+		const hint = typeof parsed?.error?.hint === 'string' ? parsed.error.hint.trim() : '';
+		if (!message) return line;
+		return hint && !/^see `hc --help`$/.test(hint) ? `${message}; ${hint}` : message;
+	} catch {
+		return line;
+	}
 }
 
 function lastLine(text: string): string {

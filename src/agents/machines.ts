@@ -30,7 +30,7 @@ export interface Machine {
 	key: string;
 	/** What the settings call it: "this machine", or the SSH host. */
 	label: string;
-	target: 'local' | 'ssh';
+	target: 'local' | 'ssh' | 'wsl';
 	/** The SSH destination; empty for this machine. */
 	host: string;
 	/** The vault root the probe resolves shims from; empty on this machine (the local vault). */
@@ -42,8 +42,9 @@ export const THIS_MACHINE = 'this machine';
 
 /** The machine a runtime runs on, by key; null for an SSH runtime without a host. */
 export function machineKeyOf(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string | null {
-	if (runtime.target !== 'ssh') return 'local';
+	if (runtime.target === 'local') return 'local';
 	const host = runtime.host.trim();
+	if (runtime.target === 'wsl') return `wsl:${host}`;
 	return host ? `ssh:${host}` : null;
 }
 
@@ -73,7 +74,9 @@ export function machinesOf(
 		const known = machines.get(key);
 		if (!known) {
 			const host = runtime.host.trim();
-			machines.set(key, { key, label: host, target: 'ssh', host, vaultRoot: vault });
+			const wsl = runtime.target === 'wsl';
+			const label = wsl ? `WSL ${host || '(default)'}` : host;
+			machines.set(key, { key, label, target: wsl ? 'wsl' : 'ssh', host, vaultRoot: vault });
 		} else if (vault && (known.vaultRoot === '' || runtime.id === activeId)) {
 			known.vaultRoot = vault;
 		}
@@ -242,6 +245,8 @@ export class MachineProbes {
 				const probe = await live;
 				if (covers(probe, programs)) return probe;
 			}
+			// A WSL distribution is asked only over its runtime's live connection.
+			if (machine.target === 'wsl') return { found: null, error: 'connect the WSL runtime to check' };
 			return machine.target === 'ssh' ? await this.host.ssh(machine, programs) : await this.host.local(programs);
 		} catch (error) {
 			return { found: null, error: message(error) };

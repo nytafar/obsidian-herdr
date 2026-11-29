@@ -133,7 +133,8 @@ describe('data.json across the new kind', () => {
 		]);
 	});
 
-	it('reads the transcripts’ folder as Claude does: CLAUDE_CONFIG_DIR, else ~/.claude', () => {
+	// POSIX path fixtures; node:path joins with this machine's separator.
+	it.skipIf(process.platform === 'win32')('reads the transcripts’ folder as Claude does: CLAUDE_CONFIG_DIR, else ~/.claude', () => {
 		expect(claudeConfigDir({}, '/home/u', '/vault')).toBe('/home/u/.claude');
 		expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: '' }, '/home/u', '/vault')).toBe('/home/u/.claude');
 		expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: '/etc/claude' }, '/home/u', '/vault')).toBe('/etc/claude');

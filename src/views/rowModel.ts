@@ -13,7 +13,7 @@
  * `herdr/cacheBadge.ts`, because the scope needs the same answer.
  */
 
-import { lastPathSegment, trimTrailingSlashes } from '../paths';
+import { canonicalPath, isWindowsPath, lastPathSegment, trimTrailingSlashes } from '../paths';
 import { cacheBadge, type RowBadge } from '../herdr/cacheBadge';
 import { isUnder, type PaneState } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
@@ -176,9 +176,18 @@ export function countStatuses(panes: readonly PaneState[]): { blocked: number; d
  */
 export function relativeCwd(cwd: string, vaultPath: string): string {
 	if (!cwd) return '';
+	const shown = displayed(cwd);
 	const root = trimTrailingSlashes(vaultPath);
-	if (!root || !isUnder(cwd, root)) return cwd;
-	return cwd.slice(root.length).replace(/^\/+/, '');
+	if (!root || !isUnder(cwd, root)) return shown;
+	return shown.slice(root.length).replace(/^\/+/, '');
+}
+
+/**
+ * A cwd as a label shows it: as reported, except that a Windows one is
+ * canonical and loses the trailing `\` herdr gives it (`C:\Users\me\`).
+ */
+function displayed(cwd: string): string {
+	return isWindowsPath(cwd) ? trimTrailingSlashes(cwd) || canonicalPath(cwd) : cwd;
 }
 
 /**
@@ -196,8 +205,8 @@ export function fullPathLabel(cwd: string, vaultPath: string, homePath = ''): st
 	const root = trimTrailingSlashes(vaultPath);
 	if (root && isUnder(cwd, root)) return relativeCwd(cwd, root);
 	const home = trimTrailingSlashes(homePath);
-	if (!home || !isUnder(cwd, home)) return cwd;
-	const rest = cwd.slice(home.length).replace(/^\/+/, '');
+	if (!home || !isUnder(cwd, home)) return displayed(cwd);
+	const rest = displayed(cwd).slice(home.length).replace(/^\/+/, '');
 	return rest ? `~/${rest}` : '~';
 }
 

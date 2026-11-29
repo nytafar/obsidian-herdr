@@ -319,7 +319,8 @@ describe('TerminalSession against the fake herdr', () => {
 		expect(isAlive(pid)).toBe(false);
 	});
 
-	it('escalates to SIGKILL when SIGTERM is ignored too', async () => {
+	// Needs a child that ignores SIGTERM, a POSIX signal.
+	it.skipIf(process.platform === 'win32')('escalates to SIGKILL when SIGTERM is ignored too', async () => {
 		const { session, rec } = makeSession(
 			{ releaseGraceMs: 150, killGraceMs: 200 },
 			{ FAKE_IGNORE_RELEASE: '1', FAKE_IGNORE_SIGTERM: '1' },

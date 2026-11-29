@@ -34,8 +34,10 @@ import {
 } from './claudeSettings';
 import {
 	SESSION_HOOK_FILE,
+	SESSION_HOOK_FILE_WINDOWS,
+	isWindowsHookScript,
 	sessionHookEntry,
-	sessionHookScript,
+	sessionHookScriptFor,
 	sessionHookScriptVersion,
 	type ClaudeHookGroup,
 } from './hookScript';
@@ -55,7 +57,7 @@ export interface ClaudePaths {
 /** What the installer needs of a machine; hc's API in the plugin, memory in tests. */
 export interface HookMachine {
 	/** `HOME` and `CLAUDE_CONFIG_DIR` ('' when unset) as hc terminals there inherit them. */
-	environment(): Promise<{ home: string; claudeConfigDir: string }>;
+	environment(): Promise<{ home: string; claudeConfigDir: string; windows?: boolean }>;
 	/** The file's text, or null when there is none. */
 	read(path: string): Promise<string | null>;
 	write(path: string, text: string): Promise<void>;
@@ -71,7 +73,8 @@ function trimSlashes(path: string): string {
  * variable as given; a leading `~/` is taken as the home, and anything else
  * that is not absolute is refused, since it would depend on Claude's cwd.
  */
-export function claudePathsFor(home: string, claudeConfigDir: string): ClaudePaths {
+export function claudePathsFor(home: string, claudeConfigDir: string, windows = false): ClaudePaths {
+	if (windows) return windowsClaudePaths(home, claudeConfigDir);
 	const env = claudeConfigDir.trim();
 	let configDir: string;
 	if (env === '') {
@@ -93,6 +96,46 @@ export function claudePathsFor(home: string, claudeConfigDir: string): ClaudePat
 	};
 }
 
+/** A Windows absolute path: a drive letter and a separator, or a UNC share. */
+function windowsAbsolute(path: string): boolean {
+	return /^[A-Za-z]:[\\/]/.test(path) || /^[\\/]{2}[^\\/]/.test(path);
+}
+
+/**
+ * The paths on a Windows core: `%USERPROFILE%\.claude` unless
+ * `CLAUDE_CONFIG_DIR` says otherwise (measured: Claude Code 2.1.332 keeps its
+ * transcripts under `C:\Users\<user>\.claude\projects`), and the PowerShell
+ * script, which is what a machine without `sh` runs.
+ */
+function windowsClaudePaths(home: string, claudeConfigDir: string): ClaudePaths {
+	const trim = (path: string): string => (/^[A-Za-z]:[\\/]?$/.test(path) ? path : path.replace(/[\\/]+$/, ''));
+	const env = claudeConfigDir.trim();
+	let configDir: string;
+	if (env === '') {
+		if (!windowsAbsolute(home)) throw new Error(`the home folder there is not an absolute path (${home || 'empty'})`);
+		configDir = `${trim(home)}\\.claude`;
+	} else if (windowsAbsolute(env)) {
+		configDir = trim(env);
+	} else {
+		throw new Error(`CLAUDE_CONFIG_DIR is not an absolute path (${env})`);
+	}
+	return {
+		configDir,
+		settingsPath: `${configDir}\\settings.json`,
+		scriptPath: `${configDir}\\hooks\\${SESSION_HOOK_FILE_WINDOWS}`,
+		fromEnv: env !== '',
+	};
+}
+
+/** PowerShell's answer to "where is the home folder and Claude's config", one per line, as UTF-8. */
+const WINDOWS_ENVIRONMENT_SCRIPT =
+	'[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Out.Write($env:USERPROFILE + "`n" + $env:CLAUDE_CONFIG_DIR + "`n")';
+
+/** PowerShell's single-quoted string: a quote is doubled, nothing else is special. */
+function powershellQuote(text: string): string {
+	return `'${text.replace(/'/g, "''")}'`;
+}
+
 interface ExecResult {
 	code: number | null;
 	stdout: string;
@@ -104,6 +147,10 @@ function decode(b64: unknown): string {
 	return typeof b64 === 'string' ? Buffer.from(b64, 'base64').toString('utf8') : '';
 }
 
+/** Why the hook cannot go on a machine with neither `sh` nor Windows PowerShell. */
+export const NO_POSIX_SHELL =
+	'the Claude session hook runs in sh or Windows PowerShell, and the runtime’s machine has neither';
+
 /** The machine a herdr-core connection reaches: its core's own files and environment. */
 export function hcHookMachine(request: HcRequest): HookMachine {
 	const exec = async (argv: string[]): Promise<ExecResult> => {
@@ -112,12 +159,27 @@ export function hcHookMachine(request: HcRequest): HookMachine {
 	};
 	return {
 		environment: async () => {
-			const result = await exec(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+			let result: ExecResult;
+			let windows = false;
+			try {
+				result = await exec(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+			} catch (error) {
+				// A Windows core has no sh (hc 0.1.22: "cannot start sh: program
+				// not found"); it gets the PowerShell hook, so ask PowerShell.
+				if (!(error instanceof HcError && error.kind === 'spawn_failed')) throw error;
+				try {
+					result = await exec(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_ENVIRONMENT_SCRIPT]);
+				} catch (inner) {
+					if (inner instanceof HcError && inner.kind === 'spawn_failed') throw new Error(NO_POSIX_SHELL);
+					throw inner;
+				}
+				windows = true;
+			}
 			if (result.code !== 0) {
 				throw new Error(`could not read the environment there: ${result.stderr.trim() || `exit ${result.code}`}`);
 			}
-			const [home = '', claudeConfigDir = ''] = result.stdout.split('\n');
-			return { home, claudeConfigDir };
+			const [home = '', claudeConfigDir = ''] = result.stdout.replace(/\r/g, '').split('\n');
+			return { home, claudeConfigDir, windows };
 		},
 		read: async (path) => {
 			try {
@@ -132,7 +194,17 @@ export function hcHookMachine(request: HcRequest): HookMachine {
 			await request('file.write', { path, data: Buffer.from(text, 'utf8').toString('base64') });
 		},
 		remove: async (path) => {
-			const result = await exec(['rm', '-f', '--', path]);
+			// The Windows script is removed by PowerShell, as no `rm` is there.
+			const argv = isWindowsHookScript(path)
+				? [
+						'powershell.exe',
+						'-NoProfile',
+						'-NonInteractive',
+						'-Command',
+						`Remove-Item -LiteralPath ${powershellQuote(path)} -Force -ErrorAction SilentlyContinue`,
+					]
+				: ['rm', '-f', '--', path];
+			const result = await exec(argv);
 			if (result.code !== 0) throw new Error(`could not delete ${path}: ${result.stderr.trim() || `exit ${result.code}`}`);
 		},
 	};
@@ -155,7 +227,7 @@ export async function inspectSessionHook(
 		resolved = paths;
 	} else {
 		const env = await machine.environment();
-		resolved = claudePathsFor(env.home, env.claudeConfigDir);
+		resolved = claudePathsFor(env.home, env.claudeConfigDir, env.windows === true);
 	}
 	const [settingsText, scriptText] = await Promise.all([
 		machine.read(resolved.settingsPath),
@@ -191,7 +263,7 @@ export function planInstall(snapshot: SessionHookSnapshot): InstallPlan {
 	return {
 		ok: true,
 		snapshot,
-		script: sessionHookScript(),
+		script: sessionHookScriptFor(snapshot.paths.scriptPath),
 		entry,
 		settingsAfter: edit.text,
 		settingsChanged: edit.changed,
