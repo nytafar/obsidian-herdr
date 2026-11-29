@@ -130,6 +130,11 @@ export class AgentSheet extends Modal {
 			kindIconsRegistered = true;
 		}
 		this.modalEl.addClass('herdr-agent-sheet');
+		// No title and no close button (the stylesheet hides both): the handle
+		// says it is a sheet, and swiping down, back or a tap outside closes it.
+		this.modalEl.setAttribute('aria-label', 'Agents');
+		const handle = this.modalEl.createDiv({ cls: 'herdr-agent-sheet-handle', attr: { 'aria-hidden': 'true' } });
+		this.modalEl.prepend(handle);
 		// Bound once on the content, which outlives every render of the rows.
 		this.unbindPress = bindLongPress(this.contentEl, {
 			selector: `${ROW_SELECTOR}, ${NEW_SELECTOR}`,
@@ -169,50 +174,16 @@ export class AgentSheet extends Modal {
 		const { contentEl } = this;
 		const scrolled = contentEl.querySelector('.herdr-agent-sheet-list')?.scrollTop ?? 0;
 		contentEl.empty();
-		this.setTitle(model.runtimeName);
-
-		if (model.runtimes.length > 1) {
-			new Setting(contentEl).setName('Runtime').addDropdown((dropdown) => {
-				for (const runtime of model.runtimes) dropdown.addOption(runtime.id, runtime.name);
-				dropdown.setValue(model.activeRuntime).onChange((id) => this.host.setRuntime(id));
-			});
-		}
 
 		const reachable = model.relay.mode === 'paired' || model.relay.mode === 'plain';
 		if (!reachable || this.editingAddress) {
+			this.renderStatus(model, false);
 			this.renderAddressForm(model);
 			return;
 		}
 
 		this.renderNewAgent(model);
-		const head = contentEl.createDiv({ cls: 'herdr-agent-sheet-head' });
-		const statusEl = head.createDiv({ cls: 'herdr-agent-sheet-status', text: model.status });
-		if (model.relay.mode === 'plain') {
-			statusEl.createDiv({ cls: 'herdr-agent-sheet-relay-mode', text: 'Unpaired relay (trial)' });
-		}
-		if (model.pairAgain) {
-			const pair = statusEl.createEl('button', { cls: 'mod-cta herdr-agent-sheet-pair-again', text: 'Pair again' });
-			pair.addEventListener('click', () => {
-				this.close();
-				this.host.pairAgain();
-			});
-		}
-		const order = head.createEl('button', {
-			cls: 'clickable-icon herdr-agent-sheet-order',
-			attr: { type: 'button', 'aria-label': 'Sort and group' },
-		});
-		setIcon(order, 'arrow-down-up');
-		order.addEventListener('click', (event) => this.showListMenu(event, model.listOptions));
-		// Set once and rarely changed: an icon beside the sort, not a row of its own.
-		const settings = head.createEl('button', {
-			cls: 'clickable-icon herdr-agent-sheet-settings',
-			attr: { type: 'button', 'aria-label': 'Connection settings' },
-		});
-		setIcon(settings, 'settings');
-		settings.addEventListener('click', () => {
-			this.editingAddress = true;
-			this.render();
-		});
+		this.renderStatus(model, true);
 
 		if (model.agents.length === 0 && model.connected) {
 			contentEl.createDiv({ cls: 'herdr-agent-sheet-empty', text: 'No agents are running here.' });
@@ -228,6 +199,58 @@ export class AgentSheet extends Modal {
 		for (const group of groups) this.renderGroup(list, group);
 		// A live update rebuilds the rows; the reader keeps their place.
 		list.scrollTop = scrolled;
+	}
+
+	/**
+	 * The line under "New agent": the runtime, which is the switch to another
+	 * when this device can reach more than one, then how the connection is.
+	 * With the list, also the trial's note and "Pair again"; above the
+	 * connection form, only the runtime and the status, so the form says
+	 * whose connection it is.
+	 */
+	private renderStatus(model: AgentSheetModel, withList: boolean): void {
+		const head = this.contentEl.createDiv({ cls: 'herdr-agent-sheet-head' });
+		const line = head.createDiv({ cls: 'herdr-agent-sheet-status-line' });
+		if (model.runtimes.length > 1) {
+			const runtime = line.createEl('button', {
+				cls: 'herdr-agent-sheet-runtime mod-switch',
+				attr: { type: 'button', 'aria-label': 'Switch runtime' },
+			});
+			runtime.createSpan({ text: model.runtimeName });
+			setIcon(runtime.createSpan({ cls: 'herdr-agent-sheet-runtime-chevron' }), 'chevron-down');
+			runtime.addEventListener('click', () => this.showRuntimeMenu(runtime, model));
+		} else {
+			line.createSpan({ cls: 'herdr-agent-sheet-runtime', text: model.runtimeName });
+		}
+		line.createSpan({ cls: 'herdr-agent-sheet-status', text: model.status });
+		if (!withList) return;
+		if (model.relay.mode === 'plain') {
+			head.createDiv({ cls: 'herdr-agent-sheet-relay-mode', text: 'Unpaired relay (trial)' });
+		}
+		if (model.pairAgain) {
+			const pair = head.createEl('button', { cls: 'mod-cta herdr-agent-sheet-pair-again', text: 'Pair again' });
+			pair.addEventListener('click', () => {
+				this.close();
+				this.host.pairAgain();
+			});
+		}
+	}
+
+	/** The runtimes this device can reach, the active one checked. */
+	private showRuntimeMenu(target: HTMLElement, model: AgentSheetModel): void {
+		const menu = new Menu();
+		for (const runtime of model.runtimes) {
+			menu.addItem((item) =>
+				item
+					.setTitle(runtime.name)
+					.setChecked(runtime.id === model.activeRuntime)
+					.onClick(() => {
+						if (runtime.id !== model.activeRuntime) this.host.setRuntime(runtime.id);
+					}),
+			);
+		}
+		const box = target.getBoundingClientRect();
+		menu.showAtPosition({ x: box.left, y: box.bottom });
 	}
 
 	private renderGroup(parent: HTMLElement, group: RowGroup): void {
@@ -306,6 +329,22 @@ export class AgentSheet extends Modal {
 			attr: { type: 'button', 'aria-label': 'Choose the agent' },
 		});
 		setIcon(more, 'chevron-down');
+		// Set once and rarely changed, so icons at the end of this row rather than rows of their own.
+		const order = bar.createEl('button', {
+			cls: 'clickable-icon herdr-agent-sheet-order',
+			attr: { type: 'button', 'aria-label': 'Sort and group' },
+		});
+		setIcon(order, 'arrow-down-up');
+		order.addEventListener('click', (event) => this.showListMenu(event, model.listOptions));
+		const settings = bar.createEl('button', {
+			cls: 'clickable-icon herdr-agent-sheet-settings',
+			attr: { type: 'button', 'aria-label': 'Connection settings' },
+		});
+		setIcon(settings, 'settings');
+		settings.addEventListener('click', () => {
+			this.editingAddress = true;
+			this.render();
+		});
 		const issue = model.startIssue;
 		start.disabled = issue !== null;
 		more.disabled = issue !== null;
