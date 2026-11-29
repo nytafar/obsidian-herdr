@@ -46,6 +46,14 @@ export const SESSION_HOOK_VERSION = 1;
 /** The script's file name, under the Claude config dir's `hooks/`. */
 export const SESSION_HOOK_FILE = 'obsidian-herdr-session.sh';
 
+/** The Windows script's file name, beside it: a herdr-core on Windows has no `sh`. */
+export const SESSION_HOOK_FILE_WINDOWS = 'obsidian-herdr-session.ps1';
+
+/** Whether a script path is the Windows one, which picks its text and its command. */
+export function isWindowsHookScript(scriptPath: string): boolean {
+	return scriptPath.toLowerCase().endsWith('.ps1');
+}
+
 /** The line that carries {@link SESSION_HOOK_VERSION} in the script. */
 export const SESSION_HOOK_VERSION_MARKER = 'OBSIDIAN_HERDR_HOOK_VERSION';
 
@@ -68,8 +76,20 @@ export interface ClaudeHookGroup {
 	hooks: ClaudeCommandHook[];
 }
 
-/** The command line in the settings entry: run by `sh`, so no exec bit is needed. */
+/**
+ * The command line in the settings entry: run by `sh`, so no exec bit is
+ * needed. The Windows script by `powershell -File`, its path with forward
+ * slashes and double-quoted, which reads the same whether Claude runs the
+ * command in PowerShell (measured: Claude Code 2.1.332 on Windows wraps it in
+ * `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
+ * -Command`), cmd.exe or Git Bash. Windows allows no double quote in a path.
+ */
 export function sessionHookCommand(scriptPath: string): string {
+	if (isWindowsHookScript(scriptPath)) {
+		if (scriptPath.includes('"')) throw new Error(`the hook's path cannot hold a double quote: ${scriptPath}`);
+		const path = scriptPath.replace(/\\/g, '/');
+		return `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${path}"`;
+	}
 	return `sh ${shellQuote(scriptPath)}`;
 }
 
@@ -85,6 +105,94 @@ export function sessionHookEntry(scriptPath: string): ClaudeHookGroup {
 export function sessionHookScriptVersion(text: string): number | null {
 	const match = new RegExp(`^# ${SESSION_HOOK_VERSION_MARKER}=(\\d+)$`, 'm').exec(text);
 	return match ? Number(match[1]) : null;
+}
+
+/** The script for a path: the Windows one for a `.ps1`, else the POSIX one. */
+export function sessionHookScriptFor(scriptPath: string): string {
+	return isWindowsHookScript(scriptPath) ? sessionHookScriptWindows() : sessionHookScript();
+}
+
+/**
+ * The hook for a herdr-core on Windows, in Windows PowerShell 5.1, which
+ * every Windows has. The same steps as {@link sessionHookScript}, measured on
+ * pakkesel (Claude Code 2.1.332, hc 0.1.22, 2026-11-29): `HC_TERMINAL_ID`
+ * and `CLAUDE_PID` are set, and `CLAUDE_PID` is the terminal's
+ * `foreground.pid`. Windows has no process groups to tell a Claude started
+ * from another one's tool shell, so the script asks hc for the terminal's
+ * foreground pid and labels only when it is this Claude (unknown counts as
+ * yes; the plugin's pid check still holds).
+ *
+ * - The input is parsed by `ConvertFrom-Json`: strings only, no control
+ *   characters, a subagent (`agent_id`) skipped.
+ * - The label is built by `ConvertTo-Json`, which escapes what JSON needs.
+ * - `hc` gets its arguments through .NET's `ProcessStartInfo`, quoted by the
+ *   C runtime's rules here: Windows PowerShell 5.1 passes a native
+ *   argument's inner double quotes through unescaped, which would cut the
+ *   JSON apart.
+ * - Nothing reaches stdout, which Claude would hand the model as context;
+ *   any failure exits 0 quietly.
+ */
+export function sessionHookScriptWindows(): string {
+	return String.raw`# obsidian-herdr session hook, written by the Gjetr plugin for Obsidian.
+# ${SESSION_HOOK_VERSION_MARKER}=${SESSION_HOOK_VERSION}
+# Claude Code runs it on SessionStart. Inside a herdr-core terminal it labels
+# the terminal with this session: ${SESSION_LABEL_KEY}={"v":1,"session":...,
+# "pid":...,"transcript":...}. The plugin's remove deletes this file and its
+# settings entry, and reinstalling overwrites it: add your own hooks beside it.
+$ErrorActionPreference = 'Stop'
+try {
+	$raw = [Console]::In.ReadToEnd()
+	# Only in a herdr-core terminal.
+	if (-not $env:HC_TERMINAL_ID) { exit 0 }
+	# Claude's own pid. The plugin accepts the label only while it is the
+	# terminal's foreground pid.
+	$claudePid = [long]0
+	if (-not [long]::TryParse([string]$env:CLAUDE_PID, [ref]$claudePid) -or $claudePid -le 0) { exit 0 }
+	$in = $raw | ConvertFrom-Json
+	if ($in.hook_event_name -ne 'SessionStart') { exit 0 }
+	# A subagent, skipped the way herdr skips it.
+	if ($null -ne $in.agent_id -and $in.agent_id -ne $false -and [string]$in.agent_id -ne '') { exit 0 }
+	$session = $in.session_id
+	$transcript = $in.transcript_path
+	if (-not ($session -is [string]) -or $session -eq '') { exit 0 }
+	if (-not ($transcript -is [string]) -or $transcript -eq '') { exit 0 }
+	if ($session -match '[\x00-\x1f\x7f]' -or $transcript -match '[\x00-\x1f\x7f]') { exit 0 }
+	$hc = $null
+	foreach ($name in 'hc.exe', 'herdr-core.exe') {
+		$found = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+		if ($found) { $hc = $found.Source; break }
+	}
+	if (-not $hc) {
+		$installed = Join-Path $env:LOCALAPPDATA 'Programs\herdr-core\hc.exe'
+		if (Test-Path -LiteralPath $installed) { $hc = $installed } else { exit 0 }
+	}
+	function Invoke-Hc([string[]]$words) {
+		$quoted = foreach ($word in $words) { '"' + (($word -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
+		$start = New-Object System.Diagnostics.ProcessStartInfo
+		$start.FileName = $hc
+		$start.Arguments = $quoted -join ' '
+		$start.UseShellExecute = $false
+		$start.CreateNoWindow = $true
+		$start.RedirectStandardOutput = $true
+		$start.RedirectStandardError = $true
+		$process = [System.Diagnostics.Process]::Start($start)
+		$out = $process.StandardOutput.ReadToEnd()
+		[void]$process.StandardError.ReadToEnd()
+		[void]$process.WaitForExit(8000)
+		return $out
+	}
+	# Only the terminal's own agent: a Claude started by another one, from its
+	# tool shell, is not the terminal's foreground program.
+	try {
+		$terminal = (Invoke-Hc @('get', $env:HC_TERMINAL_ID, '--json')) | ConvertFrom-Json
+		$foreground = $terminal.foreground.pid
+		if ($null -ne $foreground -and [long]$foreground -ne $claudePid) { exit 0 }
+	} catch { }
+	$label = [ordered]@{ v = 1; session = $session; pid = $claudePid; transcript = $transcript } | ConvertTo-Json -Compress
+	[void](Invoke-Hc @('label', $env:HC_TERMINAL_ID, ('${SESSION_LABEL_KEY}=' + $label)))
+} catch { }
+exit 0
+`;
 }
 
 /** The hook script, exactly as it is written to disk. */
