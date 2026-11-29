@@ -79,16 +79,20 @@ export interface ClaudeHookGroup {
 /**
  * The command line in the settings entry: run by `sh`, so no exec bit is
  * needed. The Windows script by `powershell -File`, its path with forward
- * slashes and double-quoted, which reads the same whether Claude runs the
- * command in PowerShell (measured: Claude Code 2.1.332 on Windows wraps it in
- * `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
- * -Command`), cmd.exe or Git Bash. Windows allows no double quote in a path.
+ * slashes in PowerShell single quotes, any `'` doubled. Claude Code on
+ * Windows runs a hook's command in PowerShell (measured: Claude Code 2.1.332
+ * wraps it in `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy
+ * Bypass -Command "<command>; if (-not $?) { … }"`), where a double-quoted
+ * path would expand `$Data` in `C:\Claude$Data` and read a backtick as an
+ * escape (review F3); a single-quoted one is literal, spaces and all, and
+ * reaches the nested `powershell -File` as written. Windows allows no double
+ * quote in a path.
  */
 export function sessionHookCommand(scriptPath: string): string {
 	if (isWindowsHookScript(scriptPath)) {
 		if (scriptPath.includes('"')) throw new Error(`the hook's path cannot hold a double quote: ${scriptPath}`);
-		const path = scriptPath.replace(/\\/g, '/');
-		return `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${path}"`;
+		const path = scriptPath.replace(/\\/g, '/').replace(/'/g, "''");
+		return `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '${path}'`;
 	}
 	return `sh ${shellQuote(scriptPath)}`;
 }

@@ -2681,7 +2681,11 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
 - The plugin's session hook (ADR-0006) has a PowerShell twin,
   `%USERPROFILE%\.claude\hooks\obsidian-herdr-session.ps1`, with the entry
   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File
-  "C:/Users/<user>/.claude/hooks/obsidian-herdr-session.ps1"`. With no
+  'C:/Users/<user>/.claude/hooks/obsidian-herdr-session.ps1'`, the path in
+  single quotes with any `'` doubled: Claude's own `powershell -Command`
+  would expand a `$` or a backtick inside double quotes (measured with the
+  double-quoted form; the single-quoted one follows from PowerShell's
+  quoting rules, not yet measured). With no
   process groups, it asks `hc get` for the foreground pid to skip a Claude
   started from another one's tool shell. Measured: the label carries the
   Windows transcript path, the pid matches, and the tab moves to the native
