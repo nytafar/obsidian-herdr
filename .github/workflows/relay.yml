@@ -1,0 +1,48 @@
+name: Relay
+
+# CI for gjetr-relay (relay/, its own Go module). It runs only when the relay
+# or this workflow changes; the plugin's own CI is lint.yml.
+on:
+    push:
+        paths:
+            - 'relay/**'
+            - '.github/workflows/relay.yml'
+    pull_request:
+        paths:
+            - 'relay/**'
+            - '.github/workflows/relay.yml'
+
+jobs:
+    go:
+        strategy:
+            matrix:
+                os: [ubuntu-latest, macos-latest]
+        runs-on: ${{ matrix.os }}
+        defaults:
+            run:
+                working-directory: relay
+        steps:
+            - uses: actions/checkout@v6
+
+            - uses: actions/setup-go@v6
+              with:
+                  go-version-file: relay/go.mod
+                  cache-dependency-path: relay/go.sum
+
+            - name: gofmt
+              run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+            - name: go vet
+              run: go vet ./...
+
+            - name: go test
+              run: go test -race ./...
+
+            - name: shellcheck install.sh
+              if: runner.os == 'Linux'
+              run: shellcheck --shell=sh install.sh
+
+            # Cross-language handshake test: to be added with the plugin's JS
+            # Noise client (spec-relay-daemon section 7). It will run the Go
+            # relay against the JS client, both patterns, in this job, and
+            # this workflow's paths will gain the plugin's Noise code.
