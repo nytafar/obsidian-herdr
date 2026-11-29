@@ -15,6 +15,13 @@
  * decrypt, an empty one or a text one ends the session with 4400. There is
  * no unpaired mode: a device without keys does not dial (section 6).
  *
+ * The dial has {@link RELAY_OPEN_TIMEOUT_MS} to get through the Noise
+ * handshake. After an iOS resume a new WebSocket can sit in CONNECTING with
+ * no open, error or close event ever coming (WebKit bug 308073), and a relay
+ * can open the socket and never answer message 1; either way the socket is
+ * closed and the process exits at once as a dial that could not connect
+ * (`network`), which the connection above redials with its backoff.
+ *
  * How the socket closed is reported through `onClose` before the exit, with
  * the relay's close code read as a {@link RelayCloseKind}, so the connection
  * above can decide whether to redial.
@@ -32,6 +39,7 @@ import {
 	type RelayCloseKind,
 	type RelayHello,
 } from '../relay/protocol';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { HcProcess } from './connection';
 
 /** The fields read off a `message` (`data`) or `close` (`code`, `reason`) event. */
@@ -89,7 +97,16 @@ export interface WebSocketHcOptions {
 	onClose?: (close: RelayClose) => void;
 	/** The relay's answer to the handshake. */
 	onHello?: (hello: RelayHello) => void;
+	/** {@link RELAY_OPEN_TIMEOUT_MS} by default. */
+	openTimeoutMs?: number;
 }
+
+/**
+ * How long a dial may take from the constructor until the relay's handshake
+ * answer: a WebSocket hung in CONNECTING (WebKit bug 308073) or a relay that
+ * never answers message 1 fails the dial after this.
+ */
+export const RELAY_OPEN_TIMEOUT_MS = 10_000;
 
 /** `WebSocket.OPEN`, spelled out so a fake needs no static constants. */
 const OPEN = 1;
@@ -125,9 +142,15 @@ export function webSocketHcProcess(url: string, options: WebSocketHcOptions): Hc
 	let socket: HcWebSocketLike | null = null;
 	let handshake: ClientHandshake | null = null;
 	let transport: TransportPair | null = null;
+	let openTimer: HostTimer | null = null;
+	const stopOpenTimer = (): void => {
+		clearTimer(openTimer);
+		openTimer = null;
+	};
 
 	const finish = (result: HcExit, close: Omit<RelayClose, 'opened' | 'handshaken' | 'byUs'>): void => {
 		if (exit) return;
+		stopOpenTimer();
 		exit = result;
 		queue.length = 0;
 		try {
@@ -140,6 +163,7 @@ export function webSocketHcProcess(url: string, options: WebSocketHcOptions): Hc
 	const close = (): void => {
 		if (closing || exit) return;
 		closing = true;
+		stopOpenTimer();
 		queue.length = 0;
 		try {
 			socket?.close(NORMAL_CLOSURE);
@@ -180,6 +204,22 @@ export function webSocketHcProcess(url: string, options: WebSocketHcOptions): Hc
 
 	if (socket) {
 		const live = socket;
+		const timeoutMs = options.openTimeoutMs ?? RELAY_OPEN_TIMEOUT_MS;
+		openTimer = setTimer(() => {
+			openTimer = null;
+			if (exit || closing || transport) return;
+			const reason = opened ? 'the relay did not answer the handshake' : 'the socket did not open';
+			// The exit first: a socket hung in CONNECTING may never say `close`.
+			finish(
+				{ code: null, signal: null, error: new Error(`could not connect to ${url}: timed out after ${timeoutMs} ms`) },
+				{ code: null, kind: 'network', reason: `${reason} in ${timeoutMs} ms` },
+			);
+			try {
+				live.close(NORMAL_CLOSURE);
+			} catch {
+				// Nothing more to do with it.
+			}
+		}, timeoutMs);
 		live.addEventListener('open', () => {
 			opened = true;
 			if (closing || exit) return;
@@ -212,6 +252,7 @@ export function webSocketHcProcess(url: string, options: WebSocketHcOptions): Hc
 					const reply = handshake.readReply(data);
 					transport = reply.transport;
 					handshake = null;
+					stopOpenTimer();
 					options.onHello?.(reply.hello);
 				} catch (error) {
 					protocolError(`the relay's answer did not verify (${error instanceof Error ? error.message : String(error)})`);

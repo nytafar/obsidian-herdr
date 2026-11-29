@@ -6,13 +6,14 @@
  * one, and every close code read as what the phone does. Then the pairing
  * handshake, and the HcClient's retry hook the close codes drive.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HcClient } from '../src/hc/client';
-import { relayChunks, webSocketHcProcess, type HcWebSocketLike, type RelayClose } from '../src/hc/webSocketProcess';
+import { RELAY_OPEN_TIMEOUT_MS, relayChunks, webSocketHcProcess, type HcWebSocketLike, type RelayClose } from '../src/hc/webSocketProcess';
 import { generateKeyPair, HandshakeState, NOISE_MAX_PLAINTEXT, openTransport, sealTransport, type NoiseKeyPair, type TransportPair } from '../src/relay/noise';
 import { pairWithRelay, PairError } from '../src/relay/pairing';
 import { RELAY_PROLOGUE, RELAY_SUBPROTOCOL, type PairLink } from '../src/relay/protocol';
 import { fakeSpawner, settle } from './fixtures/fakeHc';
+import { needsPairing, relayRetryDelay } from '../src/mobile/relayState';
 
 /** Timers the test fires by hand, in the `HcTimers` shape. */
 function manualTimers() {
@@ -406,5 +407,86 @@ describe('the hc client redial hook', () => {
 		expect(client.stopped).toBe(false);
 		expect(asked).toEqual([1000, 1000]);
 		client.dispose();
+	});
+});
+
+describe('the open timeout (WebKit bug 308073)', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('exits as a failed dial when the socket never opens, without waiting for a close event', () => {
+		const { socket, closes, exits } = paired();
+		vi.advanceTimersByTime(RELAY_OPEN_TIMEOUT_MS - 1);
+		expect(exits).toEqual([]);
+		vi.advanceTimersByTime(1);
+		expect(socket.closes).toEqual([{ code: 1000, reason: undefined }]);
+		expect(exits).toHaveLength(1);
+		expect(exits[0]?.code).toBeNull();
+		expect(exits[0]?.error?.message).toMatch(/could not connect .*timed out/);
+		expect(closes).toEqual([
+			expect.objectContaining({ code: null, kind: 'network', opened: false, handshaken: false, byUs: false }),
+		]);
+		// The close that may come late says nothing more.
+		socket.emit('close', { code: 1006 });
+		expect(exits).toHaveLength(1);
+		expect(closes).toHaveLength(1);
+		// A network close redials on the backoff; it does not ask to pair again.
+		const kind = closes[0]?.kind ?? null;
+		expect(needsPairing(kind)).toBe(false);
+		expect(relayRetryDelay(kind, 1000, null)).toBe(1000);
+	});
+
+	it('exits the same way when the socket opens but the relay never answers the handshake', () => {
+		const { socket, closes, exits } = paired();
+		socket.emit('open');
+		vi.advanceTimersByTime(RELAY_OPEN_TIMEOUT_MS);
+		expect(exits).toHaveLength(1);
+		expect(closes).toEqual([expect.objectContaining({ kind: 'network', opened: true, handshaken: false, byUs: false })]);
+	});
+
+	it('does not fire once the handshake is done', () => {
+		const { socket, relay, closes, exits } = paired();
+		socket.emit('open');
+		relay.answer(socket);
+		vi.advanceTimersByTime(RELAY_OPEN_TIMEOUT_MS * 3);
+		expect(exits).toEqual([]);
+		expect(closes).toEqual([]);
+		expect(socket.closes).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('is cleared on kill and on a close', () => {
+		const killed = paired();
+		killed.process.kill();
+		expect(vi.getTimerCount()).toBe(0);
+		vi.advanceTimersByTime(RELAY_OPEN_TIMEOUT_MS);
+		expect(killed.exits).toEqual([]);
+		expect(killed.socket.closes).toEqual([{ code: 1000, reason: undefined }]);
+
+		const refused = paired();
+		refused.socket.emit('error');
+		expect(refused.exits).toHaveLength(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('takes its length from the options', () => {
+		const { exits } = (() => {
+			FakeWebSocket.instances.length = 0;
+			const device = generateKeyPair();
+			const exits: unknown[] = [];
+			const process = webSocketHcProcess('wss://oma.example:18767/', {
+				WebSocketImpl: FakeWebSocket,
+				keys: { relayKey: generateKeyPair().publicKey, device, deviceName: 'Pixel', client: 'gjetr 0.8.0' },
+				openTimeoutMs: 500,
+			});
+			process.onExit((exit) => exits.push(exit));
+			return { exits };
+		})();
+		vi.advanceTimersByTime(500);
+		expect(exits).toHaveLength(1);
 	});
 });
