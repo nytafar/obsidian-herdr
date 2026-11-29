@@ -2874,3 +2874,50 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   vault is refused (`wsl.exe` would use the default distribution, which the
   plugin cannot tell, and the same folder there is other files): name the
   distribution or set the vault path in WSL.
+
+## The phone relay (`gjetr-relay`): hosts measured
+
+The daemon, its wire and its CLI are specified in `relay/README.md`. These are
+the facts measured on real hosts with real Tailscale, beyond what the Go tests
+and the cross-language test (`tests/relayCross.test.ts`) cover.
+
+**Linux** (Arch, systemd, `tailscaled`, 2026-11-29)
+
+- `service install` writes a systemd user unit and starts it. Without linger
+  the relay stops at logout; with it, the unit runs from boot.
+- `hc` is found on the PATH first. Where an older `/usr/bin/hc` comes before
+  `~/.local/bin/hc`, `hc_path` in `config.toml` pins the right one.
+- `tailscale setup` needs the user to be the tailscale operator. The relay is
+  then reached as `wss://<host>.<tailnet>.ts.net:<port>/`. A live session
+  through `tailscale serve` carried a 69,185-byte `rpc.discover` intact, and
+  the relay logged the connection under the tailnet node's address and login.
+- Not measured: whether the relay and the `serve` publication come back after
+  a reboot.
+
+**macOS** (macOS 26.6, Apple silicon, standalone Tailscale 1.104.6, 2026-11-29)
+
+- `install.sh` from the branch, run over SSH: picked the newest `relay-v*`
+  release (`darwin-arm64`), checked its SHA-256 and installed to
+  `~/.local/bin`. The binary carries no quarantine attribute (fetched by
+  `curl`) and Go's ad-hoc signature, and it runs.
+- `service install` writes `~/Library/LaunchAgents/com.github.nytafar.gjetr-relay.plist`
+  (`RunAtLoad`, `KeepAlive` on failure, log `~/Library/Logs/gjetr-relay.log`)
+  and runs `launchctl bootstrap gui/<uid>`. `bootstrap` returns before the job
+  runs: a status read straight after it said not running, and the job was up
+  a moment later. `Install` therefore waits up to 3 s for launchd to report it
+  running. The control socket is `~/.config/gjetr-relay/control.sock`.
+- launchd's PATH has no `~/.local/bin`; the relay's own search found
+  `~/.local/bin/hc` anyway.
+- There was no `tailscale` on the PATH. The relay ran
+  `/Applications/Tailscale.app/Contents/MacOS/Tailscale` (bundle id
+  `io.tailscale.ipn.macsys`, the standalone variant). `serve --bg` worked
+  without sudo and without an operator setting (`doctor` reports the
+  operator check as not applicable on darwin). The Mac App Store variant and
+  open-source `tailscaled` on macOS are not measured.
+- `doctor` passed every check. An invite made with `pair --vault-path
+  --space` carried both in the link (`p`, `w`). A device paired with it
+  through `tailscale serve` from another tailnet machine, then opened a
+  session: hc 0.1.22's `hello` and a 74,487-byte `rpc.discover` came through.
+  `revoke` marked it revoked.
+- Not measured: logout, reboot and sleep. A LaunchAgent in the `gui` domain
+  runs while the user is logged in.
