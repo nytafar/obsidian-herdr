@@ -25,6 +25,23 @@ import { NO_VAULT_FOLDER_REASON, sheetGroups, sheetListMenu, type SheetListOptio
 const ROW_SELECTOR = '.herdr-agent-sheet-row';
 const NEW_SELECTOR = '.herdr-agent-sheet-new-button';
 
+/**
+ * The relay this device knows for the runtime (spec-relay-daemon, section 6):
+ * paired (keys on this device), revoked (keys deleted on 4002), an unpaired
+ * plain address (the `websocat` trial), or none.
+ */
+export type SheetRelay =
+	| { mode: 'paired'; hostLabel: string; deviceName: string; pairedAt: string; warning: string | null }
+	| { mode: 'revoked'; hostLabel: string; deviceName: string }
+	| { mode: 'plain' }
+	| { mode: 'none' };
+
+/** A pairing date as a person reads it; the stored text when it is not a date. */
+function pairedOn(iso: string): string {
+	const date = new Date(iso);
+	return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
+}
+
 /** What the sheet shows, read fresh at every render. */
 export interface AgentSheetModel {
 	/** The runtime's display name. */
@@ -34,6 +51,10 @@ export interface AgentSheetModel {
 	activeRuntime: string;
 	/** The relay address as the user typed it; empty when none is set. */
 	relayAddress: string;
+	/** The relay this device knows for the runtime. */
+	relay: SheetRelay;
+	/** The status line says the relay refused this phone's key: offer a new pairing. */
+	pairAgain: boolean;
 	/** One line on the connection: "Connected", "Connecting…", or what went wrong. */
 	status: string;
 	connected: boolean;
@@ -67,6 +88,12 @@ export interface AgentSheetHost {
 	model(): AgentSheetModel;
 	/** Stores the address on this device and connects to it. */
 	setRelayAddress(address: string): void;
+	/** The field to paste a pairing link into. */
+	pastePairLink(): void;
+	/** A new pairing after the relay refused this phone; says why. */
+	pairAgain(): void;
+	/** Deletes this device's keys for the runtime's relay. */
+	forgetRelay(): void;
 	/** Makes another runtime this device's active one and connects to it. */
 	setRuntime(id: string): void;
 	/** Opens an agent's session in the main area. */
@@ -151,14 +178,25 @@ export class AgentSheet extends Modal {
 			});
 		}
 
-		if (model.relayAddress.length === 0 || this.editingAddress) {
+		const reachable = model.relay.mode === 'paired' || model.relay.mode === 'plain';
+		if (!reachable || this.editingAddress) {
 			this.renderAddressForm(model);
 			return;
 		}
 
 		this.renderNewAgent(model);
 		const head = contentEl.createDiv({ cls: 'herdr-agent-sheet-head' });
-		head.createDiv({ cls: 'herdr-agent-sheet-status', text: model.status });
+		const statusEl = head.createDiv({ cls: 'herdr-agent-sheet-status', text: model.status });
+		if (model.relay.mode === 'plain') {
+			statusEl.createDiv({ cls: 'herdr-agent-sheet-relay-mode', text: 'Unpaired relay (trial)' });
+		}
+		if (model.pairAgain) {
+			const pair = statusEl.createEl('button', { cls: 'mod-cta herdr-agent-sheet-pair-again', text: 'Pair again' });
+			pair.addEventListener('click', () => {
+				this.close();
+				this.host.pairAgain();
+			});
+		}
 		const order = head.createEl('button', {
 			cls: 'clickable-icon herdr-agent-sheet-order',
 			attr: { type: 'button', 'aria-label': 'Sort and group' },
@@ -313,27 +351,70 @@ export class AgentSheet extends Modal {
 	}
 
 	/**
-	 * The connection form: the relay address, and, for a runtime that names no
-	 * vault path on the host, the vault's folder there, which starting agents
-	 * needs. Both are kept on this device only. The folder is offered from what
-	 * the agents' folders suggest.
+	 * The connection settings. A paired relay is shown with its host, this
+	 * device's name and the pairing date, and "Forget this relay"; a revoked
+	 * one says so and offers a new pairing. Without keys: "Paste pairing link",
+	 * and the plain address of an unpaired relay (the trial). For a runtime
+	 * that names no vault path on the host, the vault's folder there, which
+	 * starting agents needs. All of it is kept on this device only. The folder
+	 * is offered from what the agents' folders suggest.
 	 */
 	private renderAddressForm(model: AgentSheetModel): void {
 		const { contentEl } = this;
 		let address = model.relayAddress;
 		let folder = model.vaultFolder ?? '';
-		contentEl.createDiv({
-			cls: 'herdr-agent-sheet-empty',
-			text: 'Enter the address of the relay on the host. It is stored on this device only.',
-		});
-		new Setting(contentEl).setName('Relay address').addText((text) =>
-			text
-				.setPlaceholder('wss://host.example.ts.net:18765/path')
-				.setValue(address)
-				.onChange((value) => {
-					address = value;
-				}),
-		);
+		const relay = model.relay;
+		if (relay.mode === 'paired') {
+			new Setting(contentEl)
+				.setName(`Paired with ${relay.hostLabel || 'a relay'}`)
+				.setDesc(`As ${relay.deviceName}, since ${pairedOn(relay.pairedAt)}. The keys are kept on this device only.`)
+				.addButton((button) =>
+					button
+						.setButtonText('Forget this relay')
+						.setDestructive()
+						.onClick(() => {
+							this.editingAddress = false;
+							this.host.forgetRelay();
+							this.render();
+						}),
+				);
+			if (relay.warning) contentEl.createDiv({ cls: 'herdr-agent-sheet-empty mod-warning', text: relay.warning });
+		} else {
+			if (relay.mode === 'revoked') {
+				contentEl.createDiv({
+					cls: 'herdr-agent-sheet-empty mod-warning',
+					text: `This phone was revoked on ${relay.hostLabel || 'the host'}. Its keys were deleted; pair again to reconnect.`,
+				});
+			} else {
+				contentEl.createDiv({
+					cls: 'herdr-agent-sheet-empty',
+					text: 'Pair this phone with the relay on the host: on the desktop, open "Set up phone access", then scan the pairing code with this phone\'s camera or paste its link.',
+				});
+			}
+			new Setting(contentEl).addButton((button) =>
+				button
+					.setButtonText(relay.mode === 'revoked' ? 'Pair again' : 'Paste pairing link')
+					.setCta()
+					.onClick(() => {
+						this.close();
+						if (relay.mode === 'revoked') this.host.pairAgain();
+						else this.host.pastePairLink();
+					}),
+			);
+		}
+		if (relay.mode === 'none' || relay.mode === 'plain') {
+			new Setting(contentEl)
+				.setName('Unpaired relay address (trial)')
+				.setDesc('The address of a relay without keys. Stored on this device only.')
+				.addText((text) =>
+					text
+						.setPlaceholder('wss://host.example.ts.net:18765/path')
+						.setValue(address)
+						.onChange((value) => {
+							address = value;
+						}),
+				);
+		}
 		if (model.vaultFolder !== null) {
 			const guess = model.vaultGuess;
 			const setting = new Setting(contentEl)
@@ -365,7 +446,10 @@ export class AgentSheet extends Modal {
 					// Each one saves and connects again; a press with nothing changed reconnects.
 					const folderChanged = model.vaultFolder !== null && folder.trim() !== model.vaultFolder;
 					if (folderChanged) this.host.setVaultFolder(folder);
-					if (address.trim() !== model.relayAddress || !folderChanged) this.host.setRelayAddress(address);
+					const plain = relay.mode === 'none' || relay.mode === 'plain';
+					if (plain && (address.trim() !== model.relayAddress || !folderChanged)) this.host.setRelayAddress(address);
+					// Paired, a press with nothing changed reconnects through the folder's path.
+					else if (!plain && !folderChanged) this.host.setVaultFolder(folder);
 					this.render();
 				}),
 		);

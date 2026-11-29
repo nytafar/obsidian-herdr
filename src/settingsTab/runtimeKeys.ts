@@ -33,7 +33,8 @@ export type RuntimeField =
 	| 'socketPath'
 	| 'remoteVaultPath'
 	| 'workspace'
-	| 'permissionMode';
+	| 'permissionMode'
+	| 'relayBinary';
 
 /** A control key for one field of one runtime. */
 export type RuntimeKey = `runtimes.${string}.${RuntimeField}`;
@@ -61,6 +62,8 @@ export const RUNTIME_FIELD_EFFECTS: { readonly [F in RuntimeField]: RuntimeField
 	remoteVaultPath: { connection: true, retitle: false },
 	workspace: { connection: true, retitle: false },
 	permissionMode: { connection: true, retitle: false },
+	// The relay is not the runtime's connection: the setup flow reads it per call.
+	relayBinary: { connection: false, retitle: false },
 };
 
 const isField = (field: string): field is RuntimeField =>
@@ -86,6 +89,7 @@ export function readRuntimeField(settings: HerdrSettings, id: string, field: Run
 	const runtime = runtimeById(settings, id);
 	if (!runtime) return undefined;
 	if (field === 'permissionMode') return normalizePermissionMode(runtime.permissionMode);
+	if (field === 'relayBinary') return runtime.relayBinary ?? '';
 	return runtime[field];
 }
 
@@ -136,6 +140,12 @@ function store(runtime: RuntimeConfig, field: RuntimeField, value: unknown): boo
 			if (runtime.kind !== 'claude') return false;
 			runtime.permissionMode = normalizePermissionMode(value);
 			return true;
+		case 'relayBinary': {
+			const path = typeof value === 'string' ? value : '';
+			if (path.trim()) runtime.relayBinary = path;
+			else delete runtime.relayBinary;
+			return true;
+		}
 		default:
 			runtime[field] = typeof value === 'string' ? value : '';
 			return true;

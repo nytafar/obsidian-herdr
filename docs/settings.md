@@ -72,8 +72,10 @@ have none, and say "Not active" by **Use this runtime**.
 | Socket path / Remote socket path | herdr only. The server's socket on the target. Default `~/.config/herdr/herdr.sock`. |
 | Herdr binary / Remote herdr binary | An override for discovery, empty to search: locally Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH; over SSH the remote PATH, then Homebrew, /usr/local/bin and ~/.local/bin on the remote host. |
 | Hc binary / Remote hc binary | herdr-core only. The same for `hc`: locally the usual places and a login-shell PATH; over SSH `hc` or `herdr-core` on the remote PATH, then ~/.local/bin. |
+| Relay binary / Remote relay binary | herdr-core only. Where `gjetr-relay` is, for phone access; empty searches the usual places locally, and `gjetr-relay` on the remote PATH, then ~/.local/bin, over SSH. |
 | SSH host, Remote vault path | SSH targets only. The vault path is required for folder actions. |
 | Workspace ID / Space | Pins the workspace (herdr) or space (herdr-core). Empty resolves by the vault folder's name, then by working directories inside the vault. |
+| Phone access | herdr-core only. **Set up** opens the phone access checklist: install `gjetr-relay` on the runtime's host, run it as a service, publish it on the tailnet, pair a phone and revoke devices. Also the command **Gjetr: Set up phone access**. See [runtimes.md](runtimes.md#phone-access). |
 | Claude session hook | herdr-core only. Whether the hook that lets the native view follow Claude in its terminals is installed on the runtime's machine, and **Review** to install, update or remove it. The active runtime only. See [runtimes.md](runtimes.md#the-claude-session-hook). |
 | Default agent | herdr and herdr-core only. What the + button and **Start agent here** start on this runtime. **First installed** (the default) is the first agent CLI of its catalog found on its machine; a choice it cannot start falls back to it. |
 | Problems | What the runtime's setup lacks, such as an SSH host or the remote vault path folder actions need, or a kind this build cannot run; else "None.". Updated as you type. |

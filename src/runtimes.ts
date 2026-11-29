@@ -142,6 +142,13 @@ export interface RuntimeConfig {
 	 * for every other kind, and read through {@link normalizePermissionMode}.
 	 */
 	permissionMode?: ClaudePermissionMode;
+	/**
+	 * Where `gjetr-relay` is on a herdr-core runtime's host (spec-relay-daemon,
+	 * section 5): a path, a leading `~/` the remote home on `ssh`. Absent or
+	 * empty searches `gjetr-relay` on the PATH, then `~/.local/bin`. Stored
+	 * only when set, so a runtime without it reads as before.
+	 */
+	relayBinary?: string;
 }
 
 /** The two keys of the settings this module owns. */
@@ -265,6 +272,9 @@ export function normalizeRuntime(value: unknown): RuntimeConfig | null {
 		workspace: stringOr(record.workspace, ''),
 	};
 	if (kind === 'claude') runtime.permissionMode = normalizePermissionMode(record.permissionMode);
+	if (kind === 'herdr-core' && typeof record.relayBinary === 'string' && record.relayBinary.trim()) {
+		runtime.relayBinary = record.relayBinary;
+	}
 	return runtime;
 }
 
