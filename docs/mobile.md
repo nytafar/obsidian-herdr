@@ -86,8 +86,9 @@ Mobile mode is for herdr-core. A herdr runtime and Claude run by Obsidian
 both need processes on the device, so the phone lists them as unavailable.
 Windows hosts are not supported.
 
-Built and tested on an Android phone, pairing from its camera app included.
-Tablets and iOS run the same code and have had less testing.
+Built and tested on an Android phone, pairing from its camera app included,
+and on an iPad, with the agent list in its sidebar and a hardware keyboard.
+An iPhone runs the same code and has had less testing.
 
 ## How it fits together
 
@@ -145,7 +146,9 @@ it and open it again at any point.
    ```
 
    It puts one binary in `~/.local/bin/gjetr-relay`, without sudo, after
-   checking its checksum.
+   checking its checksum. The relay is released on its own, apart from the
+   plugin, as `relay-v*` pre-releases on GitHub, and the command takes the
+   newest; running it again updates the relay.
 2. **Service running.** **Start the relay** installs it as a user service
    (systemd on Linux, a LaunchAgent on macOS) and starts it. On Linux, a user
    service stops when you log out unless lingering is on; the checklist shows

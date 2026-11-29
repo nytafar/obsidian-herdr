@@ -57,6 +57,11 @@ the pane. The refresh button reconnects.
 opened on a runtime that has since been removed. Close it, or open the agent
 again from the list.
 
+**Phone access: "The service still runs gjetr-relay …; … is installed."** The
+relay was updated, and its service still runs the binary from before. Press **Restart the
+relay** in the checklist, or run `gjetr-relay service install` on the host.
+The phone's own messages are under [mobile.md](mobile.md#troubleshooting).
+
 **Remote: the tunnel connects but nothing answers.** Almost always a wrong
 remote socket path. Verify with `ssh <host> <remote binary> status server --json`.
 

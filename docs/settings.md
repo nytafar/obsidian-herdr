@@ -22,9 +22,18 @@ runtime list marks the active runtime and the ones with problems.
 
 Gjetr keeps its settings in the vault, in `.obsidian/plugins/gjetr/data.json`.
 When a vault sync replaces that file with another device's, Gjetr reads it
-again at once and applies what changed, without a restart. Which runtime is
-active is each device's own choice, kept on the device, so another device
-switching runtimes does not switch this one. On a phone the settings are a
+again at once and applies what changed, without a restart, and writes
+nothing back; a synced rename does not reconnect.
+
+What is about this machine stays on it, in Obsidian's local storage for the
+vault, and never goes into `data.json` (ADR-0015): which runtime is active, a
+local runtime's binary (**Herdr binary**, **Hc binary** or **Claude
+binary**), **Socket path** and **Relay binary**, **Extra PATH entries**, Claude run by Obsidian's sessions and the
+`/` commands used here. So another device switching runtimes does not switch
+this one, and a synced vault does not carry one machine's paths to another.
+Values saved by an earlier version carry over on the first load. Fields of
+SSH runtimes, which name the remote machine, stay in `data.json` and are
+shared. On a phone the settings are a
 page of their own, kept on the phone only; see
 [mobile.md](mobile.md#the-phones-settings).
 
@@ -158,7 +167,7 @@ The page's entry shows the default view.
 | Setting | Meaning |
 |---|---|
 | Tool groups | Highlight vault changes and sources (default): the notes the agent changed and the sources it read stay in the text where they happened, the rest of a turn's tool calls fold into one line. Collapse everything: every call goes inside the group. |
-| Prompt box style | Divided (default): the strip with the pickers and buttons has its own background. Joined: one surface with the text. Floating: the box is raised over the conversation, with icon buttons. Applies to open native views at once. |
+| Prompt box style | Rounded (default): one rounded card, as in Claude's phone app, with the pickers as pills, round Stop and Send, and a **+** menu holding Attach images and the permission mode. Divided: the strip with the pickers and buttons has its own background. Joined: one surface with the text. Floating: the box is raised over the conversation, with icon buttons. Applies to open native views at once. A phone sets its own, Rounded or a low strip. |
 | Context readout | Detail (default): the tokens, the window and the share. Gauge: a small ring with the share, the tokens in its tooltip. Either opens Claude's context breakdown when clicked. |
 | Trust new folders automatically | Answers Claude's workspace trust prompt for an agent open in a tab, on herdr and herdr-core, once the prompt is read on the screen and names the agent's own folder. Nothing else is answered for you: tool permissions, questions and plan approval stay yours, on the waiting card or in the terminal. Off by default. |
 
