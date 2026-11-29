@@ -17,14 +17,9 @@ read what an agent did, answer what it asks, and send it the next prompt.
 
 **Get it:** [Gjetr in Obsidian's community plugins](https://community.obsidian.md/plugins/gjetr).
 
-![A research note open in the centre, with a Claude Code session beside it in the native view showing the sources table it wrote. In the left sidebar, the agent list groups four Claude Code and Codex agents by herdr tab, and the + menu offers Claude Code, Codex, Pi and Copilot.](images/screenshot.webp)
+![A note called Offline mode open in the centre, with the open questions an agent answered and the plan it wrote as a checklist. Beside it, that agent's Claude Code session in the native view, summing up what it changed, above the prompt box. In the left sidebar, the agent list shows five agents, each with its status, current task and folder.](images/screenshot.webp)
 
-<!-- SCREENSHOT (mobile): two or three phone screens side by side: the agent
-sheet over a note, a Claude Code session in the native view, the terminal
-with its key bar, in images/ as WebP, with alt text that says what is on
-screen. Also replace images/screenshot.webp above if there is a new desktop
-one. `grep -n "CHECK BEFORE RELEASE\|SCREENSHOT"
-README.md docs/mobile.md` lists every open marker. -->
+![Three phone screens. First, the agent sheet slid up over a project note: a New agent button and five agents marked Blocked, Done, Done, Working and Idle, each with its task and folder. Second, a Claude Code answer in the native view as formatted text with inline code, a one-line message box under it, and the agents button in the navigation bar showing a count of four. Third, the same agent's terminal, where Claude Code asks to approve a command, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.](images/mobile.webp)
 
 **Remote:** run agents on another machine over SSH, with the vault kept in sync
 there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
@@ -56,6 +51,8 @@ Android or iOS, over your own Tailscale network. See the
   from the sheet or from a note's menu. The agents run on your machine with
   herdr-core; the phone is a window onto them. [docs/mobile.md](docs/mobile.md)
   has what it needs and how to set it up.
+
+![An agent waiting in the native view. Under the prompt that started it, a card headed "Claude asked a question" asks how the tide curve should be drawn and offers Plain SVG, uPlot and Chart.js, each with a one-line description, then a field for your own answer with Send, Cancel and Open in terminal. Below the card, the model and effort pickers and the context used. In the agent list, that agent's row is marked blocked.](images/question-card.webp)
 
 ## Where agents run
 
