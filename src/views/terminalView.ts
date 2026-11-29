@@ -1451,6 +1451,7 @@ export class TerminalView extends ItemView {
 		if (!el) return;
 		el.empty();
 		el.toggleClass('mod-warning', line.warning);
+		el.toggleClass('is-quiet', line.quiet === true);
 		el.createSpan({ cls: 'herdr-terminal-status-text', text: line.text });
 		if (line.detail) el.createSpan({ cls: 'herdr-terminal-status-detail', text: line.detail });
 	}

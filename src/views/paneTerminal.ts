@@ -275,6 +275,11 @@ export interface StatusLine {
 	warning: boolean;
 	/** Second line: a short stderr summary, or null when stderr stayed quiet. */
 	detail: string | null;
+	/**
+	 * The steady state, nothing to act on: the strip is hidden rather than
+	 * spend a line and a divider saying all is well. Absent is false.
+	 */
+	quiet?: boolean;
 }
 
 /**
@@ -305,8 +310,9 @@ export function statusLine(input: StatusInput): StatusLine {
 		const reason = input.waiting;
 		return { text: `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, warning: false, detail };
 	}
-	const verb = input.mode === 'observe' ? 'Observing (read-only)' : 'Controlling this pane';
-	return { text: `${verb} on ${input.endpoint}.`, warning: false, detail };
+	// Read-only stays said: typing does nothing there.
+	if (input.mode === 'observe') return { text: `Observing (read-only) on ${input.endpoint}.`, warning: false, detail };
+	return { text: `Controlling this pane on ${input.endpoint}.`, warning: false, detail, quiet: detail === null };
 }
 
 /** Newest stderr line plus a count of the ones before it; null when empty. */

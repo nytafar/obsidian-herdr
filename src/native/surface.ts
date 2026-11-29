@@ -985,6 +985,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			text: paneId ? `Native view of ${paneId}.${tail}` : 'Native view. No pane.',
 			warning: disconnected,
 			detail: null,
+			// Connected and following a session is the steady state.
+			quiet: paneId !== '' && !disconnected && session !== '',
 		});
 	}
 }
