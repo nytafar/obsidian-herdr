@@ -53,13 +53,18 @@ const DEFAULT_SOCKET_PATH = '~/.config/herdr/herdr.sock';
 export function binaryNotFound(name: string, os: HostOs): string {
 	return isWindows(os)
 		? `${name} was not found on the PATH, in the registry's PATH or in its usual install folders`
-		: `${name} was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin, other usual install folders or the login shell PATH`;
+		: `${name} was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin, the login shell PATH or other usual install folders`;
 }
 
-/** Expands a leading `~`. Duplicated from client.ts to keep the modules apart. */
-export function expandHome(path: string, home: string = homedir()): string {
+/**
+ * Expands a leading `~` in a path on this machine: `~/`, and on Windows `~\`
+ * too, since a binary override found that way must also spawn that way
+ * (review of the platforms branch). Duplicated from client.ts to keep the
+ * modules apart.
+ */
+export function expandHome(path: string, home: string = homedir(), os: HostOs = process.platform): string {
 	if (path === '~') return home;
-	if (path.startsWith('~/')) return `${home}/${path.slice(2)}`;
+	if (path.startsWith('~/') || (isWindows(os) && path.startsWith('~\\'))) return expandHomeFor(os, path, home);
 	return path;
 }
 
@@ -235,17 +240,23 @@ function pathKeyOf(path: string, os: HostOs): string {
 
 /**
  * Every herdr in the fixed directories and the settings extras, in search
- * order and deduplicated. Filesystem probes only; it never spawns anything.
+ * order and deduplicated: the first folders, or (`fallback`) the folders
+ * searched only after the login shell's PATH. Filesystem probes only; it
+ * never spawns anything.
  */
 export function localCandidates(
 	options: ResolveOptions = {},
 	deps: DiscoveryDeps = defaultDeps(),
+	which: 'first' | 'fallback' = 'first',
 ): ResolvedBinary[] {
 	const os = depsOs(deps);
 	const found: ResolvedBinary[] = [];
 	const seen = new Set<string>();
 	const extra = splitPathList(options.extraPath ?? '', os);
-	for (const { path: directory, source } of binaryDirectories(os, deps.env, deps.home, extra)) {
+	const directories = binaryDirectories(os, deps.env, deps.home, extra).filter(
+		(entry) => (entry.fallback === true) === (which === 'fallback'),
+	);
+	for (const { path: directory, source } of directories) {
 		const path = findIn(directory, options.binaryName ?? 'herdr', deps);
 		if (!path || seen.has(pathKeyOf(path, os))) continue;
 		seen.add(pathKeyOf(path, os));
@@ -311,7 +322,9 @@ export async function resolveHerdrBinary(
 
 	const local = localCandidates(options, deps);
 	if (local.length > 0) return local[0] ?? null;
-	return (await loginShellCandidates(options, deps))[0] ?? null;
+	const shell = await loginShellCandidates(options, deps);
+	if (shell.length > 0) return shell[0] ?? null;
+	return localCandidates(options, deps, 'fallback')[0] ?? null;
 }
 
 /**
@@ -584,6 +597,7 @@ export async function discoverHerdr(
 	// when the cheap directories found nothing at all.
 	if (candidates.length === 0 && !override)
 		candidates = await loginShellCandidates(options, deps);
+	if (candidates.length === 0 && !override) candidates = localCandidates(options, deps, 'fallback');
 	const first = candidates[0];
 	if (!first) {
 		return {
@@ -616,6 +630,9 @@ export async function discoverHerdr(
 			for (const candidate of await loginShellCandidates(options, deps))
 				if (!seen.has(candidate.path)) pool.push(candidate);
 		}
+		// Then the folders searched only after the login shell.
+		for (const candidate of localCandidates(options, deps, 'fallback'))
+			if (!seen.has(candidate.path) && !pool.some((entry) => entry.path === candidate.path)) pool.push(candidate);
 		for (const candidate of pool) {
 			const candidateIdentity = await probeBinary(candidate.path, deps);
 			if (!binaryMatchesServer(candidateIdentity, probe.status)) continue;

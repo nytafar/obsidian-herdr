@@ -1,5 +1,5 @@
 /**
- * herdr-core in a WSL distribution, from Obsidian on Windows (ADR-0015).
+ * herdr-core in a WSL distribution, from Obsidian on Windows (ADR-0016).
  *
  * WSL 2 does not let a Windows process reach a Unix socket inside the
  * distribution, but `hc connect` speaks over stdin and stdout, and

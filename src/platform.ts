@@ -198,26 +198,38 @@ function windowsDirectories(env: NodeJS.ProcessEnv, home: string): string[] {
 	return dirs;
 }
 
+/** One folder {@link binaryDirectories} returns. */
+export interface BinaryDirectory {
+	path: string;
+	source: 'directory' | 'extra-path';
+	/** Searched only after the login shell's PATH (macOS and Linux). */
+	fallback?: true;
+}
+
 /**
  * The fixed folders searched for a program on an OS, absolute. On macOS and
  * Linux the first three (`UNIX_FIRST_DIRECTORIES`) come first, then
- * `extra` (the settings' extra PATH), then the rest; on Windows `extra`
- * comes first, then the install folders.
+ * `extra` (the settings' extra PATH), then the rest, which are marked
+ * `fallback`: callers search those only after the login shell's PATH, so a
+ * user whose herdr or claude was found through the login shell before keeps
+ * that one (review of the platforms branch). On Windows `extra` comes first,
+ * then the install folders, none of them a fallback: Obsidian's PATH there is
+ * the user's own, and Claude's installer leaves its folder off it.
  */
 export function binaryDirectories(
 	os: HostOs,
 	env: NodeJS.ProcessEnv,
 	home: string,
 	extra: readonly string[] = [],
-): { path: string; source: 'directory' | 'extra-path' }[] {
-	const out: { path: string; source: 'directory' | 'extra-path' }[] = [];
+): BinaryDirectory[] {
+	const out: BinaryDirectory[] = [];
 	const seen = new Set<string>();
-	const push = (path: string | null, source: 'directory' | 'extra-path'): void => {
+	const push = (path: string | null, source: 'directory' | 'extra-path', fallback = false): void => {
 		if (!path) return;
 		const key = isWindows(os) ? path.toLowerCase() : path;
 		if (seen.has(key)) return;
 		seen.add(key);
-		out.push({ path, source });
+		out.push(fallback ? { path, source, fallback: true } : { path, source });
 	};
 	if (isWindows(os)) {
 		for (const dir of extra) push(expandHomeFor(os, dir, home), 'extra-path');
@@ -226,8 +238,9 @@ export function binaryDirectories(
 	}
 	for (const dir of UNIX_FIRST_DIRECTORIES) push(expandUnix(dir, env, home), 'directory');
 	for (const dir of extra) push(expandUnix(dir, env, home), 'extra-path');
-	for (const dir of UNIX_MORE_DIRECTORIES) push(expandUnix(dir, env, home), 'directory');
-	for (const dir of os === 'darwin' ? DARWIN_DIRECTORIES : LINUX_DIRECTORIES) push(expandUnix(dir, env, home), 'directory');
+	for (const dir of UNIX_MORE_DIRECTORIES) push(expandUnix(dir, env, home), 'directory', true);
+	for (const dir of os === 'darwin' ? DARWIN_DIRECTORIES : LINUX_DIRECTORIES)
+		push(expandUnix(dir, env, home), 'directory', true);
 	return out;
 }
 
@@ -291,7 +304,8 @@ const REGISTRY_USER = 'HKCU\\Environment';
 
 /**
  * The PATH a new Windows process would get now: the machine's, then the
- * user's, read from the registry with `reg.exe` and expanded. This is the
+ * user's, read from the registry through PowerShell (UTF-8), else `reg.exe`,
+ * and expanded. This is the
  * Windows stand-in for asking a login shell: Obsidian keeps the PATH it was
  * started with, so a program installed afterwards (herdr, hc and Codex add
  * themselves to the user's Path) is only seen this way. Null when neither
@@ -314,9 +328,54 @@ export async function windowsRegistryPath(
 			return null;
 		}
 	};
-	const [machine, user] = await Promise.all([read(REGISTRY_MACHINE), read(REGISTRY_USER)]);
+	const fromPowerShell = await powerShellPaths(env, run, timeoutMs);
+	const [machine, user] = fromPowerShell ?? (await Promise.all([read(REGISTRY_MACHINE), read(REGISTRY_USER)]));
 	const parts = [machine, user].filter((part): part is string => Boolean(part));
 	return parts.length > 0 ? parts.join(';') : null;
+}
+
+/** What separates the two values in {@link POWERSHELL_PATH_SCRIPT}'s output. */
+const POWERSHELL_PATH_END = '<gjetr-end>';
+
+/**
+ * The machine's and the user's `Path` from the registry, written as UTF-8.
+ * `reg.exe` writes the OEM code page when piped (850 on a Norwegian Windows,
+ * where `ø` is byte 0x9b, measured on pakkesel 2026-11-29), which Node cannot
+ * decode, so a folder like `C:\Users\Jørgen\bin` would never match.
+ */
+export const POWERSHELL_PATH_SCRIPT =
+	"[Console]::OutputEncoding=[Text.Encoding]::UTF8; foreach ($t in 'Machine','User') " +
+	`{ [Environment]::GetEnvironmentVariable('Path', $t); '${POWERSHELL_PATH_END}' }`;
+
+/** {@link POWERSHELL_PATH_SCRIPT}'s two values, or null when it did not answer in full. */
+export function parsePowerShellPaths(stdout: string): [string | null, string | null] | null {
+	const parts = stdout.split(POWERSHELL_PATH_END);
+	if (parts.length !== 3) return null;
+	const value = (part: string | undefined): string | null => part?.trim() || null;
+	return [value(parts[0]), value(parts[1])];
+}
+
+async function powerShellPaths(
+	env: NodeJS.ProcessEnv,
+	run: PlatformRunner,
+	timeoutMs: number,
+): Promise<[string | null, string | null] | null> {
+	const root = winVar(env, 'SystemRoot') || 'C:\\Windows';
+	const powershell = nodePath().win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+	try {
+		const result = await run(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', POWERSHELL_PATH_SCRIPT], {
+			timeoutMs,
+		});
+		if (result.failed || result.code !== 0) return null;
+		const values = parsePowerShellPaths(result.stdout);
+		if (!values) return null;
+		return [
+			values[0] ? expandWindowsVariables(values[0], env) : null,
+			values[1] ? expandWindowsVariables(values[1], env) : null,
+		];
+	} catch {
+		return null;
+	}
 }
 
 /** What spawning a resolved program takes: the file to run and the arguments before the caller's. */
@@ -333,14 +392,25 @@ export interface ShimFs {
 
 /**
  * The target an npm cmd-shim runs: `"%dp0%\node_modules\…\bin\x.exe" %*`, or
- * `"%_prog%" "%dp0%\node_modules\…\x.js" %*` for a Node script. Null when
- * the file is not one.
+ * `"%_prog%" "%dp0%\node_modules\…\x.js" %*` for a Node script, where
+ * `_prog` is `node.exe` beside the shim or `node`. A shim whose `_prog` is
+ * another interpreter (cmd-shim writes `bash` or `python` for those shebangs)
+ * is not one this can run, so null, as for a file that is no shim. pnpm's
+ * shims spell the folder `%~dp0` and call `node` directly; read the same way
+ * (from pnpm's cmd-shim fork, not measured on a machine).
  */
 export function parseNpmCmdShim(text: string): { target: string; node: boolean } | null {
-	const node = /"%_prog%"\s+"%dp0%\\([^"]+)"/i.exec(text);
-	if (node?.[1]) return { target: node[1], node: true };
-	const direct = /"%dp0%\\([^"]+\.(?:exe|com))"/i.exec(text);
-	if (direct?.[1]) return { target: direct[1], node: false };
+	const prog = /"%_prog%"\s+"%dp0%\\([^"]+)"/i.exec(text);
+	if (prog?.[1]) {
+		const programs = [...text.matchAll(/SET\s+"_prog=([^"]*)"/gi)].map((match) => (match[1] ?? '').trim());
+		const isNode = (value: string): boolean => /^(?:%dp0%\\)?node(?:\.exe)?$/i.test(value);
+		if (programs.length === 0 || !programs.every(isNode)) return null;
+		return { target: prog[1], node: true };
+	}
+	const pnpmNode = /(?:^|[\s@])"?(?:%~dp0\\)?node(?:\.exe)?"?\s+"%~dp0\\([^"]+)"/im.exec(text);
+	if (pnpmNode?.[1]) return { target: pnpmNode[1], node: true };
+	const direct = /"%~?dp0%?\\([^"]+\.(?:exe|com))"/i.exec(text);
+	if (direct?.[1] && !/\\node\.exe$/i.test(`\\${direct[1]}`)) return { target: direct[1], node: false };
 	return null;
 }
 
@@ -391,9 +461,10 @@ export function spawnCommand(
 	);
 }
 
-function findVolta(fs: ShimFs): string | null {
-	for (const candidate of ['C:\\Program Files\\Volta\\volta.exe']) if (fs.exists(candidate)) return candidate;
-	return null;
+function findVolta(fs: ShimFs, env: NodeJS.ProcessEnv = {}): string | null {
+	const programFiles = winVar(env, 'ProgramFiles') || 'C:\\Program Files';
+	const candidate = nodePath().win32.join(programFiles, 'Volta', 'volta.exe');
+	return fs.exists(candidate) ? candidate : null;
 }
 
 /** `%SystemRoot%\System32\wsl.exe`, where WSL's launcher always is. */
@@ -407,9 +478,15 @@ export function wslExecutable(env: NodeJS.ProcessEnv): string {
  * UNC path, `\\wsl.localhost\Ubuntu\home\me`, maps to its distro path when
  * it is one). A changed `[automount] root` is the user's to set.
  */
-export function wslPathOf(windowsPath: string): string | null {
-	const unc = /^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/][^\\/]+([\\/].*)?$/i.exec(windowsPath);
-	if (unc) return (unc[1] ?? '/').replace(/\\/g, '/') || '/';
+export function wslPathOf(windowsPath: string, distro = ''): string | null {
+	const unc = /^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]([^\\/]+)([\\/].*)?$/i.exec(windowsPath);
+	if (unc) {
+		// A vault inside one distro means nothing to another. With no distro
+		// named, the default one is meant, which this cannot tell, so it trusts.
+		const wanted = distro.trim();
+		if (wanted && unc[1]?.toLowerCase() !== wanted.toLowerCase()) return null;
+		return (unc[2] ?? '/').replace(/\\/g, '/') || '/';
+	}
 	const drive = /^([A-Za-z]):(?:[\\/](.*))?$/.exec(windowsPath);
 	if (!drive?.[1]) return null;
 	const rest = (drive[2] ?? '').replace(/\\/g, '/').replace(/\/+$/, '');

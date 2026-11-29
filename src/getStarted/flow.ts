@@ -255,7 +255,7 @@ export interface GetStartedHost {
 	 * Opens Windows' own PowerShell window in `folder`, running `command` and
 	 * staying open; absent where there is none (every other platform).
 	 */
-	openConsoleWindow?(command: string, folder: string): void;
+	openConsoleWindow?(command: string, folder: string): Promise<void> | void;
 	/** Writes text to the clipboard. */
 	copy(text: string): Promise<void>;
 	/** Opens the Claude session hook's consent modal on the active runtime. */
@@ -391,7 +391,7 @@ export class GetStartedFlow {
 		}
 		if (isWindows(this.host.platform) && this.host.openConsoleWindow) {
 			try {
-				this.host.openConsoleWindow(hcInstallCommand(this.host.platform), this.host.vaultPath());
+				await this.host.openConsoleWindow(hcInstallCommand(this.host.platform), this.host.vaultPath());
 				this.host.notice('Gjetr: the installer runs in its own PowerShell window. Check again when it has finished.');
 			} catch (error) {
 				this.host.notice(`Gjetr: could not open PowerShell. ${describe(error)}`);

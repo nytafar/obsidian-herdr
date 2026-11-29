@@ -205,9 +205,11 @@ export async function probeLocal(
 	const paths = pathApi(os);
 	const hits = new Map<string, string>();
 	const missing: string[] = [];
-	const directories = binaryDirectories(os, deps.env, deps.home, splitPathList(options.extraPath ?? '', os)).map(
-		(entry) => entry.path,
-	);
+	const allDirectories = binaryDirectories(os, deps.env, deps.home, splitPathList(options.extraPath ?? '', os));
+	const directories = allDirectories.filter((entry) => !entry.fallback).map((entry) => entry.path);
+	// Searched only after the login shell's PATH (macOS and Linux), so a program
+	// it finds keeps winning over a copy in a folder added later.
+	const fallbackDirectories = allDirectories.filter((entry) => entry.fallback).map((entry) => entry.path);
 	const inAny = (program: string, dirs: readonly string[]): string | null => {
 		for (const dir of dirs) {
 			for (const file of executableNames(program, os)) {
@@ -236,12 +238,18 @@ export async function probeLocal(
 			if (path) hits.set(program, path);
 		}
 	}
+	for (const program of missing) {
+		if (hits.has(program)) continue;
+		const path = inAny(program, fallbackDirectories);
+		if (path) hits.set(program, path);
+	}
 	// Where a manager is looked for when the shim does not name it.
 	const managerDirs = (manager: ShimManager): string[] => [
 		...(manager === 'asdf'
 			? [paths.join(expandHomeFor(os, deps.env.ASDF_DIR?.trim() || '~/.asdf', deps.home), 'bin')]
 			: []),
 		...directories,
+		...fallbackDirectories,
 		...splitPathList(readPath(deps.env, os), os),
 		...shellDirs,
 	];
