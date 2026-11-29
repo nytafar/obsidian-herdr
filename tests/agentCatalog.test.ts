@@ -250,6 +250,22 @@ describe('profiles and launches', () => {
 	});
 });
 
+describe('Windows program paths (review F2)', () => {
+	const paths = ['C:\\Tools\\agent.exe', 'C:/Tools/agent.exe', 'C:\\Program Files\\My Agent\\agent.exe'];
+
+	it('takes a Windows program path in a user entry on herdr-core, and probes it', () => {
+		for (const command of paths) {
+			expect(kindIssue(userProfile(user({ command })), 'herdr-core')).toBeNull();
+		}
+		const programs = programsToProbe('herdr-core', settingsOf({ agentProfiles: paths.map((command, index) => user({ id: `w${index}`, command })) }));
+		expect(programs.slice(-3)).toEqual(paths);
+		// The POSIX rules stand: an option, a quote, a shell character.
+		expect(kindIssue(userProfile(user({ command: '-x' })), 'herdr-core')).toBe('not a plain command: -x');
+		expect(kindIssue(userProfile(user({ command: "C:\\it's\\a.exe" })), 'herdr-core')).not.toBeNull();
+		expect(kindIssue(userProfile(user({ command: 'C:\\a;calc.exe' })), 'herdr-core')).not.toBeNull();
+	});
+});
+
 describe('migrateDefaultAgents', () => {
 	const runtimes = [LOCAL_HERDR, SSH_HC, CLAUDE];
 

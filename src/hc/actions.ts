@@ -31,7 +31,7 @@ import {
 	type ActionHost,
 	type Requester,
 } from '../actions';
-import { argIssue, commandIssue, programOf } from '../agents/catalog';
+import { argIssue, posixCommandIssue, programOf, windowsCommandIssue } from '../agents/catalog';
 import { remoteVaultPathIssue } from '../runtimes';
 import type { RuntimeActions, StartAgentOptions } from '../runtime/kind';
 import {
@@ -82,7 +82,7 @@ const RM_POLL_MS = 100;
  */
 export function agentLaunchLine(kind: string, args: readonly string[] = [], own?: string): string {
 	const program = own?.trim() || programOf(kind);
-	const programIssue = commandIssue(program);
+	const programIssue = posixCommandIssue(program);
 	if (programIssue) throw new Error(programIssue);
 	for (const arg of args) {
 		const issue = argIssue(arg);
@@ -100,8 +100,9 @@ export function agentLaunchLine(kind: string, args: readonly string[] = [], own?
  * `-ExecutionPolicy Bypass` lets npm's `.ps1` shims run on a machine left at
  * the default policy, and `-NoExit` leaves a shell when the agent exits, as
  * the POSIX line does. Every word is single-quoted, which PowerShell reads
- * literally; the checks above leave no quote in any of them. A `~/` program
- * is under `$HOME`. No double quote anywhere, so nothing depends on how the
+ * literally; the checks leave no quote in any of them. The program may be a
+ * Windows path (`C:\Program Files\Agent\agent.exe`, either separator, review
+ * F2), which the POSIX line refuses. A `~/` or `~\` program is under `$HOME`. No double quote anywhere, so nothing depends on how the
  * command line is re-split on its way to PowerShell.
  *
  * The PATH is first made the one a new terminal gets, the machine's and the
@@ -116,13 +117,13 @@ export const WINDOWS_PATH_PREFIX =
 
 export function windowsAgentArgv(kind: string, args: readonly string[] = [], own?: string): string[] {
 	const program = own?.trim() || programOf(kind);
-	const programIssue = commandIssue(program);
+	const programIssue = windowsCommandIssue(program);
 	if (programIssue) throw new Error(programIssue);
 	for (const arg of args) {
 		const issue = argIssue(arg);
 		if (issue) throw new Error(issue);
 	}
-	const head = program.startsWith('~/') ? `(Join-Path $HOME '${program.slice(2)}')` : `'${program}'`;
+	const head = /^~[\\/]/.test(program) ? `(Join-Path $HOME '${program.slice(2)}')` : `'${program}'`;
 	const command = [WINDOWS_PATH_PREFIX, '&', head, ...args.map((arg) => `'${arg}'`)].join(' ');
 	return ['powershell.exe', '-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', command];
 }
