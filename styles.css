@@ -3431,3 +3431,157 @@ button.herdr-native-session-context {
 .herdr-agent-sheet-empty.mod-warning {
 	color: var(--text-warning);
 }
+
+/* "Set up phone access" (spec-relay-daemon, section 5): the checklist. */
+.herdr-relay-setup-intro,
+.herdr-relay-setup-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin-bottom: var(--size-4-3);
+}
+
+.herdr-relay-setup-note {
+	margin-top: var(--size-4-3);
+	margin-bottom: 0;
+}
+
+.herdr-relay-steps {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+}
+
+.herdr-relay-step-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	font-weight: var(--font-semibold);
+}
+
+.herdr-relay-step-mark {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.herdr-relay-step.mod-done .herdr-relay-step-mark {
+	color: var(--color-green);
+}
+
+.herdr-relay-step.mod-warning .herdr-relay-step-mark {
+	color: var(--color-orange);
+}
+
+.herdr-relay-step.mod-todo .herdr-relay-step-mark {
+	color: var(--interactive-accent);
+}
+
+.herdr-relay-step.mod-waiting {
+	opacity: 0.6;
+}
+
+.herdr-relay-step-body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-1);
+	margin-left: calc(var(--icon-size) + var(--size-4-2));
+	font-size: var(--font-ui-small);
+}
+
+.herdr-relay-step-warning {
+	color: var(--text-warning);
+}
+
+.herdr-relay-step-fix {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+}
+
+.herdr-relay-command {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	max-width: 100%;
+}
+
+.herdr-relay-command code {
+	background: var(--background-secondary);
+	border-radius: var(--radius-s);
+	padding: var(--size-4-1) var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	overflow-x: auto;
+	white-space: pre;
+	user-select: text;
+	min-width: 0;
+}
+
+.herdr-relay-command code.herdr-relay-link {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.herdr-relay-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.herdr-relay-reason,
+.herdr-relay-countdown {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-relay-pair {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+/* A QR code is black on white whatever the theme, or cameras miss it. */
+.herdr-relay-qr {
+	width: 240px;
+	height: 240px;
+	shape-rendering: crispEdges;
+}
+
+.herdr-relay-qr-light {
+	fill: #ffffff;
+}
+
+.herdr-relay-qr-dark {
+	fill: #000000;
+}
+
+.herdr-relay-paired {
+	color: var(--color-green);
+	font-weight: var(--font-semibold);
+}
+
+.herdr-relay-device {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	width: 100%;
+}
+
+.herdr-relay-device-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.herdr-relay-device-facts {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-relay-device.is-revoked {
+	opacity: 0.6;
+}
+
+.herdr-relay-setup-footer {
+	margin-top: var(--size-4-3);
+}
