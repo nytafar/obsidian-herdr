@@ -3,8 +3,10 @@
  * (spec-relay-daemon, section 3): the relay's URL and public key, this
  * device's key pair, the device id, and for the connection settings the host
  * label, the device name and when it paired. In Obsidian's per-vault local
- * storage, keyed by runtime id like the plain relay address (`./device.ts`),
- * never in `data.json`.
+ * storage, keyed by runtime id, never in `data.json`. Only a paired relay is
+ * dialled: a runtime with no keys here has no connection (section 6), and
+ * the unpaired address an older release kept (`gjetr-relay:<id>`) is never
+ * read.
  *
  * After a revoke (close 4002) the keys are deleted and a marker is left in
  * their place, so the sheet can say "revoked" and offer to pair again
@@ -15,6 +17,8 @@
  */
 import { keyPairFromPrivate, type NoiseKeyPair } from '../relay/noise';
 import { base64urlEncode, decodeKey } from '../relay/protocol';
+import { MIN_RELAY_VERSION, relayVersionOutdated } from '../relay/version';
+import type { SheetRelay } from './agentSheet';
 
 /** The part of Obsidian's `App` this needs; a fake in tests. */
 export interface LocalStore {
@@ -100,6 +104,33 @@ export function storedRelay(store: LocalStore, runtimeId: string): StoredRelay |
 export function pairedRelay(store: LocalStore, runtimeId: string): PairedRelay | null {
 	const stored = storedRelay(store, runtimeId);
 	return stored?.state === 'paired' ? stored.relay : null;
+}
+
+/**
+ * What the connection settings say about a runtime's relay: paired, with a
+ * warning when the relay is older than this build expects (`liveVersion`,
+ * the one the last handshake named, wins over the stored one), revoked, or
+ * none, which is the pairing screen.
+ */
+export function sheetRelay(store: LocalStore, runtimeId: string, liveVersion = ''): SheetRelay {
+	const stored = storedRelay(store, runtimeId);
+	if (stored?.state === 'paired') {
+		const { hostLabel, deviceName, pairedAt } = stored.relay;
+		const version = liveVersion || stored.relay.relayVersion;
+		return {
+			mode: 'paired',
+			hostLabel,
+			deviceName,
+			pairedAt,
+			warning: relayVersionOutdated(version)
+				? `The relay is ${version}; this Gjetr expects ${MIN_RELAY_VERSION} or newer. Update it on the host.`
+				: null,
+		};
+	}
+	if (stored?.state === 'revoked') {
+		return { mode: 'revoked', hostLabel: stored.relay.hostLabel, deviceName: stored.relay.deviceName };
+	}
+	return { mode: 'none' };
 }
 
 export function savePairedRelay(store: LocalStore, runtimeId: string, relay: PairedRelay): void {

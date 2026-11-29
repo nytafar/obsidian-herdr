@@ -38,8 +38,8 @@ function pairedOn(iso: string): string {
 /**
  * The connection settings. A paired relay is shown with its host, this
  * device's name and the pairing date, and "Forget this relay"; a revoked
- * one says so and offers a new pairing. Without keys: "Paste pairing link",
- * and the plain address of an unpaired relay (the trial). For a runtime
+ * one says so and offers a new pairing. Without keys: "Paste pairing link"
+ * (a relay is only ever reached paired). For a runtime
  * that names no vault path on the host, the vault's folder there, which
  * starting agents needs. All of it is kept on this device only. The folder
  * is offered from what the agents' folders suggest.
@@ -50,7 +50,6 @@ model: AgentSheetModel,
 host: AgentSheetHost,
 actions: ConnectionActions,
 ): void {
-	let address = model.relayAddress;
 	let folder = model.vaultFolder ?? '';
 	const relay = model.relay;
 	if (relay.mode === 'paired') {
@@ -91,19 +90,6 @@ actions: ConnectionActions,
 				}),
 		);
 	}
-	if (relay.mode === 'none' || relay.mode === 'plain') {
-		new Setting(contentEl)
-			.setName('Unpaired relay address (trial)')
-			.setDesc('The address of a relay without keys. Stored on this device only.')
-			.addText((text) =>
-				text
-					.setPlaceholder('wss://host.example.ts.net:18765/path')
-					.setValue(address)
-					.onChange((value) => {
-						address = value;
-					}),
-			);
-	}
 	if (model.vaultFolder !== null) {
 		const guess = model.vaultGuess;
 		const setting = new Setting(contentEl)
@@ -126,19 +112,16 @@ actions: ConnectionActions,
 			}
 		});
 	}
+	// Unpaired, there is nothing to connect to, and only a folder to keep.
+	if (relay.mode !== 'paired' && model.vaultFolder === null) return;
 	new Setting(contentEl).addButton((button) =>
 		button
-			.setButtonText('Connect')
+			.setButtonText(relay.mode === 'paired' ? 'Connect' : 'Save')
 			.setCta()
 			.onClick(() => {
 				actions.stopEditing();
-				// Each one saves and connects again; a press with nothing changed reconnects.
-				const folderChanged = model.vaultFolder !== null && folder.trim() !== model.vaultFolder;
-				if (folderChanged) host.setVaultFolder(folder);
-				const plain = relay.mode === 'none' || relay.mode === 'plain';
-				if (plain && (address.trim() !== model.relayAddress || !folderChanged)) host.setRelayAddress(address);
-				// Paired, a press with nothing changed reconnects through the folder's path.
-				else if (!plain && !folderChanged) host.setVaultFolder(folder);
+				// Saves the folder and connects again; a press with nothing changed reconnects.
+				host.setVaultFolder(folder);
 				actions.rerender();
 			}),
 	);

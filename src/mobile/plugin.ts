@@ -9,9 +9,10 @@
  * It reaches the same herdr-core runtime entries desktop wrote (kind
  * herdr-core, target ssh), through a relay on the host: a `gjetr-relay` this
  * device paired with (its keys kept on this device, `./relayStore.ts`, the
- * session under Noise), or, unpaired, the plain address of the `websocat`
- * trial, which this release still connects to (spec-relay-daemon, section 6). `data.json` is read and never written here, so a
- * synced file is left exactly as desktop wrote it.
+ * session under Noise). Only a paired relay is reached: unpaired, the phone
+ * shows how to pair and dials nothing (spec-relay-daemon, section 6).
+ * `data.json` is read and never written here, so a synced file is left
+ * exactly as desktop wrote it.
  */
 import { appStore, resolvePhoneSettings, type PhoneSettings } from './phoneSettings';
 import { Notice, Platform, Plugin, type WorkspaceLeaf } from 'obsidian';
@@ -23,13 +24,10 @@ import { MobileConnection } from './connection';
 import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
 import {
 	hostVaultFolder,
-	relayAddress,
-	relayUrl,
 	saveHostVaultFolder,
 	hostSpace,
 	saveHostSpace,
 	withHostSpace,
-	saveRelayAddress,
 	withHostVaultFolder,
 } from './device';
 import { addNavbarAgentsButton, type NavbarAgentsButton } from './navbarButton';
@@ -50,11 +48,9 @@ import { MobileAgents, mobileSettings } from './agentMenus';
 import { PAIR_ACTION, parsePairLink, parsePairLinkText, type PairLink, type RelayCloseKind } from '../relay/protocol';
 import { scanWithCamera } from './qrScan';
 import { PairError } from '../relay/pairing';
-import { relayVersionOutdated, MIN_RELAY_VERSION } from '../relay/version';
-import { forgetRelay, markRelayRevoked, noteRelayVersion, storedRelay } from './relayStore';
+import { forgetRelay, markRelayRevoked, noteRelayVersion, pairedRelay, sheetRelay, storedRelay } from './relayStore';
 import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from './relayPairing';
 import { PairConfirmModal, PastePairLinkModal } from './pairModal';
-import type { SheetRelay } from './agentSheet';
 
 /**
  * The runtimes mobile can reach: a core on a host, where a relay can run, and
@@ -70,7 +66,7 @@ function reachable(settings: RuntimeSettings, paired: (id: string) => boolean): 
 /**
  * The runtime of a device whose `data.json` holds none mobile can reach: a
  * vault sync does not have to carry plugin settings, and then the phone has
- * only the relay address it was given. The relay names the host; with no vault
+ * only the relay it paired with. The relay names the host; with no vault
  * path on that host, the scope is the space named like the vault.
  */
 export const DEVICE_RUNTIME: RuntimeConfig = {
@@ -353,8 +349,6 @@ export default class GjetrMobilePlugin extends Plugin {
 			if (error instanceof PairError) return error.message;
 			return `The pairing failed: ${error instanceof Error ? error.message : String(error)}`;
 		}
-		// Paired, the plain address of the trial has no more use for this runtime.
-		saveRelayAddress(this.app, runtimeId, '');
 		// What the desktop said about the host; a runtime from the synced settings keeps its own.
 		// Another relay's facts go when its link leaves them out: they name another host.
 		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
@@ -398,28 +392,6 @@ export default class GjetrMobilePlugin extends Plugin {
 		return { text, pairAgain: () => this.openPastePairLink(text) };
 	}
 
-	/** What the sheet's connection settings say about this runtime's relay. */
-	private sheetRelay(): SheetRelay {
-		const stored = storedRelay(this.app, this.runtime.id);
-		if (stored?.state === 'paired') {
-			const { hostLabel, deviceName, pairedAt } = stored.relay;
-			const version = this.connection?.relayHello?.relay || stored.relay.relayVersion;
-			return {
-				mode: 'paired',
-				hostLabel,
-				deviceName,
-				pairedAt,
-				warning: relayVersionOutdated(version)
-					? `The relay is ${version}; this Gjetr expects ${MIN_RELAY_VERSION} or newer. Update it on the host.`
-					: null,
-			};
-		}
-		if (stored?.state === 'revoked') {
-			return { mode: 'revoked', hostLabel: stored.relay.hostLabel, deviceName: stored.relay.deviceName };
-		}
-		return { mode: relayAddress(this.app, this.runtime.id).trim() ? 'plain' : 'none' };
-	}
-
 	private connect(): void {
 		this.alerts.stop();
 		this.connection?.dispose();
@@ -429,32 +401,23 @@ export default class GjetrMobilePlugin extends Plugin {
 			withHostVaultFolder(this.runtime, hostVaultFolder(this.app, this.runtime.id)),
 			hostSpace(this.app, this.runtime.id),
 		);
-		const stored = storedRelay(this.app, runtime.id);
-		// Paired: the relay's URL and keys. Revoked: nothing until a new pairing. Else the plain address.
-		const url =
-			stored?.state === 'paired'
-				? stored.relay.url
-				: stored?.state === 'revoked'
-					? null
-					: relayUrl(relayAddress(this.app, runtime.id));
-		if (url !== null) {
-			const paired = stored?.state === 'paired' ? stored.relay : null;
+		// Paired: the relay's URL and keys. Revoked or never paired: nothing until a pairing.
+		const paired = pairedRelay(this.app, runtime.id);
+		if (paired) {
 			this.connection = new MobileConnection({
 				runtime,
-				url,
+				url: paired.url,
 				vaultName: this.app.vault.getName(),
 				onChange: () => this.changed(),
-				relay: paired
-					? {
-							keys: {
-								relayKey: paired.relayKey,
-								device: paired.device,
-								deviceName: paired.deviceName,
-								client: `gjetr ${this.manifest.version}`,
-							},
-							hostLabel: paired.hostLabel,
-						}
-					: null,
+				relay: {
+					keys: {
+						relayKey: paired.relayKey,
+						device: paired.device,
+						deviceName: paired.deviceName,
+						client: `gjetr ${this.manifest.version}`,
+					},
+					hostLabel: paired.hostLabel,
+				},
 				onPairingLost: (kind) => this.pairingLost(runtime.id, kind),
 				onRelayHello: (hello) => noteRelayVersion(this.app, runtime.id, hello.relay),
 				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
@@ -508,8 +471,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	private model(): AgentSheetModel {
 		const runtime = this.runtime;
 		const connection = this.connection;
-		const address = relayAddress(this.app, runtime.id);
-		const relay = this.sheetRelay();
+		const relay = sheetRelay(this.app, runtime.id, connection?.relayHello?.relay ?? '');
 		const issue = connection?.relayIssue ?? null;
 		let status = 'Not connected';
 		if (relay.mode === 'revoked') {
@@ -523,14 +485,11 @@ export default class GjetrMobilePlugin extends Plugin {
 			else if (connection.agents().length > 0) status = 'Reconnecting…';
 			else if (connection.error) status = `Not connected: ${connection.error.message}`;
 			else status = 'Connecting…';
-		} else if (address.length > 0) {
-			status = 'The relay address is not a web address.';
 		}
 		return {
 			runtimeName: runtimeDisplayName(runtime),
 			runtimes: this.candidates.map((candidate) => ({ id: candidate.id, name: runtimeDisplayName(candidate) })),
 			activeRuntime: runtime.id,
-			relayAddress: address,
 			relay,
 			pairAgain: relay.mode === 'revoked' || issue?.pairAgain === true,
 			status,
@@ -592,13 +551,6 @@ export default class GjetrMobilePlugin extends Plugin {
 	sheetHost(): AgentSheetHost {
 		return {
 			model: () => this.model(),
-			setRelayAddress: (address) => {
-				if (address.trim().length > 0 && relayUrl(address) === null) {
-					new Notice('That is not a web address.');
-				}
-				saveRelayAddress(this.app, this.runtime.id, address);
-				this.connect();
-			},
 			pastePairLink: () => this.openPastePairLink(),
 			scanPairingCode: () => this.scanPairingCode(),
 			pairAgain: () => this.openPastePairLink(this.model().status),

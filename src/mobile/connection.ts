@@ -33,16 +33,16 @@ const RESUME_CHECK_MS = 3000;
 
 export interface MobileConnectionOptions {
 	runtime: Readonly<RuntimeConfig>;
-	/** The relay's WebSocket URL, already normalised (`relayUrl`). */
+	/** The paired relay's WebSocket URL, as the pairing link gave it. */
 	url: string;
 	vaultName: string;
 	/** Something a view shows has changed: state, error or rows. */
 	onChange: () => void;
 	/**
-	 * The paired relay's keys and the host's name for messages; null or absent
-	 * is plain mode, the unpaired `websocat` trial (spec section 6).
+	 * The paired relay's keys and the host's name for messages. There is no
+	 * unpaired connection: a device without keys does not dial (spec section 6).
 	 */
-	relay?: { keys: RelaySessionKeys; hostLabel: string } | null;
+	relay: { keys: RelaySessionKeys; hostLabel: string };
 	/** A close only a new pairing can answer (4001, 4002, 4003), from any socket of this connection. */
 	onPairingLost?: (kind: RelayCloseKind) => void;
 	/** The relay answered a handshake. */
@@ -130,12 +130,7 @@ export class MobileConnection {
 		return this.options.url;
 	}
 
-	/** Whether this connection runs the Noise handshake with paired keys; false in plain mode. */
-	get paired(): boolean {
-		return Boolean(this.options.relay);
-	}
-
-	/** The relay's answer to the last handshake; null before one, and in plain mode. */
+	/** The relay's answer to the last handshake; null before one. */
 	get relayHello(): RelayHello | null {
 		return this.helloValue;
 	}
@@ -152,7 +147,7 @@ export class MobileConnection {
 	 */
 	get relayIssue(): RelayIssueLine | null {
 		if (this.client.state === 'connected') return null;
-		return relayIssueLine(this.lastCloseKind, this.options.relay?.hostLabel ?? '', this.client.stopped);
+		return relayIssueLine(this.lastCloseKind, this.options.relay.hostLabel, this.client.stopped);
 	}
 
 	/** "Reconnect": at once, even after the redial stopped (4400 twice). */
@@ -175,12 +170,12 @@ export class MobileConnection {
 	private dial(events: boolean): HcProcess {
 		const relay = this.options.relay;
 		// A key the relay refused is not offered again until the phone pairs anew.
-		if (relay && needsPairing(this.lastCloseKind)) {
+		if (needsPairing(this.lastCloseKind)) {
 			return refusedProcess(new Error(relayIssueLine(this.lastCloseKind, relay.hostLabel, true)?.text ?? 'not paired'));
 		}
 		return webSocketHcProcess(this.options.url, {
 			WebSocketImpl: this.options.WebSocketImpl,
-			keys: relay?.keys ?? null,
+			keys: relay.keys,
 			onClose: (close) => this.closed(close, events),
 			onHello: (hello) => {
 				this.helloValue = hello;
@@ -194,9 +189,7 @@ export class MobileConnection {
 		if (close.kind === 'protocol-error') console.warn(`Gjetr: relay protocol error (${close.code ?? '-'}): ${close.reason}`);
 		if (events) this.pendingClose = close.kind;
 		if (close.kind !== 'normal') this.lastCloseKind = close.kind;
-		if (this.options.relay && needsPairing(close.kind)) {
-			this.options.onPairingLost?.(close.kind);
-		}
+		if (needsPairing(close.kind)) this.options.onPairingLost?.(close.kind);
 		this.options.onChange();
 	}
 

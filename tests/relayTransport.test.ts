@@ -274,14 +274,31 @@ describe('the paired relay transport', () => {
 		expect(exits).toEqual([{ code: 0, signal: null }]);
 	});
 
-	it('plain mode offers no subprotocol and passes bytes as they are', () => {
-		FakeWebSocket.instances.length = 0;
-		const process = webSocketHcProcess('wss://trial.example/', { WebSocketImpl: FakeWebSocket });
-		const socket = FakeWebSocket.instances[0]!;
-		expect(socket.protocols).toBeUndefined();
+	it('a kill before the handshake sends nothing, and the close is a normal exit', () => {
+		const { process, socket, exits } = paired();
 		process.write(text('hello'));
+		process.kill();
 		socket.emit('open');
-		expect(socket.sent).toEqual([text('hello')]);
+		socket.emit('close', { code: 1005 });
+		expect(socket.sent).toEqual([]);
+		expect(exits).toEqual([{ code: 0, signal: null }]);
+	});
+
+	it('reports a constructor that throws as an exit with an error, after the caller listens', async () => {
+		const exits: { error?: Error }[] = [];
+		const process = webSocketHcProcess('not a url', {
+			WebSocketImpl: class {
+				constructor() {
+					throw new SyntaxError('bad url');
+				}
+			} as unknown as typeof FakeWebSocket,
+			keys: { relayKey: generateKeyPair().publicKey, device: generateKeyPair(), deviceName: 'Pixel', client: 'gjetr 0.8.0' },
+		});
+		process.onExit((exit) => exits.push(exit));
+		expect(exits).toHaveLength(0);
+		await Promise.resolve();
+		expect(exits).toHaveLength(1);
+		expect(exits[0]?.error?.message).toContain('bad url');
 	});
 });
 
