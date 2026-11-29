@@ -132,9 +132,12 @@ export class AgentSheet extends Modal {
 		this.modalEl.addClass('herdr-agent-sheet');
 		// No title and no close button (the stylesheet hides both): the handle
 		// says it is a sheet, and swiping down, back or a tap outside closes it.
+		// The handle goes in the modal's header, empty otherwise: Obsidian binds
+		// a phone modal's swipe-down to that element, so it must stay.
 		this.modalEl.setAttribute('aria-label', 'Agents');
-		const handle = this.modalEl.createDiv({ cls: 'herdr-agent-sheet-handle', attr: { 'aria-hidden': 'true' } });
-		this.modalEl.prepend(handle);
+		const header = this.modalEl.querySelector<HTMLElement>('.modal-header') ?? this.modalEl;
+		const handle = header.createDiv({ cls: 'herdr-agent-sheet-handle', attr: { 'aria-hidden': 'true' } });
+		header.prepend(handle);
 		// Bound once on the content, which outlives every render of the rows.
 		this.unbindPress = bindLongPress(this.contentEl, {
 			selector: `${ROW_SELECTOR}, ${NEW_SELECTOR}`,
