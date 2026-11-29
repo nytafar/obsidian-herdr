@@ -23,11 +23,8 @@ small program you install on the host. It listens on the host only and is
 published to your [Tailscale](https://tailscale.com) network, never to the
 internet. Each phone is paired with it once, from Gjetr on the desktop.
 
-<p>
-  <img src="../images/mobile-1-agent-sheet.webp" width="31%" alt="The agent sheet slid up over a project note on a phone: a New agent button and five agents marked Blocked, Done, Done, Working and Idle, each with its task and folder.">
-  <img src="../images/mobile-2-native-view.webp" width="31%" alt="A Claude Code answer in the native view on a phone, as formatted text with inline code, with a one-line message box under it and the agents button in the navigation bar showing a count of four.">
-  <img src="../images/mobile-4-terminal-keybar.webp" width="31%" alt="An agent's terminal on a phone, where Claude Code asks to approve a command, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.">
-</p>
+<!-- SCREENSHOT: the agent sheet, the native view and the terminal with its key
+bar on a phone, side by side, from the redone set. -->
 
 ## What you can do
 
@@ -61,10 +58,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
 - **Notices**: while Obsidian is in front, an agent that becomes blocked or
   done raises a notice; tap it to open the agent.
 
-<p>
-  <img src="../images/mobile-3-prompt-expanded.webp" width="31%" alt="The native view's prompt box in focus and expanded on a phone: a drafted reply, the attach button, a pill reading Sonnet 5.5 medium, the context used and the send button.">
-  <img src="../images/mobile-5-session-header.webp" width="31%" alt="The top of a session on a phone: the header with Claude Code's version, model, effort and working folder, the first prompt, a folded line reading Worked, read 1 file, and the start of the answer.">
-</p>
+<!-- SCREENSHOT: the native view on a phone (prompt box expanded, a session),
+from the redone set. -->
 
 ## What it needs
 
