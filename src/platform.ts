@@ -14,7 +14,17 @@
  * `docs/architecture.md`, "Windows".
  */
 
-import { posix, win32 } from 'node:path';
+import type { PlatformPath } from 'node:path';
+
+/**
+ * `node:path`, required on first use rather than imported: `runtimes.ts`
+ * loads this module, and Obsidian mobile (the `gjetr-mobile` line) cannot run
+ * a `require` of a Node built-in when a module loads.
+ */
+function nodePath(): typeof import('node:path') {
+	// eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded on first use, as described above
+	return require('node:path') as typeof import('node:path');
+}
 
 /** The OS the plugin runs on, as Node names it. */
 export type HostOs = NodeJS.Platform;
@@ -24,8 +34,8 @@ export function isWindows(os: HostOs): boolean {
 }
 
 /** The `node:path` flavour of an OS. */
-export function pathApi(os: HostOs): typeof posix {
-	return isWindows(os) ? win32 : posix;
+export function pathApi(os: HostOs): PlatformPath {
+	return isWindows(os) ? nodePath().win32 : nodePath().posix;
 }
 
 /** What separates PATH entries: `;` on Windows, `:` elsewhere. */
@@ -162,14 +172,14 @@ function expandUnix(dir: string, env: NodeJS.ProcessEnv, home: string): string |
  */
 function windowsDirectories(env: NodeJS.ProcessEnv, home: string): string[] {
 	const profile = winVar(env, 'USERPROFILE') || home;
-	const local = winVar(env, 'LOCALAPPDATA') || (profile ? win32.join(profile, 'AppData', 'Local') : '');
-	const roaming = winVar(env, 'APPDATA') || (profile ? win32.join(profile, 'AppData', 'Roaming') : '');
+	const local = winVar(env, 'LOCALAPPDATA') || (profile ? nodePath().win32.join(profile, 'AppData', 'Local') : '');
+	const roaming = winVar(env, 'APPDATA') || (profile ? nodePath().win32.join(profile, 'AppData', 'Roaming') : '');
 	const programFiles = winVar(env, 'ProgramFiles') || 'C:\\Program Files';
-	const scoop = winVar(env, 'SCOOP') || (profile ? win32.join(profile, 'scoop') : '');
+	const scoop = winVar(env, 'SCOOP') || (profile ? nodePath().win32.join(profile, 'scoop') : '');
 	const choco = winVar(env, 'ChocolateyInstall') || 'C:\\ProgramData\\chocolatey';
 	const dirs: string[] = [];
 	const add = (base: string, ...rest: string[]): void => {
-		if (base) dirs.push(win32.join(base, ...rest));
+		if (base) dirs.push(nodePath().win32.join(base, ...rest));
 	};
 	add(profile, '.local', 'bin');
 	add(local, 'Programs', 'herdr-core');
@@ -225,7 +235,7 @@ export function binaryDirectories(
 export function expandHomeFor(os: HostOs, path: string, home: string): string {
 	if (path === '~') return home;
 	if (path.startsWith('~/') || (isWindows(os) && path.startsWith('~\\'))) {
-		return isWindows(os) ? win32.join(home, path.slice(2)) : `${home}/${path.slice(2)}`;
+		return isWindows(os) ? nodePath().win32.join(home, path.slice(2)) : `${home}/${path.slice(2)}`;
 	}
 	return path;
 }
@@ -293,7 +303,7 @@ export async function windowsRegistryPath(
 	timeoutMs = 5000,
 ): Promise<string | null> {
 	const root = winVar(env, 'SystemRoot') || 'C:\\Windows';
-	const reg = win32.join(root, 'System32', 'reg.exe');
+	const reg = nodePath().win32.join(root, 'System32', 'reg.exe');
 	const read = async (key: string): Promise<string | null> => {
 		try {
 			const result = await run(reg, ['query', key, '/v', 'Path'], { timeoutMs });
@@ -359,19 +369,19 @@ export function spawnCommand(
 ): SpawnCommand {
 	if (!isWindows(os) || !/\.(?:cmd|bat)$/i.test(file)) return { file, args: [] };
 	const text = fs.readFile(file);
-	const dir = win32.dirname(file);
+	const dir = nodePath().win32.dirname(file);
 	if (text !== null) {
 		const shim = parseNpmCmdShim(text);
 		if (shim) {
-			const target = win32.join(dir, shim.target);
+			const target = nodePath().win32.join(dir, shim.target);
 			if (!shim.node) return { file: target, args: [] };
-			const beside = win32.join(dir, 'node.exe');
+			const beside = nodePath().win32.join(dir, 'node.exe');
 			const node = fs.exists(beside) ? beside : findNode();
 			if (!node) throw new Error(`${file} runs a Node script, and node.exe was not found`);
 			return { file: node, args: [target] };
 		}
 		if (isVoltaShim(text)) {
-			const tool = win32.basename(file).replace(/\.(?:cmd|bat)$/i, '');
+			const tool = nodePath().win32.basename(file).replace(/\.(?:cmd|bat)$/i, '');
 			const volta = findVolta(fs);
 			if (volta) return { file: volta, args: ['run', tool] };
 		}
@@ -388,7 +398,7 @@ function findVolta(fs: ShimFs): string | null {
 
 /** `%SystemRoot%\System32\wsl.exe`, where WSL's launcher always is. */
 export function wslExecutable(env: NodeJS.ProcessEnv): string {
-	return win32.join(winVar(env, 'SystemRoot') || 'C:\\Windows', 'System32', 'wsl.exe');
+	return nodePath().win32.join(winVar(env, 'SystemRoot') || 'C:\\Windows', 'System32', 'wsl.exe');
 }
 
 /**
