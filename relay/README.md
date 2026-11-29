@@ -149,6 +149,16 @@ would prevent this, but X25519 support in WebCrypto varies across the Android
 and iOS WebViews, so v1 accepts the risk. If you suspect a phone's key has
 leaked, revoke the device (`gjetr-relay revoke <id>`) and pair again.
 
+Revoking cuts the device's connections, not what it started. Terminals and
+agents a device ran through hc keep running in the hc server; end them with
+`hc` if the device is lost.
+
+Handshakes in flight are capped per source (8) and in all (64), and failed
+handshakes slow down only the source that failed. Behind `tailscale serve`
+the source is the tailnet node, from the `X-Forwarded-For` header serve
+sets. A local user connecting straight to the loopback listener can name any
+source, but is on the host already.
+
 ## Development
 
 ```sh

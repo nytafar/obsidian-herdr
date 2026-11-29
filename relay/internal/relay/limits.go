@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// Failed handshakes slow everyone down: after FailBurst failures within
-// FailWindow, each new connection waits FailDelay, one at a time.
+// Failed handshakes slow their own source down (gate.go): after FailBurst
+// failures within FailWindow, each new connection from that source waits
+// FailDelay, one at a time.
 const (
 	FailBurst  = 20
 	FailWindow = time.Minute
