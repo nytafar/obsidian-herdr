@@ -2683,9 +2683,11 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File
   'C:/Users/<user>/.claude/hooks/obsidian-herdr-session.ps1'`, the path in
   single quotes with any `'` doubled: Claude's own `powershell -Command`
-  would expand a `$` or a backtick inside double quotes (measured with the
-  double-quoted form; the single-quoted one follows from PowerShell's
-  quoting rules, not yet measured). With no
+  would expand a `$` or a backtick inside double quotes. Measured on
+  pakkesel (2026-11-29) by spawning `powershell.exe -Command "<entry>; if
+  (-not $?) { exit 1 }"` from Node as Claude does: scripts under
+  `Claude$Data`, ``a`b c`` and `it's $(calc) ${x}` each ran, and
+  `$PSCommandPath` was the written path. With no
   process groups, it asks `hc get` for the foreground pid to skip a Claude
   started from another one's tool shell. Measured: the label carries the
   Windows transcript path, the pid matches, and the tab moves to the native
@@ -2766,9 +2768,8 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   transport is `ssh.exe`'s own pipes (`C:\Windows\System32\OpenSSH\ssh.exe`
   is on the PATH by default).
 - The `claude` kind's terminal view and shell tabs (no `script(1)`); Get
-  started offers "Run in a PowerShell window" instead, a detached
-  `powershell.exe -NoExit -NoProfile -Command <installer>`.
-- The herdr-core session hook is a POSIX sh script (not written for Windows).
+  started offers "Run in a PowerShell window" instead, through `cmd.exe /d
+  /c start` as described above.
 - Claude's "always allow in this project" leaves the folder only where there
   are uids (`projectRoot.ts`), so on Windows the rule stays in the cwd.
 
