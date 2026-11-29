@@ -474,6 +474,24 @@ describe('PromptBox: sending', () => {
 		expect(picker.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
 	});
 
+	it('holds the card open from a press in the toolbar until just after it ends, whatever the focus does (iPad)', () => {
+		vi.useFakeTimers();
+		try {
+			const { box, el } = boxOn('idle', fakeSender());
+			const card = el.find('herdr-native-prompt-card');
+			const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
+			picker.dispatch('pointerdown', { pointerType: 'touch' });
+			expect(card.hasClass('herdr-is-held')).toBe(true);
+			picker.dispatch('pointerup', { pointerType: 'touch' });
+			vi.advanceTimersByTime(400);
+			expect(card.hasClass('herdr-is-held')).toBe(true);
+			vi.advanceTimersByTime(200);
+			expect(card.hasClass('herdr-is-held')).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('leaves the enter to the suggest while its popover is open (#98)', async () => {
 		const sender = fakeSender();
 		const { el, host } = hostEl();

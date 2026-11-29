@@ -100,6 +100,7 @@ import {
 } from './composerLook';
 import { imagesUnavailable, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
 import type { AgentStatus } from '../herdr/types.gen';
 
@@ -189,6 +190,12 @@ export interface PromptBoxOptions {
 	 */
 	prepareImage?: (file: ImageFile) => Promise<ImageFile>;
 }
+
+/**
+ * How long the card stays open after a press in its toolbar ends: the click
+ * comes after the pointerup, and a menu it opens is placed by then.
+ */
+const HELD_AFTER_PRESS_MS = 500;
 
 /** What a plain Return does on a touch screen (a phone setting). */
 export type ReturnKeyMode = 'auto' | 'send' | 'newline';
@@ -413,6 +420,8 @@ export class PromptBox {
 	private fileEl: HTMLInputElement | null = null;
 	/** The toolbar strip under the text area (#173); the hint goes above it. */
 	private toolbarEl: HTMLElement | null = null;
+	/** Lets the card fold again after a press in the toolbar ({@link HELD_AFTER_PRESS_MS}). */
+	private releaseTimer: HostTimer | null = null;
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
 	private barSlotEl: HTMLElement | null = null;
 	/** True while the waiting card stands in for the box. */
@@ -499,7 +508,22 @@ export class PromptBox {
 		// slot, the `+` and the attach button.
 		this.component.registerDomEvent(toolbar, 'pointerdown', (event: PointerEvent) => {
 			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
+			// iOS moves the focus out on a tap all the same, and the empty rounded
+			// card folds on that (styles.css), taking the pill away before its
+			// click: the card is held open until the press is over.
+			clearTimer(this.releaseTimer);
+			this.releaseTimer = null;
+			card.addClass('herdr-is-held');
 		});
+		const release = (): void => {
+			clearTimer(this.releaseTimer);
+			this.releaseTimer = setTimer(() => {
+				this.releaseTimer = null;
+				card.removeClass('herdr-is-held');
+			}, HELD_AFTER_PRESS_MS);
+		};
+		this.component.registerDomEvent(toolbar, 'pointerup', release);
+		this.component.registerDomEvent(toolbar, 'pointercancel', release);
 		// Anywhere in the window: a shortcut before the box is focused tells too.
 		const doc = inputEl.ownerDocument as Document | undefined;
 		if (doc) this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
@@ -622,6 +646,8 @@ export class PromptBox {
 
 	/** Drops the box and every listener on it. Idempotent. */
 	destroy(): void {
+		clearTimer(this.releaseTimer);
+		this.releaseTimer = null;
 		this.attachEl = null;
 		this.fileEl = null;
 		this.attachment?.close();

@@ -1672,22 +1672,22 @@ button.herdr-native-session-context {
  * Not while folded under the waiting card, which shows only the strip.
  * Where `:has` is unsupported the rule drops out and the box stays full.
  */
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) {
 	align-items: center;
 	flex-direction: row;
 	gap: var(--size-4-2);
 	padding: var(--herdr-round-inset);
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-toolbar {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-toolbar {
 	display: contents;
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) .herdr-native-prompt-bar-slot {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) .herdr-native-prompt-bar-slot {
 	display: none;
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-input {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-input {
 	flex: 1 1 auto;
 	height: var(--herdr-round-button);
 	line-height: var(--herdr-round-button);
@@ -3744,4 +3744,16 @@ button.herdr-agent-sheet-runtime {
 .herdr-agent-pane .herdr-agent-sheet-list {
 	flex: 1 1 auto;
 	min-height: 0;
+}
+
+/* The settings page behind the list's gear, in a tablet's sidebar: stacked, the name and description over the control, as on a phone, since the sidebar is narrow and a tablet lays settings out in a row. */
+.is-tablet .herdr-agent-sheet .setting-item:not(.setting-item-heading) {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--size-4-2);
+}
+
+.is-tablet .herdr-agent-sheet .setting-item:not(.setting-item-heading) .setting-item-control {
+	justify-content: flex-start;
+	flex-wrap: wrap;
 }
