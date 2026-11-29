@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	binaryDirectories,
 	executableNames,
@@ -18,6 +18,8 @@ import {
 	withPath,
 	wslPathOf,
 	type PlatformRunner,
+	registryPathForPanes,
+	type PaneTimers,
 } from '../src/platform';
 import { discoverHerdr, resolveHerdrBinary, resolveSocketPath, type DiscoveryDeps } from '../src/herdr/binary';
 import { probeLocal } from '../src/agents/probe';
@@ -398,5 +400,72 @@ describe('the Path of a pane on a local Windows herdr', () => {
 			'C:\\Users\\marti\\.local\\bin;C:\\Program Files\\nodejs\\;C:\\Users\\marti\\AppData\\Roaming\\npm;C:\\WINDOWS\\system32;C:\\WINDOWS',
 		);
 		expect(windowsPanePath(env, [], '  ')).toBe('C:\\Users\\marti\\.local\\bin;C:\\WINDOWS\\system32;C:\\WINDOWS');
+	});
+});
+
+describe('registryPathForPanes (review of F4)', () => {
+	/** Node's timers, looked up when called so fake timers take effect. */
+	const timers: PaneTimers = {
+		setTimeout: (handler, ms) => setTimeout(handler, ms) as unknown as number,
+		clearTimeout: (id) => clearTimeout(id as unknown as NodeJS.Timeout),
+	};
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	/** A read the test answers by hand, counting how often it was started. */
+	function controlled() {
+		const started: Array<(value: string | null) => void> = [];
+		return {
+			started,
+			read: () => new Promise<string | null>((resolve) => started.push(resolve)),
+		};
+	}
+
+	it('serves one answer to every pane within its time, and reads again after', async () => {
+		let clock = 0;
+		let reads = 0;
+		const get = registryPathForPanes(async () => `P${++reads}`, () => clock, 30_000, 3000, timers);
+		expect(await get()).toBe('P1');
+		clock = 29_999;
+		expect(await get()).toBe('P1');
+		clock = 30_000;
+		expect(await get()).toBe('P2');
+		expect(reads).toBe(2);
+	});
+
+	it('shares a read in flight', async () => {
+		const c = controlled();
+		const get = registryPathForPanes(c.read, () => 0, 30_000, 3000, timers);
+		const a = get();
+		const b = get();
+		expect(c.started).toHaveLength(1);
+		c.started[0]?.('P');
+		expect(await Promise.all([a, b])).toEqual(['P', 'P']);
+	});
+
+	it('never waits past its budget, and keeps a late answer for the next pane', async () => {
+		vi.useFakeTimers();
+		const c = controlled();
+		const get = registryPathForPanes(c.read, () => 0, 30_000, 3000, timers);
+		const first = get();
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(await first).toBeNull();
+		c.started[0]?.('LATE');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(await get()).toBe('LATE');
+		expect(c.started).toHaveLength(1);
+	});
+
+	it('keeps no failed or empty answer', async () => {
+		const answers: Array<() => Promise<string | null>> = [
+			async () => Promise.reject(new Error('powershell hung')),
+			async () => null,
+			async () => 'P',
+		];
+		const get = registryPathForPanes(() => (answers.shift() as () => Promise<string | null>)(), () => 0, 30_000, 3000, timers);
+		expect(await get()).toBeNull();
+		expect(await get()).toBeNull();
+		expect(await get()).toBe('P');
 	});
 });

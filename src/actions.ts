@@ -20,8 +20,7 @@
 import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
-import { splitPathList, windowsPanePath, windowsRegistryPath } from './platform';
-import { defaultDeps } from './herdr/binary';
+import { splitPathList, windowsPanePath } from './platform';
 import { machinePhrase } from './agents/catalog';
 import { HerdrError } from './herdr/client';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
@@ -108,8 +107,10 @@ export interface ActionHost {
 	/**
 	 * The machine's and the user's `Path` from the Windows registry, as a new
 	 * process would get it now, or null when it cannot be read. Asked only for
-	 * a pane on a local Windows herdr; absent reads it through
-	 * {@link windowsRegistryPath}.
+	 * a pane on a local Windows herdr; absent, none is read and the pane gets
+	 * the rest of its Path. `main.ts` passes `paneRegistryPath` from
+	 * `herdr/binary`, which this module must not import: it loads Node
+	 * built-ins, and the mobile build imports this module.
 	 */
 	windowsRegistryPath?(): Promise<string | null>;
 	/** Show a message to the user. */
@@ -434,15 +435,14 @@ export interface RenameOutcome {
 	name: string;
 }
 
-/** How long a new Windows pane waits for the registry's Path before going without it. */
-const REGISTRY_PATH_TIMEOUT_MS = 3000;
-
 /** The three folder actions (PRD M19, M20), one method each. */
 export class HerdrActions {
 	constructor(private readonly host: ActionHost) {}
 
 	/** `tab.create` in the scoped workspace, cwd = folder, label = folder name. */
 	async newTabHere(folderAbsPath: string): Promise<TabInfo | null> {
+		// Before the workspace is read, so the request goes where it was decided.
+		const env = await this.paneEnv();
 		const workspaceId = this.host.workspaceId();
 		if (!this.guard(workspaceId)) return null;
 		const label = folderName(folderAbsPath);
@@ -450,7 +450,7 @@ export class HerdrActions {
 			const result = await this.host.request<TabCreatedResult>('tab.create', {
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
-				...(await this.paneEnv()),
+				...env,
 				label,
 				focus: true,
 			});
@@ -468,6 +468,7 @@ export class HerdrActions {
 	 * what "here" means for a vault scoped to one workspace (notes/herdr-api.md).
 	 */
 	async splitHere(folderAbsPath: string): Promise<PaneInfo | null> {
+		const env = await this.paneEnv();
 		const workspaceId = this.host.workspaceId();
 		if (!this.guard(workspaceId)) return null;
 		try {
@@ -475,7 +476,7 @@ export class HerdrActions {
 				direction: 'right',
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
-				...(await this.paneEnv()),
+				...env,
 				focus: true,
 			});
 			this.host.notice(`Gjetr: split in ${folderName(folderAbsPath)}`);
@@ -515,6 +516,7 @@ export class HerdrActions {
 		}
 		const settings = this.host.settings();
 		const label = folderName(folderAbsPath);
+		const env = await this.paneEnv();
 
 		// Sharing off: every agent gets its own tab, the herdr way (issue #29).
 		const target: SplitTarget = settings.splitIntoFolderTab
@@ -523,7 +525,7 @@ export class HerdrActions {
 		let tabId = '';
 		let paneId: string | null = null;
 		if (target.kind === 'split') {
-			const split = await this.splitForAgent(folderAbsPath, target);
+			const split = await this.splitForAgent(folderAbsPath, target, env);
 			if (split) {
 				tabId = split.tabId;
 				paneId = split.paneId;
@@ -536,7 +538,7 @@ export class HerdrActions {
 				created = await this.host.request<TabCreatedResult>('tab.create', {
 					workspace_id: workspaceId,
 					cwd: folderAbsPath,
-				...(await this.paneEnv()),
+					...env,
 					label,
 					focus: false,
 				});
@@ -712,6 +714,7 @@ export class HerdrActions {
 	private async splitForAgent(
 		folderAbsPath: string,
 		target: { paneId: string; tabId: string },
+		env: { env?: Record<string, string> },
 	): Promise<{ tabId: string; paneId: string } | null> {
 		let result: PaneResult;
 		try {
@@ -719,7 +722,7 @@ export class HerdrActions {
 				direction: 'right',
 				target_pane_id: target.paneId,
 				cwd: folderAbsPath,
-				...(await this.paneEnv()),
+				...env,
 				focus: false,
 			});
 		} catch (error) {
@@ -780,7 +783,8 @@ export class HerdrActions {
 	 * The env a new pane gets: on a local herdr on Windows, a `Path` its
 	 * agent is found on ({@link windowsPanePath}): the extra PATH,
 	 * `%USERPROFILE%\.local\bin`, the registry's current machine and user
-	 * Path, then Obsidian's own. The registry is read for every new pane, so
+	 * Path, then Obsidian's own. The registry's Path is read fresh (at most
+	 * 30 s old, {@link ActionHost.windowsRegistryPath}), so
 	 * an agent installed after Obsidian started (Node and npm add themselves to
 	 * the registry Path only), which the probe already lists, also runs
 	 * (review F4); unreadable, the pane gets the rest as before. Nothing
@@ -792,9 +796,7 @@ export class HerdrActions {
 		const extra = splitPathList(this.host.settings().extraPath ?? '', 'win32');
 		let registry: string | null = null;
 		try {
-			registry = await (this.host.windowsRegistryPath
-				? this.host.windowsRegistryPath()
-				: windowsRegistryPath(env, defaultDeps().run, REGISTRY_PATH_TIMEOUT_MS));
+			registry = (await this.host.windowsRegistryPath?.()) ?? null;
 		} catch {
 			registry = null;
 		}

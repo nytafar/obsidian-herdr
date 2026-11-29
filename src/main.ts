@@ -88,7 +88,7 @@ import { hcHookMachine } from './sessionHook/installer';
 import { SESSION_HOOK_COMMAND_NAME } from './hc/sessionWatcher';
 import { SessionHookModal, sessionHookStatusLine, type SessionHookTarget } from './sessionHook/modal';
 import { openPowerShellWindow } from './getStarted/console';
-import { resolveHerdrBinary } from './herdr/binary';
+import { paneRegistryPath, resolveHerdrBinary } from './herdr/binary';
 import { readLegacyData, retireLegacyPlugin, type LegacyPluginManager } from './legacyData';
 import type { PaneView } from './native/renderMode';
 import {
@@ -1016,6 +1016,7 @@ export default class HerdrPlugin extends Plugin {
 			runtime: () => this.endpoint.runtime,
 			localVaultPath: () => this.vaultPath(),
 			platform: () => process.platform,
+			windowsRegistryPath: paneRegistryPath,
 			workspaceId: () => this.scope?.workspaceId ?? null,
 			request: <T,>(method: string, params: unknown): Promise<T> => {
 				const client = this.client;
