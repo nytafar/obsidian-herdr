@@ -36,6 +36,7 @@ import { defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type D
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { screenSettingsSender } from '../native/screenSettings';
+import { hcClaudeDefaults } from './claudeDefaults';
 import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { type HcMismatch, type HcSpawn } from '../hc/connection';
@@ -323,6 +324,15 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						owner: () => client(),
 						models: format.models,
 						modeLabels: format.modeLabels,
+						// Claude's effort default per model, from its settings on the core's machine.
+						...(format.agent === 'claude'
+							? {
+									startDefaults: hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
+										const current = client();
+										return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
+									}),
+								}
+							: {}),
 					})
 				: null,
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),

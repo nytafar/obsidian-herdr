@@ -64,6 +64,7 @@ import { PANE_GATE, type PaneClaim, type PaneGate } from './paneGate';
 import type { PromptSender } from './promptSender';
 import type { ScreenAccess, ScreenKey } from './screenAccess';
 import { ANSWER_TIMING, SYSTEM_CLOCK, type AnswerClock } from './screenAnswer';
+import type { SessionInfo } from './conversation';
 import type { ModeLabel, SessionSettingsSender, SettingChoice, SettingQuestion, SettingScope } from './sessionSettings';
 
 export { BUSY_REASON } from './paneGate';
@@ -119,6 +120,12 @@ export interface ScreenSettingsDeps {
 	timing?: Partial<ScreenSettingsTiming>;
 	/** The pane gate; the plugin's one by default. */
 	gate?: PaneGate;
+	/**
+	 * What the agent's user settings say a session starts with, on the
+	 * runtime's machine, for the model the screen named
+	 * (`../runtime/claudeDefaults.ts`); left out where they cannot be read.
+	 */
+	startDefaults?: (model: SessionInfo['model'] | null) => Promise<SessionInfo | null>;
 }
 
 /** The words a refusal ends with when the run left the terminal as it found it. */
@@ -145,7 +152,32 @@ export function screenSettingsSender(deps: ScreenSettingsDeps): SessionSettingsS
 		setEffort: (paneId, effort, scope) => driver.locked(paneId, (run) => driver.effort(run, effort, scope)),
 		setMode: (paneId, mode) => driver.locked(paneId, (run) => driver.mode(run, mode)),
 		readMode: (paneId) => driver.readMode(paneId),
+		...(deps.reader.startInfo ? { readStart: (paneId: string) => readStart(deps, paneId) } : {}),
 	};
+}
+
+/**
+ * What the pane's screen and the agent's user settings say the session runs
+ * with (`./sessionStart.ts`): the screen's word, which is the running
+ * agent's, and under it the effort the settings give the model the screen
+ * names. Nothing is taken from the settings without that model: the agent
+ * may have been started with another one than their default. A read that
+ * fails says nothing; a settings file that cannot be read leaves the
+ * screen's word alone.
+ */
+async function readStart(deps: ScreenSettingsDeps, paneId: string): Promise<SessionInfo | null> {
+	let shown: SessionInfo | null = null;
+	if (deps.reader.startInfo) {
+		try {
+			shown = deps.reader.startInfo(await deps.screen.read(paneId));
+		} catch {
+			shown = null;
+		}
+	}
+	const model = shown?.model;
+	const defaults = model && deps.startDefaults ? await deps.startDefaults(model).catch(() => null) : null;
+	const info: SessionInfo = { ...(defaults?.effort ? { effort: defaults.effort } : {}), ...(shown ?? {}) };
+	return Object.keys(info).length > 0 ? info : null;
 }
 
 /** One change on one pane. */

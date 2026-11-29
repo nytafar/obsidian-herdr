@@ -265,6 +265,10 @@ export class ClaudeClient implements ConnectionClient {
 				// The breakdown itself is the answer (#171).
 				case 'agent.context_usage':
 					return this.agents.contextUsage(this.runtimeId, target) as Promise<T>;
+				// What a session starts with before its first turn (`../native/sessionStart.ts`):
+				// the permission mode its process is, or will be, started with.
+				case 'agent.start_info':
+					return Promise.resolve({ permissionMode: this.agents.permissionMode(this.runtimeId, target) } as T);
 				case 'agent.set_permission_mode':
 					return this.agents
 						.changeSetting(this.runtimeId, target, { setting: 'mode', mode: stringParam(args.mode) })

@@ -515,6 +515,21 @@ describe('the claude kind over a fake claude', () => {
 				.map((message) => message.request as Record<string, unknown>);
 		}
 
+		it('reads what a session starts with before its first turn: the mode it starts in, Claude’s defaults', async () => {
+			const h = harness({
+				permissionMode: 'manual',
+				host: { startDefaults: async () => ({ model: { id: 'opus', label: 'Opus' }, effort: 'high' }) },
+			});
+			const paneId = await started(h);
+			expect(await settings(h).readStart?.(paneId)).toEqual({
+				model: { id: 'opus', label: 'Opus' },
+				effort: 'high',
+				permissionMode: 'default',
+			});
+			const auto = harness({ permissionMode: 'auto', host: { startDefaults: async () => null } });
+			expect(await settings(auto).readStart?.(await started(auto))).toEqual({ permissionMode: 'auto' });
+		});
+
 		it('says what it can: every setting, this session only, mid-turn too', () => {
 			const sender = settings(harness());
 			expect(sender.scopes).toEqual(['session']);

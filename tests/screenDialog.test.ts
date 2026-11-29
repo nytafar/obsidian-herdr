@@ -773,6 +773,11 @@ describe('screen dialogs: a numbered start-up choice', () => {
 		});
 	});
 
+	it('reads the real one, as hc read it under the banner on Linux (2.1.332, forced with CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL)', () => {
+		const real = readFileSync(join(__dirname, 'fixtures', 'screens', 'claude-2.1.332', 'hc-renderer-choice.txt'), 'utf8');
+		expect(parseClaudeScreen(real)).toEqual(parseClaudeScreen(RENDERER.join('\n')));
+	});
+
 	it('reads one framed as the trust prompt is: under a rule, indented, paragraphs apart', () => {
 		const framed = [
 			'some history',
