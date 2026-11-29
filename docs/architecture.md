@@ -2905,7 +2905,13 @@ and the cross-language test (`tests/relayCross.test.ts`) cover.
   and runs `launchctl bootstrap gui/<uid>`. `bootstrap` returns before the job
   runs: a status read straight after it said not running, and the job was up
   a moment later. `Install` therefore waits up to 3 s for launchd to report it
-  running. The control socket is `~/.config/gjetr-relay/control.sock`.
+  running. `bootout` returns before the old job is gone too: run over a
+  running 1.0.0-beta.2 daemon (after an update to beta.3), the `bootstrap`
+  right after it failed with `Bootstrap failed: 5: Input/output error` and
+  left the relay stopped. `Install` now waits for the job to leave launchd
+  (up to the plist's 10 s `ExitTimeOut`) and tries `bootstrap` up to three
+  times; replacing a running daemon then took 0.6 s. The control socket is
+  `~/.config/gjetr-relay/control.sock`.
 - launchd's PATH has no `~/.local/bin`; the relay's own search found
   `~/.local/bin/hc` anyway.
 - There was no `tailscale` on the PATH. The relay ran
@@ -2919,5 +2925,10 @@ and the cross-language test (`tests/relayCross.test.ts`) cover.
   through `tailscale serve` from another tailnet machine, then opened a
   session: hc 0.1.22's `hello` and a 74,487-byte `rpc.discover` came through.
   `revoke` marked it revoked.
+- Cancel over SSH (`pair --wait --watch-stdin`, 1.0.0-beta.3): with `ssh -T`
+  and its stdin held open, the invite stayed live; killing the local `ssh`
+  (SIGKILL) ended the remote `pair` and cancelled the invite 18 ms later, and
+  its code was then refused with 4003. Without the flag (beta.2) the remote
+  `pair` kept waiting, so a photographed code paired until it expired.
 - Not measured: logout, reboot and sleep. A LaunchAgent in the `gui` domain
   runs while the user is logged in.

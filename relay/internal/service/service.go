@@ -171,37 +171,79 @@ func (s *Service) Install(ctx context.Context) (Status, error) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return Status{}, err
 	}
-	var steps [][]string
 	if s.GOOS == "darwin" {
-		// bootout fails when it is not loaded; that is fine.
+		// bootout fails when it is not loaded; that is fine. It returns
+		// before the old job is gone, and a bootstrap while it is still
+		// there fails with "5: Input/output error" (measured on macOS 26,
+		// replacing a running relay), so wait for it to go first.
 		s.R.Run(ctx, "launchctl", "bootout", s.target())
-		steps = [][]string{
-			{"launchctl", "enable", s.target()},
-			{"launchctl", "bootstrap", s.domain(), path},
+		s.awaitGone(ctx, launchdStopWait)
+		if err := s.run(ctx, "launchctl", "enable", s.target()); err != nil {
+			return s.Status(ctx), err
 		}
-	} else {
-		steps = [][]string{
-			{"systemctl", "--user", "daemon-reload"},
-			{"systemctl", "--user", "enable", Unit},
-			{"systemctl", "--user", "restart", Unit},
+		if err := s.bootstrap(ctx, path); err != nil {
+			return s.Status(ctx), err
 		}
+		return s.awaitRunning(ctx, launchdStartWait), nil
+	}
+	steps := [][]string{
+		{"systemctl", "--user", "daemon-reload"},
+		{"systemctl", "--user", "enable", Unit},
+		{"systemctl", "--user", "restart", Unit},
 	}
 	for _, st := range steps {
 		if err := s.run(ctx, st[0], st[1:]...); err != nil {
 			return s.Status(ctx), err
 		}
 	}
-	if s.GOOS == "darwin" {
-		return s.awaitRunning(ctx, launchdStartWait), nil
-	}
 	return s.Status(ctx), nil
+}
+
+// launchdStopWait is how long Install waits for a booted-out job to leave
+// launchd: the plist's ExitTimeOut, after which launchd kills it.
+var launchdStopWait = 10 * time.Second
+
+// bootstrapTries and bootstrapRetry: a bootstrap that still meets the old
+// job is tried again a moment later.
+var (
+	bootstrapTries = 3
+	bootstrapRetry = 500 * time.Millisecond
+)
+
+// awaitGone waits until launchd no longer knows the job, or `wait` is over.
+func (s *Service) awaitGone(ctx context.Context, wait time.Duration) {
+	deadline := time.Now().Add(wait)
+	for s.R.Run(ctx, "launchctl", "print", s.target()).Err == nil && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Service) bootstrap(ctx context.Context, path string) error {
+	var err error
+	for try := 0; try < bootstrapTries; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return err
+			case <-time.After(bootstrapRetry):
+			}
+		}
+		if err = s.run(ctx, "launchctl", "bootstrap", s.domain(), path); err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 // launchdStartWait is how long Install waits for launchd to start the job.
 // `launchctl bootstrap` returns before the process runs: on macOS 26 the
 // status read straight after it said "running false", a moment before the
 // job was up (measured 2026-11-29). systemctl restart waits by itself.
-const launchdStartWait = 3 * time.Second
+var launchdStartWait = 3 * time.Second
 
 // awaitRunning reads the status until it says running or `wait` is over.
 func (s *Service) awaitRunning(ctx context.Context, wait time.Duration) Status {

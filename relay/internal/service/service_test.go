@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/runner"
 )
@@ -161,9 +162,21 @@ func TestLaunchdInstallAndStatus(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	want := []string{"launchctl bootout gui/501/" + Label, "launchctl enable gui/501/" + Label, "launchctl bootstrap gui/501 " + path}
-	if got := f.Joined()[:3]; !reflect.DeepEqual(got, want) {
+	var got []string
+	for _, c := range f.Joined() {
+		if !strings.HasPrefix(c, "launchctl print") {
+			got = append(got, c)
+		}
+	}
+	if !reflect.DeepEqual(got[:3], want) {
 		t.Fatal(got)
 	}
+}
+
+func init() {
+	// Fakes never let a job go; keep the waits short.
+	launchdStopWait = 50 * time.Millisecond
+	bootstrapRetry = 10 * time.Millisecond
 }
 
 // slowStart is launchd as measured on macOS 26: the job is not running yet
@@ -199,6 +212,66 @@ func TestLaunchdInstallWaitsForTheJob(t *testing.T) {
 	}
 	if !st.Running || r.notYet != 0 {
 		t.Fatalf("%+v, %d reads left", st, r.notYet)
+	}
+}
+
+// gone answers "launchctl print" as not loaded once bootout ran, and fails
+// the first `failBoots` bootstraps, as launchd does while the old job is
+// still on its way out.
+type replacing struct {
+	*runner.Fake
+	bootedOut bool
+	failBoots int
+}
+
+func (r *replacing) Run(ctx context.Context, name string, args ...string) runner.Result {
+	if name == "launchctl" && len(args) > 0 {
+		switch args[0] {
+		case "bootout":
+			r.bootedOut = true
+		case "print":
+			if r.bootedOut {
+				r.Fake.Run(ctx, name, args...)
+				return runner.Result{Err: runner.ExitErr}
+			}
+		case "bootstrap":
+			r.bootedOut = false
+			if r.failBoots > 0 {
+				r.failBoots--
+				r.Fake.Run(ctx, name, args...)
+				return runner.Result{Err: runner.ExitErr, Stderr: []byte("Bootstrap failed: 5: Input/output error")}
+			}
+		}
+	}
+	return r.Fake.Run(ctx, name, args...)
+}
+
+func TestLaunchdInstallReplacesARunningJob(t *testing.T) {
+	f := &runner.Fake{Answers: map[string]runner.Result{
+		"launchctl enable gui/501/" + Label: runner.OK(""),
+		"launchctl print gui/501/" + Label:  runner.OK("gui/501/x = {\n\tstate = running\n}"),
+	}}
+	r := &replacing{Fake: f, failBoots: 1}
+	s := svc(t, "darwin", f)
+	s.R = r
+	s.UID = 501
+	path := filepath.Join(s.Home, "Library/LaunchAgents", Label+".plist")
+	f.Answers["launchctl bootstrap gui/501 "+path] = runner.OK("")
+	st, err := s.Install(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Running {
+		t.Fatalf("%+v", st)
+	}
+	boots := 0
+	for _, c := range f.Joined() {
+		if strings.HasPrefix(c, "launchctl bootstrap") {
+			boots++
+		}
+	}
+	if boots != 2 {
+		t.Fatalf("bootstraps %d: %v", boots, f.Joined())
 	}
 }
 
