@@ -45,7 +45,7 @@
 import { Menu, Notice, setIcon, setTooltip, type EventRef } from 'obsidian';
 import type HerdrPlugin from './main';
 import { resolveFolderPath } from './actions';
-import { trimTrailingSlashes } from './paths';
+import { samePath, trimTrailingSlashes } from './paths';
 import { isUnder, type PaneState } from './herdr/scope';
 import { asElement } from './views/dom';
 
@@ -109,7 +109,7 @@ export function attachablePane(
 	let descendant: PaneState | null = null;
 	for (const pane of panes) {
 		if (!isUnder(pane.cwd, folder)) continue;
-		if (trimTrailingSlashes(pane.cwd) === folder) return pane;
+		if (samePath(pane.cwd, folder)) return pane;
 		descendant ??= pane;
 	}
 	return descendant;
