@@ -46,7 +46,8 @@ import { createTerminalSurface } from './lazyTerminal';
 import { sessionTitle } from './sessionTitle';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
-import { PAIR_ACTION, parsePairLink, type PairLink, type RelayCloseKind } from '../relay/protocol';
+import { PAIR_ACTION, parsePairLink, parsePairLinkText, type PairLink, type RelayCloseKind } from '../relay/protocol';
+import { scanWithCamera } from './qrScan';
 import { PairError } from '../relay/pairing';
 import { relayVersionOutdated, MIN_RELAY_VERSION } from '../relay/version';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, storedRelay } from './relayStore';
@@ -288,6 +289,23 @@ export default class GjetrMobilePlugin extends Plugin {
 		new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen), replaces).open();
 	}
 
+	/** "Scan with camera": the phone's camera app, then the code read from its photo. */
+	private scanPairingCode(): void {
+		scanWithCamera(document, (text) => {
+			if (text === null) {
+				new Notice('Gjetr: no code found in the photo. Try again closer to the screen, or paste the link.');
+				return;
+			}
+			const link = parsePairLinkText(text);
+			if (!link) {
+				new Notice('Gjetr: that code is not a Gjetr pairing code.');
+				return;
+			}
+			this.sheet?.close();
+			this.askToPair(link);
+		});
+	}
+
 	/** The field for a pairing link, with why it is asked for when there is a reason. */
 	private openPastePairLink(why: string | null = null): void {
 		new PastePairLinkModal(this.app, (link) => this.askToPair(link), why).open();
@@ -520,6 +538,7 @@ export default class GjetrMobilePlugin extends Plugin {
 				this.connect();
 			},
 			pastePairLink: () => this.openPastePairLink(),
+			scanPairingCode: () => this.scanPairingCode(),
 			pairAgain: () => this.openPastePairLink(this.model().status),
 			forgetRelay: () => this.forgetRelay(),
 			setVaultFolder: (folder) => {

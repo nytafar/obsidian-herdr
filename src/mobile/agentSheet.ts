@@ -86,6 +86,8 @@ export interface AgentSheetHost {
 	setRelayAddress(address: string): void;
 	/** The field to paste a pairing link into. */
 	pastePairLink(): void;
+	/** The phone's camera app for the pairing code; must run inside the tap. */
+	scanPairingCode(): void;
 	/** A new pairing after the relay refused this phone; says why. */
 	pairAgain(): void;
 	/** Deletes this device's keys for the runtime's relay. */
@@ -179,8 +181,9 @@ export class AgentSheet extends Modal {
 			return;
 		}
 		if (!reachable) {
-			this.renderStatus(model, false);
-			this.renderAddressForm(model);
+			// Revoked, the warning below says it at more length than the status line.
+			this.renderStatus(model, false, model.relay.mode !== 'revoked');
+			this.renderPairing(model);
 			return;
 		}
 
@@ -210,7 +213,7 @@ export class AgentSheet extends Modal {
 	 * connection form, only the runtime and the status, so the form says
 	 * whose connection it is.
 	 */
-	private renderStatus(model: AgentSheetModel, withList: boolean): void {
+	private renderStatus(model: AgentSheetModel, withList: boolean, withStatus = true): void {
 		const head = this.contentEl.createDiv({ cls: 'herdr-agent-sheet-head' });
 		const line = head.createDiv({ cls: 'herdr-agent-sheet-status-line' });
 		if (model.runtimes.length > 1) {
@@ -224,7 +227,7 @@ export class AgentSheet extends Modal {
 		} else {
 			line.createSpan({ cls: 'herdr-agent-sheet-runtime', text: model.runtimeName });
 		}
-		line.createSpan({ cls: 'herdr-agent-sheet-status', text: model.status });
+		if (withStatus) line.createSpan({ cls: 'herdr-agent-sheet-status', text: model.status });
 		if (!withList) return;
 		if (model.relay.mode === 'plain') {
 			head.createDiv({ cls: 'herdr-agent-sheet-relay-mode', text: 'Unpaired relay (trial)' });
@@ -389,6 +392,56 @@ export class AgentSheet extends Modal {
 			);
 		}
 		menu.showAtMouseEvent(event);
+	}
+
+	/**
+	 * A phone with no relay yet, or one that revoked it: the first step, which
+	 * is on the computer, then the two ways the code gets here. The phone's
+	 * own camera is the first, as it is the shortest; the link is for a code
+	 * that is not in front of the phone. "Settings" still leads to the trial
+	 * address and this phone's settings.
+	 */
+	private renderPairing(model: AgentSheetModel): void {
+		const { contentEl } = this;
+		const wrap = contentEl.createDiv({ cls: 'herdr-agent-sheet-pairing' });
+		const relay = model.relay;
+		if (relay.mode === 'revoked') {
+			wrap.createDiv({
+				cls: 'herdr-agent-sheet-empty mod-warning',
+				text: `This phone was revoked on ${relay.hostLabel || 'the host'}. Its keys were deleted; pair again to reconnect.`,
+			});
+		} else {
+			wrap.createDiv({ cls: 'herdr-agent-sheet-pairing-title', text: 'Use your agents from this phone' });
+		}
+		const steps = wrap.createEl('ol', { cls: 'herdr-agent-sheet-pairing-steps' });
+		steps.createEl('li', {
+			text: 'On your computer, click the phone icon at the top of Gjetr\'s agent list and show the pairing code.',
+		});
+		steps.createEl('li', { text: 'Scan the code with this phone.' });
+		const buttons = wrap.createDiv({ cls: 'herdr-agent-sheet-pairing-buttons' });
+		const scan = buttons.createEl('button', { cls: 'mod-cta', attr: { type: 'button' } });
+		setIcon(scan.createSpan({ cls: 'herdr-agent-sheet-new-icon' }), 'camera');
+		scan.createSpan({ text: 'Scan with camera' });
+		// Inside the tap: a file input opens the camera only for one.
+		scan.addEventListener('click', () => this.host.scanPairingCode());
+		const paste = buttons.createEl('button', { attr: { type: 'button' } });
+		setIcon(paste.createSpan({ cls: 'herdr-agent-sheet-new-icon' }), 'clipboard-paste');
+		paste.createSpan({ text: 'Paste pairing link' });
+		paste.addEventListener('click', () => {
+			this.close();
+			this.host.pastePairLink();
+		});
+		wrap.createDiv({
+			cls: 'herdr-agent-sheet-pairing-hint',
+			text: 'The phone\'s camera app works too: point it at the code and tap the link it shows.',
+		});
+		const more = wrap.createEl('button', { cls: 'herdr-agent-sheet-pairing-more', attr: { type: 'button' } });
+		setIcon(more.createSpan({ cls: 'herdr-agent-sheet-new-icon' }), 'settings');
+		more.createSpan({ text: 'Settings' });
+		more.addEventListener('click', () => {
+			this.editingAddress = true;
+			this.render();
+		});
 	}
 
 	/**
