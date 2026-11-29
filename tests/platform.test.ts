@@ -368,10 +368,21 @@ describe('WSL paths', () => {
 		expect(wslPathOf('C:\\Users\\me\\Vault')).toBe('/mnt/c/Users/me/Vault');
 		expect(wslPathOf('d:/notes/')).toBe('/mnt/d/notes');
 		expect(wslPathOf('C:\\')).toBe('/mnt/c');
-		expect(wslPathOf('\\\\wsl.localhost\\Ubuntu\\home\\me\\vault')).toBe('/home/me/vault');
-		expect(wslPathOf('\\\\wsl$\\Ubuntu')).toBe('/');
+		expect(wslPathOf('\\\\wsl.localhost\\Ubuntu\\home\\me\\vault', 'Ubuntu')).toBe('/home/me/vault');
+		expect(wslPathOf('\\\\wsl$\\Ubuntu', 'ubuntu')).toBe('/');
 		expect(wslPathOf('/home/me')).toBeNull();
 		expect(wslPathOf('\\\\server\\share\\x')).toBeNull();
+	});
+
+	it('maps a vault inside a distro only when that distro is named (review F5)', () => {
+		// Ubuntu's vault, Debian the default, no distribution set: wsl.exe would
+		// connect to Debian, so nothing is mapped.
+		expect(wslPathOf('\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault')).toBeNull();
+		expect(wslPathOf('\\\\wsl$\\Ubuntu\\home\\alice\\Vault', '  ')).toBeNull();
+		expect(wslPathOf('\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault', 'Debian')).toBeNull();
+		expect(wslPathOf('\\\\wsl.localhost\\Ubuntu\\home\\alice\\Vault', 'Ubuntu')).toBe('/home/alice/Vault');
+		// A drive path is the same in every distro.
+		expect(wslPathOf('C:\\Users\\alice\\Vault')).toBe('/mnt/c/Users/alice/Vault');
 	});
 });
 

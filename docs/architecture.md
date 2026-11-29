@@ -2780,4 +2780,8 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   over SSH, with no shell on either side, and everything above the
   connection follows the SSH path. The vault path in the distribution
   defaults to the drive mount (`C:\Users\me\Vault` → `/mnt/c/Users/me/Vault`)
-  or the distro path of a `\\wsl.localhost\<distro>\…` vault.
+  or the distro path of a `\\wsl.localhost\<distro>\…` vault when the
+  runtime names that distribution. With the distribution left empty such a
+  vault is refused (`wsl.exe` would use the default distribution, which the
+  plugin cannot tell, and the same folder there is other files): name the
+  distribution or set the vault path in WSL.

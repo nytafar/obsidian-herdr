@@ -526,8 +526,10 @@ Newer and less tested than macOS and Linux (issue #121).
   this machine**. **Distribution** is the name `wsl -l` shows, empty for the
   default one; hc is found there on the PATH, then in `~/.local/bin`. The
   vault's path inside WSL defaults to its drive mount (`/mnt/c/…`); set
-  **Vault path in WSL** when the distribution mounts drives elsewhere or the
-  vault lives in the distribution. herdr in WSL is not offered: its socket
+  **Vault path in WSL** when the distribution mounts drives elsewhere. A
+  vault opened from `\\wsl.localhost\<distribution>\…` maps to its path there
+  only when **Distribution** names that distribution; left empty, set one
+  or the other. herdr in WSL is not offered: its socket
   cannot be reached from Windows. Claude, run by Obsidian runs on Windows
   itself, not in WSL.
 - **Claude, run by Obsidian** has the native view only: Windows has no

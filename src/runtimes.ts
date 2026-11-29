@@ -23,7 +23,7 @@
  * decisions over it, all tested in `tests/runtimes.test.ts`.
  */
 
-import { wslPathOf } from './platform';
+import { wslPathOf, wslShareDistro } from './platform';
 
 /** What runs on the target. */
 export type RuntimeKind = 'herdr' | 'herdr-core' | 'claude';
@@ -556,9 +556,14 @@ export function remoteVaultPathIssue(
 		return 'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host';
 	}
 	// `wsl`: the vault's own path as WSL mounts it, unless it has none (a
-	// network share, or a folder inside another distro). Unknown without the
-	// local path, where the caller has none to give.
+	// network share, or a folder inside a distribution that is not named:
+	// another one, or none, which is the default one, review F5). Unknown
+	// without the local path, where the caller has none to give.
 	if (localVaultPath === undefined || wslPathOf(localVaultPath, runtime.host) !== null) return null;
+	const distro = wslShareDistro(localVaultPath);
+	if (distro) {
+		return `the vault is inside the WSL distribution ${distro}, so name that distribution, or set the vault path in WSL`;
+	}
 	return 'WSL does not mount this vault where it can be found, so set the vault path in WSL';
 }
 
