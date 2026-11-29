@@ -2687,7 +2687,9 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   pakkesel (2026-11-29) by spawning `powershell.exe -Command "<entry>; if
   (-not $?) { exit 1 }"` from Node as Claude does: scripts under
   `Claude$Data`, ``a`b c`` and `it's $(calc) ${x}` each ran, and
-  `$PSCommandPath` was the written path. With no
+  `$PSCommandPath` was the written path. In Obsidian with Claude Code
+  2.1.332 the single-quoted entry replaced the old double-quoted one through
+  the plugin's Update, and the hook labelled an hc terminal as before. With no
   process groups, it asks `hc get` for the foreground pid to skip a Claude
   started from another one's tool shell. Measured: the label carries the
   Windows transcript path, the pid matches, and the tab moves to the native
@@ -2714,13 +2716,21 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   So an agent's own shell does not find `claude` either: herdr's pane typed
   `& claude` and got "not recognized". A pane the plugin creates on a local
   Windows herdr gets `env.Path` = the extra PATH, that folder, the
-  registry's current machine and user Path (read per pane, as for discovery
-  below; left out when it cannot be read), then Obsidian's Path
+  registry's current machine and user Path (one read serves 30 s, waited
+  for at most 3 s; left out when it cannot be read), then Obsidian's Path
   (`tab.create`/`pane.split` take `env`; `agent.start` takes no program). With it Claude starts, herdr detects it (`agent: claude`,
   `blocked` on its folder-trust question) and the native view shows that
   question as a card.
   herdr, hc and npm add their folders to the user's Path in the registry,
   which a running Obsidian does not see until it restarts.
+  Measured in Obsidian on pakkesel, herdr 0.9.5, 2026-11-29: a pane created
+  with `env.Path` gets exactly that Path. A user-Path entry added to the
+  registry after Obsidian and the herdr server started reached the pane
+  (tab and split) only through the plugin's read, and an npm `codex` started
+  there as `node.exe …\npm\node_modules\@openai\codex\bin\codex.js`. The
+  first new tab took 577 ms with the cold PowerShell read; a split and an
+  agent start within 30 s took 71 and 109 ms. herdr reports a split pane's cwd
+  with a trailing backslash and a new tab's root pane without one.
 - The search on Windows: the settings' extra PATH (`;`-separated), then the
   install folders (`.local\bin`, herdr-core, herdr's `Programs\Herdr\bin`
   junction and `.herdr\…\current`, Codex, WinGet links, npm, pnpm, Volta,
