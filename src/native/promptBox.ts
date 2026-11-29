@@ -291,6 +291,12 @@ export function keepsTypingFocus(pointerType: string | undefined, inputFocused: 
 	return inputFocused && pointerType !== undefined && pointerType !== '' && pointerType !== 'mouse';
 }
 
+/** A prompt being written: its text and the images waiting to go with it. */
+export interface PromptDraft {
+	text: string;
+	images: readonly PromptImage[];
+}
+
 /**
  * What stays in the box once `sent` has gone out of it: nothing when the box
  * still holds exactly what was sent, the tail when the user went on typing
@@ -671,6 +677,13 @@ export class PromptBox {
 		return this.inputEl?.value ?? '';
 	}
 
+	/** What is written and attached and not sent yet; null when the box is empty. */
+	draft(): PromptDraft | null {
+		const text = this.text;
+		if (text === '' && this.images.length === 0) return null;
+		return { text, images: [...this.images] };
+	}
+
 	/** The images waiting to go with the next prompt, for tests. */
 	get attachedImages(): readonly PromptImage[] {
 		return this.images;
@@ -821,7 +834,7 @@ export class PromptBox {
 	 * in the box already, which is never thrown away, and its images with the
 	 * ones waiting, up to the most a prompt takes.
 	 */
-	restore(text: string, images: readonly PromptImage[] = []): void {
+	restore(text: string, images: readonly PromptImage[] = [], focus = true): void {
 		const inputEl = this.inputEl;
 		if (!inputEl) return;
 		const draft = inputEl.value;
@@ -832,7 +845,7 @@ export class PromptBox {
 			this.images = [...images.slice(0, room), ...this.images];
 			this.renderImages();
 		}
-		if (this.canFocus()) inputEl.focus();
+		if (focus && this.canFocus()) inputEl.focus();
 	}
 
 	/** Draws the button again: the pane gate opened or shut (review of #169). */

@@ -27,7 +27,7 @@ import type { PaneSurface } from './paneSurface';
 import { subagentLabel, TodoIndex, turnActivity, type LatestTodo, type ToolGroupPresentation } from './toolCalls';
 import { TodoChip } from './todoList';
 import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './conversation';
-import { PromptBox, type PromptBoxOptions, type PromptInputAttachment } from './promptBox';
+import { PromptBox, type PromptBoxOptions, type PromptDraft, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
 import type { KeySender, PromptSender } from './promptSender';
@@ -240,6 +240,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private readonly waiting: WaitingCardView;
 	/** The prompt box under the transcript (#97); null while detached. */
 	private promptBox: PromptBox | null = null;
+	/** A draft handed over before the prompt box was built, put in it once it is. */
+	private pendingDraft: PromptDraft | null = null;
 	/** The queued prompts above the prompt box (#159); null while detached. */
 	private queueRows: QueueRows | null = null;
 	/** The pane's queue while bound, and how to stop listening to it. */
@@ -410,6 +412,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			...this.options.images,
 		});
 		this.promptBox.mount(root);
+		if (this.pendingDraft) this.promptBox.restore(this.pendingDraft.text, this.pendingDraft.images, false);
+		this.pendingDraft = null;
 		// In the box's toolbar strip (#173), which stays under the waiting card
 		// while that stands in for the box, so the bar stays, disabled (#161).
 		this.sessionBar = new SessionBar({
@@ -601,6 +605,17 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	 */
 	focusPrompt(): boolean {
 		return this.promptBox?.focus() ?? false;
+	}
+
+	/** The prompt being written, for a surface built again to carry over. */
+	draft(): PromptDraft | null {
+		return this.promptBox ? this.promptBox.draft() : this.pendingDraft;
+	}
+
+	/** Puts a carried-over draft in the prompt box, now or once it is built; never focuses. */
+	restoreDraft(draft: PromptDraft): void {
+		if (this.promptBox) this.promptBox.restore(draft.text, draft.images, false);
+		else this.pendingDraft = draft;
 	}
 
 	/** Whether {@link focusPrompt} would take, for the command's check. */
