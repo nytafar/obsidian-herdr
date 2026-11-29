@@ -8,7 +8,8 @@
  * show how it went.
  */
 import { Modal, Setting, type App } from 'obsidian';
-import { PAIR_ACTION, parsePairLinkText, type PairLink } from '../relay/protocol';
+import { PAIR_ACTION, parsePairLinkText, relayFingerprint, type PairLink } from '../relay/protocol';
+import type { ReplacedPairing } from './relayPairing';
 
 const PAIR_LINK_PREFIX = `obsidian://${PAIR_ACTION}`;
 
@@ -24,6 +25,8 @@ export class PairConfirmModal extends Modal {
 		private readonly link: PairLink,
 		/** Runs the pairing; resolves to null when it worked, else what to say. */
 		private readonly pair: (link: PairLink) => Promise<string | null>,
+		/** The pairing this one would replace, said before anything is overwritten. */
+		private readonly replaces: ReplacedPairing | null = null,
 	) {
 		super(app);
 	}
@@ -45,6 +48,16 @@ export class PairConfirmModal extends Modal {
 		facts.createDiv({ text: `Host: ${link.hostLabel}` });
 		facts.createDiv({ text: `This phone: ${link.deviceName}` });
 		facts.createDiv({ cls: 'herdr-pair-url', text: link.url });
+		facts.createDiv({ text: `Relay key: ${relayFingerprint(link.relayKey)}` });
+		const { replaces } = this;
+		if (replaces) {
+			contentEl.createDiv({
+				cls: 'herdr-pair-error mod-warning',
+				text: replaces.keyChanged
+					? `This replaces the pairing with ${replaces.hostLabel} (${replaces.url}) by a different relay. Only continue if you made this pairing code yourself, and its relay key matches the one the desktop shows.`
+					: `This moves the pairing with ${replaces.hostLabel} from ${replaces.url} to the address above.`,
+			});
+		}
 		contentEl.createDiv({
 			cls: 'herdr-pair-note',
 			text: 'This phone gets a key of its own for this relay, kept on this device only. Its agents become reachable from here.',
@@ -56,12 +69,22 @@ export class PairConfirmModal extends Modal {
 		new Setting(contentEl)
 			.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
 			.addButton((button) =>
+			{
 				button
-					.setButtonText(pairing ? 'Pairing…' : this.phase.state === 'failed' ? 'Try again' : 'Pair')
-					.setCta()
+					.setButtonText(
+						pairing
+							? 'Pairing…'
+							: this.phase.state === 'failed'
+								? 'Try again'
+								: this.replaces?.keyChanged
+									? 'Replace pairing'
+									: 'Pair',
+					)
 					.setDisabled(pairing)
-					.onClick(() => void this.run()),
-			);
+					.onClick(() => void this.run());
+				if (this.replaces?.keyChanged) button.buttonEl.addClass('mod-warning');
+				else button.setCta();
+			});
 	}
 
 	private async run(): Promise<void> {
@@ -116,7 +139,11 @@ export class PastePairLinkModal extends Modal {
 					.onClick(() => {
 						const link = parsePairLinkText(text);
 						if (!link) {
-							error.setText(`That is not a pairing link. A pairing link starts with ${PAIR_LINK_PREFIX}.`);
+							error.setText(
+								text.trim().toLowerCase().startsWith(PAIR_LINK_PREFIX)
+									? 'This pairing link is incomplete or damaged. Copy it again from the desktop.'
+									: `That is not a pairing link. A pairing link starts with ${PAIR_LINK_PREFIX}.`,
+							);
 							return;
 						}
 						this.close();

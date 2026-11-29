@@ -357,8 +357,13 @@ export function relaySetupModel(input: {
 			service.lines.push(`Running as a ${info.manager || 'user'} service.`);
 		} else {
 			service.state = 'todo';
+			const runningByHand = !info.installed && facts.status?.ok === true && facts.status.value.running;
 			service.lines.push(
-				info.installed ? 'The relay service is installed but not running.' : 'The relay does not run as a service yet.',
+				info.installed
+					? 'The relay service is installed but not running.'
+					: runningByHand
+						? 'A relay is running, but not as a service: it stops with the terminal that started it, and does not start at boot.'
+						: 'The relay does not run as a service yet.',
 			);
 			service.button = { label: 'Start the relay', action: 'start-service' };
 		}

@@ -23,6 +23,7 @@ import {
 	readPaired,
 	relayCloseKind,
 	relayCloseRetries,
+	relayFingerprint,
 } from '../src/relay/protocol';
 
 interface Vector {
@@ -442,5 +443,24 @@ describe('the pairing link', () => {
 		const parsed = parsePairLink({ action: 'gjetr-pair', v: '1', u: 'wss://h:1/', k: key, s: secret, n: 'Phone' });
 		expect(parsed?.hostLabel).toBe('h');
 		expect(parsed?.runtimeId).toBe('');
+	});
+});
+
+describe('pairing safety', () => {
+	const key = base64urlEncode(new Uint8Array(32).fill(1));
+	const secret = base64urlEncode(new Uint8Array(32).fill(2));
+	const params = (u: string) => ({ v: '1', u, k: key, s: secret, n: 'Pixel' });
+
+	it('takes ws:// only for a relay on this machine', () => {
+		expect(parsePairLink(params('ws://127.0.0.1:18767/'))).not.toBeNull();
+		expect(parsePairLink(params('ws://localhost:18767/'))).not.toBeNull();
+		expect(parsePairLink(params('ws://oma.tailf63b9a.ts.net:18767/'))).toBeNull();
+		expect(parsePairLink(params('ws://100.79.124.57:18767/'))).toBeNull();
+		expect(parsePairLink(params('wss://oma.tailf63b9a.ts.net:18767/'))).not.toBeNull();
+	});
+
+	it('the fingerprint is the first 8 hex digits of SHA-256 of the key', () => {
+		// SHA-256 of 32 zero bytes starts 66687aad.
+		expect(relayFingerprint(new Uint8Array(32))).toBe('6668 7aad');
 	});
 });
