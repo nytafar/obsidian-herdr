@@ -244,6 +244,20 @@ func (e *env) open(d device) *client.Session {
 	return s
 }
 
+// live opens a session against the echoing hc and makes sure hc runs: hc
+// starts with the phone's first transport message.
+func (e *env) live(d device) *client.Session {
+	e.t.Helper()
+	s := e.open(d)
+	if err := s.Write([]byte("ping")); err != nil {
+		e.t.Fatal(err)
+	}
+	if got := readN(e.t, s, 4); string(got) != "ping" {
+		e.t.Fatalf("echo %q", got)
+	}
+	return s
+}
+
 // closeCode reads until the connection ends and returns its close code.
 func closeCode(t *testing.T, c interface{ ReadMessage() ([]byte, error) }, within time.Duration) int {
 	t.Helper()

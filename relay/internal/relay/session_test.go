@@ -89,7 +89,7 @@ func TestClientKilledEndsHCWithinOneSecond(t *testing.T) {
 
 func TestHCKilledClosesWith4010(t *testing.T) {
 	e := start(t, hcEcho)
-	s := e.open(e.pair("Pixel"))
+	s := e.live(e.pair("Pixel"))
 	pid := e.waitPIDs(1)[0]
 	syscall.Kill(pid, syscall.SIGKILL)
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseHcExited {
@@ -114,6 +114,7 @@ func TestHCNotFoundCloses4011(t *testing.T) {
 		s.FindHC = func() (string, error) { return "", errors.New("not found") }
 	})
 	s := e.open(e.pair("Pixel"))
+	s.Write([]byte("hello\n"))
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseHcMissing {
 		t.Fatalf("close %d, want 4011", code)
 	}
@@ -124,6 +125,7 @@ func TestHCFailingToStartCloses4011(t *testing.T) {
 		s.FindHC = func() (string, error) { return "/nonexistent/hc", nil }
 	})
 	s := e.open(e.pair("Pixel"))
+	s.Write([]byte("hello\n"))
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseHcMissing {
 		t.Fatalf("close %d, want 4011", code)
 	}
@@ -135,6 +137,7 @@ func TestStubbornHCIsKilled(t *testing.T) {
 		s.KillAfter = 300 * time.Millisecond
 	})
 	s := e.open(e.pair("Pixel"))
+	s.Write([]byte("x"))
 	pid := e.waitPIDs(1)[0]
 	go s.Conn.(*wsconnConn).WS.CloseNow()
 	time.Sleep(200 * time.Millisecond)
@@ -158,7 +161,7 @@ func TestKillTimelineDefaults(t *testing.T) {
 func TestStoppingLeavesNothing(t *testing.T) {
 	e := start(t, hcEcho)
 	d := e.pair("Pixel")
-	a, b := e.open(d), e.open(d)
+	a, b := e.live(d), e.live(d)
 	pids := e.waitPIDs(2)
 	codes := make(chan int, 2)
 	for _, s := range []interface{ ReadMessage() ([]byte, error) }{a.Conn, b.Conn} {
@@ -182,7 +185,7 @@ func TestStoppingLeavesNothing(t *testing.T) {
 
 func TestEmptyWebSocketMessageCloses4400(t *testing.T) {
 	e := start(t, hcEcho)
-	s := e.open(e.pair("Pixel"))
+	s := e.live(e.pair("Pixel"))
 	s.Conn.WriteMessage(nil)
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
 		t.Fatalf("close %d, want 4400", code)
@@ -191,7 +194,7 @@ func TestEmptyWebSocketMessageCloses4400(t *testing.T) {
 
 func TestEmptyPlaintextCloses4400(t *testing.T) {
 	e := start(t, hcEcho)
-	s := e.open(e.pair("Pixel"))
+	s := e.live(e.pair("Pixel"))
 	ct, _ := s.EncryptRaw(nil)
 	s.Conn.WriteMessage(ct)
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
@@ -201,7 +204,7 @@ func TestEmptyPlaintextCloses4400(t *testing.T) {
 
 func TestUndecryptableTransportMessageCloses4400(t *testing.T) {
 	e := start(t, hcEcho)
-	s := e.open(e.pair("Pixel"))
+	s := e.live(e.pair("Pixel"))
 	s.Conn.WriteMessage(bytes.Repeat([]byte{7}, 40))
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
 		t.Fatalf("close %d, want 4400", code)
@@ -210,7 +213,7 @@ func TestUndecryptableTransportMessageCloses4400(t *testing.T) {
 
 func TestTextMessageCloses4400(t *testing.T) {
 	e := start(t, hcEcho)
-	s := e.open(e.pair("Pixel"))
+	s := e.live(e.pair("Pixel"))
 	s.Conn.(*wsconnConn).WS.Write(context.Background(), websocket.MessageText, []byte("hi"))
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
 		t.Fatalf("close %d, want 4400", code)
@@ -219,7 +222,7 @@ func TestTextMessageCloses4400(t *testing.T) {
 
 func TestOverlongMessageCloses4400(t *testing.T) {
 	e := start(t, hcEcho)
-	s := e.open(e.pair("Pixel"))
+	s := e.live(e.pair("Pixel"))
 	s.Conn.WriteMessage(make([]byte, wire.MaxMessage+1))
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
 		t.Fatalf("close %d, want 4400", code)
@@ -229,7 +232,7 @@ func TestOverlongMessageCloses4400(t *testing.T) {
 func TestRevokeEndsOnlyThatDevicesSessionsAtOnce(t *testing.T) {
 	e := start(t, hcEcho)
 	a, b := e.pair("A"), e.pair("B")
-	sa1, sa2, sb := e.open(a), e.open(a), e.open(b)
+	sa1, sa2, sb := e.live(a), e.live(a), e.live(b)
 	e.waitPIDs(3)
 
 	began := time.Now()
@@ -262,7 +265,7 @@ func TestRevokeEndsOnlyThatDevicesSessionsAtOnce(t *testing.T) {
 func TestRevokeWrittenToTheFileEndsSessions(t *testing.T) {
 	e := start(t, hcEcho, func(s *Server) { s.RevokeScan = 50 * time.Millisecond })
 	a := e.pair("A")
-	sa := e.open(a)
+	sa := e.live(a)
 	e.waitPIDs(1)
 	// As the CLI does when it cannot reach the daemon: edit the file only.
 	other := devicesStoreFor(e)
@@ -277,15 +280,17 @@ func TestRevokeWrittenToTheFileEndsSessions(t *testing.T) {
 func TestSessionLimits4029(t *testing.T) {
 	e := start(t, hcEcho, func(s *Server) { s.MaxSessions = 3; s.MaxPerDev = 2 })
 	a, b := e.pair("A"), e.pair("B")
-	e.open(a)
-	e.open(a)
+	e.live(a)
+	e.live(a)
 	third := e.open(a)
+	third.Write([]byte("x"))
 	if code := closeCode(t, third.Conn, 3*time.Second); code != wire.CloseTooMany {
 		t.Fatalf("per-device limit: close %d, want 4029", code)
 	}
-	e.open(b)
+	e.live(b)
 	c := e.pair("C")
 	over := e.open(c)
+	over.Write([]byte("x"))
 	if code := closeCode(t, over.Conn, 3*time.Second); code != wire.CloseTooMany {
 		t.Fatalf("total limit: close %d, want 4029", code)
 	}

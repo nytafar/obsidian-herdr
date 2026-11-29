@@ -20,6 +20,13 @@ as you. So the relay is a security boundary, and it has two gates:
 
 The relay checks no `Origin` header: the Noise handshake is the gate.
 
+A session starts `hc connect` only when the phone's first encrypted message
+arrives. That message must come within the same 10 s as the handshake. hc's
+protocol has the client speak first, so a real phone always sends one at
+once. IK cannot tell a replayed first handshake message from a fresh one, so
+someone who replays a captured one gets an answer but cannot start hc: they
+have no keys to write that first message with.
+
 ## Install
 
 ```sh

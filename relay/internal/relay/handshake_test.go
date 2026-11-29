@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -338,6 +339,60 @@ func TestHandshakeTimeout(t *testing.T) {
 	}
 	if el := time.Since(began); el < 250*time.Millisecond || el > 2*time.Second {
 		t.Fatalf("closed after %v", el)
+	}
+}
+
+// A session's gate ends with its first transport message: none within the
+// handshake timeout is 4400, and hc never starts.
+func TestSessionWithoutAFirstMessageNeverStartsHC(t *testing.T) {
+	e := start(t, hcEcho, func(s *Server) { s.HandshakeTimeout = 300 * time.Millisecond })
+	s := e.open(e.pair("Pixel"))
+	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
+		t.Fatalf("close %d, want 4400", code)
+	}
+	if len(e.hcPIDs()) != 0 {
+		t.Fatal("hc started without a transport message")
+	}
+}
+
+func TestBadFirstTransportMessageGets4400(t *testing.T) {
+	e := start(t, hcEcho)
+	s := e.open(e.pair("Pixel"))
+	ct, _ := s.EncryptRaw(nil)
+	s.Conn.WriteMessage(ct)
+	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
+		t.Fatalf("close %d, want 4400", code)
+	}
+	if len(e.hcPIDs()) != 0 {
+		t.Fatal("hc started for an empty first message")
+	}
+}
+
+// IK cannot tell a replayed message 1 from a fresh one; the replayer gets
+// message 2 but has no keys, so it cannot start hc.
+func TestReplayedMessage1StartsNothing(t *testing.T) {
+	e := start(t, hcEcho, func(s *Server) { s.HandshakeTimeout = 300 * time.Millisecond })
+	d := e.pair("Pixel")
+	hs, _ := noise.NewHandshakeState(wire.IKConfig(true, d.key, e.static.Public))
+	payload, _ := json.Marshal(wire.Hello{Mode: wire.ModeSession})
+	m1, _, _, _ := hs.WriteMessage(nil, payload)
+
+	for range 2 {
+		c := e.dial()
+		c.WriteMessage(m1)
+		if _, err := c.ReadMessage(); err != nil {
+			t.Fatalf("message 2: %v", err)
+		}
+		c.WriteMessage(bytes.Repeat([]byte{1}, 40)) // a guess at a transport message
+		if code := closeCode(t, c, 3*time.Second); code != wire.CloseProtocol {
+			t.Fatalf("close %d, want 4400", code)
+		}
+	}
+	if len(e.hcPIDs()) != 0 {
+		t.Fatal("a replayed message 1 started hc")
+	}
+	if dev, _ := e.srv.Devices.Get(d.id); dev.LastSeen != nil {
+		t.Fatal("a replay counted as the device being seen")
 	}
 }
 
