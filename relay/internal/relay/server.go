@@ -174,7 +174,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Info("connect")
 
-	res, ok := s.handshake(conn, log)
+	res, first, ok := s.handshake(conn, log)
 	release()
 	if !ok {
 		return
@@ -184,25 +184,32 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		ws.Close(wire.CloseNormal, "paired") //nolint:errcheck
 		return
 	}
-	s.runSession(conn, res, log.With("device", res.Device.ID))
+	s.runSession(conn, res, first, log.With("device", res.Device.ID))
 }
 
-// handshake runs the gate under the handshake timeout. It returns false when
-// the connection is already being closed.
-func (s *Server) handshake(conn *wsconn.Conn, log *slog.Logger) (*handshake.Result, bool) {
-	var closed sync.WaitGroup
+// handshake runs the gate under the handshake timeout. For a session the
+// gate ends only with the phone's first transport message, so a replayed
+// message 1 (which IK cannot tell from a fresh one) never starts hc: the
+// replayer has no keys to write a transport message with. hc's protocol has
+// the client speak first (hello), so a real phone always sends one at once.
+// It returns false when the connection is already being closed.
+func (s *Server) handshake(conn *wsconn.Conn, log *slog.Logger) (*handshake.Result, []byte, bool) {
+	fired := make(chan struct{})
 	timer := time.AfterFunc(s.HandshakeTimeout, func() {
-		closed.Add(1)
-		defer closed.Done()
+		defer close(fired)
 		conn.WS.Close(wire.CloseProtocol, "handshake timeout") //nolint:errcheck
 	})
 	responder := &handshake.Responder{Static: s.Static, Devices: s.Devices, Invites: s.Invites, Version: s.Version}
 	res, err := responder.Run(conn)
+	var first []byte
+	if err == nil && res.Mode == wire.ModeSession {
+		first, err = readTransport(conn, res.Recv)
+	}
 	if !timer.Stop() {
-		closed.Wait()
+		<-fired
 		s.fails.fail()
 		log.Info("handshake refused", "code", wire.CloseProtocol, "reason", "handshake timeout")
-		return nil, false
+		return nil, nil, false
 	}
 	var ref *handshake.Refusal
 	switch {
@@ -212,18 +219,20 @@ func (s *Server) handshake(conn *wsconn.Conn, log *slog.Logger) (*handshake.Resu
 		}
 		log.Info("handshake refused", "code", ref.Code, "reason", ref.Reason)
 		conn.WS.Close(websocket.StatusCode(ref.Code), ref.Reason) //nolint:errcheck
-		return nil, false
+		return nil, nil, false
 	case err != nil:
 		s.fails.fail()
 		log.Info("handshake abandoned by peer")
 		conn.WS.CloseNow() //nolint:errcheck
-		return nil, false
+		return nil, nil, false
 	}
 	log.Info("handshake ok", "mode", res.Mode, "device", res.Device.ID)
-	return res, true
+	return res, first, true
 }
 
-func (s *Server) runSession(conn *wsconn.Conn, res *handshake.Result, log *slog.Logger) {
+// runSession starts hc for an authenticated session, hands it the first
+// message, and moves bytes until either side ends.
+func (s *Server) runSession(conn *wsconn.Conn, res *handshake.Result, first []byte, log *slog.Logger) {
 	sess := newSession(s, res.Device.ID, conn)
 	sess.recv, sess.send = res.Recv, res.Send
 	if code, why := s.reserve(sess); code != 0 {
@@ -253,7 +262,7 @@ func (s *Server) runSession(conn *wsconn.Conn, res *handshake.Result, log *slog.
 		return
 	}
 	log.Info("session start", "pid", sess.cmd.Process.Pid)
-	sess.run()
+	sess.run(first)
 	log.Info("session end", "code", sess.endCode, "reason", sess.endWhy, "hc", sess.exitDesc)
 }
 

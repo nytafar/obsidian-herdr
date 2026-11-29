@@ -79,11 +79,12 @@ func (s *session) start(hcPath string) error {
 	return nil
 }
 
-// run moves bytes both ways until the session ends, then waits for hc.
-func (s *session) run() {
+// run moves bytes both ways, first the phone's first message, until the
+// session ends, then waits for hc.
+func (s *session) run(first []byte) {
 	pumpOut := make(chan struct{})
 	go s.fromHC(pumpOut)
-	go s.toHC()
+	go s.toHC(first)
 	go func() {
 		err := s.cmd.Wait()
 		s.exitDesc = describeExit(err)
@@ -143,33 +144,48 @@ func (s *session) stopHC() {
 	}
 }
 
-// toHC decrypts what the phone sends and writes it to hc's stdin.
-func (s *session) toHC() {
+// readTransport reads one transport message and decrypts it. A text,
+// overlong, undecryptable or empty message is a *handshake.Refusal with
+// 4400; any other error is the connection's.
+func readTransport(c *wsconn.Conn, recv *noise.CipherState) ([]byte, error) {
+	ct, err := c.ReadMessage()
+	if errors.Is(err, handshake.ErrNotBinary) {
+		return nil, &handshake.Refusal{Code: wire.CloseProtocol, Reason: "text message"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(ct) > wire.MaxMessage {
+		return nil, &handshake.Refusal{Code: wire.CloseProtocol, Reason: "message too long"}
+	}
+	pt, err := recv.Decrypt(nil, nil, ct)
+	if err != nil {
+		return nil, &handshake.Refusal{Code: wire.CloseProtocol, Reason: "transport message does not decrypt"}
+	}
+	if len(pt) == 0 {
+		return nil, &handshake.Refusal{Code: wire.CloseProtocol, Reason: "empty message"}
+	}
+	return pt, nil
+}
+
+// toHC writes the first message, then decrypts what the phone sends and
+// writes it to hc's stdin.
+func (s *session) toHC(first []byte) {
+	pt := first
 	for {
-		ct, err := s.conn.ReadMessage()
-		if errors.Is(err, handshake.ErrNotBinary) {
-			s.end(wire.CloseProtocol, "text message", true)
+		if _, err := s.stdin.Write(pt); err != nil {
+			return // hc is gone; the exit watcher ends the session with 4010
+		}
+		var err error
+		pt, err = readTransport(s.conn, s.recv)
+		var ref *handshake.Refusal
+		if errors.As(err, &ref) {
+			s.end(ref.Code, ref.Reason, true)
 			return
 		}
 		if err != nil {
 			s.end(wire.CloseNormal, "peer closed", false)
 			return
-		}
-		if len(ct) > wire.MaxMessage {
-			s.end(wire.CloseProtocol, "message too long", true)
-			return
-		}
-		pt, err := s.recv.Decrypt(nil, nil, ct)
-		if err != nil {
-			s.end(wire.CloseProtocol, "transport message does not decrypt", true)
-			return
-		}
-		if len(pt) == 0 {
-			s.end(wire.CloseProtocol, "empty message", true)
-			return
-		}
-		if _, err := s.stdin.Write(pt); err != nil {
-			return // hc is gone; the exit watcher ends the session with 4010
 		}
 	}
 }
