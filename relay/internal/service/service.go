@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/runner"
 )
@@ -190,7 +191,32 @@ func (s *Service) Install(ctx context.Context) (Status, error) {
 			return s.Status(ctx), err
 		}
 	}
+	if s.GOOS == "darwin" {
+		return s.awaitRunning(ctx, launchdStartWait), nil
+	}
 	return s.Status(ctx), nil
+}
+
+// launchdStartWait is how long Install waits for launchd to start the job.
+// `launchctl bootstrap` returns before the process runs: on macOS 26 the
+// status read straight after it said "running false", a moment before the
+// job was up (measured 2026-11-29). systemctl restart waits by itself.
+const launchdStartWait = 3 * time.Second
+
+// awaitRunning reads the status until it says running or `wait` is over.
+func (s *Service) awaitRunning(ctx context.Context, wait time.Duration) Status {
+	deadline := time.Now().Add(wait)
+	for {
+		st := s.Status(ctx)
+		if st.Running || !time.Now().Before(deadline) {
+			return st
+		}
+		select {
+		case <-ctx.Done():
+			return st
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // Uninstall stops and disables the service and removes its file.

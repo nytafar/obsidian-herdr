@@ -166,6 +166,42 @@ func TestLaunchdInstallAndStatus(t *testing.T) {
 	}
 }
 
+// slowStart is launchd as measured on macOS 26: the job is not running yet
+// for the first status reads after bootstrap.
+type slowStart struct {
+	*runner.Fake
+	notYet int
+}
+
+func (r *slowStart) Run(ctx context.Context, name string, args ...string) runner.Result {
+	if name == "launchctl" && len(args) > 0 && args[0] == "print" && r.notYet > 0 {
+		r.notYet--
+		r.Fake.Run(ctx, name, args...)
+		return runner.OK("gui/501/x = {\n\tstate = not running\n}")
+	}
+	return r.Fake.Run(ctx, name, args...)
+}
+
+func TestLaunchdInstallWaitsForTheJob(t *testing.T) {
+	f := &runner.Fake{Answers: map[string]runner.Result{
+		"launchctl enable gui/501/" + Label: runner.OK(""),
+		"launchctl print gui/501/" + Label:  runner.OK("gui/501/x = {\n\tstate = running\n}"),
+	}}
+	r := &slowStart{Fake: f, notYet: 2}
+	s := svc(t, "darwin", f)
+	s.R = r
+	s.UID = 501
+	path := filepath.Join(s.Home, "Library/LaunchAgents", Label+".plist")
+	f.Answers["launchctl bootstrap gui/501 "+path] = runner.OK("")
+	st, err := s.Install(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Running || r.notYet != 0 {
+		t.Fatalf("%+v, %d reads left", st, r.notYet)
+	}
+}
+
 func TestUnsupported(t *testing.T) {
 	if _, err := svc(t, "windows", &runner.Fake{}).Install(context.Background()); err != ErrUnsupported {
 		t.Fatal(err)

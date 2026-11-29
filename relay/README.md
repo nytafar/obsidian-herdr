@@ -67,6 +67,17 @@ fixes but never runs them. It never runs `tailscale serve reset`, which would
 remove every other service on the host. `tailscale remove` runs
 `tailscale serve --https=<port> off`, and only when that port serves this relay.
 
+On macOS, `service install` writes the LaunchAgent
+`~/Library/LaunchAgents/com.github.nytafar.gjetr-relay.plist`. launchd starts
+it when you log in and restarts it if it fails. Its PATH has no `~/.local/bin`,
+but the relay looks for `hc` there by itself. The `tailscale` command does not
+have to be on your PATH: the relay uses the one inside
+`/Applications/Tailscale.app`. With the standalone Tailscale app from
+tailscale.com, `tailscale setup` needs no sudo and no operator setting. The
+Mac App Store build and the open-source `tailscaled` have not been tried.
+`install.sh` downloads with `curl`, which sets no quarantine flag, so
+Gatekeeper does not stop the binary.
+
 ## CLI
 
 Every command takes `--json`. With it, the command prints one JSON object on
