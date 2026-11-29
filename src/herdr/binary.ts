@@ -31,6 +31,7 @@ import {
 	readPath,
 	splitPathList,
 	UNIX_FIRST_DIRECTORIES,
+	registryPathForPanes,
 	windowsRegistryPath,
 	type HostOs,
 } from '../platform';
@@ -223,6 +224,24 @@ export async function userPath(deps: DiscoveryDeps, timeoutMs = DEFAULT_SHELL_TI
 	const parts = [readPath(deps.env, os), registry ?? ''].filter((part) => part.length > 0);
 	return parts.length > 0 ? parts.join(';') : null;
 }
+
+/**
+ * The registry's Path a new pane on a local Windows herdr gets (review F4):
+ * at most 30 s old, and never more than 3 s of waiting for it.
+ */
+export const paneRegistryPath = registryPathForPanes(
+	() => {
+		const deps = defaultDeps();
+		return windowsRegistryPath(deps.env, deps.run, 3000);
+	},
+	() => Date.now(),
+	30_000,
+	3000,
+	{
+		setTimeout: (handler, ms) => window.setTimeout(handler, ms),
+		clearTimeout: (id) => window.clearTimeout(id),
+	},
+);
 
 /** The first file in `directory` that is the program, by the OS's file names. */
 function findIn(directory: string, name: string, deps: DiscoveryDeps): string | null {

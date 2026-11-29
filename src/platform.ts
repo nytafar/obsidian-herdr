@@ -334,6 +334,55 @@ export async function windowsRegistryPath(
 	return parts.length > 0 ? parts.join(';') : null;
 }
 
+/** The one timer {@link registryPathForPanes} sets: `window`'s in the plugin. */
+export interface PaneTimers {
+	setTimeout(handler: () => void, ms: number): number;
+	clearTimeout(id: number | undefined): void;
+}
+
+/**
+ * The registry's Path for new panes ({@link windowsPanePath}): one answer
+ * serves every pane for `ttlMs`, a read in flight is shared, and no caller
+ * waits longer than `budgetMs`, however long the read takes. Without this
+ * every new pane paid a PowerShell cold start, and a hung PowerShell held it
+ * for its timeout and then `reg.exe`'s. A late answer still serves the panes
+ * after it; a failed or empty one is not kept. `timers` is `window` in the
+ * plugin.
+ */
+export function registryPathForPanes(
+	read: () => Promise<string | null>,
+	now: () => number,
+	ttlMs: number,
+	budgetMs: number,
+	timers: PaneTimers,
+): () => Promise<string | null> {
+	let kept: { at: number; value: string } | null = null;
+	let inFlight: Promise<string | null> | null = null;
+	return async () => {
+		if (kept && now() - kept.at < ttlMs) return kept.value;
+		if (!inFlight) {
+			inFlight = read()
+				.catch(() => null)
+				.then((value) => {
+					if (value) kept = { at: now(), value };
+					return value;
+				})
+				.finally(() => {
+					inFlight = null;
+				});
+		}
+		let timer: number | undefined;
+		const late = new Promise<null>((resolve) => {
+			timer = timers.setTimeout(() => resolve(null), budgetMs);
+		});
+		try {
+			return await Promise.race([inFlight, late]);
+		} finally {
+			timers.clearTimeout(timer);
+		}
+	};
+}
+
 /** What separates the two values in {@link POWERSHELL_PATH_SCRIPT}'s output. */
 const POWERSHELL_PATH_END = '<gjetr-end>';
 

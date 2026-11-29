@@ -386,6 +386,48 @@ describe('a new pane on a local Windows herdr gets the registry Path (review F4)
 		}
 	});
 
+	it('reads the workspace after the registry, so a runtime switch during the read is not missed', async () => {
+		const order: string[] = [];
+		const f = win({
+			registryPath: async () => {
+				order.push('registry');
+				return FRESH_REGISTRY_PATH;
+			},
+			responses: {
+				'tab.create': { tab: { tab_id: 'w4:t9' } },
+				'pane.split': { pane: pane({ pane_id: 'w4:p5' }) },
+			},
+		});
+		f.host.workspaceId = () => {
+			order.push('workspace');
+			return 'w4';
+		};
+		await f.actions.newTabHere(`${VAULT}/notes`);
+		await f.actions.splitHere(`${VAULT}/notes`);
+		expect(order).toEqual(['registry', 'workspace', 'registry', 'workspace']);
+	});
+
+	it('reads the registry once for an agent whose split falls back to a new tab', async () => {
+		let asked = 0;
+		const f = win({
+			registryPath: async () => {
+				asked++;
+				return FRESH_REGISTRY_PATH;
+			},
+			agentPanes: [{ paneId: 'w4:p1', tabId: 'w4:t1', cwd: `${VAULT}/notes`, statusChangedSeq: 0 }],
+			responses: {
+				'pane.split': new Error('split refused'),
+				'tab.create': { tab: { tab_id: 'w4:t9' }, root_pane: pane({ pane_id: 'w4:p9' }) },
+				'pane.list': { panes: [pane({ pane_id: 'w4:p9', tab_id: 'w4:t9' })] },
+				'agent.start': {},
+			},
+		});
+		await f.actions.startAgentHere(`${VAULT}/notes`, { kind: 'codex' });
+		expect(f.calls.map((call) => call.method).slice(0, 2)).toEqual(['pane.split', 'tab.create']);
+		expect(pathOf(f.calls[1]?.params)).toBe(FRESH_PANE_PATH);
+		expect(asked).toBe(1);
+	});
+
 	it('reads no registry for a pane elsewhere', async () => {
 		let asked = 0;
 		const f = fake({
