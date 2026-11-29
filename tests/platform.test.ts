@@ -13,6 +13,7 @@ import {
 	spawnCommand,
 	splitPathList,
 	windowsRegistryPath,
+	windowsPanePath,
 	parsePowerShellPaths,
 	withPath,
 	wslPathOf,
@@ -357,5 +358,15 @@ describe('WSL paths', () => {
 		expect(wslPathOf('\\\\wsl$\\Ubuntu')).toBe('/');
 		expect(wslPathOf('/home/me')).toBeNull();
 		expect(wslPathOf('\\\\server\\share\\x')).toBeNull();
+	});
+});
+
+describe('the Path of a pane on a local Windows herdr', () => {
+	it('puts the extras and Claude’s folder before Obsidian’s Path', () => {
+		const env = { USERPROFILE: 'C:\\Users\\marti', Path: 'C:\\WINDOWS\\system32;C:\\WINDOWS' };
+		expect(windowsPanePath(env, ['D:\\tools'])).toBe(
+			'D:\\tools;C:\\Users\\marti\\.local\\bin;C:\\WINDOWS\\system32;C:\\WINDOWS',
+		);
+		expect(windowsPanePath({ Path: 'C:\\WINDOWS' })).toBeNull();
 	});
 });
