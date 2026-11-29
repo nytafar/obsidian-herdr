@@ -22,7 +22,8 @@ import { TERMINAL_THEMES, TERMINAL_THEME_LABELS, type TerminalThemeName } from '
 export const MOBILE_PROMPT_STYLES = ['rounded', 'divided'] as const;
 export type MobilePromptStyle = (typeof MOBILE_PROMPT_STYLES)[number];
 
-export interface PhoneSettings {
+/** The taste settings this phone may choose for itself, each a row in its settings. */
+export interface PhoneChoices {
 	/** A notice when an agent is blocked. */
 	notifyBlocked: boolean;
 	/** A notice when an agent finished its turn. */
@@ -40,7 +41,16 @@ export interface PhoneSettings {
 	agentListSide: 'left' | 'right';
 }
 
-export type PhoneSettingKey = keyof PhoneSettings;
+/**
+ * Every taste setting as this phone uses it: its own choices, and the shared
+ * ones it offers no choice for, which follow `data.json` (ADR-0015).
+ */
+export interface PhoneSettings extends PhoneChoices {
+	/** The terminal's font, the desktop's; blank is Obsidian's monospace font. */
+	terminalFontFamily: string;
+}
+
+export type PhoneSettingKey = keyof PhoneChoices;
 
 export interface PhoneOption<T> {
 	value: T;
@@ -200,7 +210,9 @@ export function phoneBaseline<K extends PhoneSettingKey>(key: K, shared: HerdrSe
 export function resolvePhoneSettings(store: PhoneStore, shared: HerdrSettings): PhoneSettings {
 	const resolved = {} as Record<PhoneSettingKey, unknown>;
 	for (const key of PHONE_SETTING_KEYS) resolved[key] = phoneOverride(store, key) ?? phoneBaseline(key, shared);
-	return resolved as unknown as PhoneSettings;
+	const choices = resolved as unknown as PhoneChoices;
+	const fontFamily = typeof shared.terminalFontFamily === 'string' ? shared.terminalFontFamily : '';
+	return { ...choices, terminalFontFamily: fontFamily };
 }
 
 /**

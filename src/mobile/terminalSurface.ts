@@ -203,6 +203,8 @@ export class MobileTerminalSurface implements SessionSurface {
 					// This phone's choice (ADR-0015), read at each build of the renderer.
 					theme: this.context.phone?.().terminalTheme ?? 'obsidian',
 					fontSize: this.context.phone?.().terminalFontSize ?? MOBILE_FONT_SIZE,
+					// The desktop's font (ADR-0015); blank is Obsidian's monospace one.
+					fontFamily: this.context.phone?.().terminalFontFamily ?? '',
 					scrollback: MOBILE_SCROLLBACK_BYTES,
 				}),
 				cursorOptions: () => ({ cursorStyle: 'block', cursorBlink: false }),

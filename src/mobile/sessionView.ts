@@ -73,7 +73,7 @@ export interface SessionSurface {
 }
 
 /** The phone settings a mounted surface is built with; the others take effect elsewhere. */
-const SURFACE_SETTINGS = ['toolGroups', 'promptStyle', 'terminalFontSize', 'terminalTheme'] as const;
+const SURFACE_SETTINGS = ['toolGroups', 'promptStyle', 'terminalFontSize', 'terminalTheme', 'terminalFontFamily'] as const;
 
 function surfaceSettingsKey(phone: PhoneSettings | undefined): string {
 	return phone ? JSON.stringify(SURFACE_SETTINGS.map((key) => phone[key])) : '';

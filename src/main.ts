@@ -64,6 +64,7 @@ import {
 	machineValuesOf,
 	readMachineValues,
 	saveMachineValues,
+	settingsForFile,
 	withMachineValues,
 	type MachineValues,
 } from './machineSettings';
@@ -480,7 +481,11 @@ export default class HerdrPlugin extends Plugin {
 		});
 	}
 
+	/** Set by {@link onunload}: a settings reload still reading then applies nothing. */
+	private unloaded = false;
+
 	onunload() {
+		this.unloaded = true;
 		// Leaves are never detached here: Obsidian restores them and the user
 		// decides where the view lives (PRD M10, N1).
 
@@ -521,6 +526,10 @@ export default class HerdrPlugin extends Plugin {
 		const read = await this.readSettingsFile(true);
 		if (!read) return;
 		this.settings = read.settings;
+		// This machine's values as resolved now, kept before any sync can
+		// read in another machine's: an upgraded install that saves nothing
+		// at start would otherwise have none stored until its first save.
+		saveMachineValues(this.app, machineValuesOf(this.settings));
 		if (read.migrated) await this.saveSettings();
 		if (read.adopted) new Notice('Gjetr: settings from the plugin\'s old "herdr" folder were carried over.');
 	}
@@ -604,7 +613,7 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	override async onExternalSettingsChange(): Promise<void> {
 		const read = await this.readSettingsFile(false);
-		if (!read) return;
+		if (!read || this.unloaded) return;
 		const live = this.settings;
 		const before = structuredClone(live);
 		this.settings = Object.assign(live, read.settings);
@@ -615,7 +624,7 @@ export default class HerdrPlugin extends Plugin {
 	async saveSettings() {
 		// This machine's values to local storage; the file keeps the ones it had.
 		saveMachineValues(this.app, machineValuesOf(this.settings));
-		const forFile = this.fileMachine ? withMachineValues(this.settings, this.fileMachine) : this.settings;
+		const forFile = this.fileMachine ? settingsForFile(this.settings, this.fileMachine) : this.settings;
 		// Runtimes of a kind or target this build does not know go back where
 		// they were read from, after the known ones, so nothing is erased.
 		const foreign = this.foreignRuntimes;

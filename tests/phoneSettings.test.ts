@@ -46,6 +46,7 @@ describe('phone settings', () => {
 			nativeToolGroups: 'collapse',
 			terminalTheme: 'nord',
 			terminalFontSize: 20,
+			terminalFontFamily: 'JetBrains Mono',
 			nativePromptBoxStyle: 'floating',
 			notifications: { ...DEFAULT_SETTINGS.notifications, done: { notice: false, os: true } },
 		});
@@ -60,6 +61,8 @@ describe('phone settings', () => {
 			agentListSide: 'right',
 			terminalFontSize: 13,
 			terminalTheme: 'nord',
+			// Shared taste with no phone choice follows the desktop (ADR-0015).
+			terminalFontFamily: 'JetBrains Mono',
 		});
 		setPhoneOverride(s, 'openIn', 'native');
 		setPhoneOverride(s, 'terminalFontSize', 16);

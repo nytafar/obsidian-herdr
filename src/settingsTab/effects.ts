@@ -25,7 +25,14 @@ import { normalizeThemeName } from '../views/renderer/themes';
 import { normalizePaneView } from '../native/renderMode';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import { normalizeContextReadoutStyle, normalizePromptBoxStyle } from '../native/composerLook';
-import { parseRuntimeKey, readRuntimeField, writeRuntimeField, type RuntimeKey } from './runtimeKeys';
+import {
+	parseRuntimeKey,
+	readRuntimeField,
+	RUNTIME_FIELD_EFFECTS,
+	writeRuntimeField,
+	type RuntimeField,
+	type RuntimeKey,
+} from './runtimeKeys';
 
 /** Every key a control of the tab reads and writes. */
 export type ControlKey =
@@ -238,7 +245,9 @@ function runEffect(key: ControlKey, effect: SettingEffect, host: SettingsHost): 
  * `onExternalSettingsChange`. Every control key whose value differs runs its
  * own effect, as the tab's write would have. A change to the runtime list or
  * the active runtime's config redraws what names the runtimes, and reconnects
- * when the active one changed, which is the case for the active id too.
+ * when the active id changed, or a field of the active runtime that the
+ * connection is built from (`RUNTIME_FIELD_EFFECTS`): a rename or a relay
+ * binary never reconnects, as in the tab.
  * Pins and the agent catalog's lists redraw the list. Each effect runs once.
  */
 export function applyExternalChange(before: HerdrSettings, after: HerdrSettings, host: SettingsHost): void {
@@ -257,8 +266,13 @@ export function applyExternalChange(before: HerdrSettings, after: HerdrSettings,
 	}
 	if (!same(before.runtimes, after.runtimes) || before.activeRuntime !== after.activeRuntime) {
 		once('runtimes', () => host.refreshRuntimes());
-		const active = (settings: HerdrSettings): unknown =>
-			settings.runtimes.find((runtime) => runtime.id === settings.activeRuntime);
+		// What the connection is built from, of the active runtime.
+		const active = (settings: HerdrSettings): unknown => {
+			const runtime = settings.runtimes.find((one) => one.id === settings.activeRuntime);
+			if (!runtime) return null;
+			const fields = Object.keys(RUNTIME_FIELD_EFFECTS) as RuntimeField[];
+			return fields.filter((field) => RUNTIME_FIELD_EFFECTS[field].connection).map((field) => readRuntimeField(settings, runtime.id, field));
+		};
 		if (before.activeRuntime !== after.activeRuntime || !same(active(before), active(after))) {
 			once('reconnect', () => host.scheduleReconnect());
 		}
