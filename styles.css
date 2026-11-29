@@ -2854,20 +2854,27 @@ button.herdr-native-session-context {
 }
 
 /* No title and no close button: the handle says it is a sheet, and swiping
-   down, back or a tap outside closes it. */
-.herdr-agent-sheet .modal-header,
+   down, back or a tap outside closes it. The header stays, holding only the
+   handle: Obsidian binds a phone modal's swipe-down to it. */
+.herdr-agent-sheet .modal-title,
 .herdr-agent-sheet .modal-close-button,
 .herdr-agent-sheet .modal-header-button {
 	display: none;
 }
 
+.herdr-agent-sheet .modal-header {
+	height: auto;
+	margin: 0;
+	padding: var(--size-4-1) 0 var(--size-4-3);
+}
+
+/* As Obsidian's own sheet menus draw theirs (`.menu-grabber`). */
 .herdr-agent-sheet-handle {
-	flex: none;
-	width: 36px;
-	height: 4px;
-	margin: 0 auto var(--size-4-4);
-	border-radius: 2px;
-	background-color: var(--background-modifier-border-hover);
+	width: 15%;
+	height: var(--size-4-1);
+	margin: var(--size-4-2) auto var(--size-4-1);
+	border-radius: var(--radius-xl);
+	background-color: var(--text-faint);
 }
 
 .herdr-agent-sheet-empty {
