@@ -101,8 +101,19 @@ export function agentLaunchLine(kind: string, args: readonly string[] = [], own?
  * the default policy, and `-NoExit` leaves a shell when the agent exits, as
  * the POSIX line does. Every word is single-quoted, which PowerShell reads
  * literally; the checks above leave no quote in any of them. A `~/` program
- * is under `$HOME`.
+ * is under `$HOME`. No double quote anywhere, so nothing depends on how the
+ * command line is re-split on its way to PowerShell.
+ *
+ * The PATH is first made the one a new terminal gets, the machine's and the
+ * user's from the registry (the core may be older than an install), plus
+ * `%USERPROFILE%\.local\bin`, where Claude's installer puts `claude.exe`
+ * without adding it to the PATH (measured: `& 'claude'` was not found there
+ * until this). The core's own PATH stays after them.
  */
+export const WINDOWS_PATH_PREFIX =
+	"$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + " +
+	"[Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:USERPROFILE + '\\.local\\bin;' + $env:Path;";
+
 export function windowsAgentArgv(kind: string, args: readonly string[] = [], own?: string): string[] {
 	const program = own?.trim() || programOf(kind);
 	const programIssue = commandIssue(program);
@@ -111,8 +122,8 @@ export function windowsAgentArgv(kind: string, args: readonly string[] = [], own
 		const issue = argIssue(arg);
 		if (issue) throw new Error(issue);
 	}
-	const head = program.startsWith('~/') ? `"$HOME/${program.slice(2)}"` : `'${program}'`;
-	const command = ['&', head, ...args.map((arg) => `'${arg}'`)].join(' ');
+	const head = program.startsWith('~/') ? `(Join-Path $HOME '${program.slice(2)}')` : `'${program}'`;
+	const command = [WINDOWS_PATH_PREFIX, '&', head, ...args.map((arg) => `'${arg}'`)].join(' ');
 	return ['powershell.exe', '-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', command];
 }
 

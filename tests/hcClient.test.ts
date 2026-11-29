@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArgv, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
@@ -663,10 +663,11 @@ describe('herdr-core actions', () => {
 			'-ExecutionPolicy',
 			'Bypass',
 			'-Command',
-			"& 'cursor-agent'",
+			`${WINDOWS_PATH_PREFIX} & 'cursor-agent'`,
 		]);
+		expect(windowsAgentArgv('cursor').join(' ')).not.toContain('"');
 		expect(windowsAgentArgv('claude', ['--resume', 'abc-1'], '~/bin/my-claude').at(-1)).toBe(
-			`& "$HOME/bin/my-claude" '--resume' 'abc-1'`,
+			`${WINDOWS_PATH_PREFIX} & (Join-Path $HOME 'bin/my-claude') '--resume' 'abc-1'`,
 		);
 		expect(() => windowsAgentArgv('claude', ["x'; rm"])).toThrow();
 		expect(() => windowsAgentArgv('rm -rf /')).toThrow();

@@ -521,3 +521,19 @@ export function findOnPath(
 	}
 	return null;
 }
+
+/**
+ * The `Path` a pane on a local Windows herdr is created with, so the agent
+ * herdr types into it is found: the settings' extra PATH, then
+ * `%USERPROFILE%\.local\bin` (Claude's installer puts `claude.exe` there and
+ * leaves it off the PATH; measured on pakkesel, where herdr's `& claude` was
+ * not found), then Obsidian's own Path. Null where there is no home folder
+ * and nothing extra to add.
+ */
+export function windowsPanePath(env: NodeJS.ProcessEnv, extra: readonly string[] = []): string | null {
+	const profile = winVar(env, 'USERPROFILE');
+	const head = [...extra, ...(profile ? [nodePath().win32.join(profile, '.local', 'bin')] : [])];
+	if (head.length === 0) return null;
+	const rest = readPath(env, 'win32');
+	return [...head, ...(rest ? [rest] : [])].join(';');
+}

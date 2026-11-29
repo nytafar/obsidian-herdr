@@ -20,6 +20,7 @@
 import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
+import { splitPathList, windowsPanePath } from './platform';
 import { machinePhrase } from './agents/catalog';
 import { HerdrError } from './herdr/client';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
@@ -422,6 +423,7 @@ export class HerdrActions {
 			const result = await this.host.request<TabCreatedResult>('tab.create', {
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
+				...this.paneEnv(),
 				label,
 				focus: true,
 			});
@@ -446,6 +448,7 @@ export class HerdrActions {
 				direction: 'right',
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
+				...this.paneEnv(),
 				focus: true,
 			});
 			this.host.notice(`Gjetr: split in ${folderName(folderAbsPath)}`);
@@ -506,6 +509,7 @@ export class HerdrActions {
 				created = await this.host.request<TabCreatedResult>('tab.create', {
 					workspace_id: workspaceId,
 					cwd: folderAbsPath,
+				...this.paneEnv(),
 					label,
 					focus: false,
 				});
@@ -688,6 +692,7 @@ export class HerdrActions {
 				direction: 'right',
 				target_pane_id: target.paneId,
 				cwd: folderAbsPath,
+				...this.paneEnv(),
 				focus: false,
 			});
 		} catch (error) {
@@ -744,6 +749,18 @@ export class HerdrActions {
 	 * True when the action can run: a workspace to act in, and a path root that
 	 * belongs to the machine herdr runs on. Otherwise it explains why not.
 	 */
+	/**
+	 * The env a new pane gets: on a local herdr on Windows, a `Path` its
+	 * agent is found on ({@link windowsPanePath}); nothing elsewhere, where the
+	 * pane's own login shell sets the PATH.
+	 */
+	private paneEnv(): { env?: Record<string, string> } {
+		if (process.platform !== 'win32' || this.host.runtime().target !== 'local') return {};
+		const extra = splitPathList(this.host.settings().extraPath ?? '', 'win32');
+		const path = windowsPanePath(process.env, extra);
+		return path ? { env: { Path: path } } : {};
+	}
+
 	private guard(workspaceId: string | null): workspaceId is string {
 		if (!workspaceId) {
 			this.host.notice(
