@@ -3,6 +3,62 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.8.0 — 2026-11-29
+
+Gjetr runs on Windows. herdr, herdr-core and Claude, run by Obsidian work
+natively, and herdr-core also inside WSL.
+
+### Added
+
+- **Windows** (#121): Obsidian desktop on Windows, tested on Windows 11.
+  - **herdr** runs natively; the plugin reaches it over its named pipe. Start
+    herdr from an ordinary window, not "Run as administrator".
+  - **herdr-core** runs natively. Agents start through PowerShell with the
+    PATH a new terminal gets. If Obsidian cannot start the core, hc's own
+    hint is shown.
+  - **Claude, run by Obsidian** has the native view. Its terminal view needs
+    `script(1)`, which Windows does not have.
+  - **The Claude session hook** has a PowerShell version, so herdr-core
+    terminals on Windows move to the native view by themselves.
+  - **Finding programs**: the PATH is read again from the registry, so a CLI
+    installed while Obsidian runs is found without a restart. The usual
+    install folders are searched too: Claude Code's `.local\bin`, herdr,
+    herdr-core, npm, pnpm, Volta, Scoop, Chocolatey and WinGet. npm and Volta
+    `.cmd` shims run as the program they point at, never through a shell.
+  - **Get started** runs the herdr-core installer in a visible PowerShell
+    window.
+  - **Paths**: `C:\…` and `\\server\share\…` paths are compared
+    case-insensitively whatever their slashes, for scope, folder buttons,
+    mentions, note links and tool calls.
+- **WSL target for herdr-core** (ADR-0016): run hc inside a WSL
+  distribution, the default one or one you name. A vault on a Windows drive
+  maps to `/mnt/<drive>/…`. Set **Vault path in WSL** when it lives elsewhere.
+- **herdr-core over SSH to a Windows host**: agents start through PowerShell
+  there. Set the remote binary to `hc.exe`.
+- **More install folders on macOS and Linux**: herdr, hc, Claude and agent
+  CLIs are also found in the folders their installers use, after the login
+  shell's PATH, so what was found before still wins.
+
+### Fixed
+
+- **A tab on a runtime other than the first local one** binds to that runtime
+  as soon as it knows it. Its title follows its pane, and a herdr-core
+  terminal moves to the native view when the session hook labels it, without
+  waiting for a reconnect.
+- **The native view was built for herdr's kind** in a tab whose runtime was
+  only known later. On herdr-core and Claude, run by Obsidian that meant no
+  answer card and no Stop until the tab was reopened.
+
+### Not on Windows
+
+- herdr over SSH: its socket is forwarded as a Unix socket. Use herdr-core
+  over SSH instead, which needs only Windows' own `ssh`.
+- herdr inside WSL: Windows cannot reach its socket.
+- A herdr-core core on Windows has no `sh`, so the check for installed agent
+  CLIs and the `/` command list don't work against it. Agents are listed as
+  unverified and still start.
+- "Always allow in this project" stays in the agent's own folder.
+
 ## 0.7.3 — 2026-11-13
 
 ### Fixed
