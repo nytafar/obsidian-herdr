@@ -248,7 +248,6 @@ describe('when the start values are read', () => {
 	});
 
 	it('starts over for a new session, and drops what a read for the old one brings', async () => {
-		const SONNET = { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' };
 		let release: (info: SessionInfo) => void = () => {};
 		const reader = vi.fn(
 			() =>
