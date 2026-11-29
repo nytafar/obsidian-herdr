@@ -1,0 +1,166 @@
+# gjetr-relay
+
+`gjetr-relay` lets Gjetr on a phone reach herdr-core (`hc`) on a host. It
+listens on loopback for WebSockets. For each one that completes a Noise
+handshake with a paired device key, it runs one `hc connect` and passes the
+bytes through unchanged, encrypted on the WebSocket. Tailscale publishes the
+loopback listener on your tailnet with `tailscale serve`.
+
+hc authenticates nobody: anyone who gets a session can run code on the host
+as you. So the relay is a security boundary, and it has two gates:
+
+- **Tailscale** (the outer gate). The listener binds `127.0.0.1` only and is
+  published with `tailscale serve`, so only your tailnet can reach it. Your
+  tailnet ACLs decide which nodes can. The relay never uses `tailscale funnel`.
+- **Noise keys** (the inner gate). A session needs a device key that was
+  paired with this relay and has not been revoked
+  (`Noise_IK_25519_ChaChaPoly_SHA256`). Pairing needs a one-time invite from
+  `gjetr-relay pair`, which lasts ten minutes and works once
+  (`Noise_IKpsk2_25519_ChaChaPoly_SHA256`, with the invite secret as the PSK).
+
+The relay checks no `Origin` header: the Noise handshake is the gate.
+
+A session starts `hc connect` only when the phone's first encrypted message
+arrives. That message must come within the same 10 s as the handshake. hc's
+protocol has the client speak first, so a real phone always sends one at
+once. IK cannot tell a replayed first handshake message from a fresh one, so
+someone who replays a captured one gets an answer but cannot start hc: they
+have no keys to write that first message with.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh
+```
+
+The script finds the newest `relay-v*` release on GitHub, downloads the binary
+for your OS (Linux or macOS) and CPU (amd64 or arm64) together with
+`checksums.txt`, and checks the SHA-256. It installs to
+`~/.local/bin/gjetr-relay` and needs no sudo. `GJETR_RELAY_VERSION=1.0.0` pins
+a version. Run the script again to upgrade, then run
+`gjetr-relay service install` to restart the service on the new binary.
+
+Relay releases are pre-releases and are never marked "latest". The repository's
+latest release is the Obsidian plugin's, and Obsidian and BRAT read it. Each
+release carries build provenance:
+`gh attestation verify gjetr-relay-linux-amd64 -R nytafar/obsidian-herdr`.
+
+From source (Go 1.27): `cd relay && CGO_ENABLED=0 go build -o ~/.local/bin/gjetr-relay ./cmd/gjetr-relay`.
+
+## Set up
+
+Gjetr's desktop setup flow runs these commands over SSH. Done by hand:
+
+```sh
+gjetr-relay service install     # systemd user unit (Linux) or LaunchAgent (macOS), enabled and started
+gjetr-relay tailscale setup     # tailscale serve --bg --https=<port> http://127.0.0.1:<port>
+gjetr-relay pair --name Pixel --wait
+gjetr-relay doctor              # every check, each failure with its fix
+```
+
+On Linux, without lingering the relay stops at logout and does not start at
+boot. `doctor` warns about this; the fix is `sudo loginctl enable-linger $USER`.
+`tailscale setup` needs HTTPS certificates enabled on the tailnet (once per
+tailnet, in the admin console). On Linux it also needs you to be the
+tailscale operator (`sudo tailscale set --operator=$USER`). It prints these
+fixes but never runs them. It never runs `tailscale serve reset`, which would
+remove every other service on the host. `tailscale remove` runs
+`tailscale serve --https=<port> off`, and only when that port serves this relay.
+
+## CLI
+
+Every command takes `--json`. With it, the command prints one JSON object on
+stdout and exits 0. On failure it exits non-zero and prints
+`{"error":{"code","message"}}`. `pair --wait` prints NDJSON, one line per event.
+
+| Command | What it does |
+|---|---|
+| `serve [--port N]` | Runs the daemon (the service runs this) |
+| `status` | Whether the daemon runs, its version and port, hc, Tailscale, device and session counts |
+| `pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--wait]` | Makes an invite and prints the `obsidian://gjetr-pair?…` link. `--wait` blocks until a device pairs or the invite expires |
+| `devices` | Lists devices, revoked ones included |
+| `revoke <id>` | Revokes a device; its live sessions close with 4002 at once |
+| `service install\|uninstall\|status` | The per-user service |
+| `tailscale status\|setup\|remove [--https N]` | The Tailscale route |
+| `doctor` | All of the above as one checklist |
+| `version` | Version and protocols |
+
+`GET /status` on the listener returns
+`{"relay":"gjetr-relay","version":…,"protocols":[1]}` and no device or host
+names, because anyone on the tailnet can read it.
+
+## Files
+
+Everything lives in `~/.config/gjetr-relay/`, on macOS too, or in
+`$GJETR_RELAY_HOME` when that is set:
+
+- `relay.key` holds the relay's X25519 private key (32 bytes, mode 0600),
+  made on the first `serve`. **If you lose it, you have to pair every device
+  again**: phones know the relay by its public key, and the relay never
+  replaces a key file it cannot read.
+- `devices.json` lists each device's id, name, public key, paired-at,
+  last-seen and revoked-at. Revoked devices stay on the list, so you can see
+  why a phone was refused. The daemon reads the file before every handshake.
+- `config.toml` is optional:
+
+  ```toml
+  port = 18765                 # loopback listener
+  https_port = 18765           # tailscale serve port; defaults to port
+  hc_path = "/path/to/hc"      # otherwise PATH, ~/.local/bin/hc, ~/.local/bin/herdr-core
+  max_sessions = 8
+  max_sessions_per_device = 4
+  ```
+
+Invites live only in the running daemon's memory, so restarting the daemon
+drops them. The CLI reaches the daemon over a control socket, mode 0600, that
+answers only your own uid. On Linux the socket is
+`$XDG_RUNTIME_DIR/gjetr-relay.sock`; on macOS, or with `GJETR_RELAY_HOME`, it
+is `control.sock` in the config directory.
+
+Logs go to stderr (journald, or `~/Library/Logs/gjetr-relay.log` on macOS).
+They record connects, handshake results by device id, session start and end,
+and revokes. They never record what passes through a session.
+
+## Close codes
+
+| Code | Meaning |
+|---|---|
+| 1000 | Normal end; also after a successful pairing |
+| 4001 | Unknown device, or the handshake failed |
+| 4002 | Device revoked |
+| 4003 | Invite expired, used or unknown |
+| 4010 | `hc connect` exited |
+| 4011 | hc not found or failed to start |
+| 4020 | Relay shutting down |
+| 4029 | Too many sessions (8 in all, 4 per device) |
+| 4400 | Protocol error (an empty or text message, a message that does not decrypt, a handshake that did not finish within 10 s) |
+| 1011 | The relay could not read its device list |
+
+A wrong subprotocol (anything but `gjetr-relay.1`) fails the WebSocket upgrade
+with HTTP 400.
+
+## Residual risk
+
+On the phone, Gjetr keeps the relay's address and public key, the device's
+key pair and its device id in Obsidian's local storage. Any plugin in that
+vault on that phone can read that storage, so any plugin there could copy the
+device key and open sessions as that phone. WebCrypto's non-extractable keys
+would prevent this, but X25519 support in WebCrypto varies across the Android
+and iOS WebViews, so v1 accepts the risk. If you suspect a phone's key has
+leaked, revoke the device (`gjetr-relay revoke <id>`) and pair again.
+
+## Development
+
+```sh
+cd relay
+go vet ./... && go test ./...
+```
+
+The tests run the daemon on ephemeral loopback ports with a temporary config
+directory, and use fake `hc` scripts (one that echoes, one that exits, one
+that prints a 69 KB reply, one that ignores SIGTERM). Fakes also stand in for
+`tailscale`, `systemctl`, `loginctl` and `launchctl`: the tests check the
+generated unit and plist text and the exact command lines without running any
+of these. `internal/client` is a Go client that runs both handshakes as the
+phone does. `TestLiveHC` in `cmd/gjetr-relay` runs against a live relay and
+the real `hc` only when its environment variables are set.
