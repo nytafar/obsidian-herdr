@@ -48,6 +48,11 @@
 	color: var(--text-accent);
 }
 
+/* The file input "Scan with camera" opens the camera app through. */
+.herdr-qr-input {
+	display: none;
+}
+
 .herdr-endpoint-toggle.herdr-hidden {
 	display: none;
 }
@@ -3667,4 +3672,58 @@ button.herdr-agent-sheet-runtime {
 /* The connection form inside Obsidian's settings tab on mobile: rows of its own. */
 .herdr-phone-connection {
 	display: block;
+}
+
+/* A phone that is not paired: the first step, then the camera or the link. */
+.herdr-agent-sheet-pairing {
+	padding: var(--size-4-2) 0 var(--size-4-4);
+}
+
+.herdr-agent-sheet-pairing-title {
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
+	padding-bottom: var(--size-4-2);
+}
+
+.herdr-agent-sheet-pairing-steps {
+	margin: 0 0 var(--size-4-4);
+	padding-left: var(--size-4-6);
+	color: var(--text-muted);
+}
+
+.herdr-agent-sheet-pairing-steps li {
+	padding-bottom: var(--size-4-1);
+}
+
+.herdr-agent-sheet-pairing-buttons {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.herdr-agent-sheet-pairing-buttons button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-2);
+	min-height: 44px;
+}
+
+.herdr-agent-sheet-pairing-hint {
+	padding-top: var(--size-4-3);
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-agent-sheet button.herdr-agent-sheet-pairing-more {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	width: auto;
+	height: auto;
+	margin: var(--size-4-3) auto 0 0;
+	padding: var(--size-2-2) 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
 }

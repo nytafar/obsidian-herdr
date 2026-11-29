@@ -53,7 +53,7 @@ export default defineConfig(
 				'warn',
 				{
 					// "cursor" is the terminal cursor, not the Cursor editor.
-					brands: DEFAULT_BRANDS.filter((b) => b !== 'Cursor'),
+					brands: [...DEFAULT_BRANDS.filter((b) => b !== 'Cursor'), 'Gjetr'],
 					ignoreRegex: [
 						// A placeholder showing the format, not prose.
 						'^user@host$',

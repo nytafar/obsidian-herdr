@@ -77,7 +77,7 @@ actions: ConnectionActions,
 		} else {
 			contentEl.createDiv({
 				cls: 'herdr-agent-sheet-empty',
-				text: 'Pair this phone with the relay on the host: on the desktop, open "Set up phone access", then scan the pairing code with this phone\'s camera or paste its link.',
+				text: 'Pair this phone with the relay on the host: on your computer, click the phone icon at the top of Gjetr\'s agent list and press "Show pairing code", then scan the code with this phone\'s camera or paste its link.',
 			});
 		}
 		new Setting(contentEl).addButton((button) =>
