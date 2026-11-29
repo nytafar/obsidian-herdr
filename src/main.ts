@@ -59,6 +59,14 @@ import { createClaudeKind } from './runtime/claudeKind';
 import { activeRuntimeHere, saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
 import { normalizeClaudeSessions } from './claude/agents';
+import { normalizeCommandUsage } from './native/commandCatalog';
+import {
+	machineValuesOf,
+	readMachineValues,
+	saveMachineValues,
+	withMachineValues,
+	type MachineValues,
+} from './machineSettings';
 import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
 import { TransitionNotifier, sendOsNotification, unsupportedMethodMessage } from './notify';
 import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
@@ -502,13 +510,38 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	private foreignRuntimes: unknown[] = [];
 
+	/**
+	 * The machine fields as `data.json` held them when it was last read
+	 * (ADR-0015): a save writes them back unchanged, and this device's own go
+	 * to local storage (`machineSettings.ts`).
+	 */
+	private fileMachine: MachineValues | null = null;
+
 	async loadSettings() {
+		const read = await this.readSettingsFile(true);
+		if (!read) return;
+		this.settings = read.settings;
+		if (read.migrated) await this.saveSettings();
+		if (read.adopted) new Notice('Gjetr: settings from the plugin\'s old "herdr" folder were carried over.');
+	}
+
+	/**
+	 * Reads `data.json` into settings, with this device's machine values and
+	 * active runtime over the file's, and says whether the file is in an old
+	 * shape a save would bring up to date. Writes nothing. With no file, the
+	 * first load adopts the old `herdr` folder's settings or starts from the
+	 * defaults; a reload (`adoptLegacy` false) returns null and keeps what it has.
+	 */
+	private async readSettingsFile(
+		adoptLegacy: boolean,
+	): Promise<{ settings: HerdrSettings; migrated: boolean; adopted: boolean } | null> {
 		let stored = (await this.loadData()) as Partial<HerdrSettings> | null;
 		// The plugin was id `herdr` through 0.5 (see `legacyData.ts`): a first load
 		// as `gjetr` adopts that folder's settings when they are this plugin's,
-		// copied, and saved once below so it never happens again.
+		// copied, and saved once so it never happens again.
 		let adopted = false;
 		if (stored === null || stored === undefined) {
+			if (!adoptLegacy) return null;
 			const legacy = await readLegacyData(this.app.vault.adapter, this.app.vault.configDir);
 			if (legacy) {
 				stored = legacy;
@@ -516,7 +549,7 @@ export default class HerdrPlugin extends Plugin {
 			}
 		}
 		// The v1 render mode setting split into a view and an engine (#104); a
-		// file that still holds the old `native` is written back once, below.
+		// file that still holds the old `native` is written back once.
 		const renderMode = migrateRenderMode(stored);
 		// "Local, or the one remote" became a runtime registry (ADR-0004); a file
 		// in the old shape is migrated, ids and all, and written back once.
@@ -524,7 +557,7 @@ export default class HerdrPlugin extends Plugin {
 		this.foreignRuntimes = runtimes.foreign;
 		// One `defaultAgentKind` became a default per runtime (#125).
 		const agents = migrateDefaultAgents(stored, [...runtimes.runtimes, ...foreignRuntimeRefs(runtimes.foreign)]);
-		this.settings = {
+		const fromFile: HerdrSettings = {
 			...DEFAULT_SETTINGS,
 			// Minus the keys this build has no setting for, so nothing a past
 			// version wrote survives in the object or in the next save (#99).
@@ -540,38 +573,53 @@ export default class HerdrPlugin extends Plugin {
 			pinnedPanes: normalizePinnedPanes(stored?.pinnedPanes),
 			// A file from before ADR-0007 has none, which is an empty map.
 			claudeSessions: normalizeClaudeSessions(stored?.claudeSessions),
+			commandUsage: normalizeCommandUsage(stored?.commandUsage),
 			agentProfiles: normalizeUserProfiles(stored?.agentProfiles),
 			hiddenAgents: normalizeIdList(stored?.hiddenAgents),
 			defaultAgents: agents.defaultAgents,
 		};
-		if (adopted || renderMode.migrated || runtimes.migrated || agents.migrated) await this.saveSettings();
-		if (adopted) new Notice('Gjetr: settings from the plugin\'s old "herdr" folder were carried over.');
+		// This machine's own values over the file's (ADR-0015); the file's are
+		// the starting values for a device that has saved none yet.
+		const fileMachine = machineValuesOf(fromFile);
+		this.fileMachine = fileMachine;
+		const here = readMachineValues(
+			this.app,
+			{ claudeSessions: (value) => normalizeClaudeSessions(value), commandUsage: normalizeCommandUsage },
+			fileMachine,
+		);
+		return {
+			settings: here ? withMachineValues(fromFile, here) : fromFile,
+			migrated: adopted || renderMode.migrated || runtimes.migrated || agents.migrated,
+			adopted,
+		};
 	}
 
 	/**
 	 * A vault sync wrote `data.json` from another device (ADR-0015). Read it
-	 * again, keep this device's own choices (`loadSettings` reads the active
-	 * runtime from local storage), and run what each changed setting needs.
-	 * The object stays the same one, since views hold it.
+	 * again without writing (a file in an old shape is brought up to date by
+	 * the next save of this device's own), keep this device's own values (its
+	 * active runtime and machine values come from local storage), and run what
+	 * each changed setting needs. The object stays the same one, since views
+	 * hold it. A file that is gone changes nothing.
 	 */
 	override async onExternalSettingsChange(): Promise<void> {
+		const read = await this.readSettingsFile(false);
+		if (!read) return;
 		const live = this.settings;
 		const before = structuredClone(live);
-		await this.loadSettings();
-		this.settings = Object.assign(live, this.settings);
+		this.settings = Object.assign(live, read.settings);
 		applyExternalChange(before, this.settings, this);
 		this.settingTab?.update();
 	}
 
 	async saveSettings() {
+		// This machine's values to local storage; the file keeps the ones it had.
+		saveMachineValues(this.app, machineValuesOf(this.settings));
+		const forFile = this.fileMachine ? withMachineValues(this.settings, this.fileMachine) : this.settings;
 		// Runtimes of a kind or target this build does not know go back where
 		// they were read from, after the known ones, so nothing is erased.
 		const foreign = this.foreignRuntimes;
-		await this.saveData(
-			foreign.length > 0
-				? { ...this.settings, runtimes: [...this.settings.runtimes, ...foreign] }
-				: this.settings,
-		);
+		await this.saveData(foreign.length > 0 ? { ...forFile, runtimes: [...forFile.runtimes, ...foreign] } : forFile);
 	}
 
 	/** Absolute path of the vault, or empty for a non-filesystem adapter. */
