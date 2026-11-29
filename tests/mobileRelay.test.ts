@@ -14,6 +14,7 @@ import {
 	relayIssueLine,
 	relayRetryDelay,
 	TOO_MANY_RETRY_MS,
+	terminalRetry,
 } from '../src/mobile/relayState';
 import {
 	forgetRelay,
@@ -383,6 +384,42 @@ describe('the mobile connection over a paired relay', () => {
 		// A terminal tab's own dial is refused here, never sent.
 		connection.transport().spawn([], {});
 		expect(Socket.all).toHaveLength(1);
+		connection.dispose();
+	});
+
+	it('a terminal tab’s own socket closed with 4029 tries again in 10 s and says so; a network drop is left to the session', async () => {
+		const { connection } = connect();
+		const transport = connection.transport();
+		expect(transport.lastClose()).toBeNull();
+		transport.spawn([], {});
+		const socket = Socket.all[1];
+		if (!socket) throw new Error('no terminal socket');
+		socket.emit('open');
+		socket.emit('close', { code: 4029 });
+		await settle();
+		expect(transport.lastClose()).toBe('too-many');
+		expect(terminalRetry(transport.lastClose(), 'oma')).toEqual({
+			delayMs: TOO_MANY_RETRY_MS,
+			message: 'Too many open sessions. Trying again in 10 seconds.',
+		});
+		expect(terminalRetry('network', 'oma')).toBeNull();
+		expect(terminalRetry('revoked', 'oma')).toBeNull();
+		connection.dispose();
+	});
+
+	it('hands a generation mismatch to the plugin, to say and connect anyway (ADR-0005)', () => {
+		const relay = paired();
+		const onMismatch = (): void => undefined;
+		const connection = new MobileConnection({
+			runtime: { ...newRuntime('herdr-core', 'ssh', []), id: 'rt-1' },
+			url: relay.url,
+			vaultName: 'hvelv',
+			onChange: () => undefined,
+			relay: { keys: { relayKey: relay.relayKey, device: relay.device, deviceName: 'Pixel', client: 'gjetr test' }, hostLabel: 'oma' },
+			onMismatch,
+			WebSocketImpl: Socket,
+		});
+		expect((connection.client as unknown as { options: { onMismatch?: unknown } }).options.onMismatch).toBe(onMismatch);
 		connection.dispose();
 	});
 

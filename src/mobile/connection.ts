@@ -8,7 +8,7 @@
  * in the background and the socket dropped.
  */
 import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
-import type { HcProcess, HcSpawn } from '../hc/connection';
+import type { HcMismatch, HcProcess, HcSpawn } from '../hc/connection';
 import { HcScope } from '../hc/scope';
 import { loadSpaces } from '../hc/spaces';
 import {
@@ -18,7 +18,7 @@ import {
 	type RelaySessionKeys,
 } from '../hc/webSocketProcess';
 import type { PaneState } from '../herdr/scope';
-import type { RelayCloseKind, RelayHello } from '../relay/protocol';
+import { base64urlEncode, type RelayCloseKind, type RelayHello } from '../relay/protocol';
 import type { RuntimeConfig } from '../runtimes';
 import { needsPairing, relayIssueLine, relayRetryDelay, type RelayIssueLine } from './relayState';
 
@@ -49,6 +49,8 @@ export interface MobileConnectionOptions {
 	onRelayHello?: (hello: RelayHello) => void;
 	/** "Pair again" was asked for, in the sheet or a session tab. */
 	pairAgain?: () => void;
+	/** The core speaks another generation: said once, and the connection goes on (ADR-0005). */
+	onMismatch?: (mismatch: HcMismatch) => void;
 	/** The global `WebSocket` and the window's timers unless a test says otherwise. */
 	WebSocketImpl?: HcWebSocketConstructor;
 	timers?: HcTimers;
@@ -59,6 +61,10 @@ export interface RelayTransport {
 	/** For labels only: the relay's URL. */
 	url: string;
 	spawn: HcSpawn;
+	/** The host's name, for messages. */
+	hostLabel: string;
+	/** How this transport's last socket was closed by the relay; null before one was. */
+	lastClose(): RelayCloseKind | null;
 }
 
 /** A process that ends at once with `error`, after the caller has listened. */
@@ -103,6 +109,7 @@ export class MobileConnection {
 			argv: ['relay', options.url],
 			spawn: () => this.dial(true),
 			timers: options.timers ?? WINDOW_TIMERS,
+			...(options.onMismatch ? { onMismatch: options.onMismatch } : {}),
 			retryDelay: (backoff) => {
 				const kind = this.pendingClose;
 				this.pendingClose = null;
@@ -125,6 +132,16 @@ export class MobileConnection {
 		return this.options.runtime;
 	}
 
+	/**
+	 * Which host this connection reaches: the runtime and the relay's key.
+	 * The runtime's id alone does not say it: without synced settings every
+	 * relay a phone pairs with is `device-relay`, and replacing one with
+	 * another keeps the id. Session tabs and queued prompts are kept under it.
+	 */
+	get hostId(): string {
+		return `${this.options.runtime.id}#${base64urlEncode(this.options.relay.keys.relayKey)}`;
+	}
+
 	/** The relay's URL, for labels. */
 	get url(): string {
 		return this.options.url;
@@ -137,7 +154,18 @@ export class MobileConnection {
 
 	/** A dial of its own on this connection's relay and keys, for a terminal tab. */
 	transport(): RelayTransport {
-		return { url: this.options.url, spawn: () => this.dial(false) };
+		let last: RelayCloseKind | null = null;
+		return {
+			url: this.options.url,
+			hostLabel: this.options.relay.hostLabel,
+			spawn: () => {
+				last = null;
+				return this.dial(false, (kind) => {
+					last = kind;
+				});
+			},
+			lastClose: () => last,
+		};
 	}
 
 	/**
@@ -167,7 +195,7 @@ export class MobileConnection {
 		this.options.pairAgain?.();
 	}
 
-	private dial(events: boolean): HcProcess {
+	private dial(events: boolean, onClosed?: (kind: RelayCloseKind) => void): HcProcess {
 		const relay = this.options.relay;
 		// A key the relay refused is not offered again until the phone pairs anew.
 		if (needsPairing(this.lastCloseKind)) {
@@ -176,7 +204,10 @@ export class MobileConnection {
 		return webSocketHcProcess(this.options.url, {
 			WebSocketImpl: this.options.WebSocketImpl,
 			keys: relay.keys,
-			onClose: (close) => this.closed(close, events),
+			onClose: (close) => {
+				if (!close.byUs) onClosed?.(close.kind);
+				this.closed(close, events);
+			},
 			onHello: (hello) => {
 				this.helloValue = hello;
 				this.options.onRelayHello?.(hello);

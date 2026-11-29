@@ -50,7 +50,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   terminal, for Codex, Pi, Copilot or anything else that is not Claude Code,
   and for Claude when you want its own screen. A key bar gives what a phone
   keyboard lacks (Esc, Tab, Ctrl, the arrows, and more behind **More keys**);
-  hold to select text, then **Copy**.
+  hold to select text, then **Copy**. A prompt you were writing in the
+  native view, images included, is still there when you switch back.
 - **Starting agents**: **New agent** in the sheet starts your default agent
   at the vault root, and its chevron lists every agent CLI found on the host.
   A long press on a note or folder offers **Gjetr: start agent here**, and
@@ -281,7 +282,11 @@ reads it again, without a restart.
   sets the terminal to the phone's size, as a desktop tab does. Whoever opens
   it next takes it back.
 - **One relay, one host.** A phone pairs with each host separately, and shows
-  one runtime at a time; the sheet has a switch when it knows several.
+  one runtime at a time; the sheet has a switch when it knows several. A
+  session tab belongs to the host its agent is on: after a switch, a tab of
+  the other host's agent says where that agent is, with **Switch to it**
+  while the phone still reaches that host, and shows nothing of this one.
+  Queued prompts are kept per host too.
 - **A queued prompt is never sent twice by itself.** A prompt that was going
   out when the connection dropped comes back marked failed, for you to check
   against the conversation.
@@ -338,7 +343,8 @@ start `hc`. Check step 3 of the checklist; if `hc` is somewhere unusual, set
 
 **"Too many open sessions. Trying again in 10 seconds."** The relay allows
 four connections per device and eight in all; every terminal tab is one.
-Close terminal tabs you are not using.
+Close terminal tabs you are not using. A terminal tab that met the limit
+says so in its status line and tries again by itself.
 
 **"The relay on myhost did not answer as expected."** The phone and the relay
 did not understand each other, most often because one of them is much older.

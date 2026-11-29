@@ -15,7 +15,7 @@
  * exactly as desktop wrote it.
  */
 import { appStore, resolvePhoneSettings, type PhoneSettings } from './phoneSettings';
-import { Notice, Platform, Plugin, type WorkspaceLeaf } from 'obsidian';
+import { Notice, Platform, Plugin, type Modal, type WorkspaceLeaf } from 'obsidian';
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
 import { PhoneSettingTab } from './settingsPage';
@@ -38,6 +38,7 @@ import {
 	MOBILE_SESSION_VIEW_TYPE,
 	MobileSessionView,
 	SESSION_COMMANDS,
+	sameHost,
 	type SessionSurfaceKind,
 	type SessionViewState,
 } from './sessionView';
@@ -45,7 +46,14 @@ import { createTerminalSurface } from './lazyTerminal';
 import { sessionTitle } from './sessionTitle';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
-import { PAIR_ACTION, parsePairLink, parsePairLinkText, type PairLink, type RelayCloseKind } from '../relay/protocol';
+import {
+	base64urlEncode,
+	PAIR_ACTION,
+	parsePairLink,
+	parsePairLinkText,
+	type PairLink,
+	type RelayCloseKind,
+} from '../relay/protocol';
 import { scanWithCamera } from './qrScan';
 import { PairError } from '../relay/pairing';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, pairedRelay, sheetRelay, storedRelay } from './relayStore';
@@ -112,6 +120,13 @@ export default class GjetrMobilePlugin extends Plugin {
 	 * bound to the instance that is gone.
 	 */
 	private sheet: AgentSheet | null = null;
+	/** The pairing modals open now, closed on unload like the sheet. */
+	private readonly modals = new Set<Modal>();
+	/**
+	 * Set by {@link onunload}: work that was waiting then (the settings read
+	 * at start, a pairing) must not connect for a plugin that is gone.
+	 */
+	private unloaded = false;
 	/** The navigation bar's agents button, for its count; null before load. */
 	private navbar: NavbarAgentsButton | null = null;
 	/** Notices on blocked and done (`./agentAlerts.ts`), over the connection's scope. */
@@ -207,6 +222,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
 					showAgents: () => this.showAgents(),
 					notConnected: () => this.notConnected(),
+					elsewhere: (host) => this.elsewhere(host),
 					phone: () => this.phone(),
 					agentName: (paneId) => {
 						const scope = this.connection?.scope;
@@ -237,11 +253,14 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.unloaded = true;
 		// A camera still open, or a photo still being read, must not reach a plugin that is gone.
 		this.cancelScan?.();
 		this.cancelScan = null;
 		this.sheet?.close();
 		this.sheet = null;
+		for (const modal of [...this.modals]) modal.close();
+		this.modals.clear();
 		this.alerts.stop();
 		this.connection?.dispose();
 		this.connection = null;
@@ -269,6 +288,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	override async onExternalSettingsChange(): Promise<void> {
 		const before = JSON.stringify(this.runtime);
 		await this.readSettings();
+		if (this.unloaded) return;
 		if (JSON.stringify(this.runtime) !== before) this.connect();
 		else this.phoneSettingsChanged();
 	}
@@ -276,6 +296,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
 	private async start(): Promise<void> {
 		await this.readSettings();
+		if (this.unloaded) return;
 		this.connect();
 	}
 
@@ -312,7 +333,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** "Pair this phone with <host>?" for a link, from the camera or pasted. */
 	private askToPair(link: PairLink): void {
 		const replaces = pairingReplaces(link, this.app, pairingRuntimeId(link, this.cores, DEVICE_RUNTIME.id));
-		new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen), replaces).open();
+		this.openOwned(new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen), replaces));
 	}
 
 	/** "Scan with camera": the phone's camera app, then the code read from its photo. */
@@ -336,7 +357,19 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** The field for a pairing link, with why it is asked for when there is a reason. */
 	private openPastePairLink(why: string | null = null): void {
-		new PastePairLinkModal(this.app, (link) => this.askToPair(link), why).open();
+		this.openOwned(new PastePairLinkModal(this.app, (link) => this.askToPair(link), why));
+	}
+
+	/** Opens `modal` and closes it on unload, should it still be open then. */
+	private openOwned(modal: Modal): void {
+		if (this.unloaded) return;
+		this.modals.add(modal);
+		const onClose = modal.onClose.bind(modal);
+		modal.onClose = () => {
+			this.modals.delete(modal);
+			onClose();
+		};
+		modal.open();
 	}
 
 	/** Pairs, stores the keys, makes the runtime active here and connects; null when it worked, else what to say. */
@@ -354,6 +387,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
 		if (link.space || !sameRelay) saveHostSpace(this.app, runtimeId, link.space ?? '');
 		saveDeviceActiveRuntime(this.app, runtimeId);
+		// Unloaded while the handshake ran: what was paired is stored, and the
+		// next load picks it up; nothing connects for this instance.
+		if (this.unloaded) return null;
 		if (runtimeId === DEVICE_RUNTIME.id) {
 			const own = this.deviceRuntime();
 			this.candidates = [...this.candidates.filter((c) => c.id !== own.id), own];
@@ -393,6 +429,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	private connect(): void {
+		if (this.unloaded) return;
 		this.alerts.stop();
 		this.connection?.dispose();
 		this.connection = null;
@@ -421,6 +458,12 @@ export default class GjetrMobilePlugin extends Plugin {
 				onPairingLost: (kind) => this.pairingLost(runtime.id, kind),
 				onRelayHello: (hello) => noteRelayVersion(this.app, runtime.id, hello.relay),
 				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
+				// Warn, never refuse (ADR-0005), as the desktop does.
+				onMismatch: (mismatch) => {
+					new Notice(
+						`Gjetr: ${runtimeDisplayName(runtime)} speaks herdr-core generation ${mismatch.server ?? 'unknown'}, this plugin speaks ${mismatch.expected}. Connecting anyway.`,
+					);
+				},
 			});
 			this.alerts.watch(this.connection.scope, runtime.id);
 			this.connection.start();
@@ -436,7 +479,27 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** Whether the agent's session tab is the one in front, with the app in front: no notice then. */
 	private inFront(paneId: string): boolean {
 		if (document.visibilityState !== 'visible') return false;
-		return this.app.workspace.getActiveViewOfType(MobileSessionView)?.paneId === paneId;
+		const view = this.app.workspace.getActiveViewOfType(MobileSessionView);
+		return view?.paneId === paneId && sameHost(view.hostId, this.connection?.hostId);
+	}
+
+	/**
+	 * What a tab for an agent on another host says: that host's runtime by
+	 * name, with the switch to it while this phone still reaches it there.
+	 */
+	private elsewhere(host: string): { text: string; switchTo: (() => void) | null } {
+		const at = host.lastIndexOf('#');
+		const runtimeId = host.slice(0, at);
+		const relayKey = host.slice(at + 1);
+		const runtime = this.candidates.find((candidate) => candidate.id === runtimeId);
+		const paired = runtime ? pairedRelay(this.app, runtime.id) : null;
+		if (runtime && paired && base64urlEncode(paired.relayKey) === relayKey) {
+			return {
+				text: `This agent is on ${runtimeDisplayName(runtime)}, not on the runtime this phone is on now.`,
+				switchTo: () => this.sheetHost().setRuntime(runtime.id),
+			};
+		}
+		return { text: 'This agent is on a host this phone no longer connects to.', switchTo: null };
 	}
 
 	private onChange(listener: () => void): () => void {
@@ -455,14 +518,16 @@ export default class GjetrMobilePlugin extends Plugin {
 		into?: WorkspaceLeaf,
 	): Promise<void> {
 		const { workspace } = this.app;
+		const host = this.connection?.hostId ?? '';
 		const open = into
 			? undefined
-			: workspace
-					.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)
-					.find((leaf) => (leaf.getViewState().state as Partial<SessionViewState> | undefined)?.paneId === paneId);
+			: workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE).find((leaf) => {
+					const state = leaf.getViewState().state as Partial<SessionViewState> | undefined;
+					return state?.paneId === paneId && sameHost(state.host, host);
+				});
 		const leaf = into ?? open ?? workspace.getLeaf(false);
 		if (!open) {
-			const state: SessionViewState = { paneId, surface };
+			const state: SessionViewState = { paneId, surface, host };
 			await leaf.setViewState({ type: MOBILE_SESSION_VIEW_TYPE, active: true, state: { ...state } });
 		}
 		await workspace.revealLeaf(leaf);

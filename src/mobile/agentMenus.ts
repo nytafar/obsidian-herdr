@@ -21,7 +21,7 @@ import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
 import { ConfirmModal } from '../views/modals';
 import type { MobileConnection } from './connection';
 import { saveListOptions, storedListOptions } from './device';
-import { MOBILE_SESSION_VIEW_TYPE, type SessionSurfaceKind, type SessionViewState } from './sessionView';
+import { MOBILE_SESSION_VIEW_TYPE, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
 import {
 	folderMenuEntries,
 	inferHostVaultRoot,
@@ -101,8 +101,16 @@ export function mobileActionHost(
 	};
 }
 
-/** The catalog's probe, once per connection, as desktop asks it once per connection. */
-const probes = new WeakMap<MobileConnection, Promise<CatalogEntry[]>>();
+type CatalogProbe = NonNullable<Parameters<typeof buildCatalog>[0]['probe']>;
+
+/**
+ * The catalog's probe, once per connection and set of programs, as desktop
+ * asks it once per connection. Only the probe is kept: the catalog is built
+ * from the settings as they are at each call, so a synced default, custom
+ * or hidden entry counts at once (ADR-0015), and a program the settings
+ * newly name is probed.
+ */
+const probes = new WeakMap<MobileConnection, { programs: string; probe: Promise<CatalogProbe> }>();
 
 export class MobileAgents {
 	constructor(private readonly host: MobileAgentsHost) {}
@@ -114,20 +122,22 @@ export class MobileAgents {
 	 */
 	catalog(connection: MobileConnection): Promise<CatalogEntry[]> {
 		const settings = this.host.settings();
-		const build = (probe: Parameters<typeof buildCatalog>[0]['probe']): CatalogEntry[] =>
+		const build = (probe: CatalogProbe | null): CatalogEntry[] =>
 			buildCatalog({ runtime: connection.runtime, settings, probe });
 		if (connection.state !== 'connected') return Promise.resolve(build(null));
+		const programs = programsToProbe('herdr-core', settings);
+		const key = JSON.stringify(programs);
 		let cached = probes.get(connection);
-		if (!cached) {
+		if (!cached || cached.programs !== key) {
 			const client = connection.client;
-			const programs = programsToProbe('herdr-core', settings);
-			cached = Promise.all([
+			const probe = Promise.all([
 				probeOverHc(client, programs, connection.runtime.remoteVaultPath),
 				readHcTemplates(client),
-			]).then(([probe, templates]) => build({ ...probe, templates }));
+			]).then(([found, templates]): CatalogProbe => ({ ...found, templates }));
+			cached = { programs: key, probe };
 			probes.set(connection, cached);
 		}
-		return cached;
+		return cached.probe.then((probe) => build(probe));
 	}
 
 	/** What a tap on "New agent" starts: the catalog's default, or null when nothing can start. */
@@ -307,10 +317,13 @@ export class MobileAgents {
 		return new HcActions(host, () => connection.scope);
 	}
 
+	/** The tabs showing `paneId` on the host connected now; another host's tab of that address is another agent. */
 	private sessionLeaves(paneId: string): WorkspaceLeaf[] {
-		return this.host.app.workspace
-			.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)
-			.filter((leaf) => (leaf.getViewState().state as Partial<SessionViewState> | undefined)?.paneId === paneId);
+		const host = this.host.connection()?.hostId;
+		return this.host.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE).filter((leaf) => {
+			const state = leaf.getViewState().state as Partial<SessionViewState> | undefined;
+			return state?.paneId === paneId && sameHost(state.host, host);
+		});
 	}
 
 	private async runRowAction(
