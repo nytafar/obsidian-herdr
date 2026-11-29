@@ -17,9 +17,13 @@ read what an agent did, answer what it asks, and send it the next prompt.
 
 **Get it:** [Gjetr in Obsidian's community plugins](https://community.obsidian.md/plugins/gjetr).
 
-![A note called Offline mode open in the centre, with the open questions an agent answered and the plan it wrote as a checklist. Beside it, that agent's Claude Code session in the native view, summing up what it changed, above the prompt box. In the left sidebar, the agent list shows five agents, each with its status, current task and folder.](images/screenshot.webp)
+![A note called Offline mode open in the centre, with the open questions an agent answered and the plan it wrote as a checklist. Beside it, that agent's Claude Code session in the native view, summing up what it changed, above the prompt box. In the left sidebar, the agent list shows five agents, each with its status, current task and folder.](images/desktop-1-agents-beside-note.webp)
 
-![Three phone screens. First, the agent sheet slid up over a project note: a New agent button and five agents marked Blocked, Done, Done, Working and Idle, each with its task and folder. Second, a Claude Code answer in the native view as formatted text with inline code, a one-line message box under it, and the agents button in the navigation bar showing a count of four. Third, the same agent's terminal, where Claude Code asks to approve a command, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.](images/mobile.webp)
+<p>
+  <img src="images/mobile-1-agent-sheet.webp" width="31%" alt="The agent sheet slid up over a project note on a phone: a New agent button and five agents marked Blocked, Done, Done, Working and Idle, each with its task and folder.">
+  <img src="images/mobile-2-native-view.webp" width="31%" alt="A Claude Code answer in the native view on a phone, as formatted text with inline code, with a one-line message box under it and the agents button in the navigation bar showing a count of four.">
+  <img src="images/mobile-4-terminal-keybar.webp" width="31%" alt="An agent's terminal on a phone, where Claude Code asks to approve a command, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.">
+</p>
 
 **Remote:** run agents on another machine over SSH, with the vault kept in sync
 there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
@@ -52,7 +56,7 @@ Android or iOS, over your own Tailscale network. See the
   herdr-core; the phone is a window onto them. [docs/mobile.md](docs/mobile.md)
   has what it needs and how to set it up.
 
-![An agent waiting in the native view. Under the prompt that started it, a card headed "Claude asked a question" asks how the tide curve should be drawn and offers Plain SVG, uPlot and Chart.js, each with a one-line description, then a field for your own answer with Send, Cancel and Open in terminal. Below the card, the model and effort pickers and the context used. In the agent list, that agent's row is marked blocked.](images/question-card.webp)
+![An agent waiting in the native view. Under the prompt that started it, a card headed "Claude asked a question" asks how the tide curve should be drawn and offers Plain SVG, uPlot and Chart.js, each with a one-line description, then a field for your own answer with Send, Cancel and Open in terminal. Below the card, the model and effort pickers and the context used. In the agent list, that agent's row is marked blocked.](images/desktop-3-question-card.webp)
 
 ## Where agents run
 
