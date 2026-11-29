@@ -30,7 +30,7 @@ import type { Endpoint } from '../connection';
 import { HerdrActions } from '../actions';
 import { homedir } from 'node:os';
 import type { RuntimeConfig } from '../runtimes';
-import { defaultDeps, discoverHerdr, expandHome, type DiscoveryDeps } from '../herdr/binary';
+import { defaultDeps, depsOs, discoverHerdr, expandHome, type DiscoveryDeps } from '../herdr/binary';
 import { HerdrClient, type ProtocolMismatch } from '../herdr/client';
 import { SCOPE_SUBSCRIPTIONS, WorkspaceScope } from '../herdr/scope';
 import { primeHerdrScope, startHerdrStream } from '../herdr/connect';
@@ -179,7 +179,7 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 			// An SSH runtime only needs `ssh` here, so a missing local binary only
 			// stops the local path.
 			discoveryIssue: (endpoint, discovery) => {
-				if (endpoint.runtime.target === 'ssh' && isWindows(deps().os ?? process.platform)) {
+				if (endpoint.runtime.target === 'ssh' && isWindows(depsOs(deps()))) {
 					return HERDR_SSH_ON_WINDOWS;
 				}
 				if (endpoint.runtime.target === 'ssh' || discovery.binary) return null;
