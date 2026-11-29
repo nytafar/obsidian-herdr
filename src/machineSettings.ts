@@ -16,7 +16,7 @@
  * {@link MachineStore}.
  */
 
-import type { RuntimeConfig } from './runtimes';
+import { DEFAULT_HERDR_SOCKET, type RuntimeConfig } from './runtimes';
 import type { HerdrSettings } from './settings';
 import type { StoredClaudeSession } from './claude/agents';
 
@@ -65,8 +65,7 @@ export function machineValuesOf(settings: HerdrSettings): MachineValues {
 /**
  * The settings with `values` in their machine fields. A `local` runtime that
  * `values` does not name keeps what it has: on load, a runtime this device
- * never saved starts from the file; on save, a runtime new since the file was
- * read goes into it as the others' starting value.
+ * never saved starts from the file. A save uses {@link settingsForFile}.
  */
 export function withMachineValues(settings: HerdrSettings, values: MachineValues): HerdrSettings {
 	return {
@@ -76,6 +75,21 @@ export function withMachineValues(settings: HerdrSettings, values: MachineValues
 		extraPath: values.extraPath,
 		runtimes: settings.runtimes.map((runtime) => withMachineRuntime(runtime, values.runtimes[runtime.id])),
 	};
+}
+
+/**
+ * The settings as `data.json` gets them: the machine fields as the file had
+ * them when it was read. A `local` runtime new since then goes in with none
+ * of this machine's overrides, the defaults a new runtime starts from, so
+ * a path set on this machine never reaches another (ADR-0015).
+ */
+export function settingsForFile(settings: HerdrSettings, fileMachine: MachineValues): HerdrSettings {
+	const runtimes = { ...fileMachine.runtimes };
+	for (const runtime of settings.runtimes) {
+		if (runtime.target !== 'local' || runtime.id in runtimes) continue;
+		runtimes[runtime.id] = { binary: '', socketPath: runtime.kind === 'herdr' ? DEFAULT_HERDR_SOCKET : '' };
+	}
+	return withMachineValues(settings, { ...fileMachine, runtimes });
 }
 
 function withMachineRuntime(runtime: RuntimeConfig, values: MachineRuntime | undefined): RuntimeConfig {

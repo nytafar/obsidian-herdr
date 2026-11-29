@@ -33,6 +33,7 @@ import { LocalTranscriptSource } from '../src/native/transcriptSource';
 import { HerdrCommandCatalog } from '../src/herdr/paneClaude';
 import { defaultLocalRuntime, newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
+import { MACHINE_STORAGE_KEY } from '../src/machineSettings';
 import { paneViewAvailability } from '../src/native/paneSurface';
 import type { ActionHost } from '../src/actions';
 
@@ -341,13 +342,14 @@ async function load(
 	stored: unknown,
 	vaultFiles: Record<string, string> = {},
 	device: Record<string, unknown> = {},
-): Promise<{ settings: HerdrSettings; saved: unknown[]; reads: string[] }> {
+): Promise<{ settings: HerdrSettings; saved: unknown[]; reads: string[]; storage: ReturnType<typeof fakeLocalStorage> }> {
 	const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
 	const saved: unknown[] = [];
 	const reads: string[] = [];
+	const storage = fakeLocalStorage(device);
 	// The vault adapter, for the old `herdr` folder's settings (legacyData.ts).
 	plugin.app = {
-		...fakeLocalStorage(device),
+		...storage,
 		vault: {
 			configDir: '.config-dir',
 			adapter: {
@@ -368,8 +370,43 @@ async function load(
 		return Promise.resolve();
 	};
 	await plugin.loadSettings();
-	return { settings: plugin.settings, saved, reads };
+	return { settings: plugin.settings, saved, reads, storage };
 }
+
+describe('a settings reload from a sync', () => {
+	it('applies nothing when the plugin unloaded while it read the file', async () => {
+		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
+		plugin.app = { ...fakeLocalStorage(), vault: { configDir: '.c', adapter: {} } } as unknown as HerdrPlugin['app'];
+		plugin.settings = { ...structuredClone(DEFAULT_SETTINGS), runtimes: [defaultLocalRuntime()], activeRuntime: 'local' };
+		let finish: (value: unknown) => void = () => undefined;
+		plugin.loadData = () => new Promise((resolve) => (finish = resolve));
+		const reload = plugin.onExternalSettingsChange();
+		// What onunload sets first; the rest of it needs a loaded plugin.
+		(plugin as unknown as { unloaded: boolean }).unloaded = true;
+		finish({ ...plugin.settings, panesPerTab: 9 });
+		await reload;
+		expect(plugin.settings.panesPerTab).toBe(DEFAULT_SETTINGS.panesPerTab);
+	});
+});
+
+describe('loadSettings: this machine’s values (ADR-0015)', () => {
+	it('are kept on the device at load, before a sync can bring another machine’s, even when nothing is saved', async () => {
+		const claude = { ...newRuntime('claude', 'local', []), id: 'claude-1' };
+		const stored = {
+			runtimes: [defaultLocalRuntime(), claude],
+			activeRuntime: 'local',
+			defaultView: 'native',
+			terminalEngine: 'xterm.js',
+			extraPath: '/opt/homebrew/bin',
+			claudeSessions: { 'claude-1': [{ id: 'row-1', sessionId: '0b3c1c2e-8f4a-4d9e-9a51-2f6c7d8e9a01', cwd: '/vault', name: 'mine' }] },
+		};
+		const { saved, storage } = await load(stored);
+		expect(saved).toHaveLength(0);
+		const kept = JSON.parse(String(storage.store.get(MACHINE_STORAGE_KEY))) as { extraPath: string; claudeSessions: Record<string, unknown[]> };
+		expect(kept.extraPath).toBe('/opt/homebrew/bin');
+		expect(kept.claudeSessions['claude-1']).toHaveLength(1);
+	});
+});
 
 describe('loadSettings: settings from the old plugin id `herdr`', () => {
 	const old = {

@@ -10,6 +10,7 @@ import {
 	machineValuesOf,
 	readMachineValues,
 	saveMachineValues,
+	settingsForFile,
 	withMachineValues,
 	type MachineStore,
 } from '../src/machineSettings';
@@ -91,5 +92,21 @@ describe('the machine scope', () => {
 		file.runtimes[0] = { ...file.runtimes[0]!, binary: '/file/herdr' };
 		const resolved = withMachineValues(file, { claudeSessions: {}, commandUsage: {}, extraPath: '', runtimes: {} });
 		expect(resolved.runtimes[0]?.binary).toBe('/file/herdr');
+	});
+
+	it('writes a local runtime added since the file was read without this machine’s paths', () => {
+		const file = settings();
+		const fileMachine = machineValuesOf(file);
+		const added = { ...newRuntime('herdr-core', 'local', ['x']), id: 'core', binary: '/opt/homebrew/bin/hc', relayBinary: '~/bin/gjetr-relay' };
+		const addedHerdr = { ...newRuntime('herdr', 'local', ['x']), id: 'herdr-2', socketPath: '/tmp/mine.sock' };
+		const here = { ...file, runtimes: [...file.runtimes, added, addedHerdr] };
+		const forFile = settingsForFile(here, fileMachine);
+		const core = forFile.runtimes.find((runtime) => runtime.id === 'core');
+		expect(core?.binary).toBe('');
+		expect(core?.socketPath).toBe('');
+		expect(core && 'relayBinary' in core).toBe(false);
+		expect(forFile.runtimes.find((runtime) => runtime.id === 'herdr-2')?.socketPath).toBe('~/.config/herdr/herdr.sock');
+		// This machine keeps its own.
+		expect(machineValuesOf(here).runtimes.core?.binary).toBe('/opt/homebrew/bin/hc');
 	});
 });

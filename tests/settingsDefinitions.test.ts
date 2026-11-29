@@ -677,6 +677,19 @@ describe('a data.json changed by a vault sync (ADR-0015)', () => {
 		expect(b.calls).toEqual(['refreshRuntimes', 'reconnect']);
 	});
 
+	it('never reconnects for a rename or a relay binary of the active runtime; a connection field does', () => {
+		const before = settingsOf();
+		const active = before.runtimes.find((runtime) => runtime.id === before.activeRuntime)!;
+		const change = (over: Partial<typeof active>) =>
+			settingsOf({ runtimes: before.runtimes.map((runtime) => (runtime.id === active.id ? { ...runtime, ...over } : runtime)) });
+		const renamed = hostRecorder();
+		applyExternalChange(before, change({ name: 'Renamed', relayBinary: '~/bin/gjetr-relay' }), renamed.host);
+		expect(renamed.calls).toEqual(['refreshRuntimes']);
+		const moved = hostRecorder();
+		applyExternalChange(before, change({ workspace: 'elsewhere' }), moved.host);
+		expect(moved.calls).toEqual(['refreshRuntimes', 'reconnect']);
+	});
+
 	it('redraws the list for pins and the agent catalog', () => {
 		const { calls, host } = hostRecorder();
 		const before = settingsOf();
