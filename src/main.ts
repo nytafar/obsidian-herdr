@@ -40,6 +40,7 @@ import {
 	migrateRuntimes,
 	runtimeById,
 	runtimeDisplayName,
+	runtimeVaultPath,
 	withLiveName,
 	type RuntimeConfig,
 	type RuntimeKind,
@@ -575,8 +576,7 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	herdrVaultPath(): string {
 		const runtime = this.endpoint.runtime;
-		if (runtime.target === 'ssh' && runtime.remoteVaultPath) return runtime.remoteVaultPath;
-		return this.vaultPath();
+		return runtimeVaultPath(runtime, this.vaultPath()) || this.vaultPath();
 	}
 
 	/**
@@ -1059,7 +1059,7 @@ export default class HerdrPlugin extends Plugin {
 		const runtime = this.endpoint.runtime;
 		return resolveFolderPath(folder?.path ?? '', {
 			basePath: this.vaultPath(),
-			remoteVaultPath: runtime.target === 'ssh' ? runtime.remoteVaultPath : undefined,
+			remoteVaultPath: runtimeVaultPath(runtime, this.vaultPath()),
 		});
 	}
 

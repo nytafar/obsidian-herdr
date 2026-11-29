@@ -308,6 +308,30 @@ describe('the herdr-core kind', () => {
 		]);
 	});
 
+	it('runs a WSL runtime through wsl.exe --exec, the same script as over SSH (ADR-0015)', async () => {
+		const wsl = { ...newRuntime('herdr-core', 'wsl', [], () => 0.75), host: 'Ubuntu' };
+		const argv = (await spawnedArgv(endpointOf(wsl))) ?? [];
+		expect(argv.slice(0, 6)).toEqual(['C:\\Windows\\System32\\wsl.exe', '-d', 'Ubuntu', '--exec', 'sh', '-c']);
+		expect(argv[6]).toContain('command -v hc || command -v herdr-core');
+		const defaultDistro = (await spawnedArgv(endpointOf({ ...wsl, host: '', binary: '~/bin/hc' }))) ?? [];
+		expect(defaultDistro.slice(1, 4)).toEqual(['--exec', 'sh', '-c']);
+		expect(defaultDistro[4]).toBe('exec "$HOME"/bin/hc connect');
+	});
+
+	it('says why a WSL runtime cannot run off Windows or without WSL', () => {
+		const wsl = newRuntime('herdr-core', 'wsl', [], () => 0.75);
+		const found = { binary: null, status: null, identity: null, socketPath: '', error: null };
+		const on = (platform: NodeJS.Platform, exists: boolean) =>
+			createHerdrCoreKind({
+				...kindHost(fakeSpawner().spawn, manualTimers().timers),
+				platform,
+				exists: () => exists,
+			}).connection?.discoveryIssue(endpointOf(wsl), found);
+		expect(on('darwin', true)).toMatch(/only when Obsidian is on Windows/);
+		expect(on('win32', false)).toMatch(/wsl\.exe was not found/);
+		expect(on('win32', true)).toBeNull();
+	});
+
 	it('refuses a tab on an SSH runtime with no host, with that reason', () => {
 		const kind = createHerdrCoreKind(kindHost(fakeSpawner().spawn, manualTimers().timers));
 		expect(() =>

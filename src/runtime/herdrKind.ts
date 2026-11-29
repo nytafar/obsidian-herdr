@@ -46,6 +46,7 @@ import { HerdrCommandCatalog, localPaneClaudeDeps, PaneClaudeResolver } from '..
 import { TabLabelCache } from '../tabLabels';
 import { herdrStatusLines } from '../herdr/status';
 import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from './kind';
+import { isWindows } from '../platform';
 
 /** What the herdr kind needs from the plugin; everything Obsidian-shaped is here. */
 export interface HerdrKindHost {
@@ -68,6 +69,15 @@ export interface HerdrKindHost {
 }
 
 export type HerdrKind = RuntimeKindAdapter<HerdrClient, WorkspaceScope, SshTunnel>;
+
+/**
+ * Why a herdr runtime over SSH does not run from Windows: its API is
+ * forwarded as a Unix socket (`ssh -L` into a temporary folder), which
+ * Windows' ssh cannot offer to this plugin. herdr-core over SSH speaks over
+ * the ssh process's own pipes and works there.
+ */
+export const HERDR_SSH_ON_WINDOWS =
+	'herdr over SSH needs macOS or Linux on this side; on Windows, use herdr-core over SSH instead';
 
 export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	const deps = (): DiscoveryDeps => host.discoveryDeps ?? defaultDeps();
@@ -169,6 +179,9 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 			// An SSH runtime only needs `ssh` here, so a missing local binary only
 			// stops the local path.
 			discoveryIssue: (endpoint, discovery) => {
+				if (endpoint.runtime.target === 'ssh' && isWindows(deps().os ?? process.platform)) {
+					return HERDR_SSH_ON_WINDOWS;
+				}
 				if (endpoint.runtime.target === 'ssh' || discovery.binary) return null;
 				return discovery.error ?? 'herdr binary not found';
 			},

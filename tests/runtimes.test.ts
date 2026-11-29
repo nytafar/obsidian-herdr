@@ -27,6 +27,11 @@ import {
 	runtimeIssues,
 	runtimeSwitcher,
 	type RuntimeConfig,
+	isRemoteTarget,
+	kindTargets,
+	runtimeLocation,
+	runtimeSummary,
+	runtimeVaultPath,
 } from '../src/runtimes';
 import { parseTerminalState } from '../src/views/terminalView';
 import { normalizePinnedPanes, pinnedPaneIds, withoutRemovedSettings } from '../src/settings';
@@ -437,5 +442,38 @@ describe('withLiveName: a rename shows before the next reconnect', () => {
 	it('keeps the snapshot’s name for a runtime no longer in the settings', () => {
 		const snapshot = { ...defaultLocalRuntime(), id: 'rt-gone', name: 'Gone' };
 		expect(withLiveName({ runtimes: [], activeRuntime: '' }, snapshot).name).toBe('Gone');
+	});
+});
+
+describe('the WSL target (ADR-0015)', () => {
+	it('is herdr-core only: herdr needs a socket WSL 2 does not share, Claude runs here', () => {
+		expect(kindTargets('herdr-core')).toContain('wsl');
+		expect(kindTargets('herdr')).not.toContain('wsl');
+		expect(kindTargets('claude')).toEqual(['local']);
+		expect(isRemoteTarget('wsl')).toBe(true);
+		expect(isRemoteTarget('local')).toBe(false);
+	});
+
+	it('loads a stored WSL runtime, and reads a herdr one as local', () => {
+		const base = { id: 'rt-w', name: '', host: 'Ubuntu', binary: '', socketPath: '', remoteVaultPath: '', workspace: '' };
+		expect(normalizeRuntime({ ...base, kind: 'herdr-core', target: 'wsl' })?.target).toBe('wsl');
+		expect(normalizeRuntime({ ...base, kind: 'herdr', target: 'wsl' })?.target).toBe('local');
+	});
+
+	it('maps the vault to its WSL mount unless a path is set', () => {
+		const wsl = { target: 'wsl' as const, remoteVaultPath: '' };
+		expect(runtimeVaultPath(wsl, 'C:\\Users\\me\\Vault')).toBe('/mnt/c/Users/me/Vault');
+		expect(runtimeVaultPath({ ...wsl, remoteVaultPath: '/home/me/vault' }, 'C:\\Users\\me\\Vault')).toBe('/home/me/vault');
+		expect(runtimeVaultPath({ target: 'ssh', remoteVaultPath: '/srv/v' }, 'C:\\v')).toBe('/srv/v');
+		expect(runtimeVaultPath({ target: 'local', remoteVaultPath: '/srv/v' }, 'C:\\v')).toBeUndefined();
+	});
+
+	it('names and places it', () => {
+		const wsl = { ...newRuntime('herdr-core', 'wsl', []), host: 'Ubuntu' };
+		expect(runtimeDisplayName(wsl)).toBe('herdr-core in Ubuntu');
+		expect(runtimeDisplayName({ ...wsl, host: '' })).toBe('herdr-core in WSL');
+		expect(runtimeLocation(wsl)).toBe('wsl Ubuntu');
+		expect(runtimeSummary({ ...wsl, host: '' })).toBe('herdr-core (hc) in WSL, the default distribution');
+		expect(runtimeIssues(wsl)).toEqual([]);
 	});
 });

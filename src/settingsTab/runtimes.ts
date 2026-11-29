@@ -68,6 +68,13 @@ export function searchSentence(os: HostOs = process.platform): string {
 		: 'Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin, other usual install folders and a login-shell PATH.';
 }
 
+/** The targets the dropdown offers: WSL only where Obsidian runs on Windows. */
+function targetOptions(os: HostOs = process.platform): Record<string, string> {
+	const options: Record<string, string> = { ...RUNTIME_TARGET_LABELS };
+	if (!isWindows(os)) delete options.wsl;
+	return options;
+}
+
 /** How the extra PATH entries are separated on this machine. */
 function extraPathDescription(os: HostOs = process.platform): string {
 	return `${isWindows(os) ? 'Semicolon' : 'Colon'}-separated directories put before PATH for every process the plugin spawns, so your agents find their tools.`;
@@ -293,11 +300,13 @@ export function runtimePage(
 				},
 				{
 					name: 'Target',
-					desc: 'Where it runs: this machine, or a host reached over SSH.',
-					aliases: ['SSH', 'remote host'],
+					desc: isWindows(process.platform)
+						? 'Where it runs: this machine, a host reached over SSH, or a WSL distribution (herdr-core only). herdr over SSH needs macOS or Linux here.'
+						: 'Where it runs: this machine, or a host reached over SSH.',
+					aliases: ['SSH', 'remote host', 'WSL'],
 					// Claude run by Obsidian runs here only (ADR-0007).
 					visible: when((r) => r.kind !== 'claude'),
-					control: { type: 'dropdown', key: runtimeKey(id, 'target'), options: { ...RUNTIME_TARGET_LABELS } },
+					control: { type: 'dropdown', key: runtimeKey(id, 'target'), options: targetOptions() },
 				},
 			],
 		},
@@ -351,6 +360,27 @@ export function runtimePage(
 				'binary',
 			),
 			text('Remote vault path', REMOTE_VAULT_DESC, '/home/user/vault', 'remoteVaultPath'),
+			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
+		]),
+		variant(coreOn('wsl'), [
+			text(
+				'Distribution',
+				'The WSL distribution hc runs in, as `wsl -l` lists it. Leave empty for the default one.',
+				'Default',
+				'host',
+			),
+			text(
+				'Hc binary in WSL',
+				'Path to hc inside the distribution. Leave empty to use hc or herdr-core from its PATH, then ~/.local/bin.',
+				'hc',
+				'binary',
+			),
+			text(
+				'Vault path in WSL',
+				'Path of this vault inside the distribution. Leave empty to use the vault as WSL mounts it, /mnt/c/… for C:\\….',
+				'/mnt/c/…',
+				'remoteVaultPath',
+			),
 			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
 		]),
 		// The fields of a `claude` runtime (ADR-0007): no socket, no workspace, no host.

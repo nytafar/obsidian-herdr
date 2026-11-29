@@ -372,6 +372,7 @@ export function programsToProbe(kind: RuntimeKind, settings: Pick<AgentCatalogSe
 
 /** Where the probe's answer is shown: "on this machine", "on xl". */
 export function machinePhrase(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
+	if (runtime.target === 'wsl') return `in WSL${runtime.host.trim() ? ` (${runtime.host.trim()})` : ''}`;
 	return runtime.target === 'ssh' && runtime.host.trim() ? `on ${runtime.host.trim()}` : 'on this machine';
 }
 
