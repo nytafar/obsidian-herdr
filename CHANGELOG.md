@@ -3,6 +3,220 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.9.0 — YYYY-MM-DD
+
+Gjetr on phones and tablets. Obsidian on Android, iPhone and iPad shows the
+agents of a herdr-core machine live: the agent list, the native view and the
+terminals, to read, answer and send the next prompt. The phone reaches the
+machine through `gjetr-relay`, a small program on it, published to your
+Tailscale network only and paired with each phone. See
+[docs/mobile.md](docs/mobile.md). The betas 0.8.0-beta.1 to 0.8.0-beta.13 and
+0.9.0-beta.1 to 0.9.0-beta.4 led here.
+
+### Added
+
+- **Gjetr on phones and tablets** (ADR-0012): the same plugin, in Obsidian
+  mobile's community plugins. The agents run on the host with herdr-core;
+  the phone is a window onto them.
+  - **The agent sheet**: the vault's agents in a sheet that slides up over
+    whatever is on screen, with the desktop list's rows (status, task,
+    folder, pin, the cache countdown), grouped and sorted as on the desktop,
+    with a sort menu kept per device. It opens from an agents button in the
+    navigation bar, which counts the agents blocked or done, and from
+    **Gjetr: Show agents**; swipe its handle down to close it. Its status
+    line names the runtime and switches between runtimes. A long press on a
+    row opens the native view or the terminal, pins, or terminates.
+  - **On a tablet** the agent list is in a sidebar, the right one by default
+    (the phone setting **Agent list on a tablet** moves it to the left). It
+    opens once on the tablet's first load, so a new user finds it and the
+    pairing steps; after that **Gjetr: Show agents** and a session tab's
+    agents button reveal it.
+  - **The native view** over the relay: Claude's session as Markdown, live,
+    with the to-do list, find, next and previous turn, and the table of
+    contents in a modal from the session tab's menu. A long session opens at
+    its newest turns, with **Load earlier turns** for the rest; a tab keeps
+    its reading position when you leave it and come back, and a tab nobody
+    looks at stops reading after 30 seconds and catches up when shown.
+  - **The prompt box** on the phone: `/` and `@` suggestions, the model,
+    effort and permission mode pickers in one, images from the phone's
+    picker (photos scaled to 2048 px and sent without their location), and
+    the waiting card for Claude's questions, permissions and plans, with
+    **Stop**. A prompt typed while the agent works is queued, and the queue
+    is kept on the device. The tab says when the connection is down, and a
+    send then keeps the text. Rounded, like Claude's phone app, or a low
+    strip that leaves more room.
+  - **Terminal tabs**: an agent's live terminal, for Codex, Pi or anything
+    that is not Claude Code, typed into and scrolled with a finger. A key bar
+    gives what a phone keyboard lacks (Esc, Tab, Ctrl, Alt, the arrows, page
+    keys and more); hold to select text, then **Copy**.
+  - **Starting agents**: **New agent** in the sheet starts your default agent
+    at the vault root, and its chevron lists the agent CLIs found on the
+    host. A long press on a note or folder offers **Gjetr: start agent
+    here**, and the empty tab behind the navigation bar's **+** has **New
+    agent** too.
+  - **Notices** while Obsidian is in front, when an agent becomes blocked or
+    done; tap one to open the agent.
+- **`gjetr-relay`**, the phone's way in: a single binary for Linux and macOS
+  that listens on the host's loopback, is published with `tailscale serve`
+  (never funnel), and runs one `hc connect` per phone connection. Every
+  connection proves a paired key (Noise), inside Tailscale's own encryption;
+  the relay passes the bytes through without reading them. It is a separate
+  download, released on its own `relay-v*` tags as pre-releases:
+  `relay-v1.0.0-beta.4` at this release. Install it with
+  `curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh`,
+  which checks the checksum and needs no sudo. `doctor`, `devices`,
+  `revoke` and `tailscale remove` work by hand too; see
+  [relay/README.md](relay/README.md).
+- **Phone access on the desktop**: a checklist that installs, starts,
+  publishes and pairs the relay on a herdr-core runtime's host, on this
+  machine or over SSH. It opens from a phone icon at the top of the agent
+  list, **Set up** on the runtime's page, the command **Gjetr: Set up phone
+  access**, or Get started. Each step shows where it stands and its fix:
+  relay installed (Copy, Run in a terminal tab, Ask Claude), service running
+  (a systemd user service or a LaunchAgent, with the linger hint on Linux,
+  and **Restart the relay** when the service still runs the binary from
+  before an update), herdr-core found, published on the tailnet (Tailscale,
+  HTTPS certificates, the operator, a port already taken, with the suggested
+  alternate HTTPS port found afterwards), reachable from here, pair a
+  device, and the device list with **Revoke**, which ends that phone's
+  sessions at once.
+- **Pairing**: **Show pairing code** shows a QR code, its link with **Copy
+  link** and the relay's key as a fingerprint, for one phone and ten minutes.
+  The phone takes it from its camera app, from **Scan with camera** in
+  Gjetr's sheet (a photo from the phone's own camera, read in Gjetr, for an
+  iPhone whose camera app does not open the link), or from **Paste pairing
+  link**. It asks before pairing, with the host, the relay's address and key,
+  the vault's folder on the host and the space, which the link carries so a
+  phone without synced settings knows them, and warns before replacing a
+  pairing. A phone that is no longer paired offers **Pair again**.
+- **The phone's own settings** (ADR-0015), from the gear in the sheet or
+  Obsidian's settings tab on the phone, kept on the phone: **Connection**
+  (the pairing, **Forget this relay**, the vault folder on the host), and
+  **This phone**: notices, the view an agent opens in, tool groups, the
+  prompt box, the Return key, the terminal's font size and theme, and the
+  tablet's sidebar. Each follows the desktop's value unless the phone sets
+  its own; the prompt box and the font size start from phone defaults.
+- **Session header** in the native view, as Claude Code's TUI draws it:
+  version, model and effort, folder and branch. It and the session bar are
+  filled before the first turn, from what the session starts with.
+- **Long prompts fold** to their first 12 lines, with **Show full prompt**.
+- **Claude Code 2.1.332**: its model and effort pickers are read, and the `/`
+  list has its built-ins and bundled skills, with their aliases (`/rc`,
+  `/bg`) and a chip saying what each is.
+- **A numbered start-up choice** on herdr and herdr-core, such as Claude's
+  "Try the new fullscreen renderer?", shows on the waiting card in Claude's
+  words.
+
+### Changed
+
+- **Settings in scopes** (ADR-0015): what is about the vault stays in
+  `data.json` and is shared; what is about this machine (a local runtime's
+  binary, socket and relay binary, Extra PATH entries, Claude run by
+  Obsidian's sessions, `/` usage, the active runtime) is kept on the device
+  and never written to `data.json`, so a synced vault no longer carries a
+  Mac's paths to Linux; how you like to see things is shared, and a phone can
+  set its own. Existing values carry over by themselves.
+- **Settings reload when `data.json` syncs**: when a vault sync replaces the
+  file, the desktop and the phone read it again at once and apply what
+  changed, without a restart, and keep this device's own choices. The
+  reload writes nothing back. A synced rename never reconnects.
+- **The rounded prompt box is the default** on desktop as on the phone: one
+  rounded card, the pickers as pills, the permission mode and Attach images
+  in its **+** menu. A stored choice of another style stays.
+- **The pane strip hides when all is well**: a native view following its
+  session, or a terminal in control with nothing to report. Warnings,
+  waiting and read-only still show.
+- **Reopening is cheaper**: a native tab switched to the terminal and back,
+  or reopened within 30 seconds, reads nothing again, and a herdr-core
+  transcript opens at its tail, which also speeds up SSH runtimes on the
+  desktop.
+- **On a touch screen** Return in the prompt box is a new line and **Send**
+  sends, keeping the keyboard up.
+- **A herdr-core agent that exited to a shell prompt** leaves the agent list,
+  instead of staying listed as the agent it started as.
+
+### Fixed
+
+- **iPad**: with a hardware keyboard Return sends and Shift+Return is a new
+  line, from its first key; the phone setting **Return key** fixes it
+  either way. A press on the prompt box's pickers, **+**, attach, Send or
+  Stop keeps the text area's focus, so the empty rounded card no longer
+  folds away under the finger and the model, effort and mode menus open.
+  The settings page in a tablet's sidebar stacks each setting over its
+  control.
+- **Older iPhones and iPads**: the build is checked against Safari 15.6, the
+  oldest WebKit Obsidian iOS runs on, so newer syntax or built-ins can no
+  longer stop the plugin loading there. A connection that hangs after iOS
+  brings Obsidian back gives up after 10 seconds and dials again.
+- **Phone, from the pre-release review**:
+  - A session tab keeps to the host it was opened on: after switching
+    runtime or relay, a tab of another host's agent says where its agent
+    is, with **Switch to it**, and never shows a pane of the new host that
+    has the same id.
+  - Queued prompts are kept per host. Those from a relay you replaced come
+    back held, never sent to the new host by themselves, and a queued
+    prompt is not sent twice when Obsidian was ended while it went out.
+  - A prompt being written, images included, survives a switch to the
+    terminal and back, and a settings change.
+  - A terminal over the relay's session limit says so and tries again in 10
+    seconds, instead of ending.
+  - Agent CLI entries that arrive by sync reach the phone's **New agent**
+    menu; the desktop's terminal font follows to the phone; synced
+    notification settings that are partial no longer stop the phone's
+    settings from loading.
+  - Pairing with another relay clears the vault folder and space the old
+    one gave. An hc generation mismatch shows a notice, as on the desktop.
+  - Nothing reconnects, and no pairing modal or camera scan stays open,
+    after the plugin is turned off or updated.
+- **Relay and phone access, from the pre-release review**:
+  - Cancelling a pairing (closing the checklist or pairing again) cancels
+    the code on an SSH host too, with relay 1.0.0-beta.3 or newer; with an
+    older relay over SSH the code stays usable until it expires. Closing the
+    checklist while a pairing starts cancels it too.
+  - A session that ended, or a phone that went away, always frees its slot,
+    and what the phone sent just before it closed still reaches hc.
+  - A relay published on the suggested alternate HTTPS port is found there
+    by the checklist, `pair` and `doctor`, and publishing uses the port the
+    running relay listens on.
+  - After an update the checklist sees the service still on the old binary
+    (`status` reports `daemon_version`, and `doctor` checks it) and offers
+    **Restart the relay**.
+  - On macOS, installing the service over a running relay, as after an
+    update, no longer leaves it stopped.
+  - On Windows, **Run in a terminal tab** runs the relay's install command
+    for an SSH host instead of the local herdr-core installer.
+  - A **Relay binary** of `~/…` is expanded, and the checklist closes when
+    the plugin unloads.
+- **Settings, from the pre-release review**: an upgraded desktop keeps its
+  machine values on the device from the first load, so a sync before its
+  first save no longer replaces them; a new local runtime's paths stay out
+  of `data.json`.
+- **Native view on herdr-core**: **Load earlier turns** no longer stops
+  behind a transcript line too long for hc to send, and the connection's
+  deadlines keep time while Obsidian's window is hidden.
+
+### Removed
+
+- **The unpaired relay trial** ("plain mode"): the early betas' setting for
+  an unpaired relay address, over a plain WebSocket, is gone. The phone
+  connects only through a relay it paired with; a runtime it holds no keys
+  for shows the pairing steps and dials nothing.
+
+### Notes
+
+- **Requirements for phones**: Obsidian mobile 1.14.4 or newer; a Linux or
+  macOS host with herdr-core and `gjetr-relay`; Tailscale on the host and
+  the phone, with HTTPS certificates on for the tailnet; and Gjetr 0.9 on a
+  desktop with the host as a herdr-core runtime, for the setup and pairing.
+  herdr and Claude run by Obsidian need processes on the device, so a phone
+  lists them as unavailable. Windows hosts are not supported.
+- **Tested** on an Android phone and an iPad.
+- **Phone foreground only**: Android and iOS stop Obsidian in the background;
+  the connection comes back when you return, and the agents keep working.
+- `npm run screenshots` retakes the README's and the mobile guide's
+  screenshots on a demo vault, with real agents; see
+  [docs/development.md](docs/development.md#screenshots).
+
 ## 0.8.0 — 2026-11-29
 
 Gjetr runs on Windows. herdr, herdr-core and Claude, run by Obsidian work
