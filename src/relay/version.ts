@@ -18,6 +18,62 @@ function parts(version: string): number[] | null {
 }
 
 /**
+ * The first relay whose `pair --wait` takes `--watch-stdin`, ending the wait
+ * and cancelling the link when its stdin closes. 1.0.0-beta.2 refuses the
+ * flag as bad usage, so it is passed only from this version on.
+ */
+export const WATCH_STDIN_RELAY_VERSION = '1.0.0-beta.3';
+
+/** `1.2.3-beta.4` as its release numbers and its pre-release identifiers; null when unreadable. */
+function semver(version: string): { release: number[]; pre: string[] } | null {
+	const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(version.trim());
+	if (!match) return null;
+	return {
+		release: [Number(match[1]), Number(match[2]), Number(match[3])],
+		pre: match[4] ? match[4].split('.') : [],
+	};
+}
+
+/** Semver order of two pre-release identifier lists; an empty list (a release) is the greatest. */
+function comparePre(a: string[], b: string[]): number {
+	if (a.length === 0) return b.length === 0 ? 0 : 1;
+	if (b.length === 0) return -1;
+	for (let i = 0; i < Math.max(a.length, b.length); i++) {
+		const x = a[i];
+		const y = b[i];
+		if (x === undefined) return -1;
+		if (y === undefined) return 1;
+		const xn = /^\d+$/.test(x);
+		const yn = /^\d+$/.test(y);
+		if (xn && yn) {
+			if (Number(x) !== Number(y)) return Number(x) - Number(y);
+		} else if (xn !== yn) {
+			return xn ? -1 : 1;
+		} else if (x !== y) {
+			return x < y ? -1 : 1;
+		}
+	}
+	return 0;
+}
+
+/**
+ * Whether `version` is `minimum` or newer, pre-releases in semver order. A
+ * version that cannot be read (a development build) is not: this gates
+ * what an older relay would refuse, so doubt means leave it out.
+ */
+export function relayVersionAtLeast(version: string, minimum: string): boolean {
+	const have = semver(version);
+	const need = semver(minimum);
+	if (!have || !need) return false;
+	for (let i = 0; i < 3; i++) {
+		const a = have.release[i] ?? 0;
+		const b = need.release[i] ?? 0;
+		if (a !== b) return a > b;
+	}
+	return comparePre(have.pre, need.pre) >= 0;
+}
+
+/**
  * Whether `version` is older than {@link MIN_RELAY_VERSION} (or `minimum`).
  * A version that cannot be read is not called old: development builds
  * (`dev`) and unknown formats are given the benefit of the doubt.

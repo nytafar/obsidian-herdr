@@ -11,7 +11,9 @@
  *    hc's (ADR-0008: shown, never run by the plugin). Older than
  *    {@link MIN_RELAY_VERSION}: the same command as "Update", a warning only.
  * 2. **Service running**: `service status`. Else "Start the relay", which
- *    runs `service install`. On Linux without linger, a warning with the
+ *    runs `service install`. Running an older version than the installed
+ *    binary (after "Update"): a warning with "Restart the relay", the same
+ *    `service install`. On Linux without linger, a warning with the
  *    `loginctl` command to copy; never run, never a blocker.
  * 3. **hc reachable**: `status`'s `hc`. Missing points at Get started.
  * 4. **Published on the tailnet**: `status`'s `tailscale` (the same checks
@@ -33,7 +35,7 @@
  * and calls the actions; everything outside comes through
  * {@link RelaySetupHost}.
  */
-import { MIN_RELAY_VERSION, relayVersionOutdated } from '../relay/version';
+import { MIN_RELAY_VERSION, WATCH_STDIN_RELAY_VERSION, relayVersionAtLeast, relayVersionOutdated } from '../relay/version';
 import { RELAY_PROTOCOLS, withHostFacts } from '../relay/protocol';
 import { RelayCliError, type RelayCli, type RelayCliStream } from './cli';
 
@@ -101,6 +103,12 @@ export interface StatusInfo {
 	hc: { found: boolean; path: string; version: string | null; error: string | null };
 	tailscale: TailscaleInfo;
 	sessions: number | null;
+	/**
+	 * What the running daemon says it is; after an update, older than
+	 * `version` (the binary's) until the service restarts. Null when no
+	 * daemon answers, and from relays before 1.0.0-beta.3, which do not say.
+	 */
+	daemonVersion: string | null;
 }
 
 export interface DeviceInfo {
@@ -170,6 +178,7 @@ export function parseStatus(value: unknown): StatusInfo {
 		hc: { found: hc.found === true, path: str(hc.path), version: strOrNull(hc.version), error: strOrNull(hc.error) },
 		tailscale: parseTailscale(r.tailscale),
 		sessions: typeof r.sessions === 'number' ? r.sessions : null,
+		daemonVersion: strOrNull(r.daemon_version),
 	};
 }
 
@@ -367,6 +376,15 @@ export function relaySetupModel(input: {
 			);
 			service.button = { label: 'Start the relay', action: 'start-service' };
 		}
+		const daemon = facts.status?.ok ? facts.status.value.daemonVersion : null;
+		const binary = facts.version?.ok ? facts.version.value.version : '';
+		if (service.state === 'done' && daemon && binary && daemon !== binary) {
+			// An update replaced the binary; the service runs the old one
+			// until `service install` restarts it.
+			service.state = 'warning';
+			service.lines.push(`The service still runs gjetr-relay ${daemon}; ${binary} is installed. Restart it to run the new one.`);
+			service.button = { label: 'Restart the relay', action: 'start-service' };
+		}
 		if (info.linger === false) {
 			service.warning = {
 				text: 'Without lingering, the relay stops when you log out and does not start at boot. To keep it running, run this on the host:',
@@ -532,6 +550,8 @@ export class RelaySetupFlow {
 	private facts: RelayFacts = NO_FACTS;
 	private pairState: PairState = { state: 'idle' };
 	private pairing: RelayCliStream | null = null;
+	/** Moves on with each cancel, so a pairing still starting knows it was. */
+	private pairAttempt = 0;
 	private busy = false;
 	private refreshing: Promise<void> | null = null;
 	private disposed = false;
@@ -680,21 +700,36 @@ export class RelaySetupFlow {
 	async pair(name: string): Promise<void> {
 		const deviceName = name.trim() || DEFAULT_DEVICE_NAME;
 		this.cancelPair();
+		const attempt = this.pairAttempt;
 		this.pairState = { state: 'starting', deviceName };
 		this.changed();
 		let stream: RelayCliStream;
 		const mine: { stream: RelayCliStream | null } = { stream: null };
+		// A relay that takes --watch-stdin ends the wait, and cancels the
+		// link, when this side goes away; an older one refuses the flag.
+		const version = this.facts.version?.ok ? this.facts.version.value.version : '';
+		const watch = relayVersionAtLeast(version, WATCH_STDIN_RELAY_VERSION);
+		const args = ['pair', '--name', deviceName, '--runtime', this.host.runtimeId, '--wait'];
+		if (watch) args.push('--watch-stdin');
 		try {
 			stream = await this.host.cli.stream(
-				['pair', '--name', deviceName, '--runtime', this.host.runtimeId, '--wait'],
+				args,
 				(event) => {
 					if (mine.stream && this.pairing !== mine.stream) return;
 					this.pairEvent(event, deviceName);
 				},
+				{ holdStdin: watch },
 			);
 		} catch (error) {
+			if (attempt !== this.pairAttempt) return;
 			this.pairState = { state: 'failed', message: describe(error) };
 			this.changed();
+			return;
+		}
+		// Cancelled, superseded or closed while the CLI was being found:
+		// this stream is nobody's, so it ends at once.
+		if (attempt !== this.pairAttempt) {
+			stream.cancel();
 			return;
 		}
 		mine.stream = stream;
@@ -742,8 +777,14 @@ export class RelaySetupFlow {
 		this.changed();
 	}
 
-	/** Stops waiting for a pairing (the invite stays live in the relay until it expires). */
+	/**
+	 * Stops waiting for a pairing. The relay cancels the link when the
+	 * waiter goes away, which over SSH it sees only with --watch-stdin
+	 * ({@link WATCH_STDIN_RELAY_VERSION} on); an older relay's link stays
+	 * live until it expires.
+	 */
 	cancelPair(): void {
+		this.pairAttempt++;
 		const pairing = this.pairing;
 		this.pairing = null;
 		pairing?.cancel();

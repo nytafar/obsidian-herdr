@@ -39,6 +39,9 @@ for your OS (Linux or macOS) and CPU (amd64 or arm64) together with
 `~/.local/bin/gjetr-relay` and needs no sudo. `GJETR_RELAY_VERSION=1.0.0` pins
 a version. Run the script again to upgrade, then run
 `gjetr-relay service install` to restart the service on the new binary.
+Until then `status` reports the running daemon's version as
+`daemon_version` beside the binary's `version`, and `doctor` fails its
+`daemon_version` check.
 
 Relay releases are pre-releases and are never marked "latest". The repository's
 latest release is the Obsidian plugin's, and Obsidian and BRAT read it. Each
@@ -67,6 +70,15 @@ fixes but never runs them. It never runs `tailscale serve reset`, which would
 remove every other service on the host. `tailscale remove` runs
 `tailscale serve --https=<port> off`, and only when that port serves this relay.
 
+What is published is the port the running daemon listens on (`serve --port`
+wins over the config), on `https_port`, or that same port when the config
+sets none. When that HTTPS port already serves something else, `tailscale
+setup` stops and suggests `--https <next port>`. A publication made that way
+is found afterwards: without `--https`, `status`, `pair`, `doctor` and
+`tailscale status|remove` take any HTTPS port that serves this relay's
+listener as its publication. To keep the choice in the config, set
+`https_port`.
+
 On macOS, `service install` writes the LaunchAgent
 `~/Library/LaunchAgents/com.github.nytafar.gjetr-relay.plist`. launchd starts
 it when you log in and restarts it if it fails. Its PATH has no `~/.local/bin`,
@@ -88,7 +100,7 @@ stdout and exits 0. On failure it exits non-zero and prints
 |---|---|
 | `serve [--port N]` | Runs the daemon (the service runs this) |
 | `status` | Whether the daemon runs, its version and port, hc, Tailscale, device and session counts |
-| `pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait]` | Makes an invite and prints the `obsidian://gjetr-pair?…` link. `--vault-path` and `--space` go into the link, so a phone without the vault's synced settings knows where the vault is on this host and which space is its own. `--wait` blocks until a device pairs or the invite expires |
+| `pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait [--watch-stdin]]` | Makes an invite and prints the `obsidian://gjetr-pair?…` link. `--vault-path` and `--space` go into the link, so a phone without the vault's synced settings knows where the vault is on this host and which space is its own. `--wait` blocks until a device pairs or the invite expires; stopping it (Ctrl-C) cancels the invite. `--watch-stdin` also stops it, with the `cancelled` error, when stdin closes: Gjetr passes it over `ssh -T`, where cancelling on the desktop reaches the command only as the end of its stdin. New in 1.0.0-beta.3 |
 | `devices` | Lists devices, revoked ones included |
 | `revoke <id>` | Revokes a device; its live sessions close with 4002 at once |
 | `service install\|uninstall\|status` | The per-user service |

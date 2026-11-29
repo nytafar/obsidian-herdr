@@ -35,14 +35,16 @@ import (
 // replace it.
 type Env struct {
 	Stdout, Stderr io.Writer
-	R              runner.Runner
-	GOOS           string
-	Home           string
-	Exe            string
-	UID            int
-	User           string
-	Hostname       string
-	Version        string
+	// Stdin is read only by pair --wait --watch-stdin; nil never closes.
+	Stdin    io.Reader
+	R        runner.Runner
+	GOOS     string
+	Home     string
+	Exe      string
+	UID      int
+	User     string
+	Hostname string
+	Version  string
 }
 
 const usage = `gjetr-relay: lets Gjetr on a phone reach herdr-core on this host.
@@ -51,7 +53,7 @@ Usage:
   gjetr-relay serve [--port N]
   gjetr-relay status
   gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>]
-                   [--vault-path <dir>] [--space <name>] [--wait]
+                   [--vault-path <dir>] [--space <name>] [--wait [--watch-stdin]]
   gjetr-relay devices
   gjetr-relay revoke <id>
   gjetr-relay service install|uninstall|status
@@ -249,7 +251,7 @@ func DefaultEnv(version string) Env {
 	exe, _ := os.Executable()
 	host, _ := os.Hostname()
 	return Env{
-		Stdout: os.Stdout, Stderr: os.Stderr, R: runner.Exec{}, GOOS: goos(),
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, R: runner.Exec{}, GOOS: goos(),
 		Home: home, Exe: exe, UID: os.Getuid(), User: currentUser(), Hostname: host, Version: version,
 	}
 }

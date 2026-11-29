@@ -10,10 +10,10 @@
 import { FileSystemAdapter, Notice, requestUrl, type App } from 'obsidian';
 import { GET_STARTED_COMMAND_NAME, type GetStartedFlow } from '../getStarted/flow';
 import { spawnHcProcess } from '../hc/spawnProcess';
-import { resolveHerdrBinary } from '../herdr/binary';
+import { expandHome, resolveHerdrBinary } from '../herdr/binary';
 import { offersPhoneAccess, runtimeById, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
-import { RELAY_BINARY_NAME, RelayCli } from './cli';
+import { RELAY_BINARY_NAME, RelayCli, type RelayCliTarget } from './cli';
 import { RelaySetupFlow } from './flow';
 import { RelaySetupModal } from './modal';
 
@@ -23,6 +23,19 @@ export interface RelaySetupDeps {
 	settings: RuntimeSettings & { extraPath: string };
 	getStarted: GetStartedFlow;
 	openGetStarted(): void;
+	/** Runs `teardown` when the plugin unloads (`Component.register`). */
+	register(teardown: () => void): void;
+}
+
+/**
+ * Where the CLI runs for `runtime`. A local "Relay binary" of `~/…` is this
+ * machine's home, expanded here since the CLI is spawned without a shell;
+ * over SSH the remote command expands it to the host's.
+ */
+export function relayCliTarget(runtime: RuntimeConfig, home?: string): RelayCliTarget {
+	const binary = runtime.relayBinary ?? '';
+	if (runtime.target === 'ssh') return { target: 'ssh', host: runtime.host, binary };
+	return { target: 'local', host: runtime.host, binary: expandHome(binary.trim(), home) };
 }
 
 /** The herdr-core runtime the checklist is for, or null when the registry has none. */
@@ -51,7 +64,7 @@ export function openRelaySetup(deps: RelaySetupDeps, runtimeId?: string): void {
 		return;
 	}
 	const cli = new RelayCli({
-		target: { target: runtime.target === 'ssh' ? 'ssh' : 'local', host: runtime.host, binary: runtime.relayBinary ?? '' },
+		target: relayCliTarget(runtime),
 		spawn: spawnHcProcess,
 		findLocal: async () =>
 			(await resolveHerdrBinary({ binaryName: RELAY_BINARY_NAME, extraPath: deps.settings.extraPath }))?.path ?? null,
@@ -85,5 +98,9 @@ export function openRelaySetup(deps: RelaySetupDeps, runtimeId?: string): void {
 		},
 		now: () => Date.now(),
 	});
-	new RelaySetupModal(deps.app, flow, offers).open();
+	const modal = new RelaySetupModal(deps.app, flow, offers);
+	// Disabling or reloading the plugin closes it, which ends its ticker,
+	// its subscription and any pairing it waits on.
+	deps.register(() => modal.closeIfOpen());
+	modal.open();
 }

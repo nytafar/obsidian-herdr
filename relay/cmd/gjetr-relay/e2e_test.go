@@ -129,6 +129,37 @@ func TestBinaryEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// pair --wait --watch-stdin: stdin closing, as when the desktop's ssh
+	// goes away, ends the wait and cancels the link it printed.
+	w := cli("pair", "--name", "Tab", "--url", relayURL, "--wait", "--watch-stdin", "--json")
+	wIn, _ := w.StdinPipe()
+	wOut, _ := w.StdoutPipe()
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	wLines := bufio.NewScanner(wOut)
+	if !wLines.Scan() {
+		t.Fatal("no invite line")
+	}
+	var wInv struct{ Link string }
+	json.Unmarshal(wLines.Bytes(), &wInv)
+	wLink, _ := url.Parse(wInv.Link)
+	wSecret, _ := wire.DecodeKey(wLink.Query().Get("s"))
+	wIn.Close()
+	if !wLines.Scan() || !strings.Contains(wLines.Text(), `"code":"cancelled"`) {
+		t.Fatalf("after stdin closed: %q", wLines.Text())
+	}
+	w.Wait()
+	wKey, _ := client.NewDeviceKey()
+	wc, err := client.Dial(ctx, relayURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := client.Pair(wc, relayPub, wKey, wSecret, wire.Hello{Device: "Tab", Client: "gjetr e2e"}); err == nil {
+		t.Fatal("a cancelled link still paired")
+	}
+	wc.WS.CloseNow()
+
 	// A session through the daemon.
 	c2, err := client.Dial(ctx, relayURL, nil)
 	if err != nil {

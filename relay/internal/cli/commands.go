@@ -40,11 +40,27 @@ func currentUser() string {
 	return os.Getenv("LOGNAME")
 }
 
-func (o out) ts(cfg config.Config, https int) *tailscale.Tailscale {
+// ts publishes local, the port the relay listens on (see listenPort), on
+// https: the --https given now, else the config's https_port, else local.
+// Without --https, another HTTPS port already serving local counts too.
+func (o out) ts(cfg config.Config, https, local int) *tailscale.Tailscale {
+	discover := https == 0
 	if https == 0 {
 		https = cfg.HTTPSPort
+		if !cfg.HTTPSPortSet {
+			https = local
+		}
 	}
-	return &tailscale.Tailscale{R: o.env.R, GOOS: o.env.GOOS, UID: o.env.UID, User: o.env.User, LocalPort: cfg.Port, HTTPSPort: https}
+	return &tailscale.Tailscale{R: o.env.R, GOOS: o.env.GOOS, UID: o.env.UID, User: o.env.User, LocalPort: local, HTTPSPort: https, Discover: discover}
+}
+
+// listenPort is the port the running daemon listens on, which `serve
+// --port` can make other than the config's; the config's when none answers.
+func listenPort(dir string, cfg config.Config) int {
+	if res, err := control.Call(config.ControlSocket(dir), control.Request{Op: control.OpStatus}); err == nil && res.Port != 0 {
+		return res.Port
+	}
+	return cfg.Port
 }
 
 func (o out) svc(dir string) *service.Service {
@@ -76,9 +92,19 @@ type statusOut struct {
 		Active int `json:"active"`
 	} `json:"devices"`
 	Sessions *int `json:"sessions"`
+	// DaemonVersion is what the running daemon says it is, which after an
+	// upgrade can be older than Version, this binary's, until the service
+	// restarts; null when no daemon answers.
+	DaemonVersion *string `json:"daemon_version"`
 }
 
 func strp(s string) *string { return &s }
+
+// stale: the daemon runs another version than this binary, as after an
+// upgrade before the service restarts.
+func (st statusOut) stale() bool {
+	return st.DaemonVersion != nil && *st.DaemonVersion != st.Version
+}
 
 func (o out) gather(dir string, cfg config.Config) (statusOut, error) {
 	var st statusOut
@@ -97,7 +123,20 @@ func (o out) gather(dir string, cfg config.Config) (statusOut, error) {
 			st.HC.Version = strp(v)
 		}
 	}
-	st.Tailscale = o.ts(cfg, 0).Status(context.Background())
+	// The daemon first: it says which port it listens on, which is the one
+	// to look for on the tailnet.
+	res, cerr := control.Call(config.ControlSocket(dir), control.Request{Op: control.OpStatus})
+	if cerr == nil {
+		st.Running = true
+		st.Sessions = &res.Sessions
+		if res.Version != "" {
+			st.DaemonVersion = strp(res.Version)
+		}
+		if res.Port != 0 {
+			st.Port = res.Port
+		}
+	}
+	st.Tailscale = o.ts(cfg, 0, st.Port).Status(context.Background())
 	list, err := devices.Open(dir).List()
 	if err != nil {
 		return st, err
@@ -108,16 +147,8 @@ func (o out) gather(dir string, cfg config.Config) (statusOut, error) {
 			st.Devices.Active++
 		}
 	}
-	res, err := control.Call(config.ControlSocket(dir), control.Request{Op: control.OpStatus})
-	switch {
-	case err == nil:
-		st.Running = true
-		st.Sessions = &res.Sessions
-		if res.Port != 0 {
-			st.Port = res.Port
-		}
-	case !isNotRunning(err):
-		return st, fmt.Errorf("control socket: %w", err)
+	if cerr != nil && !isNotRunning(cerr) {
+		return st, fmt.Errorf("control socket: %w", cerr)
 	}
 	return st, nil
 }
@@ -228,9 +259,10 @@ func pair(o out, args []string) int {
 	vaultPath := fs.String("vault-path", "", "")
 	space := fs.String("space", "", "")
 	wait := fs.Bool("wait", false, "")
+	watchStdin := fs.Bool("watch-stdin", false, "")
 	pos, err := parse(fs, args)
-	if err != nil || len(pos) > 0 {
-		return o.fail("bad_usage", "usage: gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait]")
+	if err != nil || len(pos) > 0 || (*watchStdin && !*wait) {
+		return o.fail("bad_usage", "usage: gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait [--watch-stdin]]")
 	}
 	if !invites.ValidName(*name) {
 		return o.fail("bad_usage", "--name must be 1 to 64 characters with no control characters")
@@ -243,7 +275,7 @@ func pair(o out, args []string) int {
 		*hostLabel = shortHost(o.env.Hostname)
 	}
 	if *relayURL == "" {
-		st := o.ts(cfg, 0).Status(context.Background())
+		st := o.ts(cfg, 0, listenPort(dir, cfg)).Status(context.Background())
 		if st.URL == nil {
 			return o.fail("not_published", "the relay is not published on the tailnet; run gjetr-relay tailscale setup, or pass --url")
 		}
@@ -252,9 +284,22 @@ func pair(o out, args []string) int {
 		return o.fail("bad_usage", "--url must be a ws:// or wss:// URL")
 	}
 
+	// --watch-stdin: stdin closing ends the wait and so cancels the invite.
+	// The desktop passes it over ssh -T, where its cancel (killing the
+	// local ssh) reaches this process only as stdin's end: there is no
+	// terminal to hang up, and nothing else here would notice.
+	var stop chan struct{}
+	if *watchStdin && o.env.Stdin != nil {
+		stop = make(chan struct{})
+		go func() {
+			io.Copy(io.Discard, o.env.Stdin) //nolint:errcheck
+			close(stop)
+		}()
+	}
+
 	sock := config.ControlSocket(dir)
 	rc = 0
-	err = control.Stream(sock, control.Request{Op: control.OpPair, Name: *name, Wait: *wait}, func(r control.Response) bool {
+	err = control.StreamUntil(sock, control.Request{Op: control.OpPair, Name: *name, Wait: *wait}, stop, func(r control.Response) bool {
 		switch r.Event {
 		case "invite":
 			inv := inviteOut{
@@ -282,6 +327,9 @@ func pair(o out, args []string) int {
 		}
 		return false
 	})
+	if errors.Is(err, control.ErrStopped) {
+		return o.fail("cancelled", "stdin closed; the pairing link is cancelled")
+	}
 	if isNotRunning(err) {
 		return o.fail("daemon_not_running", "the relay daemon is not running; start it with gjetr-relay service install")
 	}
@@ -440,11 +488,11 @@ func tailscaleCmd(o out, args []string) int {
 			return o.fail("bad_usage", "--https: "+err.Error())
 		}
 	}
-	_, cfg, rc := loadConfig(o)
+	dir, cfg, rc := loadConfig(o)
 	if rc != 0 {
 		return rc
 	}
-	t := o.ts(cfg, *https)
+	t := o.ts(cfg, *https, listenPort(dir, cfg))
 	ctx := context.Background()
 	var st tailscale.Status
 	var code, msg string
@@ -517,6 +565,9 @@ func doctor(o out) int {
 		add("status", false, err.Error(), "")
 	}
 	add("daemon", st.Running, map[bool]string{true: "the daemon is running", false: "the daemon is not running"}[st.Running], "gjetr-relay service install")
+	if st.stale() {
+		add("daemon_version", false, "the daemon runs "+*st.DaemonVersion+", this binary is "+st.Version+": it restarts on the new one with service install", "gjetr-relay service install")
+	}
 	if st.HC.Found && st.HC.Version != nil {
 		add("hc", true, "hc "+*st.HC.Version+" at "+st.HC.Path, "")
 	} else {

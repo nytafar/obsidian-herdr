@@ -89,15 +89,19 @@ func (s *session) run(first []byte) {
 		err := s.cmd.Wait()
 		s.exitDesc = describeExit(err)
 		close(s.exited)
-		// Give the stdout pump a moment to send what hc wrote last, then
-		// unblock it in case a grandchild still holds the pipe.
+		// Give the stdout pump a moment to send what hc wrote last. Past
+		// that, close the pipe in case a grandchild still holds it, and end
+		// the session before waiting for the pump: it may be blocked in a
+		// socket write to a phone that stopped reading, which only closing
+		// the socket interrupts (the close frame waits behind that write,
+		// at most 5 s, then the socket is dropped).
 		select {
 		case <-pumpOut:
 		case <-time.After(time.Second):
 			s.stdout.Close()
-			<-pumpOut
 		}
 		s.end(wire.CloseHcExited, "hc exited", true)
+		<-pumpOut
 	}()
 	<-s.ended
 	s.stopHC()
@@ -168,16 +172,19 @@ func readTransport(c *wsconn.Conn, recv *noise.CipherState) ([]byte, error) {
 	return pt, nil
 }
 
-// toHC writes the first message, then decrypts what the phone sends and
-// writes it to hc's stdin.
+// inQueue is how many decrypted messages wait for hc's stdin while a write
+// to it is blocked. The socket keeps being read meanwhile, so a phone that
+// goes away is noticed even when hc has stopped reading; past the queue
+// (a phone that sent about a megabyte hc never read), reading waits for hc.
+const inQueue = 16
+
+// toHC decrypts what the phone sends and hands it to writeHC, which writes
+// the first message, then each one after, to hc's stdin.
 func (s *session) toHC(first []byte) {
-	pt := first
+	in := make(chan []byte, inQueue)
+	go s.writeHC(first, in)
 	for {
-		if _, err := s.stdin.Write(pt); err != nil {
-			return // hc is gone; the exit watcher ends the session with 4010
-		}
-		var err error
-		pt, err = readTransport(s.conn, s.recv)
+		pt, err := readTransport(s.conn, s.recv)
 		var ref *handshake.Refusal
 		if errors.As(err, &ref) {
 			s.end(ref.Code, ref.Reason, true)
@@ -185,6 +192,26 @@ func (s *session) toHC(first []byte) {
 		}
 		if err != nil {
 			s.end(wire.CloseNormal, "peer closed", false)
+			return
+		}
+		select {
+		case in <- pt:
+		case <-s.ended:
+			return
+		}
+	}
+}
+
+// writeHC writes to hc's stdin until hc is gone or the session ends. A
+// blocked write ends when stopHC closes stdin, or with hc.
+func (s *session) writeHC(pt []byte, in <-chan []byte) {
+	for {
+		if _, err := s.stdin.Write(pt); err != nil {
+			return // hc is gone; the exit watcher ends the session with 4010
+		}
+		select {
+		case pt = <-in:
+		case <-s.ended:
 			return
 		}
 	}

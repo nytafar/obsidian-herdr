@@ -783,7 +783,13 @@ export default class HerdrPlugin extends Plugin {
 	/** "Set up phone access" for a herdr-core runtime (spec-relay-daemon, section 5). */
 	openRelaySetup(runtimeId?: string): void {
 		openRelaySetup(
-			{ app: this.app, settings: this.settings, getStarted: this.getStarted, openGetStarted: () => this.openGetStarted() },
+			{
+				app: this.app,
+				settings: this.settings,
+				getStarted: this.getStarted,
+				openGetStarted: () => this.openGetStarted(),
+				register: (teardown) => this.register(teardown),
+			},
 			runtimeId,
 		);
 	}
