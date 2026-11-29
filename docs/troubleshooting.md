@@ -13,11 +13,6 @@ to the absolute path from `which herdr`.
 `herdr status server --json` prints the socket; copy it into the runtime's
 **Socket path**.
 
-**"Herdr-core runtimes are not available in this version of the plugin yet".**
-The active runtime is a herdr-core one, which this version can list but not
-connect. Switch to a herdr runtime with **Gjetr: Switch runtime** or the list's
-toolbar.
-
 **"No herdr workspace matches this vault yet".** Neither the label nor the cwd
 rule matched. Label a herdr workspace like the vault folder, open a pane whose
 cwd is inside the vault, or pin the runtime's **Workspace ID**.
