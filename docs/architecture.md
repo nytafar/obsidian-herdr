@@ -2711,9 +2711,10 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   installation exists but C:\Users\marti\.local\bin is not in your PATH").
   So an agent's own shell does not find `claude` either: herdr's pane typed
   `& claude` and got "not recognized". A pane the plugin creates on a local
-  Windows herdr gets `env.Path` = the extra PATH, that folder, then
-  Obsidian's Path (`tab.create`/`pane.split` take `env`; `agent.start` takes
-  no program). With it Claude starts, herdr detects it (`agent: claude`,
+  Windows herdr gets `env.Path` = the extra PATH, that folder, the
+  registry's current machine and user Path (read per pane, as for discovery
+  below; left out when it cannot be read), then Obsidian's Path
+  (`tab.create`/`pane.split` take `env`; `agent.start` takes no program). With it Claude starts, herdr detects it (`agent: claude`,
   `blocked` on its folder-trust question) and the native view shows that
   question as a card.
   herdr, hc and npm add their folders to the user's Path in the registry,

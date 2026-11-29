@@ -527,12 +527,24 @@ export function findOnPath(
  * herdr types into it is found: the settings' extra PATH, then
  * `%USERPROFILE%\.local\bin` (Claude's installer puts `claude.exe` there and
  * leaves it off the PATH; measured on pakkesel, where herdr's `& claude` was
- * not found), then Obsidian's own Path. Null where there is no home folder
- * and nothing extra to add.
+ * not found), then the registry's current machine and user Path when it could
+ * be read (`registry`, from {@link windowsRegistryPath}: npm, Node, herdr and
+ * hc add their folders there, which a running Obsidian does not see; review
+ * F4), then Obsidian's own Path. The same order as an hc agent's PowerShell
+ * launch (`WINDOWS_PATH_PREFIX`), the `.local\bin` aside. Null where there
+ * is nothing to add to Obsidian's own.
  */
-export function windowsPanePath(env: NodeJS.ProcessEnv, extra: readonly string[] = []): string | null {
+export function windowsPanePath(
+	env: NodeJS.ProcessEnv,
+	extra: readonly string[] = [],
+	registry: string | null = null,
+): string | null {
 	const profile = winVar(env, 'USERPROFILE');
-	const head = [...extra, ...(profile ? [nodePath().win32.join(profile, '.local', 'bin')] : [])];
+	const head = [
+		...extra,
+		...(profile ? [nodePath().win32.join(profile, '.local', 'bin')] : []),
+		...(registry?.trim() ? [registry.trim()] : []),
+	];
 	if (head.length === 0) return null;
 	const rest = readPath(env, 'win32');
 	return [...head, ...(rest ? [rest] : [])].join(';');

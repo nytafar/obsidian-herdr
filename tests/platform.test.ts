@@ -382,5 +382,10 @@ describe('the Path of a pane on a local Windows herdr', () => {
 			'D:\\tools;C:\\Users\\marti\\.local\\bin;C:\\WINDOWS\\system32;C:\\WINDOWS',
 		);
 		expect(windowsPanePath({ Path: 'C:\\WINDOWS' })).toBeNull();
+		// The registry's current Path after the extras, before Obsidian's own (review F4).
+		expect(windowsPanePath(env, [], 'C:\\Program Files\\nodejs\\;C:\\Users\\marti\\AppData\\Roaming\\npm')).toBe(
+			'C:\\Users\\marti\\.local\\bin;C:\\Program Files\\nodejs\\;C:\\Users\\marti\\AppData\\Roaming\\npm;C:\\WINDOWS\\system32;C:\\WINDOWS',
+		);
+		expect(windowsPanePath(env, [], '  ')).toBe('C:\\Users\\marti\\.local\\bin;C:\\WINDOWS\\system32;C:\\WINDOWS');
 	});
 });
