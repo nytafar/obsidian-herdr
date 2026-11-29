@@ -198,8 +198,9 @@ export class MobileTerminalSurface implements SessionSurface {
 			host: {
 				rendererOptions: () => ({
 					engine: 'xterm.js',
-					theme: 'obsidian',
-					fontSize: MOBILE_FONT_SIZE,
+					// This phone's choice (ADR-0015), read at each build of the renderer.
+					theme: this.context.phone?.().terminalTheme ?? 'obsidian',
+					fontSize: this.context.phone?.().terminalFontSize ?? MOBILE_FONT_SIZE,
 					scrollback: MOBILE_SCROLLBACK_BYTES,
 				}),
 				cursorOptions: () => ({ cursorStyle: 'block', cursorBlink: false }),

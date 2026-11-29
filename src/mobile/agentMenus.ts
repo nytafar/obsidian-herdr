@@ -56,7 +56,8 @@ export interface MobileAgentsHost {
 	 * Shows an agent in the session tab: `into` when given (the empty tab a
 	 * start came from), else the one already showing it, else the current one.
 	 */
-	openAgent(paneId: string, surface: SessionSurfaceKind, into?: WorkspaceLeaf): Promise<void>;
+	/** `surface` absent: what this phone opens agents in. */
+	openAgent(paneId: string, surface?: SessionSurfaceKind, into?: WorkspaceLeaf): Promise<void>;
 	/** Something the sheet shows has changed. */
 	changed(): void;
 }
@@ -258,7 +259,7 @@ export class MobileAgents {
 				// would be sorted last.
 				item.setTitle(entry.title).setIcon(entry.icon).setSection('action-primary');
 				if (entry.kind === 'attach') {
-					item.onClick(() => void this.host.openAgent(entry.paneId, 'native'));
+					item.onClick(() => void this.host.openAgent(entry.paneId));
 				} else if (entry.disabled) {
 					item.setDisabled(true);
 				} else {
@@ -293,7 +294,7 @@ export class MobileAgents {
 			notice: (message) => {
 				new Notice(message);
 			},
-			openAgent: (paneId) => this.host.openAgent(paneId, 'native', into),
+			openAgent: (paneId) => this.host.openAgent(paneId, undefined, into),
 			closeTabs: (paneId) => {
 				for (const leaf of this.sessionLeaves(paneId)) leaf.detach();
 			},
