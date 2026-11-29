@@ -20,6 +20,7 @@ import {
 	sessionHookEntry,
 	sessionHookScript,
 	sessionHookScriptVersion,
+	sessionHookScriptWindows,
 } from '../src/sessionHook/hookScript';
 import {
 	addSessionHook,
@@ -639,8 +640,63 @@ describe('hcHookMachine', () => {
 		const { request, calls } = fakeRequest({
 			'machine.exec': () => ({ code: 0, stdout: b64('/home/u\n/srv/c\n'), stderr: '' }),
 		});
-		await expect(hcHookMachine(request).environment()).resolves.toEqual({ home: '/home/u', claudeConfigDir: '/srv/c' });
+		await expect(hcHookMachine(request).environment()).resolves.toEqual({
+			home: '/home/u',
+			claudeConfigDir: '/srv/c',
+			windows: false,
+		});
 		expect(calls[0]?.[1].argv).toEqual(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+	});
+
+	it('asks PowerShell on a Windows core, and plans the PowerShell hook there', async () => {
+		const { request, calls } = fakeRequest({
+			'machine.exec': (params) => {
+				if ((params.argv as string[])[0] === 'sh') {
+					throw new HcError('machine.exec', {
+						code: -32000,
+						message: 'cannot start sh: program not found',
+						data: { kind: 'spawn_failed' },
+					});
+				}
+				return { code: 0, stdout: b64('C:\\Users\\marti\r\n\r\n'), stderr: '' };
+			},
+		});
+		const env = await hcHookMachine(request).environment();
+		expect(env).toEqual({ home: 'C:\\Users\\marti', claudeConfigDir: '', windows: true });
+		expect((calls[1]?.[1].argv as string[])[0]).toBe('powershell.exe');
+		const paths = claudePathsFor(env.home, env.claudeConfigDir, true);
+		expect(paths).toEqual({
+			configDir: 'C:\\Users\\marti\\.claude',
+			settingsPath: 'C:\\Users\\marti\\.claude\\settings.json',
+			scriptPath: 'C:\\Users\\marti\\.claude\\hooks\\obsidian-herdr-session.ps1',
+			fromEnv: false,
+		});
+		expect(claudePathsFor('C:\\Users\\marti', 'D:\\claude\\', true).configDir).toBe('D:\\claude');
+		expect(() => claudePathsFor('C:\\Users\\marti', 'claude', true)).toThrow('not an absolute path');
+		const plan = planInstall({ paths, settingsText: null, scriptText: null, status: sessionHookStatus(null, null, paths.scriptPath) });
+		if (!plan.ok) throw new Error(plan.reason);
+		expect(plan.script).toBe(sessionHookScriptWindows());
+		expect(plan.entry.hooks[0]?.command).toBe(
+			'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:/Users/marti/.claude/hooks/obsidian-herdr-session.ps1"',
+		);
+		// Installed as planned, it reads as installed; the .ps1 counts as ours.
+		expect(sessionHookStatus(plan.settingsAfter, plan.script, paths.scriptPath).state).toBe('installed');
+		expect(installedSessionHookGroups(plan.settingsAfter)).toHaveLength(1);
+	});
+
+	it('writes a PowerShell hook that carries the version marker and nothing for stdout', () => {
+		const script = sessionHookScriptWindows();
+		expect(sessionHookScriptVersion(script)).toBe(SESSION_HOOK_VERSION);
+		expect(script).toContain(`'${SESSION_LABEL_KEY}=' + $label`);
+		// No Write-Host or Write-Output: a SessionStart hook's stdout is the model's context.
+		expect(script).not.toMatch(/Write-(Host|Output)|echo /);
+		expect(script.includes('${')).toBe(false);
+	});
+
+	it('reads a label whose transcript is a Windows path', () => {
+		const label = JSON.stringify({ v: 1, session: 's1', pid: 42, transcript: 'C:\\Users\\me\\.claude\\projects\\C--x\\s1.jsonl' });
+		expect(parseSessionLabel(label)?.transcriptPath).toBe('C:\\Users\\me\\.claude\\projects\\C--x\\s1.jsonl');
+		expect(parseSessionLabel(JSON.stringify({ v: 1, session: 's1', pid: 42, transcript: 'x\\s1.jsonl' }))).toBeNull();
 	});
 
 	it('says the hook needs sh when the core has none, as a Windows core has not', async () => {
