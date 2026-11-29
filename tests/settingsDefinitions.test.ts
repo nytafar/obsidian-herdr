@@ -24,6 +24,7 @@ import type {
 import { Setting } from './fixtures/obsidian';
 import { DEFAULT_SETTINGS, MAX_PANES_PER_TAB, MAX_SCROLLBACK_MB, type HerdrSettings } from '../src/settings';
 import {
+	applyExternalChange,
 	isControlKey,
 	readSetting,
 	SETTING_EFFECTS,
@@ -635,5 +636,47 @@ describe('docs/settings.md', () => {
 			(name) => !docHeadings.has(name),
 		);
 		expect(missing).toEqual([]);
+	});
+});
+
+describe('a data.json changed by a vault sync (ADR-0015)', () => {
+	it('runs each changed setting\'s effect once, and nothing for an unchanged file', () => {
+		const { calls, host } = hostRecorder();
+		const before = settingsOf();
+		applyExternalChange(before, structuredClone(before), host);
+		expect(calls).toEqual([]);
+		const after = settingsOf({
+			nativeToolGroups: 'collapse',
+			nativePromptBoxStyle: 'divided',
+			terminalFontSize: 15,
+			terminalCursorBlink: false,
+			agentNamePattern: '{folder}-{n}',
+		});
+		applyExternalChange(before, after, host);
+		expect(calls).toEqual([
+			'refreshNativeViews',
+			'applyTerminalSetting:terminalCursorBlink',
+			'applyTerminalSetting:terminalFontSize',
+		]);
+	});
+
+	it('reconnects when the active runtime or its config changed, and only redraws for another runtime', () => {
+		const base = settingsOf();
+		const other = { ...structuredClone(base.runtimes[0]!), id: 'rt-2', name: 'Two' };
+		const before = settingsOf({ runtimes: [...base.runtimes, other] });
+		const renamedOther = settingsOf({ runtimes: [...base.runtimes, { ...other, name: 'Renamed' }] });
+		const a = hostRecorder();
+		applyExternalChange(before, renamedOther, a.host);
+		expect(a.calls).toEqual(['refreshRuntimes']);
+		const b = hostRecorder();
+		applyExternalChange(before, { ...structuredClone(before), activeRuntime: 'rt-2' }, b.host);
+		expect(b.calls).toEqual(['refreshRuntimes', 'reconnect']);
+	});
+
+	it('redraws the list for pins and the agent catalog', () => {
+		const { calls, host } = hostRecorder();
+		const before = settingsOf();
+		applyExternalChange(before, settingsOf({ pinnedPanes: { local: ['w1:p1'] } }), host);
+		expect(calls).toEqual(['refreshAgentList']);
 	});
 });
