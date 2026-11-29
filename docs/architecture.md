@@ -2668,6 +2668,38 @@ about paths, PATH or executables.
   not work against a Windows core; a local Windows runtime probes this
   machine's files instead.
 
+**Claude's hooks and the native view on Windows** (measured in Obsidian 1.15.1
+on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
+
+- Claude runs a hook's `command` in Windows PowerShell:
+  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+  "<command>; if (-not $?) { … }"`. In an hc terminal the hook sees
+  `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` (`\\.\pipe\herdr-core-<user>-default.sock`)
+  and `CLAUDE_PID`, which equals hc's `foreground.pid` for the terminal.
+  SessionStart runs after the folder-trust question, not before it, and
+  before the "Try the new fullscreen renderer?" question.
+- The plugin's session hook (ADR-0006) has a PowerShell twin,
+  `%USERPROFILE%\.claude\hooks\obsidian-herdr-session.ps1`, with the entry
+  `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File
+  "C:/Users/<user>/.claude/hooks/obsidian-herdr-session.ps1"`. With no
+  process groups, it asks `hc get` for the foreground pid to skip a Claude
+  started from another one's tool shell. Measured: the label carries the
+  Windows transcript path, the pid matches, and the tab moves to the native
+  view on its own and reads the transcript.
+- herdr's own Claude integration on Windows is PowerShell too:
+  `herdr integration install claude` writes
+  `~\.claude\hooks\herdr-agent-state.ps1` and the entry `powershell
+  -NoProfile -ExecutionPolicy Bypass -File "…\herdr-agent-state.ps1"
+  session`. Without it, a herdr pane reports no `agent_session`, so the
+  native view has no session to show. With it, `agent_session` is
+  `{source: "herdr:claude", kind: "id", value: <uuid>}`.
+- "Run in a PowerShell window": a `powershell.exe` spawned from Obsidian,
+  detached or not, gets NUL for stdin and exits at once, `-NoExit` or not.
+  `cmd.exe /d /c start "Gjetr" "<powershell>" -NoExit -NoProfile
+  -EncodedCommand <base64>` opens a window (Windows Terminal, titled
+  "Gjetr", visible) that runs the installer; `cmd.exe` exits 0 once it is
+  open.
+
 **Finding programs**
 
 - Claude's Windows installer puts `claude.exe` in
