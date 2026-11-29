@@ -50,10 +50,12 @@ export interface TranscriptSource {
 	 * file ending in a newline. A source that cannot see the partial line (one
 	 * that reads whole lines only) never says it.
 	 *
-	 * `skipped` is how many of the file's first lines the batch comes after,
-	 * which only a tail opened with {@link TailOptions.startNearEnd} says, and
-	 * only with its first batch (or the first after a restart): those lines
-	 * were not read, and every batch after continues from this one.
+	 * `skipped` is how many lines of the file before the batch's were not
+	 * delivered: with a tail opened with {@link TailOptions.startNearEnd},
+	 * its first batch (or the first after a restart) comes after the lines it
+	 * did not read; after that, a source may skip a line it cannot send or a
+	 * blank one. Lines delivered and skipped add up to the file's, so two
+	 * reads of one file count the same.
 	 */
 	open(path: string, onLines: TranscriptLines, options?: TailOptions): TranscriptStream;
 }

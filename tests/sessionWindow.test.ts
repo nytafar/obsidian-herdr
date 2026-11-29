@@ -286,6 +286,23 @@ describe('SessionModel: a session opened at its tail', () => {
 		expect(tail.closed).toBe(true);
 	});
 
+	it('finishes loading earlier turns behind a line the source could not send, which both reads count', () => {
+		const { source, registry } = setup({ turns: 5, bytes: Infinity });
+		source.defer = true;
+		// Line 5 (turn 3's question) is over what hc sends in one answer.
+		source.lines = turns(1, 10);
+		const { model } = registry.acquire('local', PANE.paneId);
+		const tail = source.tails[0] as Tail;
+		tail.emitAfter(17, source.lines.slice(17));
+		model.loadEarlier();
+		const side = source.tails[1] as Tail;
+		side.emit(source.lines.slice(0, 4));
+		// The source skips line 5, and says so with the next batch.
+		side.emitAfter(1, source.lines.slice(5));
+		expect(model.loadingEarlier).toBe(false);
+		expect(tail.closed).toBe(true);
+	});
+
 	it('takes a short session read from its start as the whole of it, even when it holds no more turns', () => {
 		const { source, registry } = setup({ turns: 5, bytes: Infinity });
 		source.defer = true;

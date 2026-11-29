@@ -442,9 +442,12 @@ export class PromptQueues implements PromptQueueSource {
 		this.queues.set(key, { queue, release });
 		const store = this.options.store;
 		if (store) {
-			// Restored before listening, so what was kept is not written back as it loads.
-			queue.restore(store.load(endpointId, paneId));
+			// Listening before the restore: a restored row may go out within it,
+			// with the agent at rest, and its `sending` must be kept before the
+			// sender has it, or a kill before the answer sends it again on the
+			// next launch. What was kept is written back as it loads, unchanged.
 			queue.on(() => store.save(endpointId, paneId, queue.rows));
+			queue.restore(store.load(endpointId, paneId));
 		}
 		return queue;
 	}

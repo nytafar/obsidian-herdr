@@ -416,8 +416,13 @@ class HcTranscriptTail implements TranscriptStream {
 					continue;
 				}
 				if (verdict === 'skip') {
-					// Line `offset` cannot be sent: past it, without it.
-					if (offset > this.complete) this.complete = offset;
+					// Line `offset` cannot be sent: past it, without it, and
+					// counted, so the lines delivered and skipped add up to the
+					// file's as for a tail opened near the end.
+					if (offset > this.complete) {
+						this.skippedPending += offset - this.complete;
+						this.complete = offset;
+					}
 					this.anchor = null;
 					continue;
 				}
@@ -464,7 +469,10 @@ class HcTranscriptTail implements TranscriptStream {
 			if (this.complete === 0) this.head = whole[0] ?? null;
 			this.complete += whole.length;
 			this.anchor = whole[whole.length - 1] ?? null;
-			this.deliver(whole.map((line) => line.slice(0, -1)).filter((line) => line !== ''));
+			const kept = whole.map((line) => line.slice(0, -1)).filter((line) => line !== '');
+			// A blank line is not delivered, and counted as skipped.
+			this.skippedPending += whole.length - kept.length;
+			this.deliver(kept);
 			for (const line of whole) budget -= line.length;
 			if (page.last >= page.lines) break;
 		}

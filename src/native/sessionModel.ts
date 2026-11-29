@@ -609,10 +609,10 @@ export class SessionModel implements SessionModelView {
 		this.earlierLoad = load;
 		const stream = source.open(
 			path,
-			(lines, restart, tail) => {
+			(lines, restart, tail, skipped) => {
 				// Once it has caught up, it is the tail.
-				if (load.adopted) this.onLines(lines, restart === true, tail ?? '');
-				else this.onEarlierLines(load, lines, restart === true, tail ?? '');
+				if (load.adopted) this.onLines(lines, restart === true, tail ?? '', skipped ?? 0);
+				else this.onEarlierLines(load, lines, restart === true, tail ?? '', skipped ?? 0);
 			},
 			{
 				onProblem: (problem) => {
@@ -908,12 +908,13 @@ export class SessionModel implements SessionModelView {
 	 */
 	private onLines(lines: string[], restart: boolean, tail: string, skipped = 0): void {
 		if (restart) this.restart();
-		if (skipped > 0 && this.linesRead === 0) {
-			// Opened at the tail: the file's first lines were not read, and the
-			// count of lines read stays the file's, for what is lost (#135) and
-			// for a load of earlier turns to catch up with.
-			this.linesRead = skipped;
-			if (this.transcript.window) this.transcript.window.unread = true;
+		if (skipped > 0) {
+			// Opened at the tail: the file's first lines were not read. Or a line
+			// the source could not send. Either way the count of lines read
+			// stays the file's, for what is lost (#135) and for a load of
+			// earlier turns to catch up with.
+			if (this.linesRead === 0 && this.transcript.window) this.transcript.window.unread = true;
+			this.linesRead += skipped;
 		}
 		this.delivered = true;
 		this.tailLine = tail;
@@ -1018,19 +1019,20 @@ export class SessionModel implements SessionModelView {
 	 * place is then its own. A file replaced under it is the tail's to start
 	 * again on, and with it this read.
 	 */
-	private onEarlierLines(load: EarlierLoad, lines: string[], restart: boolean, tail: string): void {
+	private onEarlierLines(load: EarlierLoad, lines: string[], restart: boolean, tail: string, skipped = 0): void {
 		if (this.earlierLoad !== load) return;
 		if (restart) {
 			this.cancelEarlier(true);
 			return;
 		}
-		const before = load.lines;
-		load.lines += lines.length;
+		// Lines the source skipped (one it cannot send) count, as the tail's do.
+		const before = load.lines + skipped;
+		load.lines = before + lines.length;
 		load.tail = tail;
 		load.state = this.foldLines(load.state, before, lines).state;
 		if (load.caughtUp || load.lines < this.linesRead) return;
 		load.caughtUp = true;
-		load.ahead = lines.slice(lines.length - (load.lines - this.linesRead));
+		load.ahead = lines.slice(Math.max(0, lines.length - (load.lines - this.linesRead)));
 		if (load.stream) this.finishEarlier(load);
 	}
 
