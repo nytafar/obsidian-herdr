@@ -111,6 +111,7 @@ class FakeSender implements SessionSettingsSender {
 	midTurn = true;
 	modes?: readonly string[];
 	readMode?: (paneId: string) => Promise<string | null>;
+	readStart?: (paneId: string) => Promise<SessionInfo | null>;
 	unavailable?: (paneId: string) => string | null;
 	readonly calls: string[] = [];
 	failWith: string | null = null;
@@ -585,6 +586,58 @@ describe('the session bar in the native surface (#161)', () => {
 		await surface.attach(host);
 		await surface.detach();
 		expect(el.findAll('herdr-native-session-bar')).toEqual([]);
+	});
+});
+
+describe('before the first turn: what the session started with (Lasse, 2026-11-29)', () => {
+	const START: SessionInfo = {
+		agentVersion: '2.1.332',
+		model: { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+		effort: 'high',
+		permissionMode: 'auto',
+	};
+
+	it('shows the start values, labelled as such, until the transcript states its own', async () => {
+		const model = new FakeModel();
+		model.path = null;
+		const sender = new FakeSender();
+		const asked: string[] = [];
+		sender.readStart = async (paneId) => {
+			asked.push(paneId);
+			return START;
+		};
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+
+		expect(asked).toEqual(['w4:p1']);
+		expect(shown(el, 'model')).toBe('Opus 5.5');
+		expect(shown(el, 'effort')).toBe('● high');
+		expect(shown(el, 'mode')).toBe('Auto');
+		expect(picker(el, 'effort').getAttribute('aria-label')).toBe('Effort: ● high (as the session started)');
+		expect(picker(el, 'mode').getAttribute('aria-label')).toBe('Permission mode: Auto (as the session started)');
+		// The header says the version and the model as Claude's TUI does.
+		expect(el.find('herdr-native-session-header').hasClass('herdr-is-hidden')).toBe(false);
+
+		// The first prompt, the model attachment and the first reply: all the transcript's now.
+		model.path = '/transcript.jsonl';
+		model.read(LINES.slice(0, 3));
+		expect(shown(el, 'effort')).toBe('◐ medium');
+		expect(shown(el, 'mode')).toBe('Manual');
+		expect(picker(el, 'effort').getAttribute('aria-label')).toBe('Effort: ◐ medium');
+		expect(picker(el, 'model').getAttribute('aria-label')).toBe('Model: Opus 5.5');
+		await surface.detach();
+	});
+
+	it('keeps — where nothing could be read', async () => {
+		const model = new FakeModel();
+		const sender = new FakeSender();
+		sender.readStart = async () => null;
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+		expect(shown(el, 'effort')).toBe('—');
+		await surface.detach();
 	});
 });
 

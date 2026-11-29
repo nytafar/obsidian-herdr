@@ -2196,11 +2196,13 @@ these are the facts it relies on.
   the new fullscreen renderer?" at start-up where `tui` is unset in its user
   settings and the upsell has been shown fewer times than its cap
   (`fullscreenUpsellSeenCount` in `~/.claude.json`, as the 2.1.332 binary
-  reads them): the question, three `· `
-  lines, `❯ 1. Yes, try it` / `  2. Not now` and `Enter to confirm · Esc to
-  cancel`, as read off Lasse's Windows screen; not reproduced on Linux, where
-  `tui` is set. The waiting card stood for it and said it could read no
-  dialog until this. Read as a
+  reads them); `CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL=1` forces it. Read live on
+  hc 0.1.21 (fixture `claude-2.1.332/hc-renderer-choice.txt`): under the
+  banner, a rule of `─`, then two-space indented the question, an empty row,
+  three `· ` lines, an empty row, `❯ 1. Yes, try it` / `  2. Not now`, an
+  empty row and `Enter to confirm · Esc to cancel`; Lasse's Windows screen
+  showed the same words. hc reported it `blocked` with the message `dialog
+  open`. A `down` moved the cursor to row 2 on the next read. Read as a
   `choice` (`ChoiceDialog`) only when no other dialog parses: the hint as the
   last line, rows one line each, numbered from 1, one cursor; the question and
   body from a rule of `─` above, or else only the lines directly above the
@@ -2209,7 +2211,7 @@ these are the facts it relies on.
   with `up`/`down`, reads the cursor there and the screen still showing the
   same question, body and rows, and presses `enter` once. Nothing in a
   transcript answers it, so the screen moving on is the outcome ("Sent. The
-  terminal moved on.").
+  terminal moved on."); the `enter` was not pressed live.
 
 ## Model, effort, permission mode and context
 
@@ -2254,6 +2256,30 @@ keeps icons only. A picker's menu lists the format's vocabulary
 it works mid-turn as its capabilities. A kind without one shows the values
 disabled, with the reason. Nothing is shown as changed until the runtime or
 the transcript says it is; a refusal is a notice with the runtime's words.
+
+**Before the first turn (2026-11-29).** Claude writes no transcript until the
+first prompt, so the pickers showed `—` until then. The session's start values
+now sit under its own info, field by field (`src/native/sessionStart.ts`,
+`withStartInfo`): whatever the transcript or the runtime states replaces them,
+a start effort goes once the session names another model, and the bar labels a
+start value "as the session started". The surface reads them through the
+settings sender's `readStart` when it binds a session and on every status
+change, while model, effort or mode is missing, four reads 1.5 s apart per
+status. herdr and herdr-core read the screen: the banner (`Claude Code
+v2.1.332`, then `Opus 5.5 with high effort · …` on Linux, `Opus 5.5 · …` on
+Lasse's Windows screen: the model is the text before the first ` · `, without
+"with … effort"), and the footer's mode, a prompt with no mode word being the
+default mode (`claudeScreenStart`). Under the banner's model, the effort
+Claude's user settings give it (`modelSettings.<id>.effortLevel`, then
+`effortLevel`), read from `$CLAUDE_CONFIG_DIR/settings.json` or
+`~/.claude/settings.json` on the runtime's machine: hc's `machine.exec` and
+`file.read` on herdr-core, this machine's file on local herdr, nothing on herdr
+over SSH (`src/runtime/claudeDefaults.ts`). The `claude` kind has no screen: the
+mode its process starts with (`agent.start_info`), and the model and effort the
+settings give a new session (an alias as the alias, its effort the newest
+model of that family the settings name). Read live on hc 0.1.21 with 2.1.332
+(fixture `claude-2.1.332/hc-fresh-session.txt`): version, Opus 5.5, high and
+auto mode before any prompt.
 
 **herdr and herdr-core's sender (#169, #170)** drives Claude's own pickers on
 the pane's screen (`src/native/screenSettings.ts`), with the screens read by

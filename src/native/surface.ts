@@ -58,6 +58,7 @@ import { SubagentModal } from './subagentModal';
 import type { SubagentTranscript } from './subagents';
 import { WaitingCardView } from './waitingCardView';
 import { SessionLines } from './sessionLines';
+import { SessionStartReads, withStartInfo } from './sessionStart';
 import { registerViewLinks } from './viewLinks';
 import { ConversationFindModal, highlightMatch, locateMatch, type FindHit } from './conversationFind';
 import { EarlierTurnsBar } from './earlierTurns';
@@ -277,6 +278,15 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private visible = true;
 	/** Lets go of the session's subagents, while this shows them (#147). */
 	private subagentHold: (() => void) | null = null;
+	/** What the session runs with before its transcript says, read through the tab's settings sender. */
+	private readonly startReads = new SessionStartReads({
+		reader: () => {
+			const sender = this.options.sessionSettings?.() ?? null;
+			const read = sender?.readStart?.bind(sender);
+			return read ?? null;
+		},
+		onChange: () => this.updateSessionBar(),
+	});
 
 	constructor(options: NativePaneSurfaceOptions) {
 		this.options = options;
@@ -435,6 +445,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	}
 
 	async detach(): Promise<void> {
+		this.startReads.stop();
 		this.gateOff?.();
 		this.gateOff = null;
 		this.unbind();
@@ -952,9 +963,17 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	 */
 	private updateSessionBar(status = this.model?.agentStatus ?? 'unknown'): void {
 		const model = this.model;
-		this.header?.update(model?.sessionInfo ?? {}, model?.format?.agent, model?.format?.name);
+		const info = model?.sessionInfo ?? {};
+		// What the session runs with before its transcript says (`./sessionStart.ts`),
+		// under whatever the session states itself.
+		const paneId = this.identity.paneId;
+		const session = model?.agentSession ?? '';
+		if (this.rootEl && model) this.startReads.update({ paneId, session, status, info });
+		const start = this.startReads.current(paneId, session);
+		this.header?.update(withStartInfo(info, start), model?.format?.agent, model?.format?.name);
 		this.sessionBar?.update({
-			info: model?.sessionInfo ?? {},
+			info,
+			start,
 			status,
 			connected: model?.connected ?? false,
 			format: model?.format,

@@ -51,6 +51,7 @@ import {
 	type ContextUsageReader,
 } from './contextBreakdown';
 import type { SessionInfo } from './conversation';
+import { fromStart, withStartInfo } from './sessionStart';
 import {
 	contextReadoutLabel,
 	DEFAULT_CONTEXT_READOUT_STYLE,
@@ -76,7 +77,14 @@ import {
 
 /** What the bar is drawn from, as the surface reads it off the session model. */
 export interface SessionBarState {
+	/** The session's own info: the transcript's, with the runtime's over it. */
 	info: SessionInfo;
+	/**
+	 * What the session runs with before its transcript says
+	 * (`./sessionStart.ts`), shown only where `info` states nothing, and
+	 * labelled as such.
+	 */
+	start?: SessionInfo | null;
 	status: AgentStatus;
 	connected: boolean;
 	/** The format the session is read with; its vocabularies are the menus. */
@@ -155,6 +163,9 @@ export function defaultScopeNote(setting: SessionSetting, agent: string): string
 
 /** What a mode read from the transcript says it is, where a runtime reports the mode nowhere (#170). */
 export const AT_LAST_PROMPT = 'at the last prompt';
+
+/** What a value read before the transcript said anything says it is (`./sessionStart.ts`). */
+export const AS_STARTED = 'as the session started';
 
 interface Picker {
 	setting: SessionSetting;
@@ -297,14 +308,26 @@ export class SessionBar {
 			.map((mode) => ({ value: mode, label: modeText(mode, format.modeLabels).full }));
 	}
 
-	/** The mode to show: the footer's when it was read since the last prompt, else the transcript's. */
-	private shownMode(): { mode: string | undefined; fromFooter: boolean } {
+	/** The session's info with the start values under it: what the pickers show. */
+	private shown(): SessionInfo {
+		return withStartInfo(this.state.info, this.state.start);
+	}
+
+	/**
+	 * The mode to show: the footer's when it was read since the last prompt,
+	 * else the transcript's, else the one read as the session started.
+	 */
+	private shownMode(): { mode: string | undefined; fromFooter: boolean; fromStart: boolean } {
 		const recorded = this.state.info.permissionMode;
 		const footer = this.footerMode;
 		if (footer && footer.paneId === this.options.paneId() && footer.base === recorded) {
-			return { mode: footer.mode, fromFooter: true };
+			return { mode: footer.mode, fromFooter: true, fromStart: false };
 		}
-		return { mode: recorded, fromFooter: false };
+		if (recorded === undefined) {
+			const started = this.shown().permissionMode;
+			return { mode: started, fromFooter: false, fromStart: started !== undefined };
+		}
+		return { mode: recorded, fromFooter: false, fromStart: false };
 	}
 
 	/** Reads the agent's footer, on a kind that can, and shows what it says. Never throws. */
@@ -324,7 +347,8 @@ export class SessionBar {
 
 	/** Whether `choice` is what the session runs with now. */
 	private isCurrent(setting: SessionSetting, choice: SettingChoice): boolean {
-		const { info, format } = this.state;
+		const { format } = this.state;
+		const info = this.shown();
 		if (setting === 'model') return isCurrentModel(info.model, choice);
 		if (setting === 'effort') return info.effort === choice.value;
 		return isCurrentMode(this.shownMode().mode, choice.value, format?.modeLabels);
@@ -344,15 +368,22 @@ export class SessionBar {
 
 	private draw(): void {
 		if (!this.rootEl) return;
-		const { info, format } = this.state;
+		const { format } = this.state;
+		const info = this.shown();
 		const mode = this.shownMode();
+		const started = (setting: SessionSetting): boolean =>
+			setting === 'mode' ? mode.fromStart : fromStart(this.state.info, this.state.start, setting);
 		const texts: Record<SessionSetting, { full: string; short: string }> = {
 			model: modelText(info.model),
 			effort: effortText(info.effort),
 			mode: modeText(mode.mode, format?.modeLabels),
 		};
 		// Where the runtime reports the mode nowhere, the transcript's is as of the last prompt.
-		const stale = mode.mode !== undefined && !mode.fromFooter && this.options.sender()?.readMode !== undefined;
+		const stale =
+			mode.mode !== undefined && !mode.fromFooter && !mode.fromStart && this.options.sender()?.readMode !== undefined;
+		/** A value and what it is as of, where that is not now. */
+		const asOf = (setting: SessionSetting, text: string): string =>
+			started(setting) ? `${text} (${AS_STARTED})` : setting === 'mode' && stale ? `${text} (${AT_LAST_PROMPT})` : text;
 		for (const picker of this.pickers.values()) {
 			const combined = this.isCombined(picker);
 			const text = combined ? { full: texts.model.full, short: texts.model.short } : texts[picker.setting];
@@ -363,10 +394,8 @@ export class SessionBar {
 			picker.buttonEl.disabled = reason !== null || picker.busy;
 			const name = combined ? 'Model and effort' : SETTING_NAMES[picker.setting];
 			const value = combined
-				? `${texts.model.full}, ${texts.effort.full}`
-				: picker.setting === 'mode' && stale
-					? `${text.full} (${AT_LAST_PROMPT})`
-					: text.full;
+				? `${asOf('model', texts.model.full)}, ${asOf('effort', texts.effort.full)}`
+				: asOf(picker.setting, text.full);
 			const label = reason ? `${name}: ${value}. ${reason}` : `${name}: ${value}`;
 			if (picker.buttonEl.getAttribute('aria-label') !== label) picker.buttonEl.setAttr('aria-label', label);
 		}
@@ -376,7 +405,7 @@ export class SessionBar {
 			this.noteEl.toggleClass('herdr-is-hidden', blocked === null);
 		}
 		this.rootEl?.toggleClass('herdr-has-note', blocked !== null);
-		const readout = contextReadout(info);
+		const readout = contextReadout(this.state.info);
 		if (this.tokensEl) setTextIfChanged(this.tokensEl, readout.tokens);
 		if (this.percentEl) setTextIfChanged(this.percentEl, readout.percent);
 		const readoutEl = this.readoutEl;

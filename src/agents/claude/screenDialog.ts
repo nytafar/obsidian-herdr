@@ -56,7 +56,9 @@ import {
 	type SettingsScreen,
 	type SwitchModelScreen,
 } from '../settingsScreen';
+import type { SessionInfo } from '../../native/conversation';
 import { isSafeSlug } from './planFile';
+import { parseClaudeBanner } from './startInfo';
 
 const CURSOR = '❯';
 
@@ -1004,6 +1006,22 @@ function newer(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
+ * What a fresh session's screen says it runs with: the banner's version,
+ * model and effort, and the footer's mode (the default mode when the prompt
+ * shows none). Null when the screen shows neither the banner nor the prompt.
+ */
+export function claudeScreenStart(screen: string): SessionInfo | null {
+	const banner = parseClaudeBanner(screen);
+	const shown = parseClaudeSettingsScreen(screen);
+	const info: SessionInfo = {};
+	if (banner?.version) info.agentVersion = banner.version;
+	if (banner?.model) info.model = banner.model;
+	if (banner?.effort) info.effort = banner.effort;
+	if (shown.kind === 'prompt') info.permissionMode = shown.mode ?? 'default';
+	return Object.keys(info).length > 0 ? info : null;
+}
+
+/**
  * Claude's settings screens, for the settings driver
  * (`../../native/screenSettings.ts`). A model choice is a family alias
  * (`sonnet`), which Claude takes as that family's newest model, so its row is
@@ -1032,4 +1050,5 @@ export const CLAUDE_SCREEN_SETTINGS: ScreenSettingsReader = {
 	// Measured on 2.1.318: manual, accept edits, plan, auto, and round again.
 	// `dontAsk` is not on it; `bypassPermissions` only for a session started to allow it.
 	cycleModes: ['default', 'acceptEdits', 'plan', 'auto'],
+	startInfo: claudeScreenStart,
 };

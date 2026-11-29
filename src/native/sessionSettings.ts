@@ -77,6 +77,14 @@ export interface SessionSettingsSender {
 	 * be read. Absent where the session's own record is exact.
 	 */
 	readMode?(paneId: string): Promise<string | null>;
+	/**
+	 * Reads what the session runs with before its transcript says
+	 * (`./sessionStart.ts`): the model, effort, mode and agent version the
+	 * agent's screen or its user settings show, or null when none can be
+	 * read now. Never shown as the transcript's: whatever the session states
+	 * replaces it, field by field.
+	 */
+	readStart?(paneId: string): Promise<SessionInfo | null>;
 }
 
 /** A question the agent asks on the way to a change, in its own words, for the user to answer. */
