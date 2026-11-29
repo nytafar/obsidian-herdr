@@ -91,8 +91,14 @@ export function askClaudePrompt(platform: string): string {
 		'',
 		command,
 		'',
-		'Do not use sudo, do not download or run anything else, and do not edit any files.',
-		'When it has finished, verify the install by running `hc --version`, and tell me the version it reports.',
+		isWindows(platform)
+			? 'Do not download or run anything else, and do not edit any files.'
+			: 'Do not use sudo, do not download or run anything else, and do not edit any files.',
+		// The PATH change reaches new terminals only; the shell Claude runs its
+		// tool in is older (measured on Windows: `hc` was not found there).
+		isWindows(platform)
+			? 'When it has finished, verify the install by running `& "$env:LOCALAPPDATA\\Programs\\herdr-core\\hc.exe" --version` (your shell started before the installer changed the PATH), and tell me the version it reports.'
+			: 'When it has finished, verify the install by running `hc --version`, and tell me the version it reports.',
 		'If `hc` is not found, say where the installer put it and stop there.',
 	].join('\n');
 }
@@ -141,6 +147,11 @@ export interface GetStartedModel {
 		command: string;
 		/** What the terminal button says: a tab here, a PowerShell window on Windows. */
 		terminalLabel: string;
+		/**
+		 * True when the terminal button opens a window outside Obsidian (Windows),
+		 * so the card stays open for "Check again" once the installer is done.
+		 */
+		opensWindow: boolean;
 		terminal: Offer;
 		askClaude: Offer;
 	};
@@ -208,6 +219,7 @@ export function getStartedModel(input: {
 		install: {
 			command: hcInstallCommand(platform),
 			terminalLabel: windowsConsole ? 'Run in a PowerShell window' : 'Run in a terminal tab',
+			opensWindow: windowsConsole,
 			terminal,
 			askClaude,
 		},
