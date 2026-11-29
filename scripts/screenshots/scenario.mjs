@@ -1,6 +1,7 @@
 /**
  * What the screenshot run shows: the demo vault's space, its agents (each a
- * short, read-only Claude Code session in a vault folder) and the state each
+ * short Claude Code session in a vault folder, free to read, run and edit
+ * there as it would be for a user, since the vault is a copy) and the state each
  * must reach before the shots. The shots themselves are in `./shots.mjs`.
  *
  * The demo vault, "tindved", lives outside the repo, in the vault docs root
@@ -19,13 +20,6 @@ export const SPACE = 'tindved';
 export const TABS = ['ethnobotany', 'food forest', 'water', 'upkeep'];
 
 /**
- * Read-only commands are fine: this Claude Code searches through Bash, and an
- * agent told to run none guesses paths instead. A scratch file is ruled out by
- * name, or an agent may write a helper script to /tmp and say so on screen.
- */
-const READ_ONLY = 'Read-only: change no file and write none, not even a scratch file; read-only commands are fine.';
-
-/**
  * `state` is what the agent must reach before the shots: `done` (finished,
  * unseen), `idle` (finished and marked seen), `blocked` (waiting on its
  * question) or `working` (given more work right before each list shot).
@@ -41,8 +35,7 @@ export const AGENTS = [
 			'Check medicinal-understory-guild.md row by row. For each plant, test the traditional use against our ' +
 			'reading notes in inputs/sources and the tradition notes in wiki, and the site needs against the three ' +
 			'sensor digests in inputs/sensor-digests. Answer with one table: plant, claimed use, source check, site fit ' +
-			'(with the reading), verdict (holds, check or wrong). Then two lines on what to fix first. ' +
-			READ_ONLY,
+			'(with the reading), verdict (holds, check or wrong). Then two lines on what to fix first.',
 	},
 	{
 		name: 'elder-lineage',
@@ -52,13 +45,11 @@ export const AGENTS = [
 		state: 'working',
 		prompt:
 			'Trace elder through the whole vault: each tradition that uses it, what for, which note says so, and ' +
-			'whether a source note backs it. Read every note that mentions elder before you answer. ' +
-			READ_ONLY,
+			'whether a source note backs it. Read every note that mentions elder before you answer.',
 		/** Sent before each shot that shows the list, so the row reads Working. */
 		more:
 			'Now do the same for yarrow, then for nettle: read every note that mentions each again, and give one ' +
-			'table per plant. ' +
-			READ_ONLY,
+			'table per plant.',
 	},
 	{
 		name: 'understory-trial',
@@ -69,8 +60,7 @@ export const AGENTS = [
 		prompt:
 			'Read trial-plan.md and the notes it links. Before you plan anything, ask me with the AskUserQuestion ' +
 			'tool which guild to trial first on the north terrace: one option per candidate guild, each with a ' +
-			'one-line trade-off from the notes. Ask nothing else. ' +
-			READ_ONLY,
+			'one-line trade-off from the notes. Ask nothing else.',
 	},
 	{
 		name: 'buckthorn-draft',
@@ -82,8 +72,7 @@ export const AGENTS = [
 			'Draft the missing "Growing it with others" section of sea-buckthorn.md: which guild partners help it and ' +
 			'why, 80 to 120 words, with [[wikilinks]] to the partner plants and to the notes that back each claim ' +
 			'(interview-maren.md has most of it). Show the draft as a quote block, then two short follow-up ' +
-			'suggestions. ' +
-			READ_ONLY,
+			'suggestions.',
 	},
 	{
 		name: 'swale-audit',
@@ -93,8 +82,7 @@ export const AGENTS = [
 		state: 'idle',
 		prompt:
 			'Compare swale-2-plan.md with the weir gauge and soil readings in the sensor digests: is swale 2 holding ' +
-			'water the way the plan expects? Five bullet points at most. ' +
-			READ_ONLY,
+			'water the way the plan expects? Five bullet points at most.',
 	},
 	{
 		name: 'vault-lint',
@@ -104,8 +92,7 @@ export const AGENTS = [
 		state: 'done',
 		prompt:
 			'Lint this vault: broken wikilinks, notes no other note links to, and properties that differ from their ' +
-			'siblings of the same kind. Report as a short list grouped by problem, most useful fix first. ' +
-			READ_ONLY,
+			'siblings of the same kind. Report as a short list grouped by problem, most useful fix first.',
 	},
 	{
 		name: 'week-digest',
@@ -115,8 +102,7 @@ export const AGENTS = [
 		state: 'done',
 		prompt:
 			'Summarise 2026-w48.md for the crew in three lines: what changed since 2026-w47 and what needs a human ' +
-			'this week. ' +
-			READ_ONLY,
+			'this week.',
 	},
 ];
 
@@ -129,9 +115,6 @@ export function claudeArgs(agent, vault) {
 		'medium',
 		'--add-dir',
 		vault,
-		// Bash stays: a denied call shows as "1 failed" in the work lines.
-		'--disallowedTools',
-		'Write,Edit,NotebookEdit',
 		// No status line: the user's own may show their usage, and the terminal shot shows it.
 		'--settings',
 		JSON.stringify({ statusLine: { type: 'command', command: 'true' } }),
