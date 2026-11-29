@@ -32,8 +32,12 @@ it first shows, and again on **Check again**. It offers (ADR-0008):
     command, runs it while you watch (Ctrl+C stops it), then leaves you at
     your shell. Shell tabs
     belong to Claude, run by Obsidian, so a runtime of that kind is added
-    (not made active) when `claude` is found; without either, and on Windows,
-    the button is disabled with the reason.
+    (not made active) when `claude` is found; without either, the button is
+    disabled with the reason.
+  - **Run in a PowerShell window**, on Windows instead: Windows' own
+    PowerShell window opens in the vault with the command, and stays open
+    when it has finished. **Check again** then finds `hc` without restarting
+    Obsidian.
   - **Ask Claude** makes the Claude, run by Obsidian runtime active and starts
     an agent named "Install herdr-core" in the vault, prompted to run exactly
     that command and then `hc --version`. That agent always runs in the
@@ -496,6 +500,40 @@ script --version            # util-linux on Linux; BSD script on macOS
 # While a terminal view or shell tab is open, its processes:
 ps -eo pid,ppid,args | grep -E 'oh-pty|script -q' | grep -v grep
 ```
+
+## Windows and WSL
+
+Newer and less tested than macOS and Linux (issue #121).
+
+- **Finding programs.** Besides the PATH Obsidian started with, the plugin
+  reads the PATH from the registry, so a program installed while Obsidian
+  runs is found without a restart, and it looks in the usual install
+  folders: `%USERPROFILE%\.local\bin` (Claude Code's installer does not put
+  it on the PATH), `%LOCALAPPDATA%\Programs\herdr-core`, herdr's
+  `%LOCALAPPDATA%\Programs\Herdr\bin`, Codex's, WinGet's links, npm's
+  `%APPDATA%\npm`, pnpm, Volta, Scoop and Chocolatey. **Extra PATH
+  entries** are separated by `;` here.
+- **herdr** runs natively. The plugin talks to it over its named pipe, found
+  from the socket path herdr reports; leave **Socket path** at its default.
+  Start herdr from an ordinary (not "Run as administrator") window: an
+  elevated herdr refuses an ordinary Obsidian.
+- **herdr-core** runs natively and also inside WSL. If Obsidian cannot start
+  the core, the connection error shows hc's own hint, which is usually to run
+  `hc server start` in a terminal.
+- **herdr-core in WSL**: add a herdr-core runtime with the target **WSL on
+  this machine**. **Distribution** is the name `wsl -l` shows, empty for the
+  default one; hc is found there on the PATH, then in `~/.local/bin`. The
+  vault's path inside WSL defaults to its drive mount (`/mnt/c/…`); set
+  **Vault path in WSL** when the distribution mounts drives elsewhere or the
+  vault lives in the distribution. herdr in WSL is not offered: its socket
+  cannot be reached from Windows. Claude, run by Obsidian runs on Windows
+  itself, not in WSL.
+- **Claude, run by Obsidian** has the native view only: Windows has no
+  `script(1)` for its terminal view and shell tabs. An npm install
+  (`claude.cmd`) works: the plugin runs the program it points at.
+- **Not on Windows:** herdr over SSH (its socket is forwarded as a Unix
+  socket); use herdr-core over SSH, which needs only Windows' own `ssh`. The
+  herdr-core Claude session hook is a shell script for macOS and Linux.
 
 ## Upgrading from the local/remote settings
 
