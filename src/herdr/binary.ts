@@ -64,7 +64,8 @@ export function binaryNotFound(name: string, os: HostOs): string {
  */
 export function expandHome(path: string, home: string = homedir(), os: HostOs = process.platform): string {
 	if (path === '~') return home;
-	if (path.startsWith('~/') || (isWindows(os) && path.startsWith('~\\'))) return expandHomeFor(os, path, home);
+	if (path.startsWith('~/')) return `${home}/${path.slice(2)}`;
+	if (isWindows(os) && path.startsWith('~\\')) return expandHomeFor(os, path, home);
 	return path;
 }
 
