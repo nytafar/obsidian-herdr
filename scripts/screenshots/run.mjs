@@ -19,6 +19,9 @@
  *   --shots           take the shots again on what a --keep run left
  *   --cleanup         remove what a --keep run left
  *   --vault <dir>     the demo vault to copy (default: the docs root's demo-vault)
+ *   --theme <name>    another community theme: from the vault's .obsidian/themes,
+ *                     else ~/hvelv/.obsidian/themes (--themes <dir> for another)
+ *   --light           the light variant instead of dark
  *   --out <dir>       where the WebP files go (default: images/)
  */
 
@@ -38,6 +41,8 @@ const ROOT = path.resolve(HERE, '../..');
 const VAULT = `/tmp/${SPACE}`;
 const WORK = '/tmp/gjetr-screens';
 const STATE = path.join(WORK, 'state.json');
+/** Where a failed shot's window is saved; not removed by the cleanup. */
+const FAILED = '/tmp/gjetr-screens-failed';
 const CDP_PORT = 9347;
 const RELAY_PORT = 18793;
 const RUNTIME_ID = 'demo-hc';
@@ -48,7 +53,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const log = (message) => process.stdout.write(`${message}\n`);
 
 function options(argv) {
-	const out = { only: null, keep: false, shots: false, cleanup: false, vault: null, out: path.join(ROOT, 'images') };
+	const out = { only: null, keep: false, shots: false, cleanup: false, vault: null, out: path.join(ROOT, 'images'), theme: null, themes: path.join(homedir(), 'hvelv/.obsidian/themes'), light: false };
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (arg === '--only') out.only = new RegExp(argv[++i]);
@@ -57,6 +62,9 @@ function options(argv) {
 		else if (arg === '--cleanup') out.cleanup = true;
 		else if (arg === '--vault') out.vault = path.resolve(argv[++i]);
 		else if (arg === '--out') out.out = path.resolve(argv[++i]);
+		else if (arg === '--theme') out.theme = argv[++i];
+		else if (arg === '--themes') out.themes = path.resolve(argv[++i]);
+		else if (arg === '--light') out.light = true;
 		else throw new Error(`unknown option ${arg}`);
 	}
 	return out;
@@ -113,6 +121,25 @@ function saveState(state) {
 }
 
 // --- 1. The vault -----------------------------------------------------------
+
+/** The vault's look: its own theme, or `--theme` and `--light` over it. */
+function applyTheme(opts) {
+	if (!opts.theme && !opts.light) return;
+	const config = path.join(VAULT, '.obsidian');
+	const file = path.join(config, 'appearance.json');
+	const appearance = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+	if (opts.theme) {
+		const target = path.join(config, 'themes', opts.theme);
+		if (!existsSync(target)) {
+			const from = path.join(opts.themes, opts.theme);
+			if (!existsSync(path.join(from, 'theme.css'))) throw new Error(`no theme "${opts.theme}" in the vault or ${opts.themes}`);
+			cpSync(from, target, { recursive: true });
+		}
+		appearance.cssTheme = opts.theme;
+	}
+	appearance.theme = opts.light ? 'moonstone' : 'obsidian';
+	writeFileSync(file, `${JSON.stringify(appearance, null, '\t')}\n`);
+}
 
 function makeVault(source) {
 	if (existsSync(VAULT)) throw new Error(`${VAULT} exists (left from an earlier run?); run with --cleanup first`);
@@ -283,13 +310,29 @@ async function startObsidian(tool, state) {
 	return page;
 }
 
-function stopPid(pid) {
+function alive(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Stops a process group the run started and waits up to 10 s for it to go. */
+async function stopAndWait(pid) {
+	stopPid(pid);
+	for (let i = 0; pid && alive(pid) && i < 50; i++) await sleep(200);
+	if (pid && alive(pid)) stopPid(pid, 'SIGKILL');
+}
+
+function stopPid(pid, signal = 'SIGTERM') {
 	if (!pid) return;
 	try {
-		process.kill(-pid, 'SIGTERM');
+		process.kill(-pid, signal);
 	} catch {
 		try {
-			process.kill(pid, 'SIGTERM');
+			process.kill(pid, signal);
 		} catch {
 			// Gone already.
 		}
@@ -305,8 +348,8 @@ function projectDir(folder) {
 
 async function cleanup(state, tool) {
 	const left = [];
-	stopPid(state.obsidianPid);
-	stopPid(state.relayPid);
+	await stopAndWait(state.obsidianPid);
+	await stopAndWait(state.relayPid);
 	if (state.terminals?.length || state.space) {
 		const rpc = new HcRpc(tool.hc);
 		try {
@@ -351,8 +394,8 @@ async function cleanup(state, tool) {
 		rmSync(dir, { recursive: true, force: true });
 		if (existsSync(dir)) left.push(dir);
 	}
-	rmSync(VAULT, { recursive: true, force: true });
-	rmSync(WORK, { recursive: true, force: true });
+	rmSync(VAULT, { recursive: true, force: true, maxRetries: 5 });
+	rmSync(WORK, { recursive: true, force: true, maxRetries: 5 });
 	for (const dir of [VAULT, WORK]) if (existsSync(dir)) left.push(dir);
 	log(left.length ? `LEFT BEHIND:\n  ${left.join('\n  ')}` : 'Cleaned up: no terminals, space, folders or Claude files left.');
 	return left.length === 0;
@@ -362,6 +405,11 @@ async function cleanup(state, tool) {
 
 async function takeShots(tool, state, opts) {
 	const page = await startObsidian(tool, state);
+	// An Obsidian a --keep run left up reads appearance.json only at start.
+	if (opts.theme || opts.light) {
+		const appearance = JSON.parse(readFileSync(path.join(VAULT, '.obsidian', 'appearance.json'), 'utf8'));
+		await page.eval(`(async () => { app.changeTheme(${JSON.stringify(appearance.theme)}); app.customCss.setTheme(${JSON.stringify(appearance.cssTheme ?? '')}); await new Promise((done) => setTimeout(done, 1500)); return true; })()`);
+	}
 	mkdirSync(opts.out, { recursive: true });
 	const raw = path.join(WORK, 'raw');
 	mkdirSync(raw, { recursive: true });
@@ -392,7 +440,10 @@ async function takeShots(tool, state, opts) {
 				await shot.take(ctx);
 			} catch (error) {
 				// What the window showed when it went wrong.
-				await page.capture(path.join(raw, `${shot.name}-failed.png`)).catch(() => undefined);
+				// Outside the run's folder, which the cleanup removes.
+				mkdirSync(FAILED, { recursive: true });
+				const file = path.join(FAILED, `${shot.name}.png`);
+				await page.capture(file).then(() => log(`  what it showed: ${file}`), () => undefined);
 				throw error;
 			}
 		}
@@ -400,10 +451,9 @@ async function takeShots(tool, state, opts) {
 		rpc.dispose();
 		page.close();
 		if (!opts.keep) {
-			stopPid(state.obsidianPid);
+			await stopAndWait(state.obsidianPid);
 			state.obsidianPid = null;
 			saveState(state);
-			rmSync(path.join(WORK, 'obsidian'), { recursive: true, force: true });
 		}
 	}
 }
@@ -422,6 +472,8 @@ async function main() {
 	if (opts.shots) {
 		const state = loadState();
 		if (!state) throw new Error('no run to take shots on; run without --shots first');
+		// A new look on the same agents: no new sessions needed.
+		applyTheme(opts);
 		await takeShots(tool, state, opts);
 		return 0;
 	}
@@ -442,6 +494,7 @@ async function main() {
 	try {
 		log(`Vault: ${VAULT}`);
 		makeVault(source);
+		applyTheme(opts);
 		await startRelay(tool, state);
 		log('Agents:');
 		const rpc = new HcRpc(tool.hc);

@@ -11,7 +11,8 @@ import { AGENTS } from './scenario.mjs';
 
 const DESKTOP = { width: 1920, height: 1080 };
 const PHONE = { width: 412, height: 915, scale: 2.625 };
-const PHONE_CLIP = { x: 0, y: 0, width: PHONE.width, height: PHONE.height, scale: PHONE.scale, crop: { w: 1080, h: 2400 } };
+// The viewport is at the device scale already, so the clip adds none: 412×915 at 2.625 is 1082×2402, cropped.
+const PHONE_CLIP = { x: 0, y: 0, width: PHONE.width, height: PHONE.height, scale: 1, crop: { w: 1080, h: 2400 } };
 
 const HERO_NOTE = 'wiki/guilds/medicinal-understory-guild.md';
 const TRIAL_NOTE = 'efforts/understory-guilds-2027/trial-plan.md';
@@ -93,11 +94,27 @@ function desktopLayout(note) {
 	})()`;
 }
 
-/** Opens an agent from the desktop list (a row click opens it beside the note) and waits for its view. */
+/**
+ * Opens an agent from the desktop list (a row click opens it beside the note)
+ * and waits for its view. The list re-sorts as statuses change, so a row can
+ * move between finding it and clicking it: a wrong view is closed and the
+ * click tried again.
+ */
 async function openFromList(page, name) {
+	const views = `app.workspace.getLeavesOfType('herdr-terminal').filter((leaf) => leaf.getRoot() === app.workspace.rootSplit)`;
 	await page.until(`[...document.querySelectorAll('.herdr-agent-row')].some((row) => row.innerText.includes(${JSON.stringify(name)}))`, `${name} in the agent list`);
-	await page.click('.herdr-agent-row', name);
-	await page.until(`document.querySelector('.workspace-split.mod-root .herdr-terminal-view')`, `${name}'s view`);
+	for (let attempt = 0; attempt < 4; attempt++) {
+		await page.click('.herdr-agent-row', name);
+		const opened = await page
+			.until(`${views}.some((leaf) => leaf.getDisplayText().includes(${JSON.stringify(name)}))`, `${name}'s view`, 8000)
+			.catch(() => false);
+		if (opened) {
+			await page.eval(`${views}.filter((leaf) => !leaf.getDisplayText().includes(${JSON.stringify(name)})).forEach((leaf) => leaf.detach()), true`);
+			return;
+		}
+		await page.eval(`${views}.forEach((leaf) => leaf.detach()), true`);
+	}
+	throw new Error(`could not open ${name} from the agent list`);
 }
 
 /** The note and the agent's view side by side, the agent's wider. */
@@ -317,8 +334,9 @@ SHOTS.push(
 			await phone(ctx);
 			await openOnPhone(page, 'vault-lint', sleep);
 			// The whole session, scrolled to the top: the header scrolls with the conversation.
-			if (await page.eval(`!![...document.querySelectorAll('.herdr-mobile-session button')].find((b) => b.innerText.includes('Load earlier'))`)) {
-				await page.tap('.herdr-mobile-session button', 'Load earlier');
+			const loadEarlier = `[...document.querySelectorAll('.herdr-mobile-session button')].find((b) => b.innerText.includes('Load earlier'))`;
+			if (await page.eval(`!!${loadEarlier}`)) {
+				await page.eval(`${loadEarlier}.click(), true`);
 				await sleep(2500);
 			}
 			await page.eval(`(() => { for (const el of document.querySelectorAll('.herdr-mobile-session *')) if (el.scrollHeight > el.clientHeight + 10 && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0; return true; })()`);
