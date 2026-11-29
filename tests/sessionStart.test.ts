@@ -248,6 +248,7 @@ describe('when the start values are read', () => {
 	});
 
 	it('starts over for a new session, and drops what a read for the old one brings', async () => {
+		const SONNET = { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' };
 		let release: (info: SessionInfo) => void = () => {};
 		const reader = vi.fn(
 			() =>
@@ -325,13 +326,14 @@ describe('the herdr and herdr-core sender’s start read', () => {
 	});
 
 	it('reads for the new session once a read for the old one ends, and drops the old answer (review F6)', async () => {
+		const SONNET = { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' };
 		let release: (info: SessionInfo) => void = () => {};
 		const reader = vi.fn((paneId: string) =>
 			paneId === 'p1' && reader.mock.calls.length === 1
 				? new Promise<SessionInfo | null>((resolve) => {
 						release = resolve;
 					})
-				: Promise.resolve<SessionInfo | null>({ model: 'claude-sonnet-5-5', effort: 'medium', permissionMode: 'default' }),
+				: Promise.resolve<SessionInfo | null>({ model: SONNET, effort: 'medium', permissionMode: 'default' }),
 		);
 		const watch = new SessionStartReads({ reader: () => reader, onChange: () => {}, retryMs: 100, reads: 3 });
 		const on = (session: string): StartSubject => ({ paneId: 'p1', session, status: 'idle', info: {} });
@@ -341,6 +343,6 @@ describe('the herdr and herdr-core sender’s start read', () => {
 		release({ agentVersion: 'old' });
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(reader).toHaveBeenCalledTimes(2);
-		expect(watch.current('p1', 's2')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium', permissionMode: 'default' });
+		expect(watch.current('p1', 's2')).toEqual({ model: SONNET, effort: 'medium', permissionMode: 'default' });
 	});
 });
