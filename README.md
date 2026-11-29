@@ -12,12 +12,46 @@ config, and keep running when Obsidian closes.
 No herdr yet? Run Claude Code directly from Obsidian to get up and running
 straight away.
 
-On your phone, Obsidian shows the same agents and the same sessions, live:
-read what an agent did, answer what it asks, and send it the next prompt.
+New in 0.9.0, on your phone and iPad: Obsidian shows the same agents and the
+same sessions, live. Read what an agent did, answer what it asks, and send it
+the next prompt, from Android or iOS. See
+[On your phone and tablet](#on-your-phone-and-tablet).
 
 **Get it:** [Gjetr in Obsidian's community plugins](https://community.obsidian.md/plugins/gjetr).
 
 ![Obsidian with the vault's file tree in the left sidebar and the agent list docked under it: seven Claude Code agents grouped under four tab names, each with its task and folder, one blocked and one working. In the centre, a note on a medicinal guild: a table of six plants with their traditional uses, sources and site needs. Beside it, one agent's session in the native view: a table that checks each plant's use against the source notes and its site against the soil sensor readings, with a verdict per row. In its prompt box, /guild is typed, and a menu lists three of the vault's own skills.](images/desktop-1-agents-beside-note.webp)
+
+**Remote:** run agents on another machine over SSH, with the vault kept in sync
+there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
+
+## What you get
+
+- **Terminals**: any agent's live terminal as an Obsidian tab, to type in or
+  watch read-only, beside the note you are working on.
+- **Native view**: a Claude Code session as Obsidian Markdown, with wikilinks,
+  callouts and your theme, a session header as Claude Code's own, tool calls
+  folded into one line per turn, the notes it changed as links, and its
+  to-do list and subagents as they run. Answer its questions, permissions
+  and plans from a card in the view. The prompt box has `/` and `@`
+  completion, images, queued prompts you can send now, edit or discard, and
+  model, effort and permission mode pickers with the context used beside
+  them.
+
+![An agent waiting on a question in the native view, beside the note it read: a trial plan comparing three candidate guilds by place, water, light, first harvest and labour. Under the session header and the prompt, a card headed "Claude asked a question" asks which guild should go first, offers three choices, each with a one-line trade-off, and has an answer of your own half typed in its field, with Send, Cancel and Open in terminal. In the agent list under the file tree, that agent's row is marked blocked.](images/desktop-3-question-card.webp)
+
+- **Agent list** in the sidebar: the vault's agents with their status and
+  current task, live.
+- **Starting agents**: the **+** in the list starts your default agent, and a
+  right click offers every agent CLI installed on that machine plus your own
+  entries. Any folder in the file explorer can start one too.
+- **Notifications** when an agent is blocked on you, or done.
+- **On your phone and tablet**: the same agents, sessions and terminals,
+  [below](#on-your-phone-and-tablet).
+
+## On your phone and tablet
+
+Gjetr runs in Obsidian on Android and iOS, phones and iPads alike. The agents
+stay on your machine with herdr-core; the phone is a window onto them.
 
 <p>
   <img src="images/mobile-1-agent-sheet.webp" width="31%" alt="The agent sheet slid up over a note on a phone: a New agent button with sort and settings beside it, the runtime's and the space's names, and seven agents grouped under four tab names, each with its task and folder and marked Blocked, Done, Working or Idle.">
@@ -25,38 +59,34 @@ read what an agent did, answer what it asks, and send it the next prompt.
   <img src="images/mobile-4-terminal-keybar.webp" width="31%" alt="The same agent's terminal on a phone: Claude Code's own screen with the draft, its follow-ups and its input line, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.">
 </p>
 
-**Remote:** run agents on another machine over SSH, with the vault kept in sync
-there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
+- **The agent sheet**: the vault's agents in a sheet over whatever you are
+  reading, from the agents button in the navigation bar, which counts the
+  ones blocked or done. On a tablet the list sits in the right sidebar
+  instead, as on the desktop.
+- **The native view**, with its prompt box, `/` and `@` completion, images
+  from the phone's picker, the pickers, queued prompts kept on the phone,
+  and the waiting card that answers Claude's questions, permissions and
+  plans.
+- **Terminal tabs** with a key bar for what a phone keyboard lacks, for
+  Codex, Pi or any agent that is not Claude Code.
+- **Starting agents** from the sheet or from a note's or folder's menu, and
+  notices when an agent is blocked or done.
+- **Its own settings**, kept on the phone, over the desktop's when your vault
+  sync carries them.
 
-**Phone:** follow and steer agents on a herdr-core machine from Obsidian on
-Android or iOS, over your own Tailscale network. See the
-[mobile guide](docs/mobile.md).
+<p>
+  <img src="images/mobile-3-prompt-expanded.webp" width="31%" alt="The native view's prompt box in focus and expanded on a phone: a reply being typed that ends in an @ mention, with a menu offering the matching note from the vault, the context used and the send button.">
+  <img src="images/mobile-5-session-header.webp" width="31%" alt="The top of a session on a phone: the header with Claude Code's version, model, effort and working folder, the prompt, folded lines of work with progress notes between them, and the start of the lint report.">
+</p>
 
-## What you get
-
-- **Terminals**: any agent's live terminal as an Obsidian tab, to type in or
-  watch read-only, beside the note you are working on.
-- **Native view**: a Claude Code session as Obsidian Markdown, with wikilinks,
-  callouts and your theme, tool calls folded into one line per turn, the notes
-  it changed as links, and its to-do list and subagents as they run. Answer
-  its questions, permissions and plans from a card in the view. The prompt box
-  has `/` and `@` completion, images, queued prompts you can send now, edit or
-  discard, and model, effort and permission mode pickers with the context
-  used beside them.
-- **Agent list** in the sidebar: the vault's agents with their status and
-  current task, live.
-- **Starting agents**: the **+** in the list starts your default agent, and a
-  right click offers every agent CLI installed on that machine plus your own
-  entries. Any folder in the file explorer can start one too.
-- **Notifications** when an agent is blocked on you, or done.
-- **On your phone**: the agent list as a sheet over whatever you are reading,
-  the native view with its prompt box, pickers and waiting card, terminal
-  tabs with a key bar for what a phone keyboard lacks, and starting agents
-  from the sheet or from a note's menu. The agents run on your machine with
-  herdr-core; the phone is a window onto them. [docs/mobile.md](docs/mobile.md)
-  has what it needs and how to set it up.
-
-![An agent waiting on a question in the native view, beside the note it read: a trial plan comparing three candidate guilds by place, water, light, first harvest and labour. Under the session header and the prompt, a card headed "Claude asked a question" asks which guild should go first, offers three choices, each with a one-line trade-off, and has an answer of your own half typed in its field, with Send, Cancel and Open in terminal. In the agent list under the file tree, that agent's row is marked blocked.](images/desktop-3-question-card.webp)
+A phone cannot run agents or open SSH connections, so it reaches herdr-core
+through `gjetr-relay`, a small program on the machine the agents run on,
+published to your Tailscale network only and paired with each phone. The
+desktop sets it up and pairs the phone with a QR code. Android and iOS stop
+Obsidian in the background, so the phone is connected while Obsidian is on
+screen and reconnects when you come back; the agents keep working either
+way. The [mobile guide](docs/mobile.md) has what it needs and how to set it
+up.
 
 ## Where agents run
 
@@ -72,13 +102,6 @@ You can add several runtimes and switch between them; one is active at a time,
 and each device remembers its own.
 Details per runtime are in [docs/runtimes.md](docs/runtimes.md).
 
-A phone cannot run agents or open SSH connections, so it reaches herdr-core
-through `gjetr-relay`, a small program on the machine the agents run on,
-published to your Tailscale network only and paired with each phone. Android
-and iOS stop Obsidian in the background, so the phone is connected while
-Obsidian is on screen and reconnects when you come back; the agents keep
-working either way. See [docs/mobile.md](docs/mobile.md).
-
 ## Platforms
 
 Obsidian desktop 1.14.4 or newer, and one of: herdr-core; herdr 0.8.0 or
@@ -90,14 +113,18 @@ login that does not prompt.
 | macOS | this machine or over SSH | this machine or over SSH | native view |
 | Linux | this machine or over SSH | this machine or over SSH | native view and terminal |
 | Windows | this machine, over SSH, or in WSL | this machine | native view |
-| iOS and Android | through `gjetr-relay` on a herdr-core machine, over Tailscale | | |
+| iOS and Android | through `gjetr-relay` on a macOS or Linux herdr-core machine, over Tailscale | no | no |
 
 Windows is new in 0.8.0. Its setup differs in a few places: ordinary rather
 than elevated windows, PowerShell, WSL. See the
 [Windows guide](docs/windows.md).
 
-On a phone or tablet: Obsidian mobile 1.14.4 or newer, a herdr-core machine
-with the relay, and Tailscale on both. See the [mobile guide](docs/mobile.md).
+Phones and tablets are new in 0.9.0. They need Obsidian mobile 1.14.4 or
+newer; a macOS or Linux machine with herdr-core and `gjetr-relay`, the
+relay's own download; Tailscale on that machine and the phone, with HTTPS
+certificates on for the tailnet; and Gjetr on a desktop that has the machine
+as a herdr-core runtime, for the setup and the pairing. Tested on an Android
+phone and an iPad. See the [mobile guide](docs/mobile.md).
 
 ## Install
 
@@ -107,15 +134,15 @@ from [its page in the directory](https://community.obsidian.md/plugins/gjetr).
 Obsidian keeps it updated from there. The plugin id was `herdr` through 0.5;
 settings saved under that id carry over on the first load as `gjetr`.
 
-On a phone it is the same plugin, in Obsidian mobile's community plugins.
-Phone support is in the 0.9 betas: until 0.9.0 is released, install those
-through BRAT, below, on the phone and on the desktop. Installed on the phone,
-Gjetr shows an agents button whose sheet starts the pairing: you click the
-phone icon in Gjetr on the desktop and scan the code it shows.
+On a phone or tablet it is the same plugin, in Obsidian mobile's community
+plugins. Installed there, Gjetr shows an agents button (on a tablet, the
+agent list in the right sidebar) whose first screen starts the pairing: you
+click the phone icon in Gjetr on the desktop and scan the code it shows.
 [docs/mobile.md](docs/mobile.md#setting-it-up) walks through it.
 
-For builds before they reach the directory, add `nytafar/obsidian-herdr` to
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) as a beta plugin.
+For beta builds before they reach the directory, add `nytafar/obsidian-herdr`
+to [BRAT](https://github.com/TfTHacker/obsidian42-brat) as a beta plugin, on
+the desktop and on the phone alike.
 
 Or let your coding agent do it, BRAT included
 ([docs/agent-install.md](docs/agent-install.md)):
@@ -166,8 +193,8 @@ docs. **Settings → Gjetr** shows what the plugin found.
 On desktop, agents run outside Obsidian, so the plugin reaches outside it:
 
 - **Programs**: it starts `herdr`, `hc`, `ssh`, `claude` and the agent CLIs you
-  pick as child processes, and asks your login shell for its `PATH` to find
-  them. On Windows it reads the `Path` from the registry instead, starts
+  pick as child processes, and `gjetr-relay`'s own commands in the phone
+  setup, and asks your login shell for its `PATH` to find them. On Windows it reads the `Path` from the registry instead, starts
   agents on herdr-core through `powershell.exe`, and reaches WSL through
   `wsl.exe`.
 - **Files outside the vault**: it reads herdr's socket and Claude Code's
