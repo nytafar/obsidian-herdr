@@ -23,8 +23,11 @@ small program you install on the host. It listens on the host only and is
 published to your [Tailscale](https://tailscale.com) network, never to the
 internet. Each phone is paired with it once, from Gjetr on the desktop.
 
-<!-- SCREENSHOT: the agent sheet, the native view and the terminal with its key
-bar on a phone, side by side, from the redone set. -->
+<p>
+  <img src="../images/mobile-1-agent-sheet.webp" width="31%" alt="The agent sheet slid up over a note on a phone: the runtime's name, a New agent button, the space's name, and seven agents grouped under four tab names, each with its task and folder and marked Blocked, Done, Idle or Working.">
+  <img src="../images/mobile-2-native-view.webp" width="31%" alt="An agent's answer in the native view on a phone: a drafted paragraph as formatted text with links to its sources, a one-line message box under it, and the agents button in the navigation bar showing a count of three.">
+  <img src="../images/mobile-4-terminal-keybar.webp" width="31%" alt="The same agent's terminal on a phone: Claude Code's own screen with the draft, its follow-ups and its input line, above a key bar with Esc, Tab, Ctrl, the arrow keys and a keyboard toggle.">
+</p>
 
 ## What you can do
 
@@ -58,8 +61,10 @@ bar on a phone, side by side, from the redone set. -->
 - **Notices**: while Obsidian is in front, an agent that becomes blocked or
   done raises a notice; tap it to open the agent.
 
-<!-- SCREENSHOT: the native view on a phone (prompt box expanded, a session),
-from the redone set. -->
+<p>
+  <img src="../images/mobile-3-prompt-expanded.webp" width="31%" alt="The native view's prompt box in focus and expanded on a phone: a drafted reply, the attach button, a pill reading Sonnet 5.5 medium, the context used and the send button.">
+  <img src="../images/mobile-5-session-header.webp" width="31%" alt="The top of a session on a phone: the header with Claude Code's version, model, effort, working folder and branch, the prompt, three folded lines of work with progress notes between them, and the start of the report.">
+</p>
 
 ## What it needs
 
