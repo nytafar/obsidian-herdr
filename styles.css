@@ -3378,3 +3378,56 @@ button.herdr-native-session-context {
 	position: absolute;
 	inset: -8px -4px;
 }
+
+/* Pairing on the phone (spec-relay-daemon, section 3): the question a
+   pairing link asks, the field for a link pasted by hand, and the sheet's
+   "Pair again" and "unpaired relay" lines. */
+.herdr-pair-facts {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	margin-bottom: var(--size-4-2);
+}
+
+.herdr-pair-url {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.herdr-pair-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin-bottom: var(--size-4-2);
+}
+
+.herdr-pair-error:empty {
+	display: none;
+}
+
+.herdr-pair-error {
+	color: var(--text-warning);
+	font-size: var(--font-ui-small);
+	margin-bottom: var(--size-4-2);
+}
+
+.herdr-pair-link-field {
+	width: 100%;
+	min-height: 6em;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-agent-sheet-relay-mode {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+.herdr-agent-sheet-pair-again {
+	margin-top: var(--size-4-1);
+}
+
+.herdr-agent-sheet-empty.mod-warning {
+	color: var(--text-warning);
+}
