@@ -72,9 +72,14 @@ describe('the official commands', () => {
 			const prompt = askClaudePrompt(platform);
 			const lines = prompt.split('\n');
 			expect(lines).toContain(hcInstallCommand(platform));
-			expect(prompt).toContain('`hc --version`');
-			expect(prompt).toContain('Do not use sudo');
+			expect(prompt).toMatch(/download or run anything else/);
 		}
+		for (const platform of ['linux', 'darwin']) {
+			expect(askClaudePrompt(platform)).toContain('`hc --version`');
+			expect(askClaudePrompt(platform)).toContain('Do not use sudo');
+		}
+		// Windows: by the install path, since Claude's shell predates the PATH change.
+		expect(askClaudePrompt('win32')).toContain('`& "$env:LOCALAPPDATA\\Programs\\herdr-core\\hc.exe" --version`');
 		expect(askClaudePrompt('win32')).toContain('in PowerShell');
 		expect(askClaudePrompt('win32')).not.toContain(HC_INSTALL_POSIX);
 	});
@@ -123,6 +128,7 @@ describe('the card model', () => {
 		expect(model.install).toEqual({
 			command: HC_INSTALL_POSIX,
 			terminalLabel: 'Run in a terminal tab',
+			opensWindow: false,
 			terminal: { available: true },
 			askClaude: { available: true },
 		});
@@ -343,6 +349,7 @@ describe('the flow', () => {
 			const flow = await scanned(host);
 			const model = flow.model();
 			expect(model.install.terminalLabel).toBe('Run in a PowerShell window');
+			expect(model.install.opensWindow).toBe(true);
 			expect(model.install.terminal.available).toBe(true);
 			expect(await flow.runInTerminal()).toBeNull();
 			expect(opened).toEqual([[HC_INSTALL_WINDOWS, host.vaultPath()]]);
@@ -568,3 +575,21 @@ function collectHrefs(el: FakeElement): string[] {
 	const own = el.getAttribute('href');
 	return [...(own ? [own] : []), ...el.children.flatMap((child) => collectHrefs(child))];
 }
+
+describe('the PowerShell window on Windows', () => {
+	it('opens through start with the command encoded, so cmd.exe parses nothing from outside', async () => {
+		const { powershellWindowCommandLine, powershellWindowScript, encodePowerShell } = await import(
+			'../src/getStarted/console'
+		);
+		const command = 'irm https://releases.herdr.dev/core/install.ps1 | iex';
+		const line = powershellWindowCommandLine(command, { SystemRoot: 'C:\\Windows' });
+		expect(line).toBe(
+			`/d /c start "Gjetr" "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoExit -NoProfile -EncodedCommand ${encodePowerShell(powershellWindowScript(command))}`,
+		);
+		// Nothing but base64 after -EncodedCommand: no | & ^ % or quote for cmd.exe to read.
+		expect(line.split('-EncodedCommand ')[1]).toMatch(/^[A-Za-z0-9+/=]+$/);
+		const script = Buffer.from(line.split('-EncodedCommand ')[1] ?? '', 'base64').toString('utf16le');
+		expect(script).toBe(`Write-Host 'Gjetr runs: ${command}'; ${command}`);
+		expect(powershellWindowScript("echo 'x'")).toBe("Write-Host 'Gjetr runs: echo ''x'''; echo 'x'");
+	});
+});

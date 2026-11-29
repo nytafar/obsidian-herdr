@@ -592,6 +592,15 @@ export class TerminalView extends ItemView {
 	 * life so a switch to native and back re-attaches the same lifecycle.
 	 */
 	private readonly surfaces = new PaneSurfaceHolder((kind) => this.createSurface(kind));
+	/**
+	 * The runtime kind the native surface was built for. Its dependencies (the
+	 * waiting card's responder, the prompt box's Stop) are chosen when it is
+	 * built, and a tab builds it before its state names the runtime, when the
+	 * kind reads as herdr's; {@link setIdentity} rebuilds it when the kind turns
+	 * out to be another (measured on Windows: "Ask Claude" showed its request
+	 * with no Allow or Deny).
+	 */
+	private nativeBuiltFor: string | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: HerdrPlugin) {
 		super(leaf);
@@ -722,6 +731,7 @@ export class TerminalView extends ItemView {
 	/** The adapter for a kind: the tab's own lifecycle, or a fresh native view. */
 	private createSurface(kind: PaneSurfaceKind): PaneSurface {
 		if (kind === 'terminal') return this.terminal;
+		this.nativeBuiltFor = this.context.kind().kind;
 		return new NativePaneSurface({
 			...this.context.surfaceDependencies(),
 			// The view's own app, per the Obsidian guidelines, for the Markdown it
@@ -1003,7 +1013,11 @@ export class TerminalView extends ItemView {
 			this.plugin.terminalTabReleased(previous.paneId, previous.endpointId);
 		}
 		const surface = this.surfaces.current;
-		if (surface && surface !== (this.terminal as PaneSurface)) await surface.setIdentity(identity);
+		if (surface && surface !== (this.terminal as PaneSurface)) {
+			// Built for another kind: dropped, and built again for this one below.
+			if (this.nativeBuiltFor !== this.context.kind().kind) await this.surfaces.release();
+			else await surface.setIdentity(identity);
+		}
 		await this.showSurface();
 	}
 
