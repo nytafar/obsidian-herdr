@@ -1015,6 +1015,7 @@ export default class HerdrPlugin extends Plugin {
 			settings: () => this.settings,
 			runtime: () => this.endpoint.runtime,
 			localVaultPath: () => this.vaultPath(),
+			platform: () => process.platform,
 			workspaceId: () => this.scope?.workspaceId ?? null,
 			request: <T,>(method: string, params: unknown): Promise<T> => {
 				const client = this.client;

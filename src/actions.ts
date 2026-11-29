@@ -97,6 +97,11 @@ export interface ActionHost {
 	vaultName(): string;
 	/** This machine's vault path, for the WSL mapping check; absent in tests that need none. */
 	localVaultPath?(): string;
+	/**
+	 * This machine's OS (`process.platform`). Absent counts as not Windows, so
+	 * tests read the same on every CI host.
+	 */
+	platform?(): NodeJS.Platform;
 	/** Show a message to the user. */
 	notice(message: string): void;
 	/**
@@ -755,7 +760,7 @@ export class HerdrActions {
 	 * pane's own login shell sets the PATH.
 	 */
 	private paneEnv(): { env?: Record<string, string> } {
-		if (process.platform !== 'win32' || this.host.runtime().target !== 'local') return {};
+		if (this.host.platform?.() !== 'win32' || this.host.runtime().target !== 'local') return {};
 		const extra = splitPathList(this.host.settings().extraPath ?? '', 'win32');
 		const path = windowsPanePath(process.env, extra);
 		return path ? { env: { Path: path } } : {};
