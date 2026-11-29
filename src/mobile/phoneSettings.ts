@@ -36,6 +36,8 @@ export interface PhoneSettings {
 	terminalTheme: TerminalThemeName;
 	/** What Return does in the prompt box. */
 	returnKey: ReturnKeyMode;
+	/** Which sidebar holds the agent list on a tablet. */
+	agentListSide: 'left' | 'right';
 }
 
 export type PhoneSettingKey = keyof PhoneSettings;
@@ -55,6 +57,8 @@ export interface PhoneSettingSpec<T> {
 	options: readonly PhoneOption<T>[];
 	shared?: (settings: HerdrSettings) => T;
 	phoneDefault?: T;
+	/** Shown on a tablet only: it has no meaning on a phone. */
+	tabletOnly?: boolean;
 }
 
 const ON_OFF: readonly PhoneOption<boolean>[] = [
@@ -125,6 +129,16 @@ export const PHONE_SETTINGS: { readonly [K in PhoneSettingKey]: PhoneSettingSpec
 		desc: 'The terminal tab’s colours. Obsidian follows the vault’s theme.',
 		options: TERMINAL_THEMES.map((theme) => ({ value: theme, label: TERMINAL_THEME_LABELS[theme] })),
 		shared: (settings) => settings.terminalTheme,
+	},
+	agentListSide: {
+		name: 'Agent list on a tablet',
+		desc: 'The sidebar the agent list sits in. A tablet’s sidebar shows one view at a time, so on the right it leaves the files their own.',
+		options: [
+			{ value: 'right', label: 'Right sidebar' },
+			{ value: 'left', label: 'Left sidebar' },
+		],
+		phoneDefault: 'right',
+		tabletOnly: true,
 	},
 };
 

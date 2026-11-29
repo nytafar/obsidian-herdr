@@ -85,6 +85,9 @@ export const DEVICE_RUNTIME: RuntimeConfig = {
 	workspace: '',
 };
 
+/** Set once the agent list was shown on this tablet's first load. */
+const AGENT_PANE_SHOWN_KEY = 'gjetr-agent-pane-shown';
+
 export default class GjetrMobilePlugin extends Plugin {
 	/** Which half this class is; the bundle test reads it, since minifying renames the class. */
 	static readonly half = 'mobile';
@@ -225,7 +228,14 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
 		this.app.workspace.onLayoutReady(() => {
 			this.agents.register(this);
-			if (Platform.isTablet) void this.openAgentPane(false);
+			if (Platform.isTablet) {
+				// Shown once, the first time Gjetr loads on this tablet, as the
+				// desktop list opens when the plugin is turned on; unpaired, it is
+				// the pairing steps.
+				const first = this.app.loadLocalStorage(AGENT_PANE_SHOWN_KEY) === null;
+				if (first) this.app.saveLocalStorage(AGENT_PANE_SHOWN_KEY, '1');
+				void this.openAgentPane(first);
+			}
 			void this.start();
 		});
 	}
@@ -248,6 +258,8 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
 	phoneSettingsChanged(): void {
+		// The agent list's side may have changed.
+		if (Platform.isTablet) void this.openAgentPane(false);
 		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
 			if (leaf.view instanceof MobileSessionView) leaf.view.settingsChanged();
 		}
@@ -536,14 +548,22 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	/**
-	 * The agent list in the left sidebar on a tablet, made the first time and
-	 * shown when `reveal`. Never held: `getLeavesOfType` finds it.
+	 * The agent list in a tablet's sidebar, the one this device chose (right
+	 * by default): made the first time, moved when the choice changed, shown
+	 * when `reveal`. Never held: `getLeavesOfType` finds it.
 	 */
 	private async openAgentPane(reveal: boolean): Promise<void> {
 		const workspace = this.app.workspace;
+		const right = this.phone().agentListSide === 'right';
+		const side = right ? workspace.rightSplit : workspace.leftSplit;
 		let leaf = workspace.getLeavesOfType(MOBILE_AGENTS_VIEW_TYPE).at(0) ?? null;
+		// On the other side: a sidebar's view cannot move, so it is made again where it belongs.
+		if (leaf && leaf.getRoot() !== side) {
+			leaf.detach();
+			leaf = null;
+		}
 		if (!leaf) {
-			leaf = workspace.getLeftLeaf(false);
+			leaf = right ? workspace.getRightLeaf(false) : workspace.getLeftLeaf(false);
 			if (!leaf) return;
 			await leaf.setViewState({ type: MOBILE_AGENTS_VIEW_TYPE, active: reveal });
 		}

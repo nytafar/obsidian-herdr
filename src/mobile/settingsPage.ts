@@ -4,7 +4,7 @@
  * runtime, and **This phone**, the taste settings this phone keeps for itself
  * (`./phoneSettings.ts`). Everything here is stored on this device only.
  */
-import { PluginSettingTab, Setting, type App, type Plugin, type SettingDefinitionItem } from 'obsidian';
+import { Platform, PluginSettingTab, Setting, type App, type Plugin, type SettingDefinitionItem } from 'obsidian';
 import type { HerdrSettings } from '../settings';
 import type { AgentSheetHost, AgentSheetModel } from './agentSheet';
 import {
@@ -161,7 +161,7 @@ export interface PhoneSettingsHost {
  */
 export function renderPhoneSettings(containerEl: HTMLElement, host: PhoneSettingsHost): void {
 	new Setting(containerEl).setName('This phone').setHeading();
-	for (const key of PHONE_SETTING_KEYS) renderPhoneSetting(containerEl, host, key);
+	for (const key of shownPhoneSettingKeys()) renderPhoneSetting(containerEl, host, key);
 }
 
 function renderPhoneSetting<K extends PhoneSettingKey>(containerEl: HTMLElement, host: PhoneSettingsHost, key: K): void {
@@ -178,6 +178,11 @@ function renderPhoneSetting<K extends PhoneSettingKey>(containerEl: HTMLElement,
 				host.changed();
 			});
 		});
+}
+
+/** The settings this device shows: a tablet's own ones only on a tablet. */
+function shownPhoneSettingKeys(): PhoneSettingKey[] {
+	return PHONE_SETTING_KEYS.filter((key) => !(PHONE_SETTINGS[key] as PhoneSettingSpec<unknown>).tabletOnly || Platform.isTablet);
 }
 
 /** The key a "This phone" dropdown has in the settings tab. */
@@ -242,7 +247,7 @@ export class PhoneSettingTab extends PluginSettingTab {
 			items.push({
 				type: 'group',
 				heading: 'This phone',
-				items: PHONE_SETTING_KEYS.map((key) => {
+				items: shownPhoneSettingKeys().map((key) => {
 					const spec = PHONE_SETTINGS[key] as PhoneSettingSpec<unknown>;
 					return {
 						name: spec.name,
