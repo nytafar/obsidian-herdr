@@ -15,6 +15,7 @@ import {
 	type SetupStep,
 	type StepState,
 } from './flow';
+import { parsePairLinkText, relayFingerprint } from '../relay/protocol';
 import { drawQr } from './qr';
 
 const STEP_ICONS: Record<StepState, string> = {
@@ -208,6 +209,13 @@ export class RelaySetupModal extends Modal {
 			link.createEl('code', { cls: 'herdr-relay-link', text: pair.link });
 			const copy = link.createEl('button', { text: 'Copy link' });
 			copy.addEventListener('click', () => void this.flow.copy(pair.link, 'The pairing link'));
+			const relayKey = parsePairLinkText(pair.link)?.relayKey;
+			if (relayKey) {
+				box.createDiv({
+					cls: 'herdr-relay-step-line',
+					text: `Relay key: ${relayFingerprint(relayKey)}. The phone shows the same before it pairs.`,
+				});
+			}
 			this.countdownEl = box.createDiv({
 				cls: 'herdr-relay-countdown',
 				text: `Expires in ${countdown(pair.expiresAt, Date.now())}`,

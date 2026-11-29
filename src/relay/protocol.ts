@@ -163,7 +163,9 @@ export function parsePairLink(params: Readonly<Record<string, string | undefined
 	} catch {
 		return null;
 	}
-	if (parsed.protocol !== 'wss:' && parsed.protocol !== 'ws:') return null;
+	// `wss://` only: the relay is reached through `tailscale serve`. Plain
+	// `ws://` is for a relay on this machine (tests, development).
+	if (parsed.protocol !== 'wss:' && !(parsed.protocol === 'ws:' && isLoopbackHost(parsed.hostname))) return null;
 	const relayKey = decodeKey(params.k ?? '');
 	const inviteSecret = decodeKey(params.s ?? '');
 	const deviceName = (params.n ?? '').trim();
@@ -176,6 +178,20 @@ export function parsePairLink(params: Readonly<Record<string, string | undefined
 		runtimeId: (params.r ?? '').trim(),
 		hostLabel: (params.h ?? '').trim() || parsed.hostname,
 	};
+}
+
+function isLoopbackHost(host: string): boolean {
+	return host === 'localhost' || host === '[::1]' || host === '::1' || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
+/**
+ * A short fingerprint of a relay's public key, shown on the desktop beside
+ * the pairing code and on the phone before it pairs, so the two can be
+ * compared: the first 8 hex digits of its SHA-256, as `1a2b 3c4d`.
+ */
+export function relayFingerprint(key: Uint8Array): string {
+	const hex = Array.from(sha256(key).subarray(0, 4), (byte) => byte.toString(16).padStart(2, '0')).join('');
+	return `${hex.slice(0, 4)} ${hex.slice(4)}`;
 }
 
 /** Reads a whole `obsidian://gjetr-pair?…` link, as text pasted by hand. */

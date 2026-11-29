@@ -24,6 +24,28 @@ export function pairingRuntimeId(link: PairLink, candidates: readonly RuntimeCon
 	return named?.id ?? deviceRuntimeId;
 }
 
+/** What pairing with a link would replace: this runtime's pairing with another relay. */
+export interface ReplacedPairing {
+	hostLabel: string;
+	url: string;
+	/** The link names another relay key, not just another address for the same relay. */
+	keyChanged: boolean;
+}
+
+/**
+ * The pairing a link would replace on this runtime, when it points at
+ * another relay key or address; null when there is none, or it is the same
+ * relay. A link can come from anywhere (a web page, a message), so the
+ * question says so before anything is overwritten.
+ */
+export function pairingReplaces(link: PairLink, store: LocalStore, runtimeId: string): ReplacedPairing | null {
+	const before = pairedRelay(store, runtimeId);
+	if (!before) return null;
+	const keyChanged = base64urlEncode(before.relayKey) !== base64urlEncode(link.relayKey);
+	if (!keyChanged && before.url === link.url) return null;
+	return { hostLabel: before.hostLabel, url: before.url, keyChanged };
+}
+
 export interface PairDeviceOptions {
 	store: LocalStore;
 	runtimeId: string;

@@ -137,6 +137,8 @@ export class MobileSessionView extends ItemView {
 	private probeTimer: number | null = null;
 	/** The tab's title as last drawn, to redraw the header only when the agent's name changes. */
 	private shownTitle = '';
+	/** The last name the core gave this tab's pane, for while it cannot. */
+	private knownTitle: { paneId: string; title: string } | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -155,7 +157,14 @@ export class MobileSessionView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return this.state.paneId ? this.host.agentName(this.state.paneId) : 'Agent';
+		const paneId = this.state.paneId;
+		if (!paneId) return 'Agent';
+		const name = this.host.agentName(paneId);
+		// With no connection (a revoke, a drop) the core cannot name the pane
+		// and the name falls back to its address: keep the last real one.
+		if (name !== paneId) this.knownTitle = { paneId, title: name };
+		else if (this.knownTitle?.paneId === paneId) return this.knownTitle.title;
+		return name;
 	}
 
 	getIcon(): string {

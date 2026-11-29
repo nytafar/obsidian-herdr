@@ -45,7 +45,7 @@ import { PAIR_ACTION, parsePairLink, type PairLink, type RelayCloseKind } from '
 import { PairError } from '../relay/pairing';
 import { relayVersionOutdated, MIN_RELAY_VERSION } from '../relay/version';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, storedRelay } from './relayStore';
-import { pairDevice, pairingRuntimeId } from './relayPairing';
+import { pairDevice, pairingReplaces, pairingRuntimeId } from './relayPairing';
 import { PairConfirmModal, PastePairLinkModal } from './pairModal';
 import type { SheetRelay } from './agentSheet';
 
@@ -234,7 +234,8 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** "Pair this phone with <host>?" for a link, from the camera or pasted. */
 	private askToPair(link: PairLink): void {
-		new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen)).open();
+		const replaces = pairingReplaces(link, this.app, pairingRuntimeId(link, this.cores, DEVICE_RUNTIME.id));
+		new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen), replaces).open();
 	}
 
 	/** The field for a pairing link, with why it is asked for when there is a reason. */
