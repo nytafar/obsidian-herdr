@@ -100,6 +100,11 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** Whether a `data.json` was found: the vault syncs plugin settings to this phone. */
 	private hasSynced = false;
 	/**
+	 * Obsidian's settings tab for Gjetr here. Its "Same as desktop" choices
+	 * depend on `hasSynced`, so it is drawn again once the settings are read.
+	 */
+	private settingTab: PhoneSettingTab | null = null;
+	/**
 	 * The agent sheet while it is open. A modal is not a view: it outlives the
 	 * plugin unless it is closed, and one left open by an update would be
 	 * bound to the instance that is gone.
@@ -153,7 +158,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		// The same id as the desktop command, so a hotkey or a mobile quick
 		// action chosen on one device means the same thing on the other.
 		// The phone's settings in Obsidian's own settings too (ADR-0015).
-		this.addSettingTab(new PhoneSettingTab(this.app, this, () => this.sheetHost()));
+		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
+		this.addSettingTab(this.settingTab);
 		this.addCommand({
 			id: 'show-agents',
 			name: 'Show agents',
@@ -275,6 +281,9 @@ export default class GjetrMobilePlugin extends Plugin {
 			wanted.map((id) => candidates.find((runtime) => runtime.id === id)).find((runtime) => runtime) ??
 			candidates.at(0) ??
 			own;
+		// A tab opened in the first moments after load was drawn with "Default (…)"
+		// where a synced vault has "Same as desktop (…)": draw it again.
+		this.settingTab?.update();
 	}
 
 	/** This device's own runtime, named after the host it paired with. */
