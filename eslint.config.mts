@@ -69,6 +69,45 @@ export default defineConfig(
 		},
 	},
 	{
+		// Obsidian iOS runs on WebKit from iOS 15.6 (findings/mobile-ios.md,
+		// section 4), and both halves share code, so all of `src/` stays within
+		// it. esbuild's `safari15.6` target catches syntax, but it rewrites a
+		// regex literal it cannot keep into `new RegExp(…)`, which then throws
+		// where it runs; and built-ins are not syntax at all. Lookbehind is
+		// the recommended config's `obsidianmd/regex-lookbehind`; the `v` flag
+		// and the built-ins are here. tsconfig's `lib` misses most of them
+		// too, but a newer `lib` would let them through silently.
+		files: ['src/**/*.ts'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector: 'Literal[regex.flags=/v/]',
+					message: 'No RegExp v flag: WebKit has it from iOS 17.',
+				},
+				{
+					selector: 'NewExpression[callee.name=/^(De)?[Cc]ompressionStream$/]',
+					message: 'CompressionStream is missing on iOS before 16.4.',
+				},
+			],
+			'no-restricted-properties': [
+				'error',
+				...['toSorted', 'toReversed', 'toSpliced', 'with'].map((property) => ({
+					property,
+					message: 'Missing on iOS before 16 (Array change-by-copy); copy and mutate instead.',
+				})),
+				...['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom'].map(
+					(property) => ({ property, message: 'The Set methods are missing on iOS before 17.' }),
+				),
+				{ object: 'Object', property: 'groupBy', message: 'Missing on iOS before 17.4.' },
+				{ object: 'Map', property: 'groupBy', message: 'Missing on iOS before 17.4.' },
+				{ object: 'Promise', property: 'withResolvers', message: 'Missing on iOS before 17.4.' },
+				{ object: 'AbortSignal', property: 'timeout', message: 'Missing on iOS before 16; use a timer and an AbortController.' },
+				{ object: 'Atomics', property: 'waitAsync', message: 'Missing on iOS before 16.4.' },
+			],
+		},
+	},
+	{
 		// The recommended config matches only JS/TS, so the manifest check never
 		// ran. The rule walks an ESTree AST, which the TS parser gives for JSON.
 		files: ['manifest.json'],
