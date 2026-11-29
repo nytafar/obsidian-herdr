@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -189,7 +190,13 @@ func serve(o out, args []string) int {
 		return o.fail("key", err.Error())
 	}
 	if keys.Insecure(dir) {
-		log.Warn("relay.key is readable by others; chmod 600 it", "path", dir+"/"+keys.FileName)
+		// Whoever reads the key can pose as this relay to every paired
+		// phone: tighten it, and refuse to serve if that fails.
+		path := filepath.Join(dir, keys.FileName)
+		if err := os.Chmod(path, 0o600); err != nil || keys.Insecure(dir) {
+			return o.fail("key", "relay.key is readable by others and could not be made private: chmod 600 "+path)
+		}
+		log.Warn("relay.key was readable by others; made it private", "path", path)
 	}
 	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)))
 	if err != nil {

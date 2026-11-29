@@ -25,9 +25,6 @@ import (
 	"github.com/nytafar/obsidian-herdr/relay/internal/wsconn"
 )
 
-// MaxPending caps connections that have not finished their handshake.
-const MaxPending = 16
-
 // Server is the daemon. Fill the exported fields, then call Serve.
 type Server struct {
 	Static      noise.DHKey
@@ -48,8 +45,7 @@ type Server struct {
 	Now              func() time.Time
 
 	initOnce sync.Once
-	pending  chan struct{}
-	fails    failLimiter
+	gate     *gate
 
 	mu       sync.Mutex
 	sessions map[*session]struct{}
@@ -83,9 +79,8 @@ func (s *Server) init() {
 		if s.Log == nil {
 			s.Log = slog.Default()
 		}
-		s.pending = make(chan struct{}, MaxPending)
+		s.gate = newGate(s.Now)
 		s.sessions = map[*session]struct{}{}
-		s.fails.now = s.Now
 	})
 }
 
@@ -135,9 +130,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported subprotocol: this relay speaks "+wire.Subprotocol, http.StatusBadRequest)
 		return
 	}
-	select {
-	case s.pending <- struct{}{}:
-	default:
+	src := source(r)
+	if !s.gate.acquire(src) {
 		http.Error(w, "busy", http.StatusServiceUnavailable)
 		return
 	}
@@ -145,12 +139,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	release := func() {
 		if !released {
 			released = true
-			<-s.pending
+			s.gate.release(src)
 		}
 	}
 	defer release()
 
-	if !s.fails.wait(r.Context()) || !s.enter() {
+	if !s.gate.wait(r.Context(), src) || !s.enter() {
 		http.Error(w, "busy", http.StatusServiceUnavailable)
 		return
 	}
@@ -168,13 +162,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(2 * wire.MaxMessage) // longer than a Noise message is 4400, far longer 1009
 	conn := wsconn.New(context.Background(), ws)
-	log := s.Log.With("remote", r.RemoteAddr)
+	log := s.Log.With("remote", src)
 	if login := r.Header.Get("Tailscale-User-Login"); login != "" {
 		log = log.With("tailscale_login", fmt.Sprintf("%q", login))
 	}
 	log.Info("connect")
 
-	res, first, ok := s.handshake(conn, log)
+	res, first, ok := s.handshake(conn, src, log)
 	release()
 	if !ok {
 		return
@@ -193,7 +187,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 // replayer has no keys to write a transport message with. hc's protocol has
 // the client speak first (hello), so a real phone always sends one at once.
 // It returns false when the connection is already being closed.
-func (s *Server) handshake(conn *wsconn.Conn, log *slog.Logger) (*handshake.Result, []byte, bool) {
+func (s *Server) handshake(conn *wsconn.Conn, src string, log *slog.Logger) (*handshake.Result, []byte, bool) {
 	fired := make(chan struct{})
 	timer := time.AfterFunc(s.HandshakeTimeout, func() {
 		defer close(fired)
@@ -207,7 +201,7 @@ func (s *Server) handshake(conn *wsconn.Conn, log *slog.Logger) (*handshake.Resu
 	}
 	if !timer.Stop() {
 		<-fired
-		s.fails.fail()
+		s.gate.fail(src)
 		log.Info("handshake refused", "code", wire.CloseProtocol, "reason", "handshake timeout")
 		return nil, nil, false
 	}
@@ -215,13 +209,13 @@ func (s *Server) handshake(conn *wsconn.Conn, log *slog.Logger) (*handshake.Resu
 	switch {
 	case errors.As(err, &ref):
 		if ref.Code != wire.CloseInternal {
-			s.fails.fail()
+			s.gate.fail(src)
 		}
 		log.Info("handshake refused", "code", ref.Code, "reason", ref.Reason)
 		conn.WS.Close(websocket.StatusCode(ref.Code), ref.Reason) //nolint:errcheck
 		return nil, nil, false
 	case err != nil:
-		s.fails.fail()
+		s.gate.fail(src)
 		log.Info("handshake abandoned by peer")
 		conn.WS.CloseNow() //nolint:errcheck
 		return nil, nil, false
