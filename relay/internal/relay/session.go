@@ -209,6 +209,13 @@ func (s *session) writeHC(pt []byte, in <-chan []byte) {
 		if _, err := s.stdin.Write(pt); err != nil {
 			return // hc is gone; the exit watcher ends the session with 4010
 		}
+		// What the phone sent before it closed still goes to hc first, as
+		// it did when the socket was read and hc written in one loop.
+		select {
+		case pt = <-in:
+			continue
+		default:
+		}
 		select {
 		case pt = <-in:
 		case <-s.ended:
