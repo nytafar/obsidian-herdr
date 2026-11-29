@@ -539,6 +539,23 @@ describe('the herdr-core transcript source over file.read', () => {
 		tail.stream.close();
 	});
 
+	it('counts a line it cannot send, and a blank one, as skipped, so lines delivered and skipped are the file’s', async () => {
+		const big = line(2, 'y'.repeat(500));
+		const files = new Map([[PATH_1, `${line(1)}\n${big}\n\n${line(4)}\n`]]);
+		const { reader } = filesReader(files, 200);
+		const { scope } = sourceScope();
+		const source = new HcTranscriptSource(reader, scope, { timers: manualTimers().timers });
+		let counted = 0;
+		const delivered: string[] = [];
+		const stream = source.open(PATH_1, (lines, _restart, _tail, skipped) => {
+			counted += lines.length + (skipped ?? 0);
+			delivered.push(...lines);
+		});
+		await vi.waitFor(() => expect(delivered).toEqual([line(1), line(4)]));
+		expect(counted).toBe(4);
+		stream.close();
+	});
+
 	it('says why when hc refuses even line 1, and clears it once the file reads', async () => {
 		// Line 1 over the cap (8 MB in hc): the probe that tells refusals apart
 		// is refused too, so nothing can be read, and the view must not stay

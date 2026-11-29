@@ -68,7 +68,7 @@ import type {
 	TerminalSessionEventMap,
 	TerminalSessionMode,
 } from '../bridge/terminalSession';
-import { clearPortableTimer, setPortableTimer } from './portableTimers';
+import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
 import { utf8Bytes } from '../bytes';
 import { HcConnection, HcError, HcTimeoutError, type HcEnv, type HcSpawn, type HcTimers } from './connection';
 import { LABEL_SEEN, TerminalStore, parseTerminal } from './model';
@@ -107,12 +107,12 @@ const ERASE_SCROLLBACK = Uint8Array.of(0x1b, 0x5b, 0x33, 0x4a);
 export type HcSessionTimers = HcTimers;
 
 /**
- * The host's global timers, so this module loads on mobile too (ADR-0012);
- * desktop passes Node's own (`runtime/herdrCoreKind.ts`).
+ * The half's timers (`src/hostTimers.ts`, ADR-0012); desktop passes Node's
+ * own as well (`runtime/herdrCoreKind.ts`).
  */
 const defaultTimers: HcSessionTimers = {
-	setTimeout: (callback, ms) => setPortableTimer(callback, ms),
-	clearTimeout: (handle) => clearPortableTimer(handle as ReturnType<typeof setPortableTimer>),
+	setTimeout: (callback, ms) => setHostTimer(callback, ms),
+	clearTimeout: (handle) => clearHostTimer(handle as HostTimer),
 };
 
 export interface HcTerminalSessionOptions {

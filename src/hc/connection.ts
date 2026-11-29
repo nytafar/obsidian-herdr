@@ -35,7 +35,9 @@
 
 import { utf8Bytes, utf8Text } from '../bytes';
 import { encodeFrame, FrameDecoder, FrameKind, type Frame } from './frames';
-import { clearPortableTimer as clearTimer, setPortableTimer as setTimer } from './portableTimers';
+// The half's timers (ADR-0012): Node's on desktop, which a hidden window does
+// not throttle, so a hello deadline and the close grace keep their time.
+import { clearTimer, setTimer } from '../hostTimers';
 
 /** The protocol generation this build speaks. */
 export const HC_GENERATION = 1;

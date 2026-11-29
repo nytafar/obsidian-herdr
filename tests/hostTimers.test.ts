@@ -31,4 +31,26 @@ describe('host timers', () => {
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(fired).toEqual(['global']);
 	});
+
+	it('time an hc connection’s hello deadline, as every module on the seam (review of the relay line)', async () => {
+		const host = await import('../src/hostTimers');
+		const { HcConnection, HELLO_TIMEOUT_MS } = await import('../src/hc/connection');
+		const { fakeSpawner, settle } = await import('./fixtures/fakeHc');
+		const asked: number[] = [];
+		host.useHostTimers({
+			set: (handler, ms) => {
+				asked.push(ms ?? 0);
+				return setTimeout(handler, ms);
+			},
+			clear: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+		});
+		const { spawn } = fakeSpawner((core) => {
+			core.silent = true;
+		});
+		const connection = new HcConnection({ argv: ['hc', 'connect'], spawn });
+		void connection.open().catch(() => undefined);
+		await settle();
+		expect(asked).toContain(HELLO_TIMEOUT_MS);
+		connection.close();
+	});
 });

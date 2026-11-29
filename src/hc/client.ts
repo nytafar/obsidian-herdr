@@ -27,7 +27,7 @@ import {
 	type HcMismatch,
 	type HcSpawn,
 } from './connection';
-import { clearPortableTimer, setPortableTimer, type PortableTimer } from './portableTimers';
+import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
 import {
 	attachTerminal,
 	HC_HEADLESS_SIZE,
@@ -59,13 +59,13 @@ export interface HcTimers {
 }
 
 /**
- * The host's global timers, so this module loads on mobile too (ADR-0012).
- * The desktop kind passes Node's own (`src/timers.ts`), which a hidden window
- * does not throttle.
+ * The half's timers (`src/hostTimers.ts`, ADR-0012): Node's own on desktop,
+ * which a hidden window does not throttle, the window's on mobile. The
+ * desktop kind passes Node's as well.
  */
 const defaultTimers: HcTimers = {
-	set: (callback, ms) => setPortableTimer(callback, ms),
-	clear: (handle) => clearPortableTimer(handle as PortableTimer),
+	set: (callback, ms) => setHostTimer(callback, ms),
+	clear: (handle) => clearHostTimer(handle as HostTimer),
 };
 
 export interface HcClientOptions {
