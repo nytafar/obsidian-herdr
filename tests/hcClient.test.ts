@@ -684,6 +684,23 @@ describe('herdr-core actions', () => {
 		expect(() => windowsAgentArgv('rm -rf /')).toThrow();
 	});
 
+	it('launches a custom Windows program path on a Windows core, quoted literally (review F2)', () => {
+		const head = (argv: string[]): string => (argv.at(-1) ?? '').slice(WINDOWS_PATH_PREFIX.length);
+		expect(head(windowsAgentArgv('codex', [], 'C:\\Tools\\agent.exe'))).toBe(" & 'C:\\Tools\\agent.exe'");
+		expect(head(windowsAgentArgv('codex', [], 'C:/Tools/agent.exe'))).toBe(" & 'C:/Tools/agent.exe'");
+		expect(head(windowsAgentArgv('codex', ['--yolo'], 'C:\\Program Files (x86)\\My Agent\\agent.cmd'))).toBe(
+			" & 'C:\\Program Files (x86)\\My Agent\\agent.cmd' '--yolo'",
+		);
+		expect(head(windowsAgentArgv('codex', [], '~\\bin\\agent.exe'))).toBe(" & (Join-Path $HOME 'bin\\agent.exe')");
+		// Still nothing PowerShell would read inside single quotes, or as an option.
+		for (const bad of ["C:\\it's\\a.exe", 'C:\\a\u2019b.exe', 'C:\\$x\\a.exe', 'C:\\a`b.exe', 'C:\\a;b.exe', '-C:\\a.exe', '-x\\a.exe', 'C:\\a"b.exe']) {
+			expect(() => windowsAgentArgv('codex', [], bad)).toThrow();
+		}
+		// The POSIX launch line keeps its own rules: no Windows path, no space.
+		expect(() => agentLaunchLine('codex', [], 'C:\\Tools\\agent.exe')).toThrow();
+		expect(() => agentLaunchLine('codex', [], '/opt/my agent/agent')).toThrow();
+	});
+
 	it('asks a core whether it runs on Windows with one cmd-or-sh line', async () => {
 		const asked: unknown[] = [];
 		const answer = (stdout: string) => async <T,>(method: string, params: unknown): Promise<T> => {

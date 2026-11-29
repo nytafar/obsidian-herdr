@@ -92,7 +92,9 @@ and kept for that connection, never looked up per start or per repaint:
   on the active runtime is marked in settings, with the reason: herdr cannot start a command of your own (herdr-core can), or the
   runtime is Claude, run by Obsidian. One whose command was not found is
   marked "not found" and still starts, in case the check looked on another
-  PATH than the one it runs on.
+  PATH than the one it runs on. A command is a name or a path; on a Windows
+  herdr-core it may be a Windows path (`C:\Program Files\Agent\agent.exe`,
+  either separator), which a POSIX machine refuses at start.
 - **Hidden** entries (the eye on a built-in's row in settings, **Hide from
   the menu** on your own entry's page) stay out of the menu.
 

@@ -247,6 +247,20 @@ describe('discovery on Windows', () => {
 		expect([...(probe.found ?? [])].sort()).toEqual(['claude', 'codex']);
 	});
 
+	it('finds a custom Windows program path as it is, either separator, spaces and all (review F2)', async () => {
+		const probe = await probeLocal(
+			['C:\\Tools\\agent.exe', 'C:/Program Files/My Agent/agent.exe', 'C:\\Nowhere\\agent.exe'],
+			{ skipLoginShell: true },
+			{
+				...winDeps(['C:\\Tools\\agent.exe', 'C:\\Program Files\\My Agent\\agent.exe']),
+				// Windows' file system takes either separator.
+				isExecutable: (path) =>
+					['c:\\tools\\agent.exe', 'c:\\program files\\my agent\\agent.exe'].includes(path.replace(/\//g, '\\').toLowerCase()),
+			},
+		);
+		expect([...(probe.found ?? [])].sort()).toEqual(['C:/Program Files/My Agent/agent.exe', 'C:\\Tools\\agent.exe']);
+	});
+
 	it('says what was searched, in Windows terms', async () => {
 		const found = await discoverHerdr({ skipLoginShell: true }, winDeps([]));
 		expect(found.error).toMatch(/PATH in the registry|registry's PATH/);
