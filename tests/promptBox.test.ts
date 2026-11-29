@@ -451,6 +451,9 @@ describe('PromptBox: sending', () => {
 		expect(keepsTypingFocus('mouse', true)).toBe(false);
 		expect(keepsTypingFocus('touch', false)).toBe(false);
 		expect(keepsTypingFocus(undefined, true)).toBe(false);
+		// On a touch screen a trackpad's press too: iOS gives the button no focus.
+		expect(keepsTypingFocus('mouse', true, true)).toBe(true);
+		expect(keepsTypingFocus('mouse', false, true)).toBe(false);
 
 		const { el } = boxOn('idle', fakeSender());
 		const send = sendButton(el);
@@ -460,6 +463,15 @@ describe('PromptBox: sending', () => {
 		expect(send.dispatch('pointerdown', { pointerType: 'mouse' }).defaultPrevented).toBe(false);
 		input(el).dispatch('blur');
 		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+	});
+
+	it('keeps the focus on a touch press of a picker in the bar slot, so the empty box does not fold (iPad)', () => {
+		const { box, el } = boxOn('idle', fakeSender());
+		const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
+		input(el).dispatch('focus');
+		expect(picker.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
+		input(el).dispatch('blur');
+		expect(picker.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
 	});
 
 	it('leaves the enter to the suggest while its popover is open (#98)', async () => {

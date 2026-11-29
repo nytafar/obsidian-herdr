@@ -339,11 +339,17 @@ export function isSendKey(
 }
 
 /**
- * Whether a press on Send or Stop should leave the focus where it is: a touch
- * or pen press while the text area has it, so the soft keyboard stays up.
+ * Whether a press on one of the box's controls (Send, Stop, the pickers, the
+ * `+`) should leave the focus where it is: a touch or pen press while the
+ * text area has it, so the soft keyboard (or an iPad's hardware keyboard
+ * bar) stays, the empty rounded box does not fold under the finger, and the
+ * control is still there when the click lands. On a touch screen a
+ * trackpad's press too (`coarse`): iOS gives a pressed button no focus, so
+ * the box would fold as well. A desktop mouse is left as it always was.
  */
-export function keepsTypingFocus(pointerType: string | undefined, inputFocused: boolean): boolean {
-	return inputFocused && pointerType !== undefined && pointerType !== '' && pointerType !== 'mouse';
+export function keepsTypingFocus(pointerType: string | undefined, inputFocused: boolean, coarse = false): boolean {
+	if (!inputFocused || pointerType === undefined || pointerType === '') return false;
+	return pointerType !== 'mouse' || coarse;
 }
 
 /** A prompt being written: its text and the images waiting to go with it. */
@@ -479,21 +485,21 @@ export class PromptBox {
 		this.component.registerDomEvent(buttonEl, 'click', () => {
 			void this.send();
 		});
-		// A touch press on Send or Stop leaves the focus in the text area, so
-		// the soft keyboard stays up and the button stays under the finger.
+		// A touch press on any of the box's controls leaves the focus in the
+		// text area (`keepsTypingFocus`): the keyboard stays up, the box stays
+		// open, and the control stays under the finger.
 		this.component.registerDomEvent(inputEl, 'focus', () => {
 			this.inputFocused = true;
 		});
 		this.component.registerDomEvent(inputEl, 'blur', () => {
 			this.inputFocused = false;
 		});
-		for (const pressed of [buttonEl, this.stopEl]) {
-			if (!pressed) continue;
-			this.component.registerDomEvent(pressed, 'pointerdown', (event: PointerEvent) => {
-				if (keepsTypingFocus(event.pointerType, this.inputFocused)) event.preventDefault();
-			});
-		}
 		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
+		// The whole toolbar: Send and Stop, the session bar's pickers in its
+		// slot, the `+` and the attach button.
+		this.component.registerDomEvent(toolbar, 'pointerdown', (event: PointerEvent) => {
+			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
+		});
 		// Anywhere in the window: a shortcut before the box is focused tells too.
 		const doc = inputEl.ownerDocument as Document | undefined;
 		if (doc) this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
