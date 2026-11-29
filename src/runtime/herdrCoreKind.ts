@@ -32,7 +32,7 @@
  */
 
 import type { ConnectionScope, ConnectionTunnel } from '../connection';
-import { defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
+import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { screenSettingsSender } from '../native/screenSettings';
@@ -111,10 +111,6 @@ export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly s
 	}
 	return argv.join(' ');
 }
-
-/** What a local runtime says when no `hc` can be found. */
-const HC_NOT_FOUND =
-	'hc was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin or the login shell PATH';
 
 export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	/** The local `hc` each runtime's last discovery found, by runtime id. */
@@ -209,7 +205,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				}
 				return discovery(
 					null,
-					runtime.binary.trim() ? `hc is not executable at ${runtime.binary.trim()}` : HC_NOT_FOUND,
+					runtime.binary.trim() ? `hc is not executable at ${runtime.binary.trim()}` : binaryNotFound('hc', process.platform),
 				);
 			},
 			discoveryIssue: (endpoint, found) => {
@@ -273,7 +269,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 								extraPath: host.extraPath(),
 								binaryName: 'hc',
 							});
-							if (!binary) throw new Error(HC_NOT_FOUND);
+							if (!binary) throw new Error(binaryNotFound('hc', process.platform));
 							if (binary.source !== 'setting') discovered.set(runtime.id, binary.path);
 							return [binary.path, 'connect'];
 						}));
