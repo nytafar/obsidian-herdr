@@ -90,6 +90,18 @@ export function screenRequests(dialog: ScreenDialog, screen: string, context: Sc
 		case 'trust':
 			if (!context.cwd) return { ok: false, reason: 'The pane reports no folder to check the prompt against.' };
 			return { ok: true, expectations: [{ kind: 'trust', cwd: context.cwd }] };
+		case 'choice':
+			return {
+				ok: true,
+				expectations: [
+					{
+						kind: 'choice',
+						title: [...dialog.title],
+						body: [...dialog.body],
+						options: dialog.options.map((row) => row.lines.join('\n')),
+					},
+				],
+			};
 		case 'unknown':
 			return { ok: false, reason: 'The terminal shows no dialog Gjetr can read.' };
 	}
@@ -279,7 +291,7 @@ export function findReceipt(
 	mark: TranscriptMark,
 	callKind: CallKind,
 ): FoundReceipt | null {
-	if (expectation.kind === 'trust') return null;
+	if (expectation.kind === 'trust' || expectation.kind === 'choice') return null;
 	const markAt = mark.turnId === null ? -1 : turns.findIndex((turn) => turn.id === mark.turnId);
 	if (mark.turnId !== null && markAt < 0) return null;
 	for (const [t, turn] of turns.entries()) {
@@ -302,7 +314,7 @@ export function findReceipt(
  */
 function receiptText(
 	entry: ToolEntry,
-	expectation: Exclude<ScreenExpectation, { kind: 'trust' }>,
+	expectation: Exclude<ScreenExpectation, { kind: 'trust' } | { kind: 'choice' }>,
 	after: boolean,
 	callKind: CallKind,
 ): string | null {
@@ -368,6 +380,7 @@ export function ownCall(call: ToolEntry, expectation: ScreenExpectation, callKin
 		case 'plan':
 			return callKind(call) === 'plan';
 		case 'trust':
+		case 'choice':
 			return false;
 	}
 }
@@ -385,12 +398,19 @@ export interface OutcomeView {
 	reread: boolean;
 }
 
-/** What each outcome of the driver reads as on the card (ADR-0009 §1, §4). */
-export function outcomeView(outcome: AnswerOutcome): OutcomeView {
+/**
+ * What each outcome of the driver reads as on the card (ADR-0009 §1, §4).
+ * `request` is the kind of request answered: a choice has no conversation to
+ * say what Claude received, so the screen moving on is the whole answer.
+ */
+export function outcomeView(outcome: AnswerOutcome, request?: ScreenExpectation['kind']): OutcomeView {
 	switch (outcome.kind) {
 		case 'answered':
 			return { text: 'Claude received your answer.', tone: 'done', retry: false, reread: false };
 		case 'moved-on':
+			if (outcome.final && request === 'choice') {
+				return { text: 'Sent. The terminal moved on.', tone: 'done', retry: false, reread: false };
+			}
 			return outcome.final
 				? {
 						text: 'Sent. The terminal moved on; the conversation has not said yet what Claude received.',

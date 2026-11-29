@@ -739,3 +739,85 @@ describe('screen dialogs: through the agent seam', () => {
 		expect(format?.screenDialog?.(screen('herdr-trust.txt')).kind).toBe('trust');
 	});
 });
+
+describe('screen dialogs: a numbered start-up choice', () => {
+	/** "Try the new fullscreen renderer?" as Lasse's Windows screen showed it (2.1.332), under a shell line. */
+	const RENDERER = [
+		'PS C:\\Users\\lasse> claude',
+		'',
+		'Try the new fullscreen renderer?',
+		'· Flicker-free output',
+		'· Mouse support: click to move your cursor or expand results',
+		'· Selected text auto-copies to your clipboard',
+		'❯ 1. Yes, try it',
+		'  2. Not now',
+		'Enter to confirm · Esc to cancel',
+		'',
+	];
+
+	it('reads the question, its body and its rows, and where the cursor is', () => {
+		const dialog = parseClaudeScreen(RENDERER.join('\n'));
+		expect(dialog).toEqual({
+			kind: 'choice',
+			title: ['Try the new fullscreen renderer?'],
+			body: [
+				'· Flicker-free output',
+				'· Mouse support: click to move your cursor or expand results',
+				'· Selected text auto-copies to your clipboard',
+			],
+			options: [
+				{ number: 1, lines: ['Yes, try it'], ticked: null },
+				{ number: 2, lines: ['Not now'], ticked: null },
+			],
+			cursor: 1,
+		});
+	});
+
+	it('reads one framed as the trust prompt is: under a rule, indented, paragraphs apart', () => {
+		const framed = [
+			'some history',
+			'─'.repeat(60),
+			' Try the new fullscreen renderer?',
+			'',
+			' · Flicker-free output',
+			'',
+			'   1. Yes, try it',
+			' ❯ 2. Not now',
+			'',
+			' Enter to confirm · Esc to cancel',
+		].join('\n');
+		const dialog = parseClaudeScreen(framed);
+		expect(dialog.kind).toBe('choice');
+		if (dialog.kind !== 'choice') return;
+		expect(dialog.title).toEqual(['Try the new fullscreen renderer?']);
+		expect(dialog.body).toEqual(['· Flicker-free output']);
+		expect(dialog.cursor).toBe(2);
+	});
+
+	it('takes nothing above an empty row for the question when no rule frames it', () => {
+		const dialog = parseClaudeScreen(RENDERER.join('\n'));
+		expect(dialog.kind === 'choice' && dialog.title).toEqual(['Try the new fullscreen renderer?']);
+	});
+
+	it('is no choice with two cursors, none, one row, rows out of turn or another hint', () => {
+		const edit = (from: string, to: string): string => RENDERER.map((line) => (line === from ? to : line)).join('\n');
+		expect(parseClaudeScreen(edit('  2. Not now', '❯ 2. Not now')).kind).toBe('unknown');
+		expect(parseClaudeScreen(edit('❯ 1. Yes, try it', '  1. Yes, try it')).kind).toBe('unknown');
+		expect(parseClaudeScreen(edit('  2. Not now', '  3. Not now')).kind).toBe('unknown');
+		expect(parseClaudeScreen(RENDERER.filter((line) => line !== '  2. Not now').join('\n')).kind).toBe('unknown');
+		expect(parseClaudeScreen(edit('Enter to confirm · Esc to cancel', 'Enter to select · Esc to cancel')).kind).toBe(
+			'unknown',
+		);
+		// A wrapped row or a description under one is not read.
+		expect(parseClaudeScreen(edit('  2. Not now', '  2. Not now\n     maybe later')).kind).toBe('unknown');
+	});
+
+	it('leaves the settings driver’s "Switch model?" alone, and the trust prompt is still the trust prompt', () => {
+		const switching = readFileSync(
+			join(__dirname, 'fixtures', 'screens', 'claude-2.1.332', 'hc-switch-model.txt'),
+			'utf8',
+		);
+		expect(parseClaudeScreen(switching).kind).toBe('unknown');
+		expect(parse('herdr-trust.txt').kind).toBe('trust');
+	});
+});

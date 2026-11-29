@@ -1075,6 +1075,8 @@ export class WaitingCardView {
 				return `${name} is ready to code`;
 			case 'trust':
 				return `${name} is asking whether to trust this folder`;
+			case 'choice':
+				return `${name} is asking you to choose`;
 			default:
 				return state.card.title;
 		}
@@ -1220,6 +1222,19 @@ export class WaitingCardView {
 			button(actions, 'Yes, I trust this folder', ['mod-cta', 'herdr-native-waiting-trust'], () => ({ kind: 'trust' }));
 			return;
 		}
+		if (dialog.kind === 'choice' && expectation?.kind === 'choice') {
+			// Claude's question and rows as the screen shows them; each row is a
+			// button that moves the cursor there before its one `enter`.
+			el.createDiv({ cls: 'herdr-native-waiting-header', text: joinWrapped(expectation.title) });
+			if (expectation.body.length > 0) {
+				el.createDiv({ cls: 'herdr-native-waiting-screen', text: expectation.body.join('\n') });
+			}
+			const actions = el.createDiv({ cls: 'herdr-native-waiting-actions' });
+			expectation.options.forEach((label, index) => {
+				button(actions, label, ['herdr-native-waiting-choice'], () => ({ kind: 'choose', number: index + 1, label }));
+			});
+			return;
+		}
 		if (dialog.kind === 'plan') {
 			const planEl = el.createDiv({ cls: 'herdr-native-waiting-plan' });
 			const markdown = this.options.model()?.plan ?? null;
@@ -1278,14 +1293,17 @@ export class WaitingCardView {
 			expectation,
 			answer,
 			statusMessage: screen.statusMessage,
-			receipt: (signal) => this.screenReceipt(state, expectation, signal),
+			// A choice has no transcript to say what Claude received: the screen moving on is its answer.
+			...(expectation.kind === 'choice'
+				? {}
+				: { receipt: (signal: AbortSignal) => this.screenReceipt(state, expectation, signal) }),
 		});
 		state.run = run;
 		const outcome = await run.done;
 		if (answer.kind === 'trust' && sentNothing(outcome)) screen.releaseTrust();
 		state.run = null;
 		state.outcome = outcome;
-		const view = outcomeView(outcome);
+		const view = outcomeView(outcome, expectation.kind);
 		if (outcome.kind === 'misfire') this.options.notify(`Gjetr: ${view.text}`);
 		if (this.screenState !== state || !this.waitingEl) return;
 		if (view.tone === 'done') {

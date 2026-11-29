@@ -26,6 +26,7 @@ import {
 	FakeClaudeScreen,
 	planDialog,
 	questionDialog,
+	rendererChoice,
 	trustDialog,
 	writeDialog,
 	type SimDialog,
@@ -138,7 +139,7 @@ async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage:
 	const model = new FakeModel();
 	const dialogs = new Map<string, SimDialog>();
 	const remember = (d: SimDialog): void => {
-		if (d.kind !== 'trust' && d.kind !== 'composer') dialogs.set(d.id, d);
+		if (d.kind !== 'trust' && d.kind !== 'choice' && d.kind !== 'composer') dialogs.set(d.id, d);
 	};
 	remember(dialog);
 	let written = 0;
@@ -152,7 +153,8 @@ async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage:
 				const result = s.results[written++] as SimResult;
 				// The trust prompt has no transcript: the session starts instead.
 				if (result.kind === 'trust') model.start();
-				else model.add(entryFor(result, dialogs));
+				// A start-up choice writes nothing to the transcript.
+				else if (result.kind !== 'choice') model.add(entryFor(result, dialogs));
 			}
 		},
 	});
@@ -448,6 +450,47 @@ describe('screen card: the trust prompt (#167)', () => {
 		s.model.setStatus('blocked');
 		await vi.waitFor(() => expect(labels(s.el)).toEqual(['Read the terminal again', 'Open in terminal']));
 		expect(s.el.find('herdr-native-waiting-hint').textContent).toMatch(/names another folder/);
+		expect(s.sim.keys).toEqual([]);
+	});
+});
+
+describe('screen card: a numbered start-up choice', () => {
+	it('shows "Try the new fullscreen renderer?" with its rows, and sends the one pressed by moving to it first', async () => {
+		const s = await setup(rendererChoice());
+		s.model.path = null;
+		s.model.agentSession = '';
+		s.model.setStatus('blocked');
+		await ready(s.el, 'Claude is asking you to choose');
+		expect(labels(s.el)).toEqual(['Yes, try it', 'Not now', 'Open in terminal']);
+		expect(s.el.find('herdr-native-waiting-header').textContent).toBe('Try the new fullscreen renderer?');
+		expect(s.el.find('herdr-native-waiting-screen').textContent).toContain('· Flicker-free output');
+		press(s.el, 'Not now');
+		await outcome(s.el, 'Sent. The terminal moved on.');
+		// Never a bare enter on the row under the cursor when another was chosen, never a digit.
+		expect(s.sim.keys).toEqual(['down', 'enter']);
+		expect(s.sim.received).toEqual([{ kind: 'result', text: 'chose Not now', isError: false }]);
+	});
+
+	it('presses enter alone for the row the cursor is on', async () => {
+		const s = await setup(rendererChoice());
+		s.model.path = null;
+		s.model.agentSession = '';
+		s.model.setStatus('blocked');
+		await ready(s.el, 'Claude is asking you to choose');
+		press(s.el, 'Yes, try it');
+		await outcome(s.el, 'Sent. The terminal moved on.');
+		expect(s.sim.keys).toEqual(['enter']);
+	});
+
+	it('presses nothing when the screen asks another question by the time the row is pressed', async () => {
+		const s = await setup(rendererChoice());
+		s.model.path = null;
+		s.model.agentSession = '';
+		s.model.setStatus('blocked');
+		await ready(s.el, 'Claude is asking you to choose');
+		s.sim.dialog = { ...rendererChoice(), title: 'Try something else?' } as typeof s.sim.dialog;
+		press(s.el, 'Not now');
+		await outcome(s.el, REFUSAL_TEXT);
 		expect(s.sim.keys).toEqual([]);
 	});
 });

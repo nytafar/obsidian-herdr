@@ -1,7 +1,9 @@
 /**
  * Claude Code's dialogs, read off a pane's visible screen (issue #163,
  * ADR-0009 §1): a question, its review, a tool permission, plan approval and
- * the workspace trust prompt, as Claude Code 2.1.318 draws them. The screen
+ * the workspace trust prompt, as Claude Code 2.1.318 draws them, and a
+ * numbered choice that is none of these ("Try the new fullscreen renderer?"
+ * at start-up, 2.1.332). The screen
  * is herdr's `pane.read {source: visible, format: text}` or hc's
  * `terminal.read {lines: 0}`; the recorded screens, wide and at 60 and 90
  * columns, are `tests/fixtures/screens/claude-2.1.318/`, and the facts are in
@@ -34,6 +36,7 @@
 import {
 	joinWrapped,
 	UNKNOWN_DIALOG,
+	type ChoiceDialog,
 	type PermissionDialog,
 	type PlanDialog,
 	type QuestionDialog,
@@ -76,7 +79,7 @@ export function parseClaudeScreen(screen: string): ScreenDialog {
 		const dialog = parseRegion(lines.slice(i + 1));
 		if (dialog) return dialog;
 	}
-	return UNKNOWN_DIALOG;
+	return parseChoice(screen) ?? UNKNOWN_DIALOG;
 }
 
 function parseRegion(region: string[]): ScreenDialog | null {
@@ -455,6 +458,114 @@ function parseTrust(region: string[]): TrustDialog | null {
 	const onNo = no[1] === CURSOR;
 	if (onNo === (yes[1] === CURSOR)) return null;
 	return { kind: 'trust', folder, cursor: onNo ? 'no' : 'yes' };
+}
+
+// -------------------------------------------------------------------- choice
+
+/** The hint under a numbered start-up choice, as under the trust prompt. */
+const CHOICE_HINT = 'Enter to confirm · Esc to cancel';
+/** A choice's row: its indent, the cursor column, the number and the label. */
+const CHOICE_ROW = /^( *)([❯ ]) (\d+)\. (\S.*)$/;
+/** The rule a settings picker sits under (`/model`, "Switch model?"): the settings driver's screens. */
+const SETTINGS_RULE = /^ *▔{10,}/;
+/** The most text lines a choice's question and body may take. */
+const MAX_CHOICE_TEXT = 12;
+
+/**
+ * A numbered choice Claude asks with when nothing else is up, like "Try the
+ * new fullscreen renderer?" at start-up (Lasse's Windows screen, 2.1.332):
+ *
+ * ```
+ * Try the new fullscreen renderer?
+ * · Flicker-free output
+ * ❯ 1. Yes, try it
+ *   2. Not now
+ * Enter to confirm · Esc to cancel
+ * ```
+ *
+ * From the bottom up: the hint as the last line, the rows over it (one line
+ * each, one indent, numbered 1, 2, … with exactly one cursor, at least two),
+ * then the question and its body ({@link choiceText}); any indent is the
+ * screen's. A list under a settings picker's `▔` rule is
+ * the settings driver's ("Switch model?"), never this. Anything that does not
+ * fit (a wrapped row, a description under one, more text than a dialog has)
+ * is no choice.
+ */
+function parseChoice(screen: string): ChoiceDialog | null {
+	const lines = screen.split('\n').map((line) => line.replace(/\s+$/, ''));
+	while (lines.length && lines[lines.length - 1] === '') lines.pop();
+	if (TITLED_RULE.test(lines[lines.length - 1] ?? '')) lines.pop();
+	while (lines.length && lines[lines.length - 1] === '') lines.pop();
+	if ((lines.pop() ?? '').trim() !== CHOICE_HINT) return null;
+	let at = lines.length - 1;
+	while (at >= 0 && lines[at] === '') at--;
+
+	const rows: { number: number; cursor: boolean; label: string; indent: string }[] = [];
+	for (; at >= 0; at--) {
+		const row = CHOICE_ROW.exec(lines[at] ?? '');
+		if (!row) break;
+		rows.unshift({ number: Number(row[3]), cursor: row[2] === CURSOR, label: row[4] ?? '', indent: row[1] ?? '' });
+	}
+	if (rows.length < 2 || !rows.every((row, i) => row.number === i + 1)) return null;
+	if (rows.some((row) => row.indent !== rows[0]?.indent)) return null;
+	const under = rows.filter((row) => row.cursor);
+	if (under.length !== 1) return null;
+
+	const text = choiceText(lines, at);
+	if (!text) return null;
+	const [title, ...body] = text;
+	if (!title) return null;
+	return {
+		kind: 'choice',
+		title: [title],
+		body,
+		options: rows.map((row) => ({ number: row.number, lines: [row.label], ticked: null })),
+		cursor: under[0]?.number ?? 0,
+	};
+}
+
+/**
+ * The question and body over a choice's rows, which end at `at`: every
+ * line from a rule of `─` above them, empty rows dropped, when the rule
+ * comes before two empty rows in a row; else only the lines directly over
+ * the rows, up to the first empty row, so nothing of the screen above (a
+ * shell's prompt, the banner) is taken for the question. Null when a line
+ * there cannot be a dialog's or there are too many.
+ */
+function choiceText(lines: readonly string[], at: number): string[] | null {
+	let top = at;
+	while (top >= 0 && lines[top] === '') top--;
+	const end = top;
+	let rule = -1;
+	let blanks = 0;
+	for (let i = top; i >= 0 && end - i <= MAX_CHOICE_TEXT * 2; i--) {
+		const line = lines[i] ?? '';
+		if (line === '') {
+			if (++blanks >= 2) break;
+			continue;
+		}
+		blanks = 0;
+		if (SETTINGS_RULE.test(line)) return null;
+		if (RULE.test(line)) {
+			rule = i;
+			break;
+		}
+	}
+	let start = rule + 1;
+	if (rule < 0) {
+		start = end;
+		while (start > 0 && (lines[start - 1] ?? '') !== '' && !RULE.test(lines[start - 1] ?? '')) start--;
+		if (SETTINGS_RULE.test(lines[start - 1] ?? '')) return null;
+	}
+	const text: string[] = [];
+	for (let i = start; i <= end; i++) {
+		const line = lines[i] ?? '';
+		if (line === '') continue;
+		// A row out of place, the prompt or a settings picker: not one dialog.
+		if (CHOICE_ROW.test(line) || line.trimStart().startsWith(CURSOR) || SETTINGS_RULE.test(line)) return null;
+		text.push(line.trim());
+	}
+	return text.length > 0 && text.length <= MAX_CHOICE_TEXT ? text : null;
 }
 
 // ------------------------------------------------------------------- helpers

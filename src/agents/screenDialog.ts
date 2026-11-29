@@ -139,12 +139,38 @@ export interface TrustDialog {
 	cursor: 'no' | 'yes';
 }
 
+/**
+ * A numbered choice that is none of the above: what Claude asks with its
+ * `Enter to confirm · Esc to cancel` list when it starts ("Try the new
+ * fullscreen renderer?" with "1. Yes, try it" and "2. Not now"). Read only
+ * when nothing else on the screen is a dialog this reader knows, and only
+ * with every line of it accounted for.
+ */
+export interface ChoiceDialog {
+	kind: 'choice';
+	/** The question over the list, per screen line: its first line. */
+	title: string[];
+	/** What the dialog says between the question and the list, per screen line. */
+	body: string[];
+	/** The rows as shown, numbered from 1, each one screen line. */
+	options: ScreenRow[];
+	/** The number of the row under the cursor. */
+	cursor: number;
+}
+
 /** Anything else: no dialog, a dialog this reader does not know, or one it cannot read whole. */
 export interface UnknownDialog {
 	kind: 'unknown';
 }
 
-export type ScreenDialog = QuestionDialog | ReviewDialog | PermissionDialog | PlanDialog | TrustDialog | UnknownDialog;
+export type ScreenDialog =
+	| QuestionDialog
+	| ReviewDialog
+	| PermissionDialog
+	| PlanDialog
+	| TrustDialog
+	| ChoiceDialog
+	| UnknownDialog;
 
 export const UNKNOWN_DIALOG: UnknownDialog = Object.freeze({ kind: 'unknown' });
 
