@@ -45,7 +45,7 @@ export function viewsPage(settings: () => HerdrSettings): SettingDefinitionPage<
 					},
 					{
 						name: 'Prompt box style',
-						desc: 'How the box you type in looks. Divided gives the strip with the pickers and buttons its own background; joined keeps it on one surface with the text; floating raises the box over the conversation, with icon buttons.',
+						desc: 'How the box you type in looks. Rounded (the default) is one rounded card, with the pickers as pills and a + menu; divided gives the strip with the pickers and buttons its own background; joined keeps it on one surface with the text; floating raises the box over the conversation, with icon buttons.',
 						control: {
 							type: 'dropdown',
 							key: 'nativePromptBoxStyle',

@@ -94,6 +94,16 @@ runs, so the terminal has no session label yet and the tab shows the terminal,
 where you answer it. Nothing else is answered on your behalf. Tool
 permissions are Claude's own to ask; questions and plan approvals are yours.
 
+### Cards that answer, on herdr and herdr-core
+
+On a herdr or herdr-core pane a press on the card is your answer, sent as
+keys (ADR-0009): questions with their options or a typed answer,
+permissions, plans and a numbered start-up choice. Before any key the view
+reads the terminal screen and checks that it shows the very dialog the card
+describes; after the keys it reads again until the dialog has moved on, and
+never presses twice. When the screen does not match, the card says so and
+**Open in terminal** takes you there.
+
 ### Cards that answer, on Claude run by Obsidian
 
 On Claude run by Obsidian the agent's dialogs come to the plugin as requests
@@ -323,9 +333,10 @@ to it** ([mobile.md](mobile.md#limits-to-know-about)).
   refused while its screen is still settling; send it again.
 - **Claude Code only** for now. Other agent kinds show a terminal. The
   normalized event model is what a second backend would map into.
-- Questions and plan approvals are answered in the terminal on herdr and
-  herdr-core; the card takes you there. Only Claude run by Obsidian answers
-  them on the card.
+- On herdr and herdr-core the card answers by reading the terminal screen
+  and pressing keys (ADR-0009), and refuses when the screen is not the
+  dialog the card shows: **Open in terminal** is then the way. Claude run by
+  Obsidian answers on the card directly.
 - **Claude run by Obsidian has no terminal view** yet, and its live text is
   not drawn as it streams: turns appear block by block, as everywhere else.
 - Content blocks appear when complete, not streamed token by token.
