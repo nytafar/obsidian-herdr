@@ -29,9 +29,12 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   gear for [the phone's settings](#the-phones-settings). The status line at
   the bottom names the runtime and switches between runtimes when the phone
   knows several. A long press on a row offers the native view, the terminal,
-  pin and terminate. On a tablet the list sits in the left sidebar instead,
-  as on the desktop: **Gjetr: Show agents** and the agents button on a
-  session tab reveal it, and the sidebar's pin keeps it open.
+  pin and terminate. On a tablet the list sits in a sidebar instead, the
+  right one unless you choose the left in the phone's settings: a tablet's
+  sidebar shows one view at a time, so on the right it leaves the files
+  their own. It opens once the first time Gjetr loads on the tablet; after
+  that **Gjetr: Show agents** and the agents button on a session tab reveal
+  it, and the sidebar's pin keeps it open.
 - **The native view**: tap an agent and its Claude Code session opens as
   Markdown, the same renderer as on desktop: wikilinks into your vault, tool
   calls folded, the to-do list, the table of contents, find, and turn by turn
@@ -252,6 +255,7 @@ the value it would have anyway:
 | Return key | Automatic: a new line on the on-screen keyboard; with a hardware keyboard (an iPad's), Return sends and Shift+Return is a new line. Or always Sends, or always New line. |
 | Terminal font size | 11 to 18 px. Larger gives fewer columns. |
 | Terminal theme | The terminal tab's colours. |
+| Agent list on a tablet | The right sidebar (the default) or the left. Tablets only. |
 
 Each list's first choice keeps the phone on the value it would have anyway,
 and names it. **Same as desktop (…)** follows the desktop's setting, when

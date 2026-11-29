@@ -57,6 +57,7 @@ describe('phone settings', () => {
 			// The desktop's 20 px and floating box are not the phone's.
 			promptStyle: 'rounded',
 			returnKey: 'auto',
+			agentListSide: 'right',
 			terminalFontSize: 13,
 			terminalTheme: 'nord',
 		});
