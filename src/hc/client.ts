@@ -400,18 +400,21 @@ export function shellQuote(word: string): string {
  * it the same way.
  */
 export function remoteConnectCommand(binary: string): string {
+	return `sh -c ${shellQuote(remoteConnectScript(binary))}`;
+}
+
+/** The script {@link remoteConnectCommand} runs under `sh -c`, unquoted (WSL passes it as argv). */
+export function remoteConnectScript(binary: string): string {
 	const trimmed = binary.trim();
-	let script: string;
 	if (trimmed) {
 		const path = trimmed.startsWith('~/') ? `"$HOME"/${shellQuote(trimmed.slice(2))}` : shellQuote(trimmed);
-		script = `exec ${path} connect`;
-	} else {
-		script =
-			'p=$(command -v hc || command -v herdr-core) || p=$HOME/.local/bin/herdr-core; ' +
-			'[ -x "$p" ] || { echo "herdr-core is not installed here" >&2; exit 127; }; ' +
-			'exec "$p" connect';
+		return `exec ${path} connect`;
 	}
-	return `sh -c ${shellQuote(script)}`;
+	return (
+		'p=$(command -v hc || command -v herdr-core) || p=$HOME/.local/bin/herdr-core; ' +
+		'[ -x "$p" ] || { echo "herdr-core is not installed here" >&2; exit 127; }; ' +
+		'exec "$p" connect'
+	);
 }
 
 /** SSH options for a line that must never prompt and must notice a dead peer. */

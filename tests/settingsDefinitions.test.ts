@@ -174,6 +174,10 @@ describe('the layout (#120)', () => {
 				'Remote hc binary',
 				'Remote vault path',
 				'Space',
+				'Distribution',
+				'Hc binary in WSL',
+				'Vault path in WSL',
+				'Space',
 				'Claude binary',
 				'Permission mode',
 				'Terminal view',
@@ -281,8 +285,8 @@ describe('the layout (#120)', () => {
 			...items.filter(isPage).map((page) => page.name),
 			...headings(items),
 		];
-		// Allowed second-and-later words: lower case, or an acronym (ID, PATH).
-		const exceptions = new Set(['ID', 'PATH', 'CLI', 'CLIs']);
+		// Allowed second-and-later words: lower case, or an acronym (ID, PATH, WSL).
+		const exceptions = new Set(['ID', 'PATH', 'CLI', 'CLIs', 'WSL']);
 		for (const name of names) {
 			for (const word of name.split(' ').slice(1)) {
 				const bare = word.replace(/[^A-Za-z]/g, '');

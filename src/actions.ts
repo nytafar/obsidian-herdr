@@ -20,6 +20,7 @@
 import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
+import { machinePhrase } from './agents/catalog';
 import { HerdrError } from './herdr/client';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
 import type { StartAgentOptions } from './runtime/kind';
@@ -146,7 +147,7 @@ export async function agentToStart(
 	if (!host.defaultAgent) return { kind: FALLBACK_AGENT_KIND };
 	const chosen = await host.defaultAgent();
 	if (chosen) return chosen;
-	const where = host.runtime().target === 'ssh' ? `on ${host.runtime().host}` : 'on this machine';
+	const where = machinePhrase(host.runtime());
 	host.notice(`Gjetr: no agent CLI was found ${where}. Add one under Settings → Gjetr → Agents.`);
 	return null;
 }
