@@ -21,6 +21,7 @@ import {
 	noteRelayVersion,
 	pairedRelay,
 	savePairedRelay,
+	sheetRelay,
 	storedRelay,
 	type PairedRelay,
 } from '../src/mobile/relayStore';
@@ -106,6 +107,31 @@ describe('what the phone keeps per relay', () => {
 		savePairedRelay(store, 'rt-1', paired());
 		noteRelayVersion(store, 'rt-1', '1.2.0');
 		expect(pairedRelay(store, 'rt-1')?.relayVersion).toBe('1.2.0');
+	});
+});
+
+describe('a runtime without keys', () => {
+	it('has no relay to dial and shows the pairing screen, whatever an older release left', () => {
+		// The unpaired trial address an older release kept per runtime.
+		const store = fakeLocalStorage({ 'gjetr-relay:rt-1': 'wss://oma.example.ts.net:18765/secret' });
+		expect(pairedRelay(store, 'rt-1')).toBeNull();
+		expect(sheetRelay(store, 'rt-1')).toEqual({ mode: 'none' });
+	});
+
+	it('after a revoke still has none, and says revoked', () => {
+		const store = fakeLocalStorage();
+		savePairedRelay(store, 'rt-1', paired());
+		markRelayRevoked(store, 'rt-1');
+		expect(pairedRelay(store, 'rt-1')).toBeNull();
+		expect(sheetRelay(store, 'rt-1')).toEqual({ mode: 'revoked', hostLabel: 'oma', deviceName: 'Pixel' });
+	});
+
+	it('paired, is the relay the connection dials, with a warning for an old relay', () => {
+		const store = fakeLocalStorage();
+		savePairedRelay(store, 'rt-1', paired());
+		expect(sheetRelay(store, 'rt-1')).toMatchObject({ mode: 'paired', hostLabel: 'oma', deviceName: 'Pixel', warning: null });
+		const old = sheetRelay(store, 'rt-1', '0.9.0');
+		expect(old.mode === 'paired' ? old.warning : null).toContain('The relay is 0.9.0');
 	});
 });
 

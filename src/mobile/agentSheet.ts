@@ -28,13 +28,12 @@ const NEW_SELECTOR = '.herdr-agent-sheet-new-button';
 
 /**
  * The relay this device knows for the runtime (spec-relay-daemon, section 6):
- * paired (keys on this device), revoked (keys deleted on 4002), an unpaired
- * plain address (the `websocat` trial), or none.
+ * paired (keys on this device), revoked (keys deleted on 4002), or none.
+ * Only a paired relay is dialled.
  */
 export type SheetRelay =
 	| { mode: 'paired'; hostLabel: string; deviceName: string; pairedAt: string; warning: string | null }
 	| { mode: 'revoked'; hostLabel: string; deviceName: string }
-	| { mode: 'plain' }
 	| { mode: 'none' };
 
 
@@ -45,8 +44,6 @@ export interface AgentSheetModel {
 	/** The runtimes this device can reach, for the switch; one or none means no switch is shown. */
 	runtimes: { id: string; name: string }[];
 	activeRuntime: string;
-	/** The relay address as the user typed it; empty when none is set. */
-	relayAddress: string;
 	/** The relay this device knows for the runtime. */
 	relay: SheetRelay;
 	/** The status line says the relay refused this phone's key: offer a new pairing. */
@@ -82,8 +79,6 @@ export interface AgentSheetHost {
 	/** The runtime's agent catalog as a menu at a point on screen. */
 	showStartMenu(at: { x: number; y: number }, closeSheet: () => void): void;
 	model(): AgentSheetModel;
-	/** Stores the address on this device and connects to it. */
-	setRelayAddress(address: string): void;
 	/** The field to paste a pairing link into. */
 	pastePairLink(): void;
 	/** The phone's camera app for the pairing code; must run inside the tap. */
@@ -121,8 +116,8 @@ let kindIconsRegistered = false;
 export class AgentListBody {
 	private unsubscribe: (() => void) | null = null;
 	private unbindPress: (() => void) | null = null;
-	/** True while the address field is shown, so a live update does not wipe what is being typed. */
-	private editingAddress = false;
+	/** True while the settings page is shown, so a live update does not wipe what is being typed. */
+	private editingSettings = false;
 
 	constructor(
 		private readonly host: AgentSheetHost,
@@ -156,7 +151,7 @@ export class AgentListBody {
 			},
 		});
 		this.unsubscribe = this.host.onChange(() => {
-			if (!this.editingAddress) this.render();
+			if (!this.editingSettings) this.render();
 		});
 		this.render();
 	}
@@ -175,8 +170,8 @@ export class AgentListBody {
 		const scrolled = contentEl.querySelector('.herdr-agent-sheet-list')?.scrollTop ?? 0;
 		contentEl.empty();
 
-		const reachable = model.relay.mode === 'paired' || model.relay.mode === 'plain';
-		if (this.editingAddress) {
+		const reachable = model.relay.mode === 'paired';
+		if (this.editingSettings) {
 			this.renderSettingsPage(model, reachable);
 			return;
 		}
@@ -209,7 +204,7 @@ export class AgentListBody {
 	/**
 	 * The line under "New agent": the runtime, which is the switch to another
 	 * when this device can reach more than one, then how the connection is.
-	 * With the list, also the trial's note and "Pair again"; above the
+	 * With the list, also "Pair again"; above the
 	 * connection form, only the runtime and the status, so the form says
 	 * whose connection it is.
 	 */
@@ -229,9 +224,6 @@ export class AgentListBody {
 		}
 		if (withStatus) line.createSpan({ cls: 'herdr-agent-sheet-status', text: model.status });
 		if (!withList) return;
-		if (model.relay.mode === 'plain') {
-			head.createDiv({ cls: 'herdr-agent-sheet-relay-mode', text: 'Unpaired relay (trial)' });
-		}
 		if (model.pairAgain) {
 			const pair = head.createEl('button', { cls: 'mod-cta herdr-agent-sheet-pair-again', text: 'Pair again' });
 			pair.addEventListener('click', () => {
@@ -347,7 +339,7 @@ export class AgentListBody {
 		});
 		setIcon(settings, 'settings');
 		settings.addEventListener('click', () => {
-			this.editingAddress = true;
+			this.editingSettings = true;
 			this.render();
 		});
 		const issue = model.startIssue;
@@ -367,7 +359,7 @@ export class AgentListBody {
 			why.createSpan({ text: issue });
 			const set = why.createEl('button', { cls: 'herdr-agent-sheet-new-set', text: 'Set vault folder' });
 			set.addEventListener('click', () => {
-				this.editingAddress = true;
+				this.editingSettings = true;
 				this.render();
 			});
 		}
@@ -398,8 +390,8 @@ export class AgentListBody {
 	 * A phone with no relay yet, or one that revoked it: the first step, which
 	 * is on the computer, then the two ways the code gets here. The phone's
 	 * own camera is the first, as it is the shortest; the link is for a code
-	 * that is not in front of the phone. "Settings" still leads to the trial
-	 * address and this phone's settings.
+	 * that is not in front of the phone. "Settings" still leads to the
+	 * connection settings and this phone's own.
 	 */
 	private renderPairing(model: AgentSheetModel): void {
 		const { contentEl } = this;
@@ -439,7 +431,7 @@ export class AgentListBody {
 		setIcon(more.createSpan({ cls: 'herdr-agent-sheet-new-icon' }), 'settings');
 		more.createSpan({ text: 'Settings' });
 		more.addEventListener('click', () => {
-			this.editingAddress = true;
+			this.editingSettings = true;
 			this.render();
 		});
 	}
@@ -455,23 +447,23 @@ export class AgentListBody {
 			setIcon(back.createSpan({ cls: 'herdr-agent-sheet-back-icon' }), 'chevron-left');
 			back.createSpan({ text: 'Agents' });
 			back.addEventListener('click', () => {
-				this.editingAddress = false;
+				this.editingSettings = false;
 				this.render();
 			});
 		}
 		this.renderStatus(model, false);
 		new Setting(contentEl).setName('Connection').setHeading();
-		this.renderAddressForm(model);
+		this.renderConnectionForm(model);
 		if (this.host.phoneSettings) renderPhoneSettings(contentEl, this.host.phoneSettings);
 	}
 
 	/** The connection settings (`./settingsPage.ts`), drawn into the sheet. */
-	private renderAddressForm(model: AgentSheetModel): void {
+	private renderConnectionForm(model: AgentSheetModel): void {
 		renderConnectionSettings(this.contentEl, model, this.host, {
 			close: () => this.dismiss(),
 			rerender: () => this.render(),
 			stopEditing: () => {
-				this.editingAddress = false;
+				this.editingSettings = false;
 			},
 		});
 	}

@@ -5,18 +5,15 @@
  * every message sent a chunk of its stdin, and the socket closing is the
  * process exiting. There is no stderr.
  *
- * Two modes:
- *
- * - **Paired** (`gjetr-relay`, spec-relay-daemon sections 1 and 8): the socket
- *   offers the `gjetr-relay.1` subprotocol, runs the `Noise_IK` handshake
- *   with the device's keys first, and every message after it is one Noise
- *   transport message carrying at most {@link NOISE_MAX_PLAINTEXT} bytes of
- *   hc's stream, never an empty one. Writes made before the handshake is done
- *   wait, so hc's `hello` goes out the moment it completes (the relay starts
- *   `hc connect` only on that first message). A message that does not
- *   decrypt, an empty one or a text one ends the session with 4400.
- * - **Plain** (no keys: the `websocat` trial, "unpaired relay"): the bytes as
- *   they are, as before the relay existed. Kept for one release.
+ * Always paired (`gjetr-relay`, spec-relay-daemon sections 1 and 8): the
+ * socket offers the `gjetr-relay.1` subprotocol, runs the `Noise_IK`
+ * handshake with the device's keys first, and every message after it is one
+ * Noise transport message carrying at most {@link NOISE_MAX_PLAINTEXT} bytes
+ * of hc's stream, never an empty one. Writes made before the handshake is
+ * done wait, so hc's `hello` goes out the moment it completes (the relay
+ * starts `hc connect` only on that first message). A message that does not
+ * decrypt, an empty one or a text one ends the session with 4400. There is
+ * no unpaired mode: a device without keys does not dial (section 6).
  *
  * How the socket closed is reported through `onClose` before the exit, with
  * the relay's close code read as a {@link RelayCloseKind}, so the connection
@@ -35,7 +32,7 @@ import {
 	type RelayCloseKind,
 	type RelayHello,
 } from '../relay/protocol';
-import type { HcProcess, HcSpawn } from './connection';
+import type { HcProcess } from './connection';
 
 /** The fields read off a `message` (`data`) or `close` (`code`, `reason`) event. */
 export interface HcWebSocketEvent {
@@ -76,7 +73,7 @@ export interface RelayClose {
 	kind: RelayCloseKind;
 	/** Whether the socket ever opened (a refused upgrade or no route never does). */
 	opened: boolean;
-	/** Whether the Noise handshake finished (always false in plain mode). */
+	/** Whether the Noise handshake finished. */
 	handshaken: boolean;
 	/** The close's reason string, or what failed on this side; for logs only. */
 	reason: string;
@@ -86,11 +83,11 @@ export interface RelayClose {
 
 export interface WebSocketHcOptions {
 	WebSocketImpl?: HcWebSocketConstructor;
-	/** Paired mode with these keys; null or absent is plain mode. */
-	keys?: RelaySessionKeys | null;
+	/** The keys the session runs the handshake with. */
+	keys: RelaySessionKeys;
 	/** How the socket ended; called once, before the exit handlers. */
 	onClose?: (close: RelayClose) => void;
-	/** The relay's answer to the handshake (paired mode only). */
+	/** The relay's answer to the handshake. */
 	onHello?: (hello: RelayHello) => void;
 }
 
@@ -114,17 +111,12 @@ export function relayChunks(data: Uint8Array, max: number = NOISE_MAX_PLAINTEXT)
 }
 
 /** Opens `url` and stands in for an `hc connect` child process. */
-export function webSocketHcProcess(
-	url: string,
-	implOrOptions: HcWebSocketConstructor | WebSocketHcOptions = {},
-): HcProcess {
-	const options: WebSocketHcOptions =
-		typeof implOrOptions === 'function' ? { WebSocketImpl: implOrOptions } : implOrOptions;
+export function webSocketHcProcess(url: string, options: WebSocketHcOptions): HcProcess {
 	const WebSocketImpl = options.WebSocketImpl ?? WebSocket;
-	const keys = options.keys ?? null;
+	const keys = options.keys;
 	const stdoutHandlers: ((chunk: Uint8Array) => void)[] = [];
 	const exitHandlers: ((exit: HcExit) => void)[] = [];
-	/** Writes held until the socket opens (plain) or the handshake is done (paired). */
+	/** Writes held until the handshake is done. */
 	const queue: Uint8Array[] = [];
 	let exit: HcExit | null = null;
 	let opened = false;
@@ -168,16 +160,12 @@ export function webSocketHcProcess(
 			{ code: RELAY_CLOSE.protocolError, kind: 'protocol-error', reason: why },
 		);
 	};
-	const sendPlain = (live: HcWebSocketLike, data: Uint8Array): void => {
-		if (!transport) {
-			live.send(data);
-			return;
-		}
-		for (const chunk of relayChunks(data)) live.send(sealTransport(transport.send, chunk));
+	const sendSealed = (live: HcWebSocketLike, sending: TransportPair, data: Uint8Array): void => {
+		for (const chunk of relayChunks(data)) live.send(sealTransport(sending.send, chunk));
 	};
 
 	try {
-		socket = keys ? new WebSocketImpl(url, [RELAY_SUBPROTOCOL]) : new WebSocketImpl(url);
+		socket = new WebSocketImpl(url, [RELAY_SUBPROTOCOL]);
 		socket.binaryType = 'arraybuffer';
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
@@ -195,10 +183,6 @@ export function webSocketHcProcess(
 		live.addEventListener('open', () => {
 			opened = true;
 			if (closing || exit) return;
-			if (!keys) {
-				for (const chunk of queue.splice(0)) live.send(chunk);
-				return;
-			}
 			try {
 				handshake = new ClientHandshake({
 					mode: 'session',
@@ -215,11 +199,6 @@ export function webSocketHcProcess(
 		live.addEventListener('message', (event) => {
 			if (exit) return;
 			const data = bytesOf(event.data);
-			if (!keys) {
-				if (!data || data.length === 0) return;
-				for (const handler of stdoutHandlers) handler(data);
-				return;
-			}
 			if (!data) {
 				protocolError('the relay sent a text message');
 				return;
@@ -238,8 +217,9 @@ export function webSocketHcProcess(
 					protocolError(`the relay's answer did not verify (${error instanceof Error ? error.message : String(error)})`);
 					return;
 				}
-				if (closing) return;
-				for (const chunk of queue.splice(0)) sendPlain(live, chunk);
+				const sending = transport;
+				if (closing || !sending) return;
+				for (const chunk of queue.splice(0)) sendSealed(live, sending, chunk);
 				return;
 			}
 			let plain: Uint8Array;
@@ -279,17 +259,17 @@ export function webSocketHcProcess(
 		});
 	}
 
-	const ready = (): boolean =>
-		socket !== null && opened && socket.readyState === OPEN && (keys === null || transport !== null);
 
 	return {
 		write: (data) => {
 			if (closing || exit || !socket) return;
 			// Never an empty message: the relay ends a session over one.
 			if (data.length === 0) return;
-			if (ready()) sendPlain(socket, data);
-			// A copy: the caller may reuse its array before the socket opens.
-			else if (!opened || (keys !== null && transport === null)) queue.push(new Uint8Array(data));
+			if (transport) {
+				if (opened && socket.readyState === OPEN) sendSealed(socket, transport, data);
+			}
+			// A copy: the caller may reuse its array before the handshake is done.
+			else queue.push(new Uint8Array(data));
 		},
 		end: close,
 		kill: close,
@@ -303,7 +283,3 @@ export function webSocketHcProcess(
 	};
 }
 
-/** An {@link HcSpawn} that ignores argv and env and dials `url` instead. */
-export function webSocketHcSpawn(url: string, implOrOptions?: HcWebSocketConstructor | WebSocketHcOptions): HcSpawn {
-	return () => webSocketHcProcess(url, implOrOptions);
-}

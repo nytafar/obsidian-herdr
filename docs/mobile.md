@@ -236,8 +236,8 @@ kept on this phone only; the phone never writes Gjetr's settings file.
 
 - Paired: **Paired with myhost**, as which phone and since when, and
   **Forget this relay**, which deletes this phone's keys for it.
-- Not paired: **Paste pairing link**, and an **Unpaired relay address
-  (trial)** for a plain WebSocket relay without keys.
+- Not paired: **Paste pairing link**. The phone reaches a relay only once
+  it is paired with it; until then it connects to nothing.
 - **Vault folder on the host**, when the runtime does not name one: where the
   vault is on the host, for starting agents. **Use …** fills in what the
   agents' folders suggest.

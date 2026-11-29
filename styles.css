@@ -3488,11 +3488,6 @@ button.herdr-agent-sheet-runtime {
 	font-size: var(--font-ui-smaller);
 }
 
-.herdr-agent-sheet-relay-mode {
-	font-size: var(--font-ui-smaller);
-	color: var(--text-faint);
-}
-
 .herdr-agent-sheet-pair-again {
 	margin-top: var(--size-4-1);
 }

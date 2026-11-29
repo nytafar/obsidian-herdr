@@ -402,8 +402,8 @@ step can be acted on:
    deletes its keys and offers to pair again.
 
 On the phone, **Connection** in its settings (the gear in the agent sheet)
-shows the paired relay and **Forget this relay**. A runtime with only a relay
-address and no keys still connects, as an "unpaired relay (trial)". The rest
+shows the paired relay and **Forget this relay**. A runtime the phone holds
+no keys for does not connect: the phone shows how to pair instead. The rest
 is in [mobile.md](mobile.md).
 
 ### Checking by hand
