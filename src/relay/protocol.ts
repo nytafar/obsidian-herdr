@@ -147,6 +147,36 @@ export interface PairLink {
 	/** The runtime the pairing belongs to; empty when the link names none. */
 	runtimeId: string;
 	hostLabel: string;
+	/**
+	 * The vault's folder on the host (ADR-0015), for a phone without the
+	 * vault's synced settings; empty when the link names none.
+	 */
+	vaultPath: string;
+	/** The herdr-core space of this vault on the host; empty when the link names none. */
+	space: string;
+}
+
+/** A host fact from a link: trimmed, empty when too long or holding control characters. */
+function hostFact(value: string | undefined, max: number): string {
+	const text = (value ?? '').trim();
+	// eslint-disable-next-line no-control-regex -- control characters are what this refuses
+	return text.length > max || /[\u0000-\u001f\u007f]/.test(text) ? '' : text;
+}
+
+/**
+ * The link with the host facts the desktop knows added (ADR-0015): `p`, the
+ * vault's folder on the host, and `w`, the space. Added by the desktop rather
+ * than passed to `gjetr-relay pair`, so a relay from before these flags
+ * makes a link that carries them too. A field the link already has, or an
+ * empty value, is left alone.
+ */
+export function withHostFacts(link: string, facts: { vaultPath: string; space: string }): string {
+	const esc = (value: string): string => encodeURIComponent(value);
+	let out = link;
+	const has = (key: string): boolean => new RegExp(`[?&]${key}=`).test(out);
+	if (facts.vaultPath.trim() && !has('p')) out += `&p=${esc(facts.vaultPath.trim())}`;
+	if (facts.space.trim() && !has('w')) out += `&w=${esc(facts.space.trim())}`;
+	return out;
 }
 
 /**
@@ -177,6 +207,8 @@ export function parsePairLink(params: Readonly<Record<string, string | undefined
 		deviceName: deviceName.slice(0, 64),
 		runtimeId: (params.r ?? '').trim(),
 		hostLabel: (params.h ?? '').trim() || parsed.hostname,
+		vaultPath: hostFact(params.p, 1024),
+		space: hostFact(params.w, 128),
 	};
 }
 

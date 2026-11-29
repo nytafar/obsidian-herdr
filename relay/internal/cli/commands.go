@@ -158,9 +158,17 @@ func status(o out) int {
 
 // ---- pair
 
+// LinkHost is what a pairing link tells the phone about the host beyond the
+// relay itself (ADR-0015): the runtime it pairs for, the host's short name,
+// the vault's folder on the host and the herdr-core space. Empty fields are
+// left out of the link, the host label excepted.
+type LinkHost struct {
+	RuntimeID, HostLabel, VaultPath, Space string
+}
+
 // PairLink builds the obsidian://gjetr-pair link (spec section 3). Values
 // are percent-encoded with %20 for spaces, never '+'.
-func PairLink(relayURL, pub, secret, name, runtimeID, hostLabel string) string {
+func PairLink(relayURL, pub, secret, name string, host LinkHost) string {
 	esc := func(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 	var b strings.Builder
 	b.WriteString("obsidian://gjetr-pair?v=1")
@@ -168,10 +176,16 @@ func PairLink(relayURL, pub, secret, name, runtimeID, hostLabel string) string {
 	b.WriteString("&k=" + esc(pub))
 	b.WriteString("&s=" + esc(secret))
 	b.WriteString("&n=" + esc(name))
-	if runtimeID != "" {
-		b.WriteString("&r=" + esc(runtimeID))
+	if host.RuntimeID != "" {
+		b.WriteString("&r=" + esc(host.RuntimeID))
 	}
-	b.WriteString("&h=" + esc(hostLabel))
+	b.WriteString("&h=" + esc(host.HostLabel))
+	if host.VaultPath != "" {
+		b.WriteString("&p=" + esc(host.VaultPath))
+	}
+	if host.Space != "" {
+		b.WriteString("&w=" + esc(host.Space))
+	}
 	return b.String()
 }
 
@@ -211,10 +225,12 @@ func pair(o out, args []string) int {
 	runtimeID := fs.String("runtime", "", "")
 	hostLabel := fs.String("host-label", "", "")
 	relayURL := fs.String("url", "", "")
+	vaultPath := fs.String("vault-path", "", "")
+	space := fs.String("space", "", "")
 	wait := fs.Bool("wait", false, "")
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) > 0 {
-		return o.fail("bad_usage", "usage: gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--wait]")
+		return o.fail("bad_usage", "usage: gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait]")
 	}
 	if !invites.ValidName(*name) {
 		return o.fail("bad_usage", "--name must be 1 to 64 characters with no control characters")
@@ -244,7 +260,9 @@ func pair(o out, args []string) int {
 			inv := inviteOut{
 				Event: "invite", URL: *relayURL, PublicKey: r.PublicKey, DeviceName: *name,
 				ExpiresAt: r.ExpiresAt.UTC().Format(time.RFC3339),
-				Link:      PairLink(*relayURL, r.PublicKey, r.Secret, *name, *runtimeID, *hostLabel),
+				Link: PairLink(*relayURL, r.PublicKey, r.Secret, *name, LinkHost{
+					RuntimeID: *runtimeID, HostLabel: *hostLabel, VaultPath: *vaultPath, Space: *space,
+				}),
 			}
 			o.emit(inv, func(w io.Writer) {
 				fmt.Fprintf(w, "Pairing link for %s (one use, expires %s):\n\n%s\n\n", *name, r.ExpiresAt.Local().Format("15:04:05"), inv.Link)

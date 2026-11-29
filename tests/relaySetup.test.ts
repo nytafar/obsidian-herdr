@@ -364,6 +364,7 @@ describe('the flow', () => {
 			cli: cli as unknown as RelaySetupHost['cli'],
 			runtimeId: 'rt-1',
 			runtimeName: () => 'oma',
+			hostFacts: () => ({ vaultPath: '/home/lasse/my vault', space: '' }),
 			fetchJson: () => Promise.resolve({ relay: 'gjetr-relay', version: '1.0.0', protocols: [1] }),
 			copy: () => Promise.resolve(),
 			runInTerminal: () => Promise.resolve(null),
@@ -420,7 +421,8 @@ describe('the flow', () => {
 		expect(flow.model().pair).toEqual({
 			state: 'showing',
 			deviceName: 'Pixel',
-			link: 'obsidian://gjetr-pair?v=1',
+			// The desktop adds where the vault is on the host (ADR-0015).
+			link: 'obsidian://gjetr-pair?v=1&p=%2Fhome%2Flasse%2Fmy%20vault',
 			expiresAt: Date.parse('2026-11-29T10:10:00Z'),
 		});
 		fake.emit({ event: 'paired', device: DEVICE });

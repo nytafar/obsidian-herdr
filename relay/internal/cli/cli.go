@@ -50,7 +50,8 @@ const usage = `gjetr-relay: lets Gjetr on a phone reach herdr-core on this host.
 Usage:
   gjetr-relay serve [--port N]
   gjetr-relay status
-  gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--wait]
+  gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>]
+                   [--vault-path <dir>] [--space <name>] [--wait]
   gjetr-relay devices
   gjetr-relay revoke <id>
   gjetr-relay service install|uninstall|status

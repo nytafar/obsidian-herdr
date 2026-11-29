@@ -49,6 +49,8 @@ export class PairConfirmModal extends Modal {
 		facts.createDiv({ text: `This phone: ${link.deviceName}` });
 		facts.createDiv({ cls: 'herdr-pair-url', text: link.url });
 		facts.createDiv({ text: `Relay key: ${relayFingerprint(link.relayKey)}` });
+		if (link.vaultPath) facts.createDiv({ text: `Vault on ${link.hostLabel}: ${link.vaultPath}` });
+		if (link.space) facts.createDiv({ text: `Space: ${link.space}` });
 		const { replaces } = this;
 		if (replaces) {
 			contentEl.createDiv({

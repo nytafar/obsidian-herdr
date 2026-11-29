@@ -53,6 +53,8 @@ function link(relayKey: Uint8Array, runtimeId = 'rt-1'): PairLink {
 		deviceName: 'Pixel',
 		runtimeId,
 		hostLabel: 'oma',
+		vaultPath: '',
+		space: '',
 	};
 }
 

@@ -23,6 +23,9 @@ import {
 	relayAddress,
 	relayUrl,
 	saveHostVaultFolder,
+	hostSpace,
+	saveHostSpace,
+	withHostSpace,
 	saveRelayAddress,
 	withHostVaultFolder,
 } from './device';
@@ -254,6 +257,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		}
 		// Paired, the plain address of the trial has no more use for this runtime.
 		saveRelayAddress(this.app, runtimeId, '');
+		// What the desktop said about the host; a runtime from the synced settings keeps its own.
+		if (link.vaultPath) saveHostVaultFolder(this.app, runtimeId, link.vaultPath);
+		if (link.space) saveHostSpace(this.app, runtimeId, link.space);
 		saveDeviceActiveRuntime(this.app, runtimeId);
 		if (runtimeId === DEVICE_RUNTIME.id) {
 			const own = this.deviceRuntime();
@@ -320,7 +326,10 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.connection?.dispose();
 		this.connection = null;
 		// A runtime that names no vault path on the host takes the one this device was given.
-		const runtime = withHostVaultFolder(this.runtime, hostVaultFolder(this.app, this.runtime.id));
+		const runtime = withHostSpace(
+			withHostVaultFolder(this.runtime, hostVaultFolder(this.app, this.runtime.id)),
+			hostSpace(this.app, this.runtime.id),
+		);
 		const stored = storedRelay(this.app, runtime.id);
 		// Paired: the relay's URL and keys. Revoked: nothing until a new pairing. Else the plain address.
 		const url =

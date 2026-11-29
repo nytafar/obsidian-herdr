@@ -12,7 +12,7 @@ import { HcScope } from '../src/hc/scope';
 import type { PaneState } from '../src/herdr/scope';
 import { MobileAgents } from '../src/mobile/agentMenus';
 import type { MobileConnection } from '../src/mobile/connection';
-import { hostVaultFolder, saveHostVaultFolder, withHostVaultFolder } from '../src/mobile/device';
+import { hostSpace, hostVaultFolder, saveHostSpace, saveHostVaultFolder, withHostSpace, withHostVaultFolder } from '../src/mobile/device';
 import {
 	NO_VAULT_FOLDER_REASON,
 	listOptions,
@@ -131,6 +131,17 @@ describe('the vault folder on the host', () => {
 		expect(withHostVaultFolder({ remoteVaultPath: '/synced' }, VAULT)).toEqual({ remoteVaultPath: '/synced' });
 		const runtime = { remoteVaultPath: '' };
 		expect(withHostVaultFolder(runtime, '')).toBe(runtime);
+		// The space from a pairing link, the same way (ADR-0015).
+		expect(withHostSpace({ workspace: '' }, 'hvelv')).toEqual({ workspace: 'hvelv' });
+		expect(withHostSpace({ workspace: 'synced' }, 'hvelv')).toEqual({ workspace: 'synced' });
+	});
+
+	it('keeps the space from a pairing link per runtime on this device', () => {
+		const app = fakeLocalStorage() as unknown as App;
+		saveHostSpace(app, 'device-relay', ' hvelv ');
+		expect(hostSpace(app, 'device-relay')).toBe('hvelv');
+		saveHostSpace(app, 'device-relay', '');
+		expect(hostSpace(app, 'device-relay')).toBe('');
 	});
 });
 
