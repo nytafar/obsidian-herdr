@@ -32,7 +32,8 @@ import {
 const DIR = join(__dirname, 'fixtures', 'screens', 'claude-2.1.318');
 const screen = (name: string): string => readFileSync(join(DIR, name), 'utf8');
 
-describe('finding the tools', () => {
+// A Linux/macOS dev script with POSIX PATH fixtures.
+describe.skipIf(process.platform === 'win32')('finding the tools', () => {
 	const exists = (paths: string[]) => (path: string) => paths.includes(path);
 
 	it('skips mise shims and command wrappers', () => {

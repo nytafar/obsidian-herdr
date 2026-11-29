@@ -495,7 +495,8 @@ describe('the probe commands', () => {
 		expect((await probeLocal(['qwen'], {}, deps)).found).toEqual(new Set(['qwen']));
 	});
 
-	it('runs the remote script under sh: shims resolved from the vault root, fallbacks counted', () => {
+	// Runs the probe script under sh, which Windows has not.
+	it.skipIf(process.platform === 'win32')('runs the remote script under sh: shims resolved from the vault root, fallbacks counted', () => {
 		const home = mkdtempSync(join(tmpdir(), 'oh-probe-'));
 		try {
 			const bin = join(home, 'bin');

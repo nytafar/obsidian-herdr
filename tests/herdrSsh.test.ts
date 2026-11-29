@@ -648,7 +648,8 @@ describe('remoteHerdrCommand', () => {
  * what `ssh` hands it: the bridge's arguments appended to the command line.
  * No `ssh` is involved, and the PATH is a directory the test owns.
  */
-describe('remoteHerdrCommand under sh', () => {
+// Runs the remote command under sh, which Windows has not.
+describe.skipIf(process.platform === 'win32')('remoteHerdrCommand under sh', () => {
 	let home: string;
 	let path: string;
 	// The fixed directories are the machine's own; a herdr in one of them would

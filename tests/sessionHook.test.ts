@@ -126,7 +126,8 @@ describe('the generated script and entry', () => {
 	});
 });
 
-describe('the script, run by sh', () => {
+// The hook is a POSIX sh script; hc's Windows hook is not written yet.
+describe.skipIf(process.platform === 'win32')('the script, run by sh', () => {
 	let dir = '';
 	let script = '';
 	let out = '';
