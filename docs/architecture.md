@@ -2645,8 +2645,24 @@ about paths, PATH or executables.
   server start' there in a normal desktop terminal; then reconnect",
   "kind":"unavailable","message":"refusing to start an elevated Windows
   core over SSH while this user has a desktop session: …"}}`. The plugin
-  shows that line as its message and hint (`hcErrorText`). Whether an
-  unelevated Obsidian's `hc connect` starts the core itself is not measured.
+  shows that line as its message and hint (`hcErrorText`). From Obsidian
+  itself, unelevated, `hc connect` does start the core: connected in 1.5 s
+  with no core running before (measured in Obsidian 1.15.1, 2026-11-29). The
+  core outlives Obsidian, and an elevated SSH client (`ssh host hc.exe
+  connect`) attaches to a core the desktop started.
+- hc runs a `terminal.run` `line` with `cmd.exe /d /s /c` on Windows (its
+  schema says so; the POSIX launch line failed with "'SHELL' is not
+  recognized"). The plugin starts agents on a Windows core with
+  `powershell.exe -NoLogo -NoExit -ExecutionPolicy Bypass -Command <…>` as
+  argv instead (`windowsAgentArgv`): the PATH is set to the registry's
+  machine and user Path plus `%USERPROFILE%\.local\bin`, then `& '<program>'
+  '<arg>'…`. It knows the core is Windows from `process.platform` for a local
+  core, and asks an SSH core once per connection with `machine.exec {line:
+  "echo %OS%"}`, which prints `Windows_NT` only from `cmd.exe`. hc's hello
+  has no OS field.
+- Over SSH, a runtime whose remote hc binary is `hc.exe` or a `C:\` path
+  sends `hc.exe connect` with no `sh -c` (Windows OpenSSH runs commands in
+  `cmd.exe`): snapshot in 0.44 s from Linux and from macOS.
 - `machine.exec` runs `sh`, which a Windows core does not have (`spawn_failed:
   cannot start sh`), so the agent probe over hc and the remote `/` catalog do
   not work against a Windows core; a local Windows runtime probes this
@@ -2657,6 +2673,13 @@ about paths, PATH or executables.
 - Claude's Windows installer puts `claude.exe` in
   `%USERPROFILE%\.local\bin` and does **not** add it to the PATH ("Native
   installation exists but C:\Users\marti\.local\bin is not in your PATH").
+  So an agent's own shell does not find `claude` either: herdr's pane typed
+  `& claude` and got "not recognized". A pane the plugin creates on a local
+  Windows herdr gets `env.Path` = the extra PATH, that folder, then
+  Obsidian's Path (`tab.create`/`pane.split` take `env`; `agent.start` takes
+  no program). With it Claude starts, herdr detects it (`agent: claude`,
+  `blocked` on its folder-trust question) and the native view shows that
+  question as a card.
   herdr, hc and npm add their folders to the user's Path in the registry,
   which a running Obsidian does not see until it restarts.
 - The search on Windows: the settings' extra PATH (`;`-separated), then the
