@@ -126,7 +126,7 @@ export function renderGetStartedCard(parent: HTMLElement, model: GetStartedModel
 	command(install, model.install.command);
 	const ways = install.createDiv({ cls: 'herdr-get-started-actions' });
 	button(ways, 'Copy', 'copy');
-	offerButton(ways, 'Run in a terminal tab', 'terminal', model.install.terminal);
+	offerButton(ways, model.install.terminalLabel, 'terminal', model.install.terminal);
 	offerButton(ways, 'Ask Claude', 'ask-claude', model.install.askClaude);
 	if (model.install.askClaude.available) {
 		install.createDiv({

@@ -11,8 +11,9 @@
  *    - **Copy**, for the user's own terminal; every platform.
  *    - **Run in a terminal tab**: a shell tab of the `claude` kind with the
  *      command typed for it (`openShellHere`). The tab needs a `claude`
- *      runtime in the registry, added silently when `claude` is found. Not on
- *      Windows, which has no pty.
+ *      runtime in the registry, added silently when `claude` is found. On
+ *      Windows, which has no pty, **Run in a PowerShell window** instead:
+ *      Windows' own console, opened on the command (`openConsoleWindow`).
  *    - **Ask Claude**: an agent in the vault prompted to run exactly that
  *      command and check `hc --version`, **always in the asking permission
  *      mode** ({@link ASK_CLAUDE_PERMISSION_MODE}), whatever the runtime is
@@ -138,6 +139,8 @@ export interface GetStartedModel {
 		| { available: false; docsUrl: string; command: string };
 	install: {
 		command: string;
+		/** What the terminal button says: a tab here, a PowerShell window on Windows. */
+		terminalLabel: string;
 		terminal: Offer;
 		askClaude: Offer;
 	};
@@ -170,6 +173,8 @@ export function getStartedModel(input: {
 	settings: RuntimeSettings;
 	/** This machine can open shell tabs (a pty from `script`). */
 	shellsAvailable: boolean;
+	/** This machine can open a console window of its own (Windows). */
+	consoleWindow?: boolean;
 }): GetStartedModel {
 	const { platform, scan, settings } = input;
 	const claudePath = scan?.claude ?? null;
@@ -179,7 +184,10 @@ export function getStartedModel(input: {
 		: { available: false, docsUrl: CLAUDE_INSTALL_DOCS_URL, command: claudeInstallCommand(platform) };
 
 	let terminal: Offer;
-	if (isWindows(platform) || !input.shellsAvailable) {
+	const windowsConsole = isWindows(platform) && input.consoleWindow === true;
+	if (windowsConsole) {
+		terminal = { available: true };
+	} else if (isWindows(platform) || !input.shellsAvailable) {
 		terminal = { available: false, reason: 'Terminal tabs are not available on this platform.' };
 	} else if (!claudeRuntime && !claudePath) {
 		terminal = {
@@ -197,7 +205,12 @@ export function getStartedModel(input: {
 	return {
 		scanned: scan !== null,
 		simple,
-		install: { command: hcInstallCommand(platform), terminal, askClaude },
+		install: {
+			command: hcInstallCommand(platform),
+			terminalLabel: windowsConsole ? 'Run in a PowerShell window' : 'Run in a terminal tab',
+			terminal,
+			askClaude,
+		},
 		herdrDocsUrl: HERDR_INSTALL_DOCS_URL,
 		after: hcPath ? { found: true, hcPath, existingId: localHcRuntimeOf(settings)?.id ?? null } : { found: false },
 	};
@@ -238,6 +251,11 @@ export interface GetStartedHost {
 	}): Promise<string | null>;
 	/** A shell tab in `folder` on a `claude` runtime, `command` run first. */
 	openShellHere(folder: string, options: { command?: string; runtimeId?: string }): Promise<string | null>;
+	/**
+	 * Opens Windows' own PowerShell window in `folder`, running `command` and
+	 * staying open; absent where there is none (every other platform).
+	 */
+	openConsoleWindow?(command: string, folder: string): void;
 	/** Writes text to the clipboard. */
 	copy(text: string): Promise<void>;
 	/** Opens the Claude session hook's consent modal on the active runtime. */
@@ -283,6 +301,7 @@ export class GetStartedFlow {
 			scan: this.scan,
 			settings: this.host.settings(),
 			shellsAvailable: this.host.shellsAvailable(),
+			consoleWindow: this.host.openConsoleWindow !== undefined,
 		});
 	}
 
@@ -362,12 +381,21 @@ export class GetStartedFlow {
 	 * Run in a terminal tab: a shell tab in the vault with the installer as
 	 * its first command, which the user watches and can stop. Adds the
 	 * `claude` runtime the tab belongs to when there is none, without
-	 * switching to it. Never on Windows.
+	 * switching to it. On Windows, a PowerShell window of its own instead.
 	 */
 	async runInTerminal(): Promise<string | null> {
 		const offer = this.model().install.terminal;
 		if (!offer.available) {
 			this.host.notice(`Gjetr: ${offer.reason}`);
+			return null;
+		}
+		if (isWindows(this.host.platform) && this.host.openConsoleWindow) {
+			try {
+				this.host.openConsoleWindow(hcInstallCommand(this.host.platform), this.host.vaultPath());
+				this.host.notice('Gjetr: the installer runs in its own PowerShell window. Check again when it has finished.');
+			} catch (error) {
+				this.host.notice(`Gjetr: could not open PowerShell. ${describe(error)}`);
+			}
 			return null;
 		}
 		const runtime = await this.ensureClaudeRuntime();
