@@ -68,7 +68,7 @@ taken by `npm run screenshots`, on Linux with herdr-core (`hc`), Claude Code,
 Obsidian's `app.asar` with a system Electron, Go and ImageMagick. Build first
 (`npm run build`): the run installs this checkout's `main.js`. A run takes about
 five minutes, most of it the agents' own work, and uses Claude: two Opus and
-five Sonnet sessions, each a short read-only task.
+five Sonnet sessions, each a short task.
 
 It shows **tindved**, a made-up vault for an off-grid permaculture outpost:
 efforts, a registry of plants, sensors and structures, ethnobotany and
@@ -79,14 +79,16 @@ elsewhere. Its theme and Obsidian settings are its `.obsidian/`.
 
 What the run does:
 
-1. Copies the vault to `/tmp/tindved` and installs the plugin with a herdr-core
-   runtime named "Field station", so no host name shows.
+1. Copies the vault to `~/tindved` (which must not exist) and installs the
+   plugin with a herdr-core runtime named "Field station", so no host name shows.
 2. Builds `relay/` and starts that relay on loopback port 18793, with its own
    folder; the phone pairs with it.
 3. Adds a `tindved` space to herdr-core's `herdr-app` document and starts the
    agents in `scripts/screenshots/scenario.mjs` in it, one tab per group, each
-   Claude Code in a vault folder with Write and Edit disallowed and no status
-   line. It waits until each is done, idle, or blocked on its question; the
+   Claude Code in a vault folder, free to read, run and edit there (the vault
+   is a copy), with no status line. Claude asks once per folder whether to
+   trust it; the run answers yes, and Claude remembers that for later runs.
+   It waits until each is done, idle, or blocked on its question; the
    working one is given more work before each shot that shows the list.
 4. Starts Obsidian headless on that vault (CDP port 9347) and takes the shots in
    `scripts/screenshots/shots.mjs`: desktop at 1920×1080, then Obsidian's phone

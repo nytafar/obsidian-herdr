@@ -3,7 +3,7 @@
  * screenshots from the demo vault, with real agents. See
  * `docs/development.md`, "Screenshots".
  *
- *   1. copies the demo vault to /tmp/tindved, with Obsidian's look and this
+ *   1. copies the demo vault to ~/tindved, with Obsidian's look and this
  *      checkout's build of Gjetr;
  *   2. starts a gjetr-relay of its own on loopback and pairs a phone with it;
  *   3. adds a `tindved` space to herdr-core and starts the agents in it
@@ -38,7 +38,8 @@ import { SHOTS } from './shots.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const VAULT = `/tmp/${SPACE}`;
+/** In the home folder, so session headers read `~/tindved`; it must not exist before a run. */
+const VAULT = path.join(homedir(), SPACE);
 const WORK = '/tmp/gjetr-screens';
 const STATE = path.join(WORK, 'state.json');
 /** Where a failed shot's window is saved; not removed by the cleanup. */
@@ -249,6 +250,12 @@ async function terminal(rpc, address) {
 	return rpc.request('terminal.get', { terminal: address });
 }
 
+/** Whether the terminal shows Claude's folder trust prompt. */
+async function trustPrompt(rpc, address) {
+	const screen = JSON.stringify(await rpc.request('terminal.read', { terminal: address, lines: 40 }).catch(() => ''));
+	return screen.includes('trust this folder');
+}
+
 /** Waits until every agent is in its state; marks the idle ones seen. */
 async function awaitStates(rpc, state, timeoutMs = 8 * 60_000) {
 	const deadline = Date.now() + timeoutMs;
@@ -260,6 +267,14 @@ async function awaitStates(rpc, state, timeoutMs = 8 * 60_000) {
 			const agent = AGENTS.find((candidate) => candidate.name === name);
 			const info = await terminal(rpc, address);
 			const status = info?.status?.state ?? null;
+			// Claude asks once per folder whether to trust it. The vault is the
+			// run's own copy: yes, which Claude remembers for the next run.
+			if (status === 'blocked' && (await trustPrompt(rpc, address))) {
+				await rpc.request('terminal.keys', { terminal: address, keys: ['down', 'enter'] });
+				log(`  ${name}: trusted ${info?.cwd ?? 'its folder'}`);
+				pending.push(`${name}: trusting`);
+				continue;
+			}
 			if (!want(agent, status)) pending.push(`${name}: ${status ?? 'starting'}`);
 			if (status === 'blocked' && agent.state !== 'blocked') throw new Error(`${name} is blocked on something; read it with hc read ${address}`);
 		}
