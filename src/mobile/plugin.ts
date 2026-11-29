@@ -51,7 +51,7 @@ import { scanWithCamera } from './qrScan';
 import { PairError } from '../relay/pairing';
 import { relayVersionOutdated, MIN_RELAY_VERSION } from '../relay/version';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, storedRelay } from './relayStore';
-import { pairDevice, pairingReplaces, pairingRuntimeId } from './relayPairing';
+import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from './relayPairing';
 import { PairConfirmModal, PastePairLinkModal } from './pairModal';
 import type { SheetRelay } from './agentSheet';
 
@@ -323,6 +323,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** Pairs, stores the keys, makes the runtime active here and connects; null when it worked, else what to say. */
 	private async pair(link: PairLink): Promise<string | null> {
 		const runtimeId = pairingRuntimeId(link, this.cores, DEVICE_RUNTIME.id);
+		const sameRelay = pairsSameRelay(link, this.app, runtimeId);
 		try {
 			await pairDevice(link, { store: this.app, runtimeId, client: `gjetr ${this.manifest.version}` });
 		} catch (error) {
@@ -332,8 +333,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		// Paired, the plain address of the trial has no more use for this runtime.
 		saveRelayAddress(this.app, runtimeId, '');
 		// What the desktop said about the host; a runtime from the synced settings keeps its own.
-		if (link.vaultPath) saveHostVaultFolder(this.app, runtimeId, link.vaultPath);
-		if (link.space) saveHostSpace(this.app, runtimeId, link.space);
+		// Another relay's facts go when its link leaves them out: they name another host.
+		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
+		if (link.space || !sameRelay) saveHostSpace(this.app, runtimeId, link.space ?? '');
 		saveDeviceActiveRuntime(this.app, runtimeId);
 		if (runtimeId === DEVICE_RUNTIME.id) {
 			const own = this.deviceRuntime();

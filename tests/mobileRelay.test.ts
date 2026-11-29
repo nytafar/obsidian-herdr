@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { MobileConnection } from '../src/mobile/connection';
 import { tabConnectionStatus } from '../src/mobile/connectionStatus';
-import { pairDevice, pairingReplaces, pairingRuntimeId } from '../src/mobile/relayPairing';
+import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from '../src/mobile/relayPairing';
 import {
 	HC_MISSING_RETRY_MS,
 	needsPairing,
@@ -174,6 +174,18 @@ describe('pairing from a link', () => {
 			keyChanged: false,
 		});
 		expect(pairingReplaces(link(generateKeyPair().publicKey), store, 'rt-2')).toBeNull();
+	});
+
+	it('tells a pairing with the same relay from one with another, or after its keys went (review F5)', () => {
+		const store = fakeLocalStorage();
+		const before = paired();
+		expect(pairsSameRelay(link(before.relayKey), store, 'rt-1')).toBe(false);
+		savePairedRelay(store, 'rt-1', before);
+		expect(pairsSameRelay(link(before.relayKey), store, 'rt-1')).toBe(true);
+		expect(pairsSameRelay({ ...link(before.relayKey), url: 'wss://other.example.ts.net:18767/' }, store, 'rt-1')).toBe(true);
+		expect(pairsSameRelay(link(generateKeyPair().publicKey), store, 'rt-1')).toBe(false);
+		markRelayRevoked(store, 'rt-1');
+		expect(pairsSameRelay(link(before.relayKey), store, 'rt-1')).toBe(false);
 	});
 
 	it('a refused pairing stores nothing', async () => {

@@ -46,6 +46,15 @@ export function pairingReplaces(link: PairLink, store: LocalStore, runtimeId: st
 	return { hostLabel: before.hostLabel, url: before.url, keyChanged };
 }
 
+/**
+ * Whether a link pairs this runtime again with the relay it is paired with
+ * now (the same key). Not after a revoke or "Forget", whose keys are gone.
+ */
+export function pairsSameRelay(link: PairLink, store: LocalStore, runtimeId: string): boolean {
+	const before = pairedRelay(store, runtimeId);
+	return before !== null && base64urlEncode(before.relayKey) === base64urlEncode(link.relayKey);
+}
+
 export interface PairDeviceOptions {
 	store: LocalStore;
 	runtimeId: string;
