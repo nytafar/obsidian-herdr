@@ -20,7 +20,8 @@
 import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
-import { splitPathList, windowsPanePath } from './platform';
+import { splitPathList, windowsPanePath, windowsRegistryPath } from './platform';
+import { defaultDeps } from './herdr/binary';
 import { machinePhrase } from './agents/catalog';
 import { HerdrError } from './herdr/client';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
@@ -102,6 +103,15 @@ export interface ActionHost {
 	 * tests read the same on every CI host.
 	 */
 	platform?(): NodeJS.Platform;
+	/** This process's environment; absent is `process.env`. */
+	processEnv?(): NodeJS.ProcessEnv;
+	/**
+	 * The machine's and the user's `Path` from the Windows registry, as a new
+	 * process would get it now, or null when it cannot be read. Asked only for
+	 * a pane on a local Windows herdr; absent reads it through
+	 * {@link windowsRegistryPath}.
+	 */
+	windowsRegistryPath?(): Promise<string | null>;
 	/** Show a message to the user. */
 	notice(message: string): void;
 	/**
@@ -424,6 +434,9 @@ export interface RenameOutcome {
 	name: string;
 }
 
+/** How long a new Windows pane waits for the registry's Path before going without it. */
+const REGISTRY_PATH_TIMEOUT_MS = 3000;
+
 /** The three folder actions (PRD M19, M20), one method each. */
 export class HerdrActions {
 	constructor(private readonly host: ActionHost) {}
@@ -437,7 +450,7 @@ export class HerdrActions {
 			const result = await this.host.request<TabCreatedResult>('tab.create', {
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
-				...this.paneEnv(),
+				...(await this.paneEnv()),
 				label,
 				focus: true,
 			});
@@ -462,7 +475,7 @@ export class HerdrActions {
 				direction: 'right',
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
-				...this.paneEnv(),
+				...(await this.paneEnv()),
 				focus: true,
 			});
 			this.host.notice(`Gjetr: split in ${folderName(folderAbsPath)}`);
@@ -523,7 +536,7 @@ export class HerdrActions {
 				created = await this.host.request<TabCreatedResult>('tab.create', {
 					workspace_id: workspaceId,
 					cwd: folderAbsPath,
-				...this.paneEnv(),
+				...(await this.paneEnv()),
 					label,
 					focus: false,
 				});
@@ -706,7 +719,7 @@ export class HerdrActions {
 				direction: 'right',
 				target_pane_id: target.paneId,
 				cwd: folderAbsPath,
-				...this.paneEnv(),
+				...(await this.paneEnv()),
 				focus: false,
 			});
 		} catch (error) {
@@ -765,13 +778,27 @@ export class HerdrActions {
 	 */
 	/**
 	 * The env a new pane gets: on a local herdr on Windows, a `Path` its
-	 * agent is found on ({@link windowsPanePath}); nothing elsewhere, where the
-	 * pane's own login shell sets the PATH.
+	 * agent is found on ({@link windowsPanePath}): the extra PATH,
+	 * `%USERPROFILE%\.local\bin`, the registry's current machine and user
+	 * Path, then Obsidian's own. The registry is read for every new pane, so
+	 * an agent installed after Obsidian started (Node and npm add themselves to
+	 * the registry Path only), which the probe already lists, also runs
+	 * (review F4); unreadable, the pane gets the rest as before. Nothing
+	 * elsewhere, where the pane's own login shell sets the PATH.
 	 */
-	private paneEnv(): { env?: Record<string, string> } {
+	private async paneEnv(): Promise<{ env?: Record<string, string> }> {
 		if (this.host.platform?.() !== 'win32' || this.host.runtime().target !== 'local') return {};
+		const env = this.host.processEnv?.() ?? process.env;
 		const extra = splitPathList(this.host.settings().extraPath ?? '', 'win32');
-		const path = windowsPanePath(process.env, extra);
+		let registry: string | null = null;
+		try {
+			registry = await (this.host.windowsRegistryPath
+				? this.host.windowsRegistryPath()
+				: windowsRegistryPath(env, defaultDeps().run, REGISTRY_PATH_TIMEOUT_MS));
+		} catch {
+			registry = null;
+		}
+		const path = windowsPanePath(env, extra, registry);
 		return path ? { env: { Path: path } } : {};
 	}
 

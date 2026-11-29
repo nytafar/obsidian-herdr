@@ -112,6 +112,10 @@ function fake(options: {
 	defaultAgent?: StartAgentOptions | null;
 	/** This machine's OS; absent is not Windows. */
 	platform?: NodeJS.Platform;
+	/** This process's environment, for a Windows pane's Path. */
+	processEnv?: NodeJS.ProcessEnv;
+	/** The registry's current Path; a function to make it fail. */
+	registryPath?: string | null | (() => Promise<string | null>);
 } = {}): Fake {
 	const calls: { method: string; params: unknown }[] = [];
 	const generations: number[] = [];
@@ -141,6 +145,15 @@ function fake(options: {
 		settings: () => options.settings ?? settings(),
 		runtime: () => options.runtime ?? defaultLocalRuntime(),
 		...(options.platform ? { platform: () => options.platform as NodeJS.Platform } : {}),
+		...(options.processEnv ? { processEnv: () => options.processEnv as NodeJS.ProcessEnv } : {}),
+		...(options.registryPath !== undefined
+			? {
+					windowsRegistryPath:
+						typeof options.registryPath === 'function'
+							? options.registryPath
+							: async () => options.registryPath as string | null,
+				}
+			: {}),
 		workspaceId: () => (options.workspaceId === undefined ? 'w4' : options.workspaceId),
 		request: <T,>(method: string, params: unknown): Promise<T> =>
 			over(client.generation)<T>(method, params),
@@ -297,6 +310,98 @@ describe('buildAgentName', () => {
 	});
 });
 
+/**
+ * Obsidian's environment on Windows from before Node and Codex were installed
+ * (review F4): its Path has none of the npm or Node folders, which are in the
+ * registry's current Path only.
+ */
+const STALE_WIN_ENV: NodeJS.ProcessEnv = {
+	USERPROFILE: 'C:\\Users\\marti',
+	SystemRoot: 'C:\\WINDOWS',
+	Path: 'C:\\WINDOWS\\system32;C:\\WINDOWS',
+};
+const FRESH_REGISTRY_PATH =
+	'C:\\WINDOWS\\system32;C:\\WINDOWS;C:\\Program Files\\nodejs\\;C:\\Users\\marti\\AppData\\Roaming\\npm';
+/** The pane Path a stale Obsidian on Windows must still hand out: extra, .local\bin, registry, own. */
+const FRESH_PANE_PATH = [
+	'D:\\tools',
+	'C:\\Users\\marti\\.local\\bin',
+	FRESH_REGISTRY_PATH,
+	'C:\\WINDOWS\\system32;C:\\WINDOWS',
+].join(';');
+
+describe('a new pane on a local Windows herdr gets the registry Path (review F4)', () => {
+	const win = (overrides: Parameters<typeof fake>[0] = {}): Fake =>
+		fake({
+			platform: 'win32',
+			processEnv: STALE_WIN_ENV,
+			registryPath: FRESH_REGISTRY_PATH,
+			settings: settings({ extraPath: 'D:\\tools' }),
+			...overrides,
+		});
+	const pathOf = (params: unknown): string | undefined => (params as { env?: { Path?: string } }).env?.Path;
+
+	it('on a new tab, and on a new tab for an agent', async () => {
+		const tab = win({ responses: { 'tab.create': { tab: { tab_id: 'w4:t9', label: 'notes' } } } });
+		await tab.actions.newTabHere(`${VAULT}/notes`);
+		expect(pathOf(tab.calls[0]?.params)).toBe(FRESH_PANE_PATH);
+
+		const agent = win({
+			responses: {
+				'tab.create': { tab: { tab_id: 'w4:t9' }, root_pane: pane({ pane_id: 'w4:p9' }) },
+				'pane.list': { panes: [pane({ pane_id: 'w4:p9', tab_id: 'w4:t9' })] },
+				'agent.start': {},
+			},
+		});
+		await agent.actions.startAgentHere(`${VAULT}/notes`, { kind: 'codex' });
+		const create = agent.calls.find((call) => call.method === 'tab.create');
+		expect(pathOf(create?.params)).toBe(FRESH_PANE_PATH);
+		expect(pathOf(create?.params)?.split(';')).toContain('C:\\Users\\marti\\AppData\\Roaming\\npm');
+	});
+
+	it('on a split, and on a split for an agent', async () => {
+		const split = win({ responses: { 'pane.split': { pane: pane({ pane_id: 'w4:p5' }) } } });
+		await split.actions.splitHere(`${VAULT}/notes`);
+		expect(pathOf(split.calls[0]?.params)).toBe(FRESH_PANE_PATH);
+
+		const agent = win({
+			agentPanes: [{ paneId: 'w4:p1', tabId: 'w4:t1', cwd: `${VAULT}/notes`, statusChangedSeq: 0 }],
+			responses: {
+				'pane.split': { pane: pane({ pane_id: 'w4:p2', tab_id: 'w4:t1' }) },
+				'pane.list': { panes: [pane({ pane_id: 'w4:p2', tab_id: 'w4:t1' })] },
+				'agent.start': {},
+			},
+		});
+		await agent.actions.startAgentHere(`${VAULT}/notes`, { kind: 'codex' });
+		expect(agent.calls[0]?.method).toBe('pane.split');
+		expect(pathOf(agent.calls[0]?.params)).toBe(FRESH_PANE_PATH);
+	});
+
+	it('falls back to the Path it had when the registry cannot be read', async () => {
+		const expected = 'D:\\tools;C:\\Users\\marti\\.local\\bin;C:\\WINDOWS\\system32;C:\\WINDOWS';
+		for (const registryPath of [null, async () => Promise.reject(new Error('reg.exe failed'))]) {
+			const f = win({ registryPath, responses: { 'pane.split': { pane: pane({ pane_id: 'w4:p5' }) } } });
+			await f.actions.splitHere(`${VAULT}/notes`);
+			expect(pathOf(f.calls[0]?.params)).toBe(expected);
+		}
+	});
+
+	it('reads no registry for a pane elsewhere', async () => {
+		let asked = 0;
+		const f = fake({
+			processEnv: STALE_WIN_ENV,
+			registryPath: async () => {
+				asked++;
+				return FRESH_REGISTRY_PATH;
+			},
+			responses: { 'pane.split': { pane: pane({ pane_id: 'w4:p5' }) } },
+		});
+		await f.actions.splitHere(`${VAULT}/notes`);
+		expect(pathOf(f.calls[0]?.params)).toBeUndefined();
+		expect(asked).toBe(0);
+	});
+});
+
 describe('HerdrActions.newTabHere', () => {
 	it('creates a tab in the scoped workspace with cwd and label', async () => {
 		const f = fake({
@@ -315,13 +420,13 @@ describe('HerdrActions.newTabHere', () => {
 	it('gives a tab on a local Windows herdr a Path its agent is found on', async () => {
 		const f = fake({
 			platform: 'win32',
+			processEnv: STALE_WIN_ENV,
+			registryPath: null,
 			responses: { 'tab.create': { tab: { tab_id: 'w4:t9', label: 'notes' } } },
 		});
 		await f.actions.newTabHere(`${VAULT}/notes`);
 		const env = (f.calls[0]?.params as { env?: { Path?: string } }).env;
-		const profile = process.env.USERPROFILE;
-		if (profile) expect(env?.Path?.split(';')).toContain(`${profile}\\.local\\bin`);
-		else expect(env).toBeUndefined();
+		expect(env?.Path?.split(';')).toContain('C:\\Users\\marti\\.local\\bin');
 		// Not over SSH, where the pane's own login shell sets the PATH.
 		const ssh = fake({
 			platform: 'win32',
