@@ -17,9 +17,11 @@
  * {@link ActionHost}, and the module stays unit testable against a fake client.
  */
 
-import { lastPathSegment, trimTrailingSlashes } from './paths';
+import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSlashes } from './paths';
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
+import { splitPathList, windowsPanePath } from './platform';
+import { machinePhrase } from './agents/catalog';
 import { HerdrError } from './herdr/client';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
 import type { StartAgentOptions } from './runtime/kind';
@@ -93,6 +95,24 @@ export interface ActionHost {
 	agentPanes(): readonly AgentPaneSummary[];
 	/** Vault folder name, for the `{vault}` placeholder. */
 	vaultName(): string;
+	/** This machine's vault path, for the WSL mapping check; absent in tests that need none. */
+	localVaultPath?(): string;
+	/**
+	 * This machine's OS (`process.platform`). Absent counts as not Windows, so
+	 * tests read the same on every CI host.
+	 */
+	platform?(): NodeJS.Platform;
+	/** This process's environment; absent is `process.env`. */
+	processEnv?(): NodeJS.ProcessEnv;
+	/**
+	 * The machine's and the user's `Path` from the Windows registry, as a new
+	 * process would get it now, or null when it cannot be read. Asked only for
+	 * a pane on a local Windows herdr; absent, none is read and the pane gets
+	 * the rest of its Path. `main.ts` passes `paneRegistryPath` from
+	 * `herdr/binary`, which this module must not import: it loads Node
+	 * built-ins, and the mobile build imports this module.
+	 */
+	windowsRegistryPath?(): Promise<string | null>;
 	/** Show a message to the user. */
 	notice(message: string): void;
 	/**
@@ -146,7 +166,7 @@ export async function agentToStart(
 	if (!host.defaultAgent) return { kind: FALLBACK_AGENT_KIND };
 	const chosen = await host.defaultAgent();
 	if (chosen) return chosen;
-	const where = host.runtime().target === 'ssh' ? `on ${host.runtime().host}` : 'on this machine';
+	const where = machinePhrase(host.runtime());
 	host.notice(`Gjetr: no agent CLI was found ${where}. Add one under Settings → Gjetr → Agents.`);
 	return null;
 }
@@ -156,8 +176,30 @@ export function agentLabel(options: StartAgentOptions): string {
 	return options.label?.trim() || options.kind || FALLBACK_AGENT_KIND;
 }
 
-/** Joins path segments with `/` and collapses `.`, `..` and duplicate slashes. */
+/**
+ * Joins path segments with `/` and collapses `.`, `..` and duplicate slashes.
+ * A Windows path (`C:\\…`) is canonicalised first and keeps its drive as the
+ * root: `C:\\a\\..\\b\\` → `C:/b`, `C:\\` → `C:/`.
+ */
 export function normalizePosixPath(path: string): string {
+	if (isWindowsPath(path)) {
+		const canonical = canonicalPath(path);
+		const drive = /^[A-Z]:/.exec(canonical)?.[0];
+		if (drive) return `${drive}${normalizeSegments(`/${canonical.slice(drive.length)}`)}`;
+		// A UNC path: `//server/share` stays its root.
+		const unc = /^\/\/[^/]+\/[^/]+/.exec(canonical)?.[0] ?? canonical;
+		const rest = normalizeSegments(`/${canonical.slice(unc.length)}`);
+		return rest === '/' ? unc : `${unc}${rest}`;
+	}
+	return normalizeSegments(path);
+}
+
+/**
+ * The POSIX half of {@link normalizePosixPath}, also used for the part of a
+ * Windows path after its root: that part is never itself a Windows path, even
+ * when it starts with `//` (`C://Users` would otherwise read as a UNC share).
+ */
+function normalizeSegments(path: string): string {
 	const absolute = path.startsWith('/');
 	const parts: string[] = [];
 	for (const segment of path.split('/')) {
@@ -191,7 +233,7 @@ export interface PathRoots {
  */
 export function resolveFolderPath(vaultRelativePath: string, roots: PathRoots): string {
 	const relative = vaultRelativePath.trim();
-	if (relative.startsWith('/')) return normalizePosixPath(relative);
+	if (relative.startsWith('/') || isWindowsPath(relative)) return normalizePosixPath(relative);
 	const root = trimTrailingSlashes(roots.remoteVaultPath?.trim() || roots.basePath);
 	if (!root) return normalizePosixPath(relative);
 	// The vault root itself comes through as '' or '/' from TFolder.isRoot().
@@ -271,7 +313,7 @@ export function chooseSplitTarget(
 	for (const pane of panes) {
 		if (!pane.paneId || !pane.tabId) continue;
 		const seq = typeof pane.statusChangedSeq === 'number' ? pane.statusChangedSeq : 0;
-		const sameFolder = pane.cwd ? normalizePosixPath(pane.cwd) === folder : false;
+		const sameFolder = pane.cwd ? samePath(normalizePosixPath(pane.cwd), folder) : false;
 		const tally = tabs.get(pane.tabId);
 		if (!tally) {
 			tabs.set(pane.tabId, {
@@ -399,6 +441,8 @@ export class HerdrActions {
 
 	/** `tab.create` in the scoped workspace, cwd = folder, label = folder name. */
 	async newTabHere(folderAbsPath: string): Promise<TabInfo | null> {
+		// Before the workspace is read, so the request goes where it was decided.
+		const env = await this.paneEnv();
 		const workspaceId = this.host.workspaceId();
 		if (!this.guard(workspaceId)) return null;
 		const label = folderName(folderAbsPath);
@@ -406,6 +450,7 @@ export class HerdrActions {
 			const result = await this.host.request<TabCreatedResult>('tab.create', {
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
+				...env,
 				label,
 				focus: true,
 			});
@@ -423,6 +468,7 @@ export class HerdrActions {
 	 * what "here" means for a vault scoped to one workspace (notes/herdr-api.md).
 	 */
 	async splitHere(folderAbsPath: string): Promise<PaneInfo | null> {
+		const env = await this.paneEnv();
 		const workspaceId = this.host.workspaceId();
 		if (!this.guard(workspaceId)) return null;
 		try {
@@ -430,6 +476,7 @@ export class HerdrActions {
 				direction: 'right',
 				workspace_id: workspaceId,
 				cwd: folderAbsPath,
+				...env,
 				focus: true,
 			});
 			this.host.notice(`Gjetr: split in ${folderName(folderAbsPath)}`);
@@ -469,6 +516,7 @@ export class HerdrActions {
 		}
 		const settings = this.host.settings();
 		const label = folderName(folderAbsPath);
+		const env = await this.paneEnv();
 
 		// Sharing off: every agent gets its own tab, the herdr way (issue #29).
 		const target: SplitTarget = settings.splitIntoFolderTab
@@ -477,7 +525,7 @@ export class HerdrActions {
 		let tabId = '';
 		let paneId: string | null = null;
 		if (target.kind === 'split') {
-			const split = await this.splitForAgent(folderAbsPath, target);
+			const split = await this.splitForAgent(folderAbsPath, target, env);
 			if (split) {
 				tabId = split.tabId;
 				paneId = split.paneId;
@@ -490,6 +538,7 @@ export class HerdrActions {
 				created = await this.host.request<TabCreatedResult>('tab.create', {
 					workspace_id: workspaceId,
 					cwd: folderAbsPath,
+					...env,
 					label,
 					focus: false,
 				});
@@ -665,6 +714,7 @@ export class HerdrActions {
 	private async splitForAgent(
 		folderAbsPath: string,
 		target: { paneId: string; tabId: string },
+		env: { env?: Record<string, string> },
 	): Promise<{ tabId: string; paneId: string } | null> {
 		let result: PaneResult;
 		try {
@@ -672,6 +722,7 @@ export class HerdrActions {
 				direction: 'right',
 				target_pane_id: target.paneId,
 				cwd: folderAbsPath,
+				...env,
 				focus: false,
 			});
 		} catch (error) {
@@ -728,6 +779,31 @@ export class HerdrActions {
 	 * True when the action can run: a workspace to act in, and a path root that
 	 * belongs to the machine herdr runs on. Otherwise it explains why not.
 	 */
+	/**
+	 * The env a new pane gets: on a local herdr on Windows, a `Path` its
+	 * agent is found on ({@link windowsPanePath}): the extra PATH,
+	 * `%USERPROFILE%\.local\bin`, the registry's current machine and user
+	 * Path, then Obsidian's own. The registry's Path is read fresh (at most
+	 * 30 s old, {@link ActionHost.windowsRegistryPath}), so
+	 * an agent installed after Obsidian started (Node and npm add themselves to
+	 * the registry Path only), which the probe already lists, also runs
+	 * (review F4); unreadable, the pane gets the rest as before. Nothing
+	 * elsewhere, where the pane's own login shell sets the PATH.
+	 */
+	private async paneEnv(): Promise<{ env?: Record<string, string> }> {
+		if (this.host.platform?.() !== 'win32' || this.host.runtime().target !== 'local') return {};
+		const env = this.host.processEnv?.() ?? process.env;
+		const extra = splitPathList(this.host.settings().extraPath ?? '', 'win32');
+		let registry: string | null = null;
+		try {
+			registry = (await this.host.windowsRegistryPath?.()) ?? null;
+		} catch {
+			registry = null;
+		}
+		const path = windowsPanePath(env, extra, registry);
+		return path ? { env: { Path: path } } : {};
+	}
+
 	private guard(workspaceId: string | null): workspaceId is string {
 		if (!workspaceId) {
 			this.host.notice(
@@ -735,7 +811,7 @@ export class HerdrActions {
 			);
 			return false;
 		}
-		const issue = remoteVaultPathIssue(this.host.runtime());
+		const issue = remoteVaultPathIssue(this.host.runtime(), this.host.localVaultPath?.());
 		if (issue) {
 			this.host.notice(`Gjetr: ${issue}. Set it in the plugin settings.`);
 			return false;

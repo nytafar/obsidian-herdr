@@ -40,6 +40,7 @@ import {
 	migrateRuntimes,
 	runtimeById,
 	runtimeDisplayName,
+	runtimeVaultPath,
 	withLiveName,
 	type RuntimeConfig,
 	type RuntimeKind,
@@ -86,7 +87,8 @@ import { HcClient } from './hc/client';
 import { hcHookMachine } from './sessionHook/installer';
 import { SESSION_HOOK_COMMAND_NAME } from './hc/sessionWatcher';
 import { SessionHookModal, sessionHookStatusLine, type SessionHookTarget } from './sessionHook/modal';
-import { resolveHerdrBinary } from './herdr/binary';
+import { openPowerShellWindow } from './getStarted/console';
+import { paneRegistryPath, resolveHerdrBinary } from './herdr/binary';
 import { readLegacyData, retireLegacyPlugin, type LegacyPluginManager } from './legacyData';
 import type { PaneView } from './native/renderMode';
 import {
@@ -575,8 +577,7 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	herdrVaultPath(): string {
 		const runtime = this.endpoint.runtime;
-		if (runtime.target === 'ssh' && runtime.remoteVaultPath) return runtime.remoteVaultPath;
-		return this.vaultPath();
+		return runtimeVaultPath(runtime, this.vaultPath()) || this.vaultPath();
 	}
 
 	/**
@@ -702,6 +703,7 @@ export default class HerdrPlugin extends Plugin {
 				return typeof paneId === 'string' ? paneId : null;
 			},
 			openShellHere: (folder, options) => this.openShellHere(folder, options),
+			...(process.platform === 'win32' ? { openConsoleWindow: (command: string, folder: string) => openPowerShellWindow(command, folder) } : {}),
 			copy: (text) => navigator.clipboard.writeText(text),
 			openSessionHook: () => this.openSessionHook(),
 			notice: (message) => {
@@ -1012,6 +1014,9 @@ export default class HerdrPlugin extends Plugin {
 			// mutates it while the plugin runs.
 			settings: () => this.settings,
 			runtime: () => this.endpoint.runtime,
+			localVaultPath: () => this.vaultPath(),
+			platform: () => process.platform,
+			windowsRegistryPath: paneRegistryPath,
 			workspaceId: () => this.scope?.workspaceId ?? null,
 			request: <T,>(method: string, params: unknown): Promise<T> => {
 				const client = this.client;
@@ -1059,7 +1064,7 @@ export default class HerdrPlugin extends Plugin {
 		const runtime = this.endpoint.runtime;
 		return resolveFolderPath(folder?.path ?? '', {
 			basePath: this.vaultPath(),
-			remoteVaultPath: runtime.target === 'ssh' ? runtime.remoteVaultPath : undefined,
+			remoteVaultPath: runtimeVaultPath(runtime, this.vaultPath()),
 		});
 	}
 

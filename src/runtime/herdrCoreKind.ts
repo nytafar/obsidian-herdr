@@ -32,7 +32,7 @@
  */
 
 import type { ConnectionScope, ConnectionTunnel } from '../connection';
-import { defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
+import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { screenSettingsSender } from '../native/screenSettings';
@@ -50,7 +50,9 @@ import { BUILTIN_CATALOG_SOURCE } from '../agents/claude/commands';
 import { agentFormat } from '../agents/format';
 import { LocalTranscriptSource } from '../native/transcriptSource';
 import type { SessionWatcher } from '../native/sessionWatcher';
-import type { RuntimeConfig } from '../runtimes';
+import { isRemoteTarget, runtimeVaultPath, type RuntimeConfig } from '../runtimes';
+import type { HostOs } from '../platform';
+import { wslConnectArgv, wslUnavailable } from '../hc/wsl';
 import { HERDR_CORE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
 
 export { HERDR_APP_DOC };
@@ -73,6 +75,9 @@ export interface HerdrCoreKindHost {
 	/** The agent probe's filesystem and login shell on a local runtime (issue #125); injected in tests. */
 	discoveryDeps?: DiscoveryDeps;
 	timers?: HcTimers;
+	/** This machine's OS and whether a path exists, for the WSL target; the real ones otherwise. */
+	platform?: HostOs;
+	exists?: (path: string) => boolean;
 }
 
 export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunnel>;
@@ -105,16 +110,16 @@ export async function loadSpaces(
 
 /** The transport line as the settings tab shows it. */
 export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly string[]): string {
+	if (runtime.target === 'wsl') {
+		const binary = runtime.binary.trim() || 'hc';
+		return `wsl.exe ${runtime.host.trim() ? `-d ${runtime.host.trim()} ` : ''}--exec ${binary} connect`;
+	}
 	if (runtime.target === 'ssh') {
 		const binary = runtime.binary.trim() || 'hc';
 		return `ssh -T ${runtime.host} ${binary} connect`;
 	}
 	return argv.join(' ');
 }
-
-/** What a local runtime says when no `hc` can be found. */
-const HC_NOT_FOUND =
-	'hc was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin or the login shell PATH';
 
 export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	/** The local `hc` each runtime's last discovery found, by runtime id. */
@@ -124,6 +129,11 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	const watchers = new WeakMap<HcScope, SessionWatcher>();
 	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
 	const remoteCatalogs = new WeakMap<HcScope, HcCommandCatalog>();
+	/** The transport of a runtime on another machine: `ssh -T …` or `wsl.exe … --exec`. */
+	const remoteArgv = (runtime: Readonly<RuntimeConfig>): string[] =>
+		runtime.target === 'wsl'
+			? wslConnectArgv(runtime.host, runtime.binary, host.spawnEnv())
+			: sshConnectArgv(runtime.host, runtime.binary);
 	const localArgv = (runtime: Readonly<RuntimeConfig>): string[] | null => {
 		// Spawned without a shell, so a `~` in the override is expanded here.
 		const override = runtime.binary.trim();
@@ -137,7 +147,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		capabilities: HERDR_CORE_CAPABILITIES,
 		nativeUnavailable: null,
 		native: {
-			transcriptAccess: (endpoint) => (endpoint.runtime.target === 'ssh' ? 'rpc' : 'local'),
+			transcriptAccess: (endpoint) => (isRemoteTarget(endpoint.runtime.target) ? 'rpc' : 'local'),
 			watcher: (connection) => {
 				const scope = connection.scope;
 				let watcher = watchers.get(scope);
@@ -156,7 +166,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			// A local runtime's files stay readable while another runtime is
 			// active; a remote one's only through its own live connection.
 			transcripts: (endpoint, connection) => {
-				if (endpoint.runtime.target !== 'ssh') return localTranscripts;
+				if (!isRemoteTarget(endpoint.runtime.target)) return localTranscripts;
 				if (!connection) return null;
 				const scope = connection.scope;
 				let source = remoteTranscripts.get(scope);
@@ -177,7 +187,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			// The reader over the connection is Claude's directory layout; any
 			// other agent on an SSH runtime gets its format's built-ins (ADR-0010).
 			commandCatalog: (endpoint, connection, agent) => {
-				if (endpoint.runtime.target !== 'ssh') return null;
+				if (!isRemoteTarget(endpoint.runtime.target)) return null;
 				if (agent !== 'claude') return { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] };
 				if (!connection) return BUILTIN_CATALOG_SOURCE;
 				const scope = connection.scope;
@@ -196,8 +206,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		connection: {
 			discover: async (endpoint) => {
 				const runtime = endpoint.runtime;
-				// The remote binary is the remote's business; only ssh runs here.
-				if (runtime.target === 'ssh') return discovery(null, null);
+				// The remote binary is the remote's business; only ssh or wsl.exe runs here.
+				if (isRemoteTarget(runtime.target)) return discovery(null, null);
 				const binary = await resolveHerdrBinary({
 					override: runtime.binary,
 					extraPath: host.extraPath(),
@@ -209,7 +219,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				}
 				return discovery(
 					null,
-					runtime.binary.trim() ? `hc is not executable at ${runtime.binary.trim()}` : HC_NOT_FOUND,
+					runtime.binary.trim() ? `hc is not executable at ${runtime.binary.trim()}` : binaryNotFound('hc', process.platform),
 				);
 			},
 			discoveryIssue: (endpoint, found) => {
@@ -217,15 +227,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				if (runtime.target === 'ssh') {
 					return runtime.host.length === 0 ? 'the runtime has no SSH host' : null;
 				}
+				if (runtime.target === 'wsl') {
+					return wslUnavailable(host.platform ?? process.platform, host.spawnEnv(), host.exists);
+				}
 				return found.binary ? null : (found.error ?? 'hc binary not found');
 			},
 			createTunnel: () => null,
 			createClient: (_socketPath, endpoint, found) => {
 				const runtime = endpoint.runtime;
-				const argv =
-					runtime.target === 'ssh'
-						? sshConnectArgv(runtime.host, runtime.binary)
-						: [found.binary?.path ?? 'hc', 'connect'];
+				const argv = isRemoteTarget(runtime.target)
+					? remoteArgv(runtime)
+					: [found.binary?.path ?? 'hc', 'connect'];
 				return new HcClient({
 					argv,
 					env: host.spawnEnv(),
@@ -240,7 +252,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					space: runtime.workspace,
 					vaultPath: host.vaultPath(),
 					vaultName: host.vaultName(),
-					remoteVaultPath: runtime.target === 'ssh' ? runtime.remoteVaultPath : undefined,
+					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
 				// herdr-app wrote its document: spaces or tab names may have moved.
 				// A failure here is a dropped connection, which redials and primes.
@@ -257,14 +269,13 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			},
 		},
 		// `ssh -T <host> sh -c '… connect'` (a runtime with no host throws its
-		// reason), or `[<hc>, 'connect']`; while the local binary is still to be
-		// found, the session finds it.
+		// reason), `wsl.exe … --exec sh -c '… connect'`, or `[<hc>, 'connect']`;
+		// while the local binary is still to be found, the session finds it.
 		createTerminalSession: (options, endpoint) => {
 			const runtime = endpoint.runtime;
-			const argv =
-				runtime.target === 'ssh'
-					? sshConnectArgv(runtime.host, runtime.binary)
-					: (localArgv(runtime) ??
+			const argv = isRemoteTarget(runtime.target)
+				? remoteArgv(runtime)
+				: (localArgv(runtime) ??
 						(async (): Promise<string[]> => {
 							const known = localArgv(runtime);
 							if (known) return known;
@@ -273,7 +284,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 								extraPath: host.extraPath(),
 								binaryName: 'hc',
 							});
-							if (!binary) throw new Error(HC_NOT_FOUND);
+							if (!binary) throw new Error(binaryNotFound('hc', process.platform));
 							if (binary.source !== 'setting') discovered.set(runtime.id, binary.path);
 							return [binary.path, 'connect'];
 						}));
@@ -302,8 +313,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			// Shims are resolved from where agents start: the vault root.
 			const runtime = connection.endpoint.runtime;
 			const [probe, templates] = await Promise.all([
-				runtime.target === 'ssh'
-					? probeOverHc(requester, programs, runtime.remoteVaultPath)
+				isRemoteTarget(runtime.target)
+					? probeOverHc(requester, programs, runtimeVaultPath(runtime, host.vaultPath()))
 					: probeLocal(
 							programs,
 							{ extraPath: host.extraPath(), vaultRoot: host.vaultPath() },

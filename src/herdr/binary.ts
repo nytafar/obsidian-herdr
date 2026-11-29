@@ -19,21 +19,54 @@
  */
 
 import { execFile } from 'node:child_process';
-import { accessSync, constants, realpathSync } from 'node:fs';
+import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import {
+	binaryDirectories,
+	executableNames,
+	expandHomeFor,
+	isWindows,
+	pathApi,
+	pathDelimiter,
+	readPath,
+	splitPathList,
+	UNIX_FIRST_DIRECTORIES,
+	registryPathForPanes,
+	windowsRegistryPath,
+	type HostOs,
+} from '../platform';
 
-/** Where herdr is looked for, in order, after the settings override. */
-export const BINARY_DIRECTORIES = ['/opt/homebrew/bin', '/usr/local/bin', '~/.local/bin'] as const;
+/**
+ * The first folders herdr is looked for in on macOS and Linux, in order,
+ * after the settings override; `platform.ts` has the full per-OS list.
+ */
+export const BINARY_DIRECTORIES = UNIX_FIRST_DIRECTORIES;
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 const DEFAULT_SHELL_TIMEOUT_MS = 5000;
 const DEFAULT_SOCKET_PATH = '~/.config/herdr/herdr.sock';
 
-/** Expands a leading `~`. Duplicated from client.ts to keep the modules apart. */
-export function expandHome(path: string, home: string = homedir()): string {
+/**
+ * Why a program was not found, in the words of the OS's search: the first
+ * folders and the login shell on macOS and Linux, the PATH and the install
+ * folders on Windows.
+ */
+export function binaryNotFound(name: string, os: HostOs): string {
+	return isWindows(os)
+		? `${name} was not found on the PATH, in the registry's PATH or in its usual install folders`
+		: `${name} was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin, the login shell PATH or other usual install folders`;
+}
+
+/**
+ * Expands a leading `~` in a path on this machine: `~/`, and on Windows `~\`
+ * too, since a binary override found that way must also spawn that way
+ * (review of the platforms branch). Duplicated from client.ts to keep the
+ * modules apart.
+ */
+export function expandHome(path: string, home: string = homedir(), os: HostOs = process.platform): string {
 	if (path === '~') return home;
 	if (path.startsWith('~/')) return `${home}/${path.slice(2)}`;
+	if (isWindows(os) && path.startsWith('~\\')) return expandHomeFor(os, path, home);
 	return path;
 }
 
@@ -74,6 +107,16 @@ export interface DiscoveryDeps {
 	 * Optional: without it a symlink is taken as it is.
 	 */
 	realPath?: (path: string) => string | null;
+	/**
+	 * The OS whose folders, file names and PATH rules apply. Absent means a
+	 * POSIX one (Linux's list); {@link defaultDeps} passes `process.platform`.
+	 */
+	os?: HostOs;
+}
+
+/** The OS a set of deps searches as. */
+export function depsOs(deps: Pick<DiscoveryDeps, 'os'>): HostOs {
+	return deps.os ?? 'linux';
 }
 
 export const defaultRunner: Runner = (file, args, options) =>
@@ -81,7 +124,14 @@ export const defaultRunner: Runner = (file, args, options) =>
 		execFile(
 			file,
 			args,
-			{ timeout: options.timeoutMs, env: options.env, cwd: options.cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
+			{
+				timeout: options.timeoutMs,
+				env: options.env,
+				cwd: options.cwd,
+				encoding: 'utf8',
+				maxBuffer: 8 * 1024 * 1024,
+				windowsHide: true,
+			},
 			(error, stdout, stderr) => {
 				const exited = !error || typeof (error as { code?: unknown }).code === 'number';
 				const killed = Boolean(error && ((error as { killed?: boolean }).killed || (error as { signal?: unknown }).signal));
@@ -106,7 +156,8 @@ export function defaultDeps(): DiscoveryDeps {
 		isExecutable: (path: string) => {
 			try {
 				accessSync(path, constants.X_OK);
-				return true;
+				// Windows has no execute bit: X_OK only says the path exists.
+				return process.platform !== 'win32' || statSync(path).isFile();
 			} catch {
 				return false;
 			}
@@ -114,6 +165,7 @@ export function defaultDeps(): DiscoveryDeps {
 		run: defaultRunner,
 		env: process.env,
 		home: homedir(),
+		os: process.platform,
 		realPath: (path: string) => {
 			try {
 				return realpathSync(path);
@@ -127,7 +179,7 @@ export function defaultDeps(): DiscoveryDeps {
 export interface ResolveOptions {
 	/** Settings override. Empty or whitespace means auto-discovery. */
 	override?: string;
-	/** Colon-separated extra directories from settings, searched before PATH. */
+	/** Extra directories from settings (`:`-separated, `;` on Windows), searched before PATH. */
 	extraPath?: string;
 	/** Skip the login-shell step (it spawns a shell and can be slow). */
 	skipLoginShell?: boolean;
@@ -160,39 +212,96 @@ export async function loginShellPath(
 }
 
 /**
+ * The PATH the user's own programs see, which a GUI-started Obsidian may
+ * not: the login shell's on macOS and Linux; on Windows, Obsidian's own PATH
+ * followed by the registry's current one, so a program installed after
+ * Obsidian started is found without a restart. Null when nothing answered.
+ */
+export async function userPath(deps: DiscoveryDeps, timeoutMs = DEFAULT_SHELL_TIMEOUT_MS): Promise<string | null> {
+	const os = depsOs(deps);
+	if (!isWindows(os)) return loginShellPath(deps, timeoutMs);
+	const registry = await windowsRegistryPath(deps.env, deps.run, timeoutMs);
+	const parts = [readPath(deps.env, os), registry ?? ''].filter((part) => part.length > 0);
+	return parts.length > 0 ? parts.join(';') : null;
+}
+
+/**
+ * The registry's Path a new pane on a local Windows herdr gets (review F4):
+ * at most 30 s old, and never more than 3 s of waiting for it.
+ */
+export const paneRegistryPath = registryPathForPanes(
+	() => {
+		const deps = defaultDeps();
+		return windowsRegistryPath(deps.env, deps.run, 3000);
+	},
+	() => Date.now(),
+	30_000,
+	3000,
+	{
+		setTimeout: (handler, ms) => window.setTimeout(handler, ms),
+		clearTimeout: (id) => window.clearTimeout(id),
+	},
+);
+
+/** The first file in `directory` that is the program, by the OS's file names. */
+function findIn(directory: string, name: string, deps: DiscoveryDeps): string | null {
+	const os = depsOs(deps);
+	const dir = expandHomeFor(os, directory, deps.home);
+	for (const file of executableNames(name, os)) {
+		const path = pathApi(os).join(dir, file);
+		if (deps.isExecutable(path)) return path;
+	}
+	return null;
+}
+
+function pathKeyOf(path: string, os: HostOs): string {
+	return isWindows(os) ? path.toLowerCase() : path;
+}
+
+/**
  * Every herdr in the fixed directories and the settings extras, in search
- * order and deduplicated. Filesystem probes only; it never spawns anything.
+ * order and deduplicated: the first folders, or (`fallback`) the folders
+ * searched only after the login shell's PATH. Filesystem probes only; it
+ * never spawns anything.
  */
 export function localCandidates(
 	options: ResolveOptions = {},
 	deps: DiscoveryDeps = defaultDeps(),
+	which: 'first' | 'fallback' = 'first',
 ): ResolvedBinary[] {
+	const os = depsOs(deps);
 	const found: ResolvedBinary[] = [];
 	const seen = new Set<string>();
-	const add = (directory: string, source: BinarySource): void => {
-		const path = join(expandHome(directory, deps.home), options.binaryName ?? 'herdr');
-		if (seen.has(path) || !deps.isExecutable(path)) return;
-		seen.add(path);
+	const extra = splitPathList(options.extraPath ?? '', os);
+	const directories = binaryDirectories(os, deps.env, deps.home, extra).filter(
+		(entry) => (entry.fallback === true) === (which === 'fallback'),
+	);
+	for (const { path: directory, source } of directories) {
+		const path = findIn(directory, options.binaryName ?? 'herdr', deps);
+		if (!path || seen.has(pathKeyOf(path, os))) continue;
+		seen.add(pathKeyOf(path, os));
 		found.push({ path, source });
-	};
-	for (const directory of BINARY_DIRECTORIES) add(directory, 'directory');
-	for (const directory of splitPath(options.extraPath ?? '')) add(directory, 'extra-path');
+	}
 	return found;
 }
 
-/** Every herdr on the login shell's PATH, in order. Spawns a shell. */
+/**
+ * Every herdr on the user's PATH ({@link userPath}), in order. Spawns a
+ * login shell on macOS and Linux, `reg.exe` on Windows.
+ */
 export async function loginShellCandidates(
 	options: ResolveOptions = {},
 	deps: DiscoveryDeps = defaultDeps(),
 ): Promise<ResolvedBinary[]> {
 	if (options.skipLoginShell) return [];
-	const shellPath = await loginShellPath(deps, options.loginShellTimeoutMs);
+	const os = depsOs(deps);
+	const shellPath = await userPath(deps, options.loginShellTimeoutMs);
 	const found: ResolvedBinary[] = [];
 	const seen = new Set<string>();
-	for (const directory of splitPath(shellPath ?? '')) {
-		const path = join(expandHome(directory, deps.home), options.binaryName ?? 'herdr');
-		if (seen.has(path) || !deps.isExecutable(path)) continue;
-		seen.add(path);
+	for (const directory of splitPathList(shellPath ?? '', os)) {
+		const path = findIn(directory, options.binaryName ?? 'herdr', deps);
+		if (!path || seen.has(pathKeyOf(path, os))) continue;
+		seen.add(pathKeyOf(path, os));
 		found.push({ path, source: 'login-shell' });
 	}
 	return found;
@@ -210,7 +319,7 @@ function overrideBinary(
 ): { binary: ResolvedBinary | null } | null {
 	const override = options.override?.trim();
 	if (!override) return null;
-	const path = expandHome(override, deps.home);
+	const path = expandHomeFor(depsOs(deps), override, deps.home);
 	return { binary: deps.isExecutable(path) ? { path, source: 'setting' } : null };
 }
 
@@ -233,37 +342,37 @@ export async function resolveHerdrBinary(
 
 	const local = localCandidates(options, deps);
 	if (local.length > 0) return local[0] ?? null;
-	return (await loginShellCandidates(options, deps))[0] ?? null;
-}
-
-function splitPath(value: string): string[] {
-	return value
-		.split(':')
-		.map((part) => part.trim())
-		.filter((part) => part.length > 0);
+	const shell = await loginShellCandidates(options, deps);
+	if (shell.length > 0) return shell[0] ?? null;
+	return localCandidates(options, deps, 'fallback')[0] ?? null;
 }
 
 /**
- * A PATH for spawning herdr (and `ssh`) from Obsidian: the discovered
- * directories, the settings extras, and whatever the login shell reports.
+ * A PATH for spawning herdr (and `ssh`) from Obsidian: the settings extras,
+ * the first directories, Obsidian's own PATH and whatever the user's PATH
+ * ({@link userPath}) adds, in the OS's delimiter.
  */
 export async function buildSpawnPath(
 	options: ResolveOptions = {},
 	deps: DiscoveryDeps = defaultDeps(),
 ): Promise<string> {
+	const os = depsOs(deps);
 	const parts: string[] = [];
+	const keys = new Set<string>();
 	const push = (dir: string): void => {
-		const expanded = expandHome(dir, deps.home);
-		if (expanded.length > 0 && !parts.includes(expanded)) parts.push(expanded);
+		const expanded = expandHomeFor(os, dir, deps.home);
+		if (expanded.length === 0 || keys.has(pathKeyOf(expanded, os))) return;
+		keys.add(pathKeyOf(expanded, os));
+		parts.push(expanded);
 	};
-	for (const dir of splitPath(options.extraPath ?? '')) push(dir);
-	for (const dir of BINARY_DIRECTORIES) push(dir);
-	for (const dir of splitPath(deps.env.PATH ?? '')) push(dir);
+	for (const dir of splitPathList(options.extraPath ?? '', os)) push(dir);
+	if (!isWindows(os)) for (const dir of BINARY_DIRECTORIES) push(dir);
+	for (const dir of splitPathList(readPath(deps.env, os), os)) push(dir);
 	if (!options.skipLoginShell) {
-		const shellPath = await loginShellPath(deps, options.loginShellTimeoutMs);
-		for (const dir of splitPath(shellPath ?? '')) push(dir);
+		const shellPath = await userPath(deps, options.loginShellTimeoutMs);
+		for (const dir of splitPathList(shellPath ?? '', os)) push(dir);
 	}
-	return parts.join(':');
+	return parts.join(pathDelimiter(os));
 }
 
 /** `herdr status server --json`, tolerant of unknown and missing fields. */
@@ -444,17 +553,36 @@ export function binaryMatchesServer(
  */
 export function resolveSocketPath(
 	options: { override?: string; status?: ServerStatus | null },
-	deps: Pick<DiscoveryDeps, 'env' | 'home'> = { env: process.env, home: homedir() },
+	deps: Pick<DiscoveryDeps, 'env' | 'home' | 'os'> = { env: process.env, home: homedir(), os: process.platform },
 ): string {
+	const os = depsOs(deps);
+	const expand = (path: string): string => expandHomeFor(os, path, deps.home);
+	// The settings' stored default is the macOS and Linux path; on Windows it
+	// means "the default", which is herdr's own there.
 	const override = options.override?.trim();
-	if (override) return expandHome(override, deps.home);
+	if (override && !(isWindows(os) && override === DEFAULT_SOCKET_PATH)) return expand(override);
 	const reported = options.status?.socket?.trim();
-	if (reported) return expandHome(reported, deps.home);
+	if (reported) return expand(reported);
+	const config = herdrConfigDir(deps.env, deps.home, os);
 	const session = deps.env.HERDR_SESSION?.trim();
-	if (session) return `${deps.home}/.config/herdr/sessions/${session}/herdr.sock`;
+	if (session) return pathApi(os).join(config, 'sessions', session, 'herdr.sock');
 	const fromEnv = deps.env.HERDR_SOCKET_PATH?.trim();
-	if (fromEnv) return expandHome(fromEnv, deps.home);
-	return expandHome(DEFAULT_SOCKET_PATH, deps.home);
+	if (fromEnv) return expand(fromEnv);
+	return isWindows(os) ? pathApi(os).join(config, 'herdr.sock') : expand(DEFAULT_SOCKET_PATH);
+}
+
+/**
+ * herdr's config folder, where its socket lives: `~/.config/herdr` on macOS
+ * and Linux (as herdr's `session.rs` has it, `XDG_CONFIG_HOME` not
+ * consulted there), `%APPDATA%\herdr` on Windows unless `XDG_CONFIG_HOME`
+ * is set (herdr's `config/io.rs`).
+ */
+export function herdrConfigDir(env: NodeJS.ProcessEnv, home: string, os: HostOs): string {
+	if (!isWindows(os)) return `${home}/.config/herdr`;
+	const xdg = env.XDG_CONFIG_HOME?.trim();
+	if (xdg) return pathApi(os).join(xdg, 'herdr');
+	const appData = env.APPDATA?.trim() || pathApi(os).join(home, 'AppData', 'Roaming');
+	return pathApi(os).join(appData, 'herdr');
 }
 
 export interface DiscoveryResult {
@@ -489,6 +617,7 @@ export async function discoverHerdr(
 	// when the cheap directories found nothing at all.
 	if (candidates.length === 0 && !override)
 		candidates = await loginShellCandidates(options, deps);
+	if (candidates.length === 0 && !override) candidates = localCandidates(options, deps, 'fallback');
 	const first = candidates[0];
 	if (!first) {
 		return {
@@ -498,7 +627,7 @@ export async function discoverHerdr(
 			socketPath: resolveSocketPath({ override: options.socketOverride }, deps),
 			error: options.override?.trim()
 				? `herdr is not executable at ${options.override.trim()}`
-				: 'herdr was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin or the login shell PATH',
+				: binaryNotFound('herdr', depsOs(deps)),
 		};
 	}
 
@@ -521,6 +650,9 @@ export async function discoverHerdr(
 			for (const candidate of await loginShellCandidates(options, deps))
 				if (!seen.has(candidate.path)) pool.push(candidate);
 		}
+		// Then the folders searched only after the login shell.
+		for (const candidate of localCandidates(options, deps, 'fallback'))
+			if (!seen.has(candidate.path) && !pool.some((entry) => entry.path === candidate.path)) pool.push(candidate);
 		for (const candidate of pool) {
 			const candidateIdentity = await probeBinary(candidate.path, deps);
 			if (!binaryMatchesServer(candidateIdentity, probe.status)) continue;

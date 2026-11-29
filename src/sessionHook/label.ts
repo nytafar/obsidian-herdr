@@ -30,6 +30,11 @@ function plainString(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
+/** Absolute on its own machine: POSIX, a Windows drive path, or a UNC path. */
+function absoluteOnSomeMachine(path: string): boolean {
+	return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\]/.test(path);
+}
+
 /** The label's value, or null when it is not one the hook writes. */
 export function parseSessionLabel(value: unknown): SessionLabel | null {
 	if (typeof value !== 'string' || value === '') return null;
@@ -46,8 +51,9 @@ export function parseSessionLabel(value: unknown): SessionLabel | null {
 	if (!plainString(session)) return null;
 	if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return null;
 	// Read through hc's file API, where a relative path would start at the
-	// core's cwd: only an absolute one names the transcript.
-	if (!plainString(transcript) || !transcript.startsWith('/')) return null;
+	// core's cwd: only an absolute one names the transcript, POSIX or, from a
+	// Windows core, a drive path (`C:\Users\me\.claude\…`) or a UNC one.
+	if (!plainString(transcript) || !absoluteOnSomeMachine(transcript)) return null;
 	return { sessionId: session, pid, transcriptPath: transcript };
 }
 

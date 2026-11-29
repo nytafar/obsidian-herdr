@@ -16,6 +16,7 @@
  * comes before the `?` with trailing slashes dropped.
  */
 
+import { pathInside, trimTrailingSlashes } from '../paths';
 import { TFile, type App } from 'obsidian';
 
 const SCHEME = 'obsidian://';
@@ -90,9 +91,9 @@ export function resolveObsidianUri(uri: string, vault: VaultLookup): string | nu
 	const target = parseObsidianUri(uri);
 	if (!target) return null;
 	if (target.kind === 'path') {
-		const base = vault.basePath.replace(/\/+$/, '');
-		if (!base || !target.path.startsWith(`${base}/`)) return null;
-		return lookUp(target.path.slice(base.length + 1), vault);
+		if (!trimTrailingSlashes(vault.basePath)) return null;
+		const inside = pathInside(target.path, vault.basePath);
+		return inside === null ? null : lookUp(inside, vault);
 	}
 	if (target.vault !== vault.name) return null;
 	return lookUp(target.file, vault);

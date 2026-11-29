@@ -73,7 +73,8 @@ function ownedAs(stats: ProjectRootStats, uid: number): ProjectRootStats {
 const file = (root: string): string => join(root, '.claude', 'settings.local.json');
 
 describe('the file an "always allow in this project" rule is written to', () => {
-	it('is the git root for a folder inside a repository, and the rule covers the whole repository', () => {
+	// Claude's rule needs uids to leave the folder; Windows has none, so the folder is kept there.
+	it.skipIf(process.platform === 'win32')('is the git root for a folder inside a repository, and the rule covers the whole repository', () => {
 		const root = repo('vault');
 		const sub = dir('vault', 'notes', 'daily');
 		expect(localSettingsTarget(sub, env())).toEqual({ file: file(root), root, scope: 'repository' });
@@ -84,14 +85,16 @@ describe('the file an "always allow in this project" rule is written to', () => 
 		expect(localSettingsTarget(root, env())).toEqual({ file: file(root), root, scope: 'repository' });
 	});
 
-	it('is the main checkout for a linked worktree', () => {
+	// Claude's rule needs uids to leave the folder; Windows has none, so the folder is kept there.
+	it.skipIf(process.platform === 'win32')('is the main checkout for a linked worktree', () => {
 		const main = repo('main');
 		worktree(main, 'wt');
 		const sub = dir('wt', 'sub');
 		expect(localSettingsTarget(sub, env())).toEqual({ file: file(main), root: main, scope: 'repository' });
 	});
 
-	it('is the innermost repository for a nested one', () => {
+	// Claude's rule needs uids to leave the folder; Windows has none, so the folder is kept there.
+	it.skipIf(process.platform === 'win32')('is the innermost repository for a nested one', () => {
 		repo('outer');
 		const inner = repo('outer', 'inner');
 		expect(localSettingsTarget(dir('outer', 'inner', 'sub'), env())?.root).toBe(inner);
@@ -111,7 +114,8 @@ describe('the file an "always allow in this project" rule is written to', () => 
 		expect(localSettingsTarget(folder, env())).toEqual({ file: file(folder), root: folder, scope: 'folder' });
 	});
 
-	it('follows a symlinked folder to its real path, as Claude does', () => {
+	// Claude's rule needs uids to leave the folder; Windows has none, so the folder is kept there.
+	it.skipIf(process.platform === 'win32')('follows a symlinked folder to its real path, as Claude does', () => {
 		const root = repo('real');
 		const sub = dir('real', 'sub');
 		const link = join(base, 'link');

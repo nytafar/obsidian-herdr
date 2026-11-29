@@ -139,14 +139,16 @@ describe('PaneClaudeResolver', () => {
 		});
 	});
 
-	it('takes a relative CLAUDE_CONFIG_DIR from Claude’s cwd, and none as ~/.claude', async () => {
+	// POSIX path fixtures; node:path joins with this machine's separator.
+	it.skipIf(process.platform === 'win32')('takes a relative CLAUDE_CONFIG_DIR from Claude’s cwd, and none as ~/.claude', async () => {
 		const relative = new PaneClaudeResolver(fakeDeps({ info: processInfo('/srv/app'), env: { value: 'conf' } }));
 		expect((await relative.resolve('p', 's', '/srv/app')).configDir).toBe('/srv/app/conf');
 		const unset = new PaneClaudeResolver(fakeDeps({ info: processInfo('/srv/app') }));
 		expect((await unset.resolve('p', 's', '/srv/app')).configDir).toBe('/home/lasse/.claude');
 	});
 
-	it('resolves the pane’s cwd itself when herdr gives no process, and assumes ~/.claude', async () => {
+	// POSIX path fixtures; node:path joins with this machine's separator.
+	it.skipIf(process.platform === 'win32')('resolves the pane’s cwd itself when herdr gives no process, and assumes ~/.claude', async () => {
 		const deps = fakeDeps({
 			info: null,
 			realpath: (path) => Promise.resolve(path.replace('/link/', '/real/')),
@@ -163,7 +165,8 @@ describe('PaneClaudeResolver', () => {
 		expect((await new PaneClaudeResolver(deps).resolve('p', 's', '/gone')).realCwd).toBe('/gone');
 	});
 
-	it('assumes ~/.claude when the environment cannot be read', async () => {
+	// POSIX path fixtures; node:path joins with this machine's separator.
+	it.skipIf(process.platform === 'win32')('assumes ~/.claude when the environment cannot be read', async () => {
 		const deps = fakeDeps({ info: processInfo('/srv'), env: null });
 		expect((await new PaneClaudeResolver(deps).resolve('p', 's', '/srv')).configDir).toBe('/home/lasse/.claude');
 	});
@@ -197,7 +200,8 @@ describe('PaneClaudeResolver', () => {
 		expect(deps.calls.info).toBe(1);
 	});
 
-	it('never rejects, whatever herdr or the environment does', async () => {
+	// POSIX path fixtures; node:path joins with this machine's separator.
+	it.skipIf(process.platform === 'win32')('never rejects, whatever herdr or the environment does', async () => {
 		const deps: PaneClaudeDeps = {
 			...fakeDeps({}),
 			processInfo: () => Promise.reject(new Error('socket closed')),
@@ -209,7 +213,7 @@ describe('PaneClaudeResolver', () => {
 describe('a folder reached through a symlink, on a real filesystem', () => {
 	let root = '';
 	beforeAll(() => {
-		root = realpathSync(mkdtempSync(join(tmpdir(), 'oh-paneclaude-')));
+		root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oh-paneclaude-')));
 		mkdirSync(join(root, 'real', 'project'), { recursive: true });
 		symlinkSync(join(root, 'real'), join(root, 'link'));
 	});
@@ -242,7 +246,8 @@ function oneSessionScope(cwd: string, session: () => string): WatchableScope {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('herdrSessionWatcher with a resolver: the transcript path herdr does not give', () => {
-	it('names the transcript under the config dir and real cwd once known, and says so', async () => {
+	// POSIX path fixtures; node:path joins with this machine's separator.
+	it.skipIf(process.platform === 'win32')('names the transcript under the config dir and real cwd once known, and says so', async () => {
 		let pushed: { handler: ((event: HerdrEvent) => void) | null } = { handler: null };
 		const client = {
 			on: (_type: 'pane_updated', handler: (event: HerdrEvent) => void) => {

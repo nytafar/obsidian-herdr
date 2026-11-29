@@ -32,11 +32,11 @@
 
 import { spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { PlatformPath } from 'node:path';
 import type { ConnectionTunnel } from '../connection';
-import { expandHome, resolveHerdrBinary, type DiscoveryResult } from '../herdr/binary';
+import { binaryNotFound, expandHome, resolveHerdrBinary, type DiscoveryResult } from '../herdr/binary';
 import { ClaudeActions } from '../claude/actions';
 import { ALLOW_ONCE_NO_TERMINAL, ClaudeAgents, type ClaudeQuestion, type StoredClaudeSession } from '../claude/agents';
 import type { ClaudeSpawn, ClaudeTimers } from '../claude/process';
@@ -59,6 +59,7 @@ import { NO_CONNECTION_MESSAGE } from '../native/promptSender';
 import type { SettingScope } from '../native/sessionSettings';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import { LocalTranscriptSource } from '../native/transcriptSource';
+import { findOnPath, spawnCommand, type ShimFs } from '../platform';
 import { CLAUDE_PERMISSION_MODE_LABELS, normalizePermissionMode } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
 import { CLAUDE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
@@ -78,9 +79,6 @@ export function claudeTerminalUnavailable(platform: NodeJS.Platform): string {
 /** Why a shell tab has no native view. */
 export const SHELL_NO_NATIVE = 'a shell has no agent session';
 
-/** What a local runtime says when no `claude` can be found. */
-const CLAUDE_NOT_FOUND =
-	'claude was not found in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin or the login shell PATH';
 
 /**
  * Variables a parent Claude Code or herdr pane sets for its children. An
@@ -129,11 +127,36 @@ export function claudeEnv(
 	return env;
 }
 
-/** `child_process.spawn`, never through a shell. */
+/**
+ * `child_process.spawn`, never through a shell. On Windows an npm-installed
+ * `claude.cmd` is read for the program it starts (`spawnCommand`), since Node
+ * will not run a `.cmd` without a shell.
+ */
 export const defaultClaudeSpawn: ClaudeSpawn = (argv, options) => {
 	const [command, ...args] = argv;
 	if (!command) throw new Error('no claude binary');
-	return nodeSpawn(command, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'] });
+	const os = process.platform;
+	const resolved = spawnCommand(command, os, NODE_SHIM_FS, () =>
+		findOnPath('node', options.env, os, (path) => existsSync(path)),
+	);
+	return nodeSpawn(resolved.file, [...resolved.args, ...args], {
+		cwd: options.cwd,
+		env: options.env,
+		stdio: ['pipe', 'pipe', 'pipe'],
+		windowsHide: true,
+	});
+};
+
+/** The real filesystem, as `spawnCommand` reads a shim. */
+const NODE_SHIM_FS: ShimFs = {
+	readFile: (path) => {
+		try {
+			return readFileSync(path, 'utf8');
+		} catch {
+			return null;
+		}
+	},
+	exists: (path) => existsSync(path),
 };
 
 const DEFAULT_TIMERS: ClaudeTimers = {
@@ -298,7 +321,7 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 				if (binary) return discovery(binary, null);
 				return discovery(
 					null,
-					runtime.binary.trim() ? `claude is not executable at ${runtime.binary.trim()}` : CLAUDE_NOT_FOUND,
+					runtime.binary.trim() ? `claude is not executable at ${runtime.binary.trim()}` : binaryNotFound('claude', os),
 				);
 			},
 			discoveryIssue: (_endpoint, found) => (found.binary ? null : (found.error ?? 'claude binary not found')),

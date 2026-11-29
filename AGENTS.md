@@ -17,7 +17,8 @@ plugin) holds general plugin conventions.
   never a native addon, and never a PTY except the one exception below.
   **herdr:** the terminal seam is `herdr terminal session
   control|observe` with NDJSON — not `herdr agent attach`, not the binary
-  client socket. **herdr-core:** `hc connect` (or `ssh -T <host> … connect`)
+  client socket. **herdr-core:** `hc connect` (or `ssh -T <host> … connect`, or on Windows
+  `wsl.exe [-d <distro>] --exec sh -c '… connect'`, ADR-0016)
   in framed mode, JSON-RPC on channel 0, events and attach on their own
   channels — ADR-0005, the recorded exception, resting on the finding
   `herdr-core-api`. **claude** ("Claude, run by Obsidian", ADR-0007): the

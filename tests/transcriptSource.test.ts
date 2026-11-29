@@ -22,6 +22,15 @@ import {
 import { encodeProjectDir, transcriptPath } from '../src/agents/claude/paths';
 
 describe('encodeProjectDir (ADR-0003)', () => {
+	it('encodes a Windows cwd as Claude does, whatever separator or trailing backslash herdr reports', () => {
+		expect(encodeProjectDir('C:\\Users\\marti\\Documents')).toBe('C--Users-marti-Documents');
+		expect(encodeProjectDir('C:\\Users\\marti\\Documents\\')).toBe('C--Users-marti-Documents');
+		expect(encodeProjectDir('C:/Users/marti/Documents/')).toBe('C--Users-marti-Documents');
+		expect(encodeProjectDir('C:\\')).toBe('C--');
+		// POSIX keeps its trailing slash as it is.
+		expect(encodeProjectDir('/home/u/')).toBe('-home-u-');
+	});
+
 	it('replaces everything that is not a letter or a digit with a dash', () => {
 		// Ground truth: folders under ~/.claude/projects on this machine, each
 		// checked against the `cwd` its own transcript records.
