@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,7 +17,8 @@ func testEnv(t *testing.T, f *runner.Fake) (Env, *bytes.Buffer, *bytes.Buffer, s
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("GJETR_RELAY_HOME", dir)
-	t.Setenv("GJETR_RELAY_SOCKET", "")
+	// A short path that nothing listens on (macOS caps socket paths at 104 bytes).
+	t.Setenv("GJETR_RELAY_SOCKET", "/tmp/gjr-no-daemon-"+strconv.Itoa(os.Getpid())+".sock")
 	t.Setenv("PATH", "/nonexistent")
 	var out, errb bytes.Buffer
 	if f == nil {

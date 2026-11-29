@@ -1,0 +1,86 @@
+name: Release gjetr-relay
+
+# Releases the relay daemon on a `relay-v<semver>` tag, e.g. relay-v1.0.0.
+# The plugin's release.yml fires only on bare version tags, so neither
+# workflow triggers the other.
+#
+# Built with a plain `go build` matrix, not GoReleaser: GoReleaser OSS needs
+# the tag itself to parse as semver, and stripping a `relay-v` prefix is its
+# monorepo `tag_prefix`, a Pro feature. The build below does the same job:
+# static binaries with no cgo for linux and darwin on amd64 and arm64,
+# checksums.txt, build provenance, and a release that is a pre-release and
+# never "latest" (the repo's latest release stays the plugin's, which
+# Obsidian and BRAT read). install.sh expects exactly these asset names.
+on:
+    push:
+        tags:
+            - 'relay-v*'
+
+permissions:
+    contents: write
+    # For the build provenance attestation.
+    id-token: write
+    attestations: write
+
+jobs:
+    release:
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: relay
+        steps:
+            - uses: actions/checkout@v6
+
+            - uses: actions/setup-go@v6
+              with:
+                  go-version-file: relay/go.mod
+                  cache-dependency-path: relay/go.sum
+
+            - name: Check the tag
+              run: |
+                  tag="${GITHUB_REF#refs/tags/}"
+                  version="${tag#relay-v}"
+                  if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+                    echo "tag $tag is not relay-v<semver>" >&2
+                    exit 1
+                  fi
+                  echo "VERSION=$version" >> "$GITHUB_ENV"
+
+            - name: Test
+              run: |
+                  go vet ./...
+                  go test ./...
+
+            - name: Build
+              env:
+                  CGO_ENABLED: '0'
+              run: |
+                  mkdir -p dist
+                  for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+                    os="${target%/*}"
+                    arch="${target#*/}"
+                    GOOS="$os" GOARCH="$arch" go build -trimpath \
+                      -ldflags "-s -w -X main.version=$VERSION" \
+                      -o "dist/gjetr-relay-$os-$arch" ./cmd/gjetr-relay
+                  done
+                  cd dist
+                  sha256sum gjetr-relay-* > checksums.txt
+                  cat checksums.txt
+
+            - name: Attest build provenance
+              uses: actions/attest-build-provenance@v4
+              with:
+                  subject-path: |
+                      relay/dist/gjetr-relay-*
+                      relay/dist/checksums.txt
+
+            - name: Create the GitHub release
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  gh release create "relay-v$VERSION" \
+                    --title "gjetr-relay $VERSION" \
+                    --generate-notes \
+                    --prerelease \
+                    --latest=false \
+                    dist/gjetr-relay-* dist/checksums.txt
