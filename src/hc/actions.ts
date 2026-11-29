@@ -93,6 +93,47 @@ export function agentLaunchLine(kind: string, args: readonly string[] = [], own?
 }
 
 /**
+ * How a Windows core starts an agent (measured on pakkesel, hc 0.1.22,
+ * 2026-11-29): hc runs a `line` with `cmd.exe /d /s /c`, so the POSIX line
+ * above dies at once. Windows PowerShell instead, as argv: it finds the
+ * program as `.exe`, `.cmd` or `.ps1` on the PATH (npm installs all three),
+ * `-ExecutionPolicy Bypass` lets npm's `.ps1` shims run on a machine left at
+ * the default policy, and `-NoExit` leaves a shell when the agent exits, as
+ * the POSIX line does. Every word is single-quoted, which PowerShell reads
+ * literally; the checks above leave no quote in any of them. A `~/` program
+ * is under `$HOME`.
+ */
+export function windowsAgentArgv(kind: string, args: readonly string[] = [], own?: string): string[] {
+	const program = own?.trim() || programOf(kind);
+	const programIssue = commandIssue(program);
+	if (programIssue) throw new Error(programIssue);
+	for (const arg of args) {
+		const issue = argIssue(arg);
+		if (issue) throw new Error(issue);
+	}
+	const head = program.startsWith('~/') ? `"$HOME/${program.slice(2)}"` : `'${program}'`;
+	const command = ['&', head, ...args.map((arg) => `'${arg}'`)].join(' ');
+	return ['powershell.exe', '-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', command];
+}
+
+/**
+ * Whether a core runs on Windows. hc's API does not say, but it runs a `line`
+ * in `cmd.exe` there and in `sh` elsewhere, so `echo %OS%` prints
+ * `Windows_NT` on Windows only. Unknown (an older core, an error) counts as
+ * not Windows, which is how every core was treated before.
+ */
+export async function hcCoreIsWindows(send: Requester): Promise<boolean> {
+	try {
+		const result = await send<{ stdout?: unknown } | null>('machine.exec', { line: 'echo %OS%', timeout: 5 });
+		// `atob`, not `Buffer`: this module also loads where Node does not (ADR-0012).
+		const out = typeof result?.stdout === 'string' ? atob(result.stdout) : '';
+		return out.includes('Windows_NT');
+	} catch {
+		return false;
+	}
+}
+
+/**
  * A terminal name hc accepts (`[a-z0-9-_.]`, 1-32, not ID-shaped `t7`), from
  * the plugin's agent-name pattern, which is already within that alphabet.
  */
@@ -140,6 +181,26 @@ export class HcActions implements RuntimeActions {
 
 	/** The last tab naming started, for tests; it never rejects. */
 	tabNamed: Promise<void> = Promise.resolve();
+
+	/** Per connection (its scope), whether the core runs on Windows. */
+	private readonly windowsCores = new WeakMap<object, Promise<boolean>>();
+
+	/**
+	 * Whether this connection's core runs on Windows: this machine's OS for a
+	 * local core, never for WSL, asked once per connection over SSH.
+	 */
+	private coreIsWindows(send: Requester): Promise<boolean> {
+		const target = this.host.runtime().target;
+		if (target === 'local') return Promise.resolve(process.platform === 'win32');
+		if (target !== 'ssh') return Promise.resolve(false);
+		const key = this.scope() ?? this;
+		let known = this.windowsCores.get(key);
+		if (!known) {
+			known = hcCoreIsWindows(send);
+			this.windowsCores.set(key, known);
+		}
+		return known;
+	}
 
 	newTabHere(): Promise<null> {
 		return Promise.resolve(this.unsupported('new tabs'));
@@ -193,7 +254,11 @@ export class HcActions implements RuntimeActions {
 		// A template runs as hc's own argv; everything else in the user's shell.
 		let run: { line: string } | { argv: string[] };
 		try {
-			run = agent.template ? { argv: [agent.template] } : { line: agentLaunchLine(kind, agent.args, agent.command) };
+			run = agent.template
+				? { argv: [agent.template] }
+				: (await this.coreIsWindows(send))
+					? { argv: windowsAgentArgv(kind, agent.args, agent.command) }
+					: { line: agentLaunchLine(kind, agent.args, agent.command) };
 		} catch (error) {
 			this.host.notice(`Gjetr: could not start an agent. ${describe(error)}`);
 			return null;

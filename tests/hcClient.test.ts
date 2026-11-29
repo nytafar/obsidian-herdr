@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcKeyName, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArgv, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
@@ -641,5 +641,46 @@ describe('herdr-core actions', () => {
 		expect(hcTerminalName('notes')).toBe('notes');
 		expect(agentLaunchLine('cursor')).toContain("-ic 'cursor-agent; exec");
 		expect(() => agentLaunchLine('rm -rf /')).toThrow();
+	});
+
+	it('connects to a Windows SSH host without sh when the remote binary is a Windows program', () => {
+		expect(remoteConnectCommand('hc.exe')).toBe('hc.exe connect');
+		expect(remoteConnectCommand('C:\\Users\\me\\AppData\\Local\\Programs\\herdr-core\\hc.exe')).toBe(
+			'C:\\Users\\me\\AppData\\Local\\Programs\\herdr-core\\hc.exe connect',
+		);
+		expect(remoteConnectCommand('C:\\Program Files\\hc\\hc.exe')).toBe('"C:\\Program Files\\hc\\hc.exe" connect');
+		expect(() => remoteConnectCommand('C:\\x&calc\\hc.exe')).toThrow();
+		// Anything else keeps the POSIX script.
+		expect(remoteConnectCommand('')).toMatch(/^sh -c /);
+		expect(remoteConnectCommand('~/.local/bin/hc')).toMatch(/^sh -c /);
+	});
+
+	it('launches through PowerShell on a Windows core, every word quoted', () => {
+		expect(windowsAgentArgv('cursor')).toEqual([
+			'powershell.exe',
+			'-NoLogo',
+			'-NoExit',
+			'-ExecutionPolicy',
+			'Bypass',
+			'-Command',
+			"& 'cursor-agent'",
+		]);
+		expect(windowsAgentArgv('claude', ['--resume', 'abc-1'], '~/bin/my-claude').at(-1)).toBe(
+			`& "$HOME/bin/my-claude" '--resume' 'abc-1'`,
+		);
+		expect(() => windowsAgentArgv('claude', ["x'; rm"])).toThrow();
+		expect(() => windowsAgentArgv('rm -rf /')).toThrow();
+	});
+
+	it('asks a core whether it runs on Windows with one cmd-or-sh line', async () => {
+		const asked: unknown[] = [];
+		const answer = (stdout: string) => async <T,>(method: string, params: unknown): Promise<T> => {
+			asked.push({ method, params });
+			return { stdout: btoa(stdout) } as T;
+		};
+		expect(await hcCoreIsWindows(answer('Windows_NT\r\n'))).toBe(true);
+		expect(await hcCoreIsWindows(answer('%OS%\n'))).toBe(false);
+		expect(asked[0]).toEqual({ method: 'machine.exec', params: { line: 'echo %OS%', timeout: 5 } });
+		expect(await hcCoreIsWindows(async () => Promise.reject(new Error('unknown method')))).toBe(false);
 	});
 });

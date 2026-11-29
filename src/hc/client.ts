@@ -400,7 +400,25 @@ export function shellQuote(word: string): string {
  * it the same way.
  */
 export function remoteConnectCommand(binary: string): string {
+	const windows = windowsRemoteConnectCommand(binary);
+	if (windows) return windows;
 	return `sh -c ${shellQuote(remoteConnectScript(binary))}`;
+}
+
+/**
+ * A Windows host has no `sh`; its OpenSSH server runs the command with
+ * `cmd.exe` (or PowerShell, when the host made that the default shell). So a
+ * runtime whose remote binary is a Windows program, `hc.exe` or a `C:\…`
+ * path, gets that program and `connect`, nothing else: `hc.exe connect`
+ * reads the same in both shells, and a path with a space is double-quoted,
+ * which cmd.exe takes. A character either shell would read (`"%&|<>^$\``)
+ * is refused rather than escaped. Null for anything else.
+ */
+export function windowsRemoteConnectCommand(binary: string): string | null {
+	const trimmed = binary.trim();
+	if (!/\.exe$/i.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) return null;
+	if (/["%&|<>^$`]/.test(trimmed)) throw new Error(`the remote hc path cannot be passed to Windows as it is: ${trimmed}`);
+	return /\s/.test(trimmed) ? `"${trimmed}" connect` : `${trimmed} connect`;
 }
 
 /** The script {@link remoteConnectCommand} runs under `sh -c`, unquoted (WSL passes it as argv). */
