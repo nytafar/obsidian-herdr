@@ -21,15 +21,28 @@ export function powershellWindowArgs(command: string): string[] {
 	return ['-NoExit', '-NoProfile', '-Command', command];
 }
 
-/** Opens the window in `folder`, running `command`. Throws when it cannot start. */
-export function openPowerShellWindow(command: string, folder: string, env: NodeJS.ProcessEnv = process.env): void {
-	const child = spawn(powershellPath(env), powershellWindowArgs(command), {
-		cwd: folder || undefined,
-		env,
-		detached: true,
-		stdio: 'ignore',
-		windowsHide: false,
+/**
+ * Opens the window in `folder`, running `command`. Resolves once Windows has
+ * started it, and rejects when it could not (a missing PowerShell, a folder
+ * that is gone), so the caller never says it runs when it does not.
+ */
+export function openPowerShellWindow(
+	command: string,
+	folder: string,
+	env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+	return new Promise<void>((resolve, reject) => {
+		const child = spawn(powershellPath(env), powershellWindowArgs(command), {
+			cwd: folder || undefined,
+			env,
+			detached: true,
+			stdio: 'ignore',
+			windowsHide: false,
+		});
+		child.once('spawn', () => {
+			child.unref();
+			resolve();
+		});
+		child.once('error', reject);
 	});
-	child.on('error', () => undefined);
-	child.unref();
 }

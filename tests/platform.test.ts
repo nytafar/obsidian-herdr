@@ -13,6 +13,7 @@ import {
 	spawnCommand,
 	splitPathList,
 	windowsRegistryPath,
+	parsePowerShellPaths,
 	withPath,
 	wslPathOf,
 	type PlatformRunner,
@@ -123,14 +124,34 @@ describe('the Windows registry PATH', () => {
 		expect(parseRegistryPath('ERROR: The system was unable to find the specified registry key or value.')).toBeNull();
 	});
 
+	it('reads both values through PowerShell as UTF-8, expanded', async () => {
+		const calls: string[] = [];
+		const run: PlatformRunner = async (file) => {
+			calls.push(file);
+			return {
+				stdout: 'C:\\WINDOWS\\system32;C:\\WINDOWS\r\n<gjetr-end>\r\nC:\\Users\\Jørgen\\bin;%USERPROFILE%\\x\r\n<gjetr-end>\r\n',
+				code: 0,
+			};
+		};
+		const path = await windowsRegistryPath(WIN_ENV, run);
+		expect(calls).toEqual(['C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']);
+		expect(path).toBe(`C:\\WINDOWS\\system32;C:\\WINDOWS;C:\\Users\\Jørgen\\bin;${WIN_ENV.USERPROFILE}\\x`);
+	});
+
+	it('falls back to reg.exe when PowerShell does not answer in full', async () => {
+		expect(parsePowerShellPaths('C:\\WINDOWS\r\n<gjetr-end>\r\n')).toBeNull();
+		expect(parsePowerShellPaths('\r\n<gjetr-end>\r\nC:\\u\r\n<gjetr-end>\r\n')).toEqual([null, 'C:\\u']);
+	});
+
 	it('joins machine then user, expanded, from reg.exe in System32', async () => {
 		const calls: string[] = [];
 		const run: PlatformRunner = async (file, args, options) => {
 			calls.push(file);
+			if (file.endsWith('powershell.exe')) return { stdout: '', code: 1 };
 			return regRunner(file, args, options);
 		};
 		const path = await windowsRegistryPath(WIN_ENV, run);
-		expect(calls.every((file) => file === 'C:\\WINDOWS\\System32\\reg.exe')).toBe(true);
+		expect(calls.filter((file) => !file.endsWith('powershell.exe')).every((file) => file === 'C:\\WINDOWS\\System32\\reg.exe')).toBe(true);
 		const parts = (path ?? '').split(';');
 		expect(parts[0]).toBe('C:\\WINDOWS\\system32');
 		expect(parts).toContain('C:\\Users\\marti\\AppData\\Local\\Programs\\herdr-core');
@@ -212,7 +233,8 @@ describe('discovery on Windows', () => {
 			return { ...result, stderr: '' };
 		});
 		expect(await resolveHerdrBinary({}, deps)).toEqual({ path: herdr, source: 'login-shell' });
-		expect(calls.every((file) => file.endsWith('reg.exe'))).toBe(true);
+		// PowerShell first (its answer here is not one), then reg.exe; no login shell.
+		expect(calls.every((file) => file.endsWith('reg.exe') || file.endsWith('powershell.exe'))).toBe(true);
 	});
 
 	it('finds an npm .cmd shim as installed, after an .exe elsewhere', async () => {
@@ -267,6 +289,38 @@ describe('running a .cmd without a shell', () => {
 		expect(spawnCommand(shim, 'win32', files({ [shim]: CODEX_CMD }), () => 'C:\\Program Files\\nodejs\\node.exe')).toEqual({
 			file: 'C:\\Program Files\\nodejs\\node.exe',
 			args: ['C:\\Users\\marti\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js'],
+		});
+	});
+
+	it('refuses a shim whose program is not node (a bash or python shebang)', () => {
+		const bash = CODEX_CMD.replace('SET "_prog=%dp0%\\node.exe"', 'SET "_prog=%dp0%\\bash.exe"').replace(
+			'SET "_prog=node"',
+			'SET "_prog=bash"',
+		);
+		expect(bash).not.toEqual(CODEX_CMD);
+		expect(parseNpmCmdShim(bash)).toBeNull();
+		const shim = 'C:\\npm\\tool.cmd';
+		expect(() => spawnCommand(shim, 'win32', files({ [shim]: bash }), () => 'C:\\node.exe')).toThrow(/\.exe instead/);
+	});
+
+	it('reads pnpm’s shim, which spells the folder %~dp0', () => {
+		const pnpm = [
+			'@SETLOCAL',
+			'@IF EXIST "%~dp0\\node.exe" (',
+			'  "%~dp0\\node.exe"  "%~dp0\\..\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js" %*',
+			') ELSE (',
+			'  @SET PATHEXT=%PATHEXT:;.JS;=;%',
+			'  node  "%~dp0\\..\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js" %*',
+			')',
+		].join('\r\n');
+		expect(parseNpmCmdShim(pnpm)).toEqual({
+			target: '..\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js',
+			node: true,
+		});
+		const exe = '@SETLOCAL\r\n"%~dp0\\..\\pnpm\\global\\5\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*\r\n';
+		expect(parseNpmCmdShim(exe)).toEqual({
+			target: '..\\pnpm\\global\\5\\node_modules\\opencode-ai\\bin\\opencode.exe',
+			node: false,
 		});
 	});
 

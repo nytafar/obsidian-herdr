@@ -64,8 +64,8 @@ import { runtimeKey, type RuntimeField } from './runtimeKeys';
 /** "Leave empty to search …": where this machine's search looks for a program. */
 export function searchSentence(os: HostOs = process.platform): string {
 	return isWindows(os)
-		? 'Leave empty to search the PATH, the PATH in the registry and the usual install folders.'
-		: 'Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin, other usual install folders and a login-shell PATH.';
+		? 'Leave empty to search the usual install folders, then the PATH in the registry.'
+		: 'Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin, a login-shell PATH and other usual install folders.';
 }
 
 /** The targets the dropdown offers: WSL only where Obsidian runs on Windows. */
@@ -87,6 +87,8 @@ export const RUNTIMES_PAGE = 'Runtimes';
 export interface RuntimesHost {
 	/** Why runtimes of this kind cannot connect in this build, or null when they can. */
 	kindUnavailable(kind: RuntimeKind): string | null;
+	/** This machine's vault path, which tells whether WSL mounts the vault. */
+	vaultPath?(): string;
 	/** Makes the runtime the active one and reconnects at once, as the switcher does. */
 	activate(id: string): Promise<void>;
 	/** Persists the settings as they now are. */
@@ -215,7 +217,7 @@ function removedRuntimePage(id: string, name: string): SettingDefinitionPage<Tab
 /** What keeps a runtime from working: its kind missing from this build, then its own gaps. */
 function problemsOf(runtime: RuntimeConfig, host: RuntimesHost): string[] {
 	const unavailable = host.kindUnavailable(runtime.kind);
-	return [...(unavailable ? [unavailable] : []), ...runtimeIssues(runtime)];
+	return [...(unavailable ? [unavailable] : []), ...runtimeIssues(runtime, host.vaultPath?.())];
 }
 
 /**

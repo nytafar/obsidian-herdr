@@ -164,7 +164,7 @@ export class HcActions implements RuntimeActions {
 			this.host.notice('Gjetr: not connected to herdr-core.');
 			return null;
 		}
-		const issue = remoteVaultPathIssue(this.host.runtime());
+		const issue = remoteVaultPathIssue(this.host.runtime(), this.host.localVaultPath?.());
 		if (issue) {
 			this.host.notice(`Gjetr: ${issue}. Set it in the plugin settings.`);
 			return null;

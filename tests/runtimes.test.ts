@@ -32,6 +32,7 @@ import {
 	runtimeLocation,
 	runtimeSummary,
 	runtimeVaultPath,
+	remoteVaultPathIssue,
 } from '../src/runtimes';
 import { parseTerminalState } from '../src/views/terminalView';
 import { normalizePinnedPanes, pinnedPaneIds, withoutRemovedSettings } from '../src/settings';
@@ -445,7 +446,7 @@ describe('withLiveName: a rename shows before the next reconnect', () => {
 	});
 });
 
-describe('the WSL target (ADR-0015)', () => {
+describe('the WSL target (ADR-0016)', () => {
 	it('is herdr-core only: herdr needs a socket WSL 2 does not share, Claude runs here', () => {
 		expect(kindTargets('herdr-core')).toContain('wsl');
 		expect(kindTargets('herdr')).not.toContain('wsl');
@@ -461,11 +462,28 @@ describe('the WSL target (ADR-0015)', () => {
 	});
 
 	it('maps the vault to its WSL mount unless a path is set', () => {
-		const wsl = { target: 'wsl' as const, remoteVaultPath: '' };
+		const wsl = { target: 'wsl' as const, remoteVaultPath: '', host: '' };
 		expect(runtimeVaultPath(wsl, 'C:\\Users\\me\\Vault')).toBe('/mnt/c/Users/me/Vault');
 		expect(runtimeVaultPath({ ...wsl, remoteVaultPath: '/home/me/vault' }, 'C:\\Users\\me\\Vault')).toBe('/home/me/vault');
-		expect(runtimeVaultPath({ target: 'ssh', remoteVaultPath: '/srv/v' }, 'C:\\v')).toBe('/srv/v');
-		expect(runtimeVaultPath({ target: 'local', remoteVaultPath: '/srv/v' }, 'C:\\v')).toBeUndefined();
+		expect(runtimeVaultPath({ target: 'ssh', remoteVaultPath: '/srv/v', host: 'x' }, 'C:\\v')).toBe('/srv/v');
+		expect(runtimeVaultPath({ target: 'local', remoteVaultPath: '/srv/v', host: '' }, 'C:\\v')).toBeUndefined();
+	});
+
+	it('maps a vault inside a distro only for that distro', () => {
+		const vault = '\\\\wsl.localhost\\Ubuntu\\home\\me\\Vault';
+		expect(runtimeVaultPath({ target: 'wsl', remoteVaultPath: '', host: 'Ubuntu' }, vault)).toBe('/home/me/Vault');
+		expect(runtimeVaultPath({ target: 'wsl', remoteVaultPath: '', host: 'Debian' }, vault)).toBe('');
+	});
+
+	it('refuses folder paths on WSL when the vault has no mount there', () => {
+		const wsl = { target: 'wsl' as const, remoteVaultPath: '', host: 'Debian' };
+		// A network share, and a folder inside another distro: nothing to map.
+		expect(remoteVaultPathIssue(wsl, '\\\\nas\\share\\Vault')).toMatch(/set the vault path in WSL/);
+		expect(remoteVaultPathIssue(wsl, '\\\\wsl.localhost\\Ubuntu\\home\\me\\Vault')).toMatch(/WSL/);
+		expect(remoteVaultPathIssue(wsl, 'C:\\Users\\me\\Vault')).toBeNull();
+		expect(remoteVaultPathIssue({ ...wsl, remoteVaultPath: '/srv/v' }, '\\\\nas\\share\\Vault')).toBeNull();
+		// Without the local path the mapping cannot be judged, so nothing is refused.
+		expect(remoteVaultPathIssue(wsl)).toBeNull();
 	});
 
 	it('names and places it', () => {

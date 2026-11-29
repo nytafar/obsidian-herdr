@@ -2712,7 +2712,7 @@ about paths, PATH or executables.
 - Claude's "always allow in this project" leaves the folder only where there
   are uids (`projectRoot.ts`), so on Windows the rule stays in the cwd.
 
-**WSL (ADR-0015, not measured: pakkesel has no WSL)**
+**WSL (ADR-0016, not measured: pakkesel has no WSL)**
 
 - A WSL 2 Unix socket is not reachable from Windows, so herdr in WSL is not
   offered. herdr-core is: the `wsl` target runs `%SystemRoot%\System32\wsl.exe

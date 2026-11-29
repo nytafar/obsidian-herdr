@@ -30,7 +30,7 @@ export type RuntimeKind = 'herdr' | 'herdr-core' | 'claude';
 
 /**
  * Where it runs: this machine, an SSH host, or a WSL distribution on this
- * Windows machine (herdr-core only, reached through `wsl.exe`; ADR-0015).
+ * Windows machine (herdr-core only, reached through `wsl.exe`; ADR-0016).
  */
 export type RuntimeTarget = 'local' | 'ssh' | 'wsl';
 
@@ -527,17 +527,19 @@ export function runtimeSummary(runtime: RuntimeConfig): string {
  * (`C:\\Users\\me\\Vault` → `/mnt/c/Users/me/Vault`); undefined on `local`.
  */
 export function runtimeVaultPath(
-	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath'>,
+	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath' | 'host'>,
 	localVaultPath: string,
 ): string | undefined {
 	if (runtime.target === 'local') return undefined;
 	if (runtime.target === 'ssh') return runtime.remoteVaultPath;
-	return runtime.remoteVaultPath.trim() || (wslPathOf(localVaultPath) ?? '');
+	return runtime.remoteVaultPath.trim() || (wslPathOf(localVaultPath, runtime.host) ?? '');
 }
 
 /**
- * Why an `ssh` runtime cannot turn a vault folder into a remote cwd, or null
- * when it can (PRD S5, M19).
+ * Why an `ssh` or `wsl` runtime cannot turn a vault folder into a cwd on its
+ * machine, or null when it can (PRD S5, M19). On `wsl` an empty vault path
+ * means the automatic `/mnt/<drive>` mapping, which only the local vault path
+ * can confirm.
  *
  * With `remoteVaultPath` empty, path resolution would fall back to the local
  * base path and hand a macOS path to a Linux host. Refusing beats silently
@@ -545,11 +547,19 @@ export function runtimeVaultPath(
  * actions, the settings status and the runtime form all ask this.
  */
 export function remoteVaultPathIssue(
-	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath'>,
+	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath' | 'host'>,
+	localVaultPath?: string,
 ): string | null {
-	if (runtime.target !== 'ssh') return null;
+	if (runtime.target === 'local') return null;
 	if (runtime.remoteVaultPath.trim()) return null;
-	return 'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host';
+	if (runtime.target === 'ssh') {
+		return 'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host';
+	}
+	// `wsl`: the vault's own path as WSL mounts it, unless it has none (a
+	// network share, or a folder inside another distro). Unknown without the
+	// local path, where the caller has none to give.
+	if (localVaultPath === undefined || wslPathOf(localVaultPath, runtime.host) !== null) return null;
+	return 'WSL does not mount this vault where it can be found, so set the vault path in WSL';
 }
 
 /**
@@ -558,8 +568,12 @@ export function remoteVaultPathIssue(
  * nothing is. Whether the kind exists in this build is the kind registry's
  * question, not this one.
  */
-export function runtimeIssues(runtime: RuntimeConfig): string[] {
+export function runtimeIssues(runtime: RuntimeConfig, localVaultPath?: string): string[] {
 	const issues: string[] = [];
+	if (runtime.target === 'wsl') {
+		const vault = remoteVaultPathIssue(runtime, localVaultPath);
+		return vault ? [vault] : [];
+	}
 	if (runtime.target !== 'ssh') return issues;
 	if (runtime.host.trim().length === 0) issues.push('the runtime has no SSH host');
 	// An empty remote binary is searched for on the remote host, not missing.

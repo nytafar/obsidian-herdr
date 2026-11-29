@@ -308,7 +308,7 @@ describe('the herdr-core kind', () => {
 		]);
 	});
 
-	it('runs a WSL runtime through wsl.exe --exec, the same script as over SSH (ADR-0015)', async () => {
+	it('runs a WSL runtime through wsl.exe --exec, the same script as over SSH (ADR-0016)', async () => {
 		const wsl = { ...newRuntime('herdr-core', 'wsl', [], () => 0.75), host: 'Ubuntu' };
 		const argv = (await spawnedArgv(endpointOf(wsl))) ?? [];
 		expect(argv.slice(0, 6)).toEqual(['C:\\Windows\\System32\\wsl.exe', '-d', 'Ubuntu', '--exec', 'sh', '-c']);

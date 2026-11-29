@@ -94,6 +94,8 @@ export interface ActionHost {
 	agentPanes(): readonly AgentPaneSummary[];
 	/** Vault folder name, for the `{vault}` placeholder. */
 	vaultName(): string;
+	/** This machine's vault path, for the WSL mapping check; absent in tests that need none. */
+	localVaultPath?(): string;
 	/** Show a message to the user. */
 	notice(message: string): void;
 	/**
@@ -749,7 +751,7 @@ export class HerdrActions {
 			);
 			return false;
 		}
-		const issue = remoteVaultPathIssue(this.host.runtime());
+		const issue = remoteVaultPathIssue(this.host.runtime(), this.host.localVaultPath?.());
 		if (issue) {
 			this.host.notice(`Gjetr: ${issue}. Set it in the plugin settings.`);
 			return false;
