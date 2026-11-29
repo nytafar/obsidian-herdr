@@ -37,7 +37,9 @@ import {
 	type StepId,
 } from '../src/relaySetup/flow';
 import { qrModules, qrPath } from '../src/relaySetup/qr';
-import { relaySetupRuntime } from '../src/relaySetup/open';
+import { relayCliTarget, relaySetupRuntime } from '../src/relaySetup/open';
+import { relayVersionAtLeast } from '../src/relay/version';
+import type { HcProcess } from '../src/hc/connection';
 import { newRuntime } from '../src/runtimes';
 
 const tmp = mkdtempSync(join(tmpdir(), 'gjetr-relay-setup-'));
@@ -476,5 +478,148 @@ describe('which runtime the checklist is for', () => {
 		expect(relaySetupRuntime({ runtimes: [local, a, b], activeRuntime: 'b' })?.id).toBe('b');
 		expect(relaySetupRuntime({ runtimes: [local, a, b], activeRuntime: 'local' })?.id).toBe('a');
 		expect(relaySetupRuntime({ runtimes: [local], activeRuntime: 'local' })).toBeNull();
+	});
+});
+
+describe('ending a pairing on the host (review of the relay line)', () => {
+	it('--watch-stdin goes only to a relay that takes it: 1.0.0-beta.3 on, never a dev build', () => {
+		expect(relayVersionAtLeast('1.0.0-beta.2', '1.0.0-beta.3')).toBe(false);
+		expect(relayVersionAtLeast('1.0.0-beta.3', '1.0.0-beta.3')).toBe(true);
+		expect(relayVersionAtLeast('1.0.0-beta.10', '1.0.0-beta.3')).toBe(true);
+		expect(relayVersionAtLeast('1.0.0-rc.1', '1.0.0-beta.3')).toBe(true);
+		expect(relayVersionAtLeast('1.0.0', '1.0.0-beta.3')).toBe(true);
+		expect(relayVersionAtLeast('v1.2.0', '1.0.0-beta.3')).toBe(true);
+		expect(relayVersionAtLeast('0.9.9', '1.0.0-beta.3')).toBe(false);
+		expect(relayVersionAtLeast('0.0.0-dev', '1.0.0-beta.3')).toBe(false);
+		expect(relayVersionAtLeast('dev', '1.0.0-beta.3')).toBe(false);
+	});
+
+	/** A process that records what was done to it. */
+	function recordingSpawn() {
+		const did: string[] = [];
+		let exit: (code: number | null) => void = () => undefined;
+		const spawn = (argv: readonly string[]): HcProcess => {
+			did.push(`spawn ${argv.join(' ')}`);
+			return {
+				write: () => undefined,
+				end: () => did.push('end'),
+				kill: () => {
+					did.push('kill');
+					exit(null);
+				},
+				onStdout: () => undefined,
+				onStderr: () => undefined,
+				onExit: (handler) => {
+					exit = (code) => handler({ code, signal: null });
+				},
+			};
+		};
+		return { did, spawn };
+	}
+
+	it('a held stream keeps stdin open until cancel, then ends it before the kill', async () => {
+		const held = recordingSpawn();
+		const cli = new RelayCli({ target: { target: 'ssh', host: 'oma', binary: '' }, spawn: held.spawn, findLocal: () => Promise.resolve(null), timers });
+		const stream = await cli.stream(['pair', '--name', 'P', '--wait', '--watch-stdin'], () => undefined, { holdStdin: true });
+		expect(held.did.slice(1)).toEqual([]);
+		stream.cancel();
+		await stream.done;
+		expect(held.did.slice(1)).toEqual(['end', 'kill']);
+
+		const plain = recordingSpawn();
+		const old = new RelayCli({ target: { target: 'ssh', host: 'oma', binary: '' }, spawn: plain.spawn, findLocal: () => Promise.resolve(null), timers });
+		const s2 = await old.stream(['pair', '--name', 'P', '--wait'], () => undefined);
+		expect(plain.did.slice(1)).toEqual(['end']);
+		s2.cancel();
+		expect(plain.did.slice(1)).toEqual(['end', 'kill']);
+	});
+
+	/** A flow whose CLI answers `version` with `relayVersion` and whose stream resolves when the test says. */
+	function pendingHost(relayVersion: string) {
+		const streams: { args: string[]; holdStdin: boolean; cancelled: boolean; resolve: () => void }[] = [];
+		const cli = {
+			target: { target: 'ssh' as const, host: 'oma', binary: '' },
+			run: (args: readonly string[]) => {
+				const key = args.join(' ');
+				if (key === 'version') return Promise.resolve({ relay: 'gjetr-relay', version: relayVersion, protocols: [1] });
+				return Promise.reject(new RelayCliError('failed', key));
+			},
+			stream: (args: readonly string[], _onEvent: unknown, options: { holdStdin?: boolean } = {}): Promise<RelayCliStream> =>
+				new Promise((resolveStream) => {
+					const entry: (typeof streams)[number] = { args: [...args], holdStdin: options.holdStdin === true, cancelled: false, resolve: () => undefined };
+					entry.resolve = () =>
+						resolveStream({
+							done: new Promise<void>(() => undefined),
+							cancel: () => {
+								entry.cancelled = true;
+							},
+						});
+					streams.push(entry);
+				}),
+		};
+		const host: RelaySetupHost = {
+			cli: cli as unknown as RelaySetupHost['cli'],
+			runtimeId: 'rt-1',
+			runtimeName: () => 'oma',
+			hostFacts: () => ({ vaultPath: '', space: '' }),
+			fetchJson: () => Promise.reject(new Error('no')),
+			copy: () => Promise.resolve(),
+			runInTerminal: () => Promise.resolve(null),
+			askClaude: () => Promise.resolve(null),
+			offers: () => ({ terminal: null, askClaude: null }),
+			openGetStarted: () => undefined,
+			notice: () => undefined,
+			now: () => 0,
+		};
+		return { host, streams };
+	}
+
+	it('pairs with --watch-stdin, stdin held, on a relay that takes it, and without on 1.0.0-beta.2', async () => {
+		for (const [version, watch] of [
+			['1.0.0-beta.3', true],
+			['1.0.0-beta.2', false],
+		] as const) {
+			const fake = pendingHost(version);
+			const flow = new RelaySetupFlow(fake.host);
+			await flow.refresh();
+			void flow.pair('Pixel');
+			await Promise.resolve();
+			expect(fake.streams[0]?.args.includes('--watch-stdin')).toBe(watch);
+			expect(fake.streams[0]?.holdStdin).toBe(watch);
+		}
+	});
+
+	it('closing while the pairing starts cancels the stream that comes after', async () => {
+		const fake = pendingHost('1.0.0-beta.3');
+		const flow = new RelaySetupFlow(fake.host);
+		const pairing = flow.pair('Pixel');
+		await Promise.resolve();
+		flow.dispose();
+		fake.streams[0]?.resolve();
+		await pairing;
+		expect(fake.streams[0]?.cancelled).toBe(true);
+		expect(flow.model().pair).toEqual({ state: 'idle' });
+	});
+
+	it('a service still on the old binary after Update is a warning with Restart the relay, not a block', () => {
+		const f = facts({
+			version: ok(parseVersion({ version: '1.0.1', protocols: [1] })),
+			status: ok({ ...STATUS, daemonVersion: '1.0.0' }),
+		});
+		const service = step(f, 'service');
+		expect(service.state).toBe('warning');
+		expect(service.lines.join(' ')).toContain('still runs gjetr-relay 1.0.0; 1.0.1 is installed');
+		expect(service.button).toEqual({ label: 'Restart the relay', action: 'start-service' });
+		expect(model(f).canPair).toBe(true);
+		// The same version, or a relay that does not say, is done.
+		expect(step(facts({ status: ok({ ...STATUS, daemonVersion: '1.0.0' }) }), 'service').state).toBe('done');
+		expect(parseStatus({ ...STATUS }).daemonVersion).toBeNull();
+	});
+
+	it('a local Relay binary of ~/… is this home, expanded; over SSH it is left to the host', () => {
+		const local = { ...newRuntime('herdr-core', 'local', []), relayBinary: '~/.local/bin/gjetr-relay' };
+		expect(relayCliTarget(local, '/home/lasse')).toMatchObject({ target: 'local', binary: '/home/lasse/.local/bin/gjetr-relay' });
+		const ssh = { ...newRuntime('herdr-core', 'ssh', []), host: 'oma', relayBinary: '~/bin/gjetr-relay' };
+		expect(relayCliTarget(ssh, '/home/lasse')).toMatchObject({ target: 'ssh', binary: '~/bin/gjetr-relay' });
 	});
 });

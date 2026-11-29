@@ -295,3 +295,48 @@ func TestSessionLimits4029(t *testing.T) {
 		t.Fatalf("total limit: close %d, want 4029", code)
 	}
 }
+
+func waitNoSessions(t *testing.T, e *env, within time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		if _, total := e.srv.SessionCounts(); total == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_, total := e.srv.SessionCounts()
+	t.Fatalf("%d session(s) still held after %v", total, within)
+}
+
+// A phone that stops reading leaves the stdout pump blocked in a socket
+// write; hc exiting must still end the session and free its slot.
+func TestHCExitEndsASessionWhosePeerStoppedReading(t *testing.T) {
+	// The background writer outlives hc and holds its stdout, as a
+	// grandchild can; it ends on SIGPIPE once the relay closes the pipe.
+	e := start(t, `read line; (head -c 200000000 /dev/zero &); sleep 1; exit 0`)
+	s := e.open(e.pair("Pixel"))
+	s.Write([]byte("go\n"))
+	pid := e.waitPIDs(1)[0]
+	e.waitGone(pid, 5*time.Second)
+	waitNoSessions(t, e, 10*time.Second)
+}
+
+// hc that stops reading its stdin leaves the input pump blocked in a pipe
+// write; the phone going away must still end the session.
+func TestPeerGoneEndsASessionWhoseHCStoppedReading(t *testing.T) {
+	e := start(t, `exec sleep 60`, func(s *Server) {
+		s.TermAfter = 100 * time.Millisecond
+		s.KillAfter = 300 * time.Millisecond
+	})
+	d := e.pair("Pixel")
+	c, tcp := e.rawDial()
+	s := openOn(t, e, c, d)
+	// More than a pipe buffer, so the write to hc's stdin blocks.
+	go s.Write(make([]byte, 256*1024)) //nolint:errcheck
+	pid := e.waitPIDs(1)[0]
+	time.Sleep(300 * time.Millisecond)
+	tcp.Close()
+	e.waitGone(pid, 2*time.Second)
+	waitNoSessions(t, e, 2*time.Second)
+}

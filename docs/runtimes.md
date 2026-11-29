@@ -387,7 +387,9 @@ step can be acted on:
    Claude. The plugin never downloads or runs the installer itself.
 2. **Service running.** **Start the relay** runs `gjetr-relay service
    install`. On Linux without lingering the relay stops at logout; the
-   checklist shows `sudo loginctl enable-linger $USER` to copy.
+   checklist shows `sudo loginctl enable-linger $USER` to copy. A service
+   still on the old binary after an update gets **Restart the relay**, the
+   same command.
 3. **herdr-core found** by the relay.
 4. **Published on the tailnet.** Each failed Tailscale check with its fix;
    with every check passed, **Publish** runs `gjetr-relay tailscale setup`.

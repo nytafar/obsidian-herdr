@@ -409,7 +409,8 @@ export class GetStartedFlow {
 
 	/**
 	 * Any installer the same way (the relay's, from "Set up phone access"): a
-	 * shell tab in the vault with `command` typed for it.
+	 * shell tab in the vault with `command` typed for it, or on Windows a
+	 * PowerShell window running `command`.
 	 */
 	async runCommandInTerminal(command: string): Promise<string | null> {
 		const offer = this.model().install.terminal;
@@ -419,7 +420,7 @@ export class GetStartedFlow {
 		}
 		if (isWindows(this.host.platform) && this.host.openConsoleWindow) {
 			try {
-				await this.host.openConsoleWindow(hcInstallCommand(this.host.platform), this.host.vaultPath());
+				await this.host.openConsoleWindow(command, this.host.vaultPath());
 				this.host.notice('Gjetr: the installer runs in its own PowerShell window. Check again when it has finished.');
 			} catch (error) {
 				this.host.notice(`Gjetr: could not open PowerShell. ${describe(error)}`);

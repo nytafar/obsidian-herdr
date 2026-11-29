@@ -32,6 +32,9 @@ type Config struct {
 	HTTPSPort            int    `toml:"https_port"`
 	MaxSessions          int    `toml:"max_sessions"`
 	MaxSessionsPerDevice int    `toml:"max_sessions_per_device"`
+
+	// HTTPSPortSet: https_port was written, not taken from port.
+	HTTPSPortSet bool `toml:"-"`
 }
 
 // FileName is the config file's name in the directory.
@@ -69,6 +72,7 @@ func (c *Config) fill() {
 	if c.Port == 0 {
 		c.Port = DefaultPort
 	}
+	c.HTTPSPortSet = c.HTTPSPort != 0
 	if c.HTTPSPort == 0 {
 		c.HTTPSPort = c.Port
 	}

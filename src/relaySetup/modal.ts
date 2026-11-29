@@ -53,6 +53,7 @@ export class RelaySetupModal extends Modal {
 	private deviceName = DEFAULT_DEVICE_NAME;
 	/** The device whose Revoke asks "sure?" now. */
 	private confirming: string | null = null;
+	private shown = false;
 
 	constructor(
 		app: App,
@@ -62,7 +63,13 @@ export class RelaySetupModal extends Modal {
 		super(app);
 	}
 
+	/** Closes it when it is open: the plugin's unload, which may come after. */
+	closeIfOpen(): void {
+		if (this.shown) this.close();
+	}
+
 	override onOpen(): void {
+		this.shown = true;
 		this.modalEl.addClass('herdr-relay-setup');
 		this.unsubscribe = this.flow.subscribe(() => this.draw());
 		this.ticker = window.setInterval(() => this.tick(), 1000);
@@ -71,6 +78,7 @@ export class RelaySetupModal extends Modal {
 	}
 
 	override onClose(): void {
+		this.shown = false;
 		this.unsubscribe?.();
 		this.unsubscribe = null;
 		if (this.ticker !== null) window.clearInterval(this.ticker);

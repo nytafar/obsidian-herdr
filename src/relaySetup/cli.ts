@@ -224,8 +224,17 @@ export class RelayCli {
 		});
 	}
 
-	/** A call that prints NDJSON (`pair --wait`): each object as it comes. */
-	async stream(args: readonly string[], onEvent: (event: Record<string, unknown>) => void): Promise<RelayCliStream> {
+	/**
+	 * A call that prints NDJSON (`pair --wait`): each object as it comes.
+	 * With `holdStdin`, stdin stays open until cancel closes it, for
+	 * `--watch-stdin`: over `ssh -T` the remote command has no terminal to
+	 * hang up, so stdin's end is the only cancel that reaches it.
+	 */
+	async stream(
+		args: readonly string[],
+		onEvent: (event: Record<string, unknown>) => void,
+		options: { holdStdin?: boolean } = {},
+	): Promise<RelayCliStream> {
 		const argv = await this.argv(args);
 		const ssh = this.options.target.target === 'ssh';
 		const process = this.options.spawn(argv);
@@ -271,11 +280,15 @@ export class RelayCli {
 				}
 			});
 		});
-		process.end();
+		if (!options.holdStdin) process.end();
 		return {
 			done,
 			cancel: () => {
 				cancelled = true;
+				// Either reaches the remote command as its stdin's end:
+				// ssh passes the EOF on, and sshd closes the command's
+				// stdin when the kill drops the connection.
+				if (options.holdStdin) process.end();
 				process.kill();
 			},
 		};

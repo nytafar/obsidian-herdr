@@ -234,6 +234,33 @@ func TestMacSkipsOperator(t *testing.T) {
 	}
 }
 
+// The configured port serves something else and the suggested fix,
+// `tailscale setup --https 18768`, published on the next one: later checks
+// without --https find that publication instead of stopping again.
+func TestAnotherPortServingOurTargetIsThePublication(t *testing.T) {
+	const elsewhere = `{"TCP":{"18767":{"HTTPS":true},"18768":{"HTTPS":true}},"Web":{"oma.tailf63b9a.ts.net:18767":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9999"}}},"oma.tailf63b9a.ts.net:18768":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18767"}}}}}`
+	x := ts(fake(elsewhere))
+	x.Discover = true
+	st := x.Status(context.Background())
+	if !st.Published || st.HTTPSPort != 18768 || st.URL == nil || *st.URL != "wss://oma.tailf63b9a.ts.net:18768/" || st.FirstFailure() != nil {
+		t.Fatalf("%+v", st)
+	}
+	f := fake(elsewhere)
+	f.Answers["tailscale serve --https=18768 off"] = runner.OK("")
+	x = ts(f)
+	x.Discover = true
+	if _, code, msg := x.Remove(context.Background()); code != "" {
+		t.Fatal(code, msg)
+	}
+	if !contains(f.Joined(), "tailscale serve --https=18768 off") {
+		t.Fatalf("calls %v", f.Joined())
+	}
+	// An explicit --https checks only that port.
+	if st := ts(fake(elsewhere)).Status(context.Background()); st.Published || st.FirstFailure() == nil || st.FirstFailure().Code != "port_taken" {
+		t.Fatalf("%+v", st)
+	}
+}
+
 func contains(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {

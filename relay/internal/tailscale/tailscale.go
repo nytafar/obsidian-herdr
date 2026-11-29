@@ -67,6 +67,11 @@ type Tailscale struct {
 	User      string
 	LocalPort int
 	HTTPSPort int
+	// Discover: HTTPSPort is only the config's choice, not a --https given
+	// now, so another HTTPS port already serving our target counts as the
+	// publication (as `tailscale setup --https N` leaves it, when the
+	// configured port serves something else).
+	Discover bool
 }
 
 func str(s string) *string { return &s }
@@ -80,8 +85,10 @@ func (t *Tailscale) SetupArgv() []string {
 }
 
 // RemoveArgv is the exact unpublish command.
-func (t *Tailscale) RemoveArgv() []string {
-	return []string{"serve", "--https=" + strconv.Itoa(t.HTTPSPort), "off"}
+func (t *Tailscale) RemoveArgv() []string { return removeArgv(t.HTTPSPort) }
+
+func removeArgv(port int) []string {
+	return []string{"serve", "--https=" + strconv.Itoa(port), "off"}
 }
 
 func (t *Tailscale) find() (string, bool) {
@@ -183,17 +190,23 @@ func (t *Tailscale) Status(ctx context.Context) Status {
 		add(Check{ID: "port"})
 		return st
 	}
-	st.Published, st.portTaken = t.portState(ctx, bin)
+	sc, readable := t.serveStatus(ctx, bin)
+	st.Published, st.portTaken = t.portState(sc, readable, t.HTTPSPort)
+	if !st.Published && t.Discover && readable {
+		if p := t.publishedPort(sc); p != 0 {
+			st.HTTPSPort, st.Published, st.portTaken = p, true, false
+		}
+	}
 	switch {
 	case st.Published:
-		add(Check{ID: "port", OK: true, Message: fmt.Sprintf("https port %d serves %s", t.HTTPSPort, t.Target())})
+		add(Check{ID: "port", OK: true, Message: fmt.Sprintf("https port %d serves %s", st.HTTPSPort, t.Target())})
 	case st.portTaken:
 		add(Check{ID: "port", Message: fmt.Sprintf("https port %d already serves something else", t.HTTPSPort), Fix: str(fmt.Sprintf("gjetr-relay tailscale setup --https %d", t.HTTPSPort+1)), Code: "port_taken"})
 	default:
 		add(Check{ID: "port", OK: true, Message: fmt.Sprintf("https port %d is free", t.HTTPSPort)})
 	}
 	if st.Published && st.DNSName != nil {
-		st.URL = str(fmt.Sprintf("wss://%s:%d/", *st.DNSName, t.HTTPSPort))
+		st.URL = str(fmt.Sprintf("wss://%s:%d/", *st.DNSName, st.HTTPSPort))
 	}
 	return st
 }
@@ -229,15 +242,24 @@ func (t *Tailscale) notOperator() Check {
 	return Check{ID: "operator", Message: t.User + " is not the tailscale operator, so tailscale serve is refused", Fix: str("sudo tailscale set --operator=" + t.User), Code: "not_operator"}
 }
 
-// portState reads `tailscale serve status --json`: published is true when
-// the HTTPS port proxies / to our target; taken when it serves anything else.
-func (t *Tailscale) portState(ctx context.Context, bin string) (published, taken bool) {
+// serveStatus reads `tailscale serve status --json`; readable is false when
+// it could not be read.
+func (t *Tailscale) serveStatus(ctx context.Context, bin string) (sc serveConfig, readable bool) {
 	res := t.R.Run(ctx, bin, "serve", "status", "--json")
-	var sc serveConfig
 	if res.Err != nil || (len(strings.TrimSpace(string(res.Stdout))) > 0 && json.Unmarshal(res.Stdout, &sc) != nil) {
-		return false, true // unknown: never claim a port we cannot read
+		return sc, false
 	}
-	port := strconv.Itoa(t.HTTPSPort)
+	return sc, true
+}
+
+// portState: published is true when the HTTPS port proxies / to our
+// target; taken when it serves anything else, or when the serve status
+// could not be read (never claim a port we cannot read).
+func (t *Tailscale) portState(sc serveConfig, readable bool, httpsPort int) (published, taken bool) {
+	if !readable {
+		return false, true
+	}
+	port := strconv.Itoa(httpsPort)
 	tcp, used := sc.TCP[port]
 	if !used {
 		return false, false
@@ -258,6 +280,21 @@ func (t *Tailscale) portState(ctx context.Context, bin string) (published, taken
 		}
 	}
 	return ours, !ours
+}
+
+// publishedPort is the lowest HTTPS port that serves our target, or 0.
+func (t *Tailscale) publishedPort(sc serveConfig) int {
+	best := 0
+	for key := range sc.TCP {
+		p, err := strconv.Atoi(key)
+		if err != nil || (best != 0 && p >= best) {
+			continue
+		}
+		if published, _ := t.portState(sc, true, p); published {
+			best = p
+		}
+	}
+	return best
 }
 
 // Setup publishes the listener. It returns the status and, when a check or
@@ -294,7 +331,7 @@ func (t *Tailscale) Remove(ctx context.Context) (Status, string, string) {
 	if !st.Published {
 		return st, "", ""
 	}
-	res := t.R.Run(ctx, st.bin, t.RemoveArgv()...)
+	res := t.R.Run(ctx, st.bin, removeArgv(st.HTTPSPort)...)
 	if res.Err != nil {
 		return t.Status(ctx), "serve_failed", "tailscale serve off failed: " + firstLine(res.Output())
 	}

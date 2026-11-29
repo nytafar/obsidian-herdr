@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -75,6 +76,16 @@ var ErrNotRunning = errors.New("the relay daemon is not running")
 // Stream sends req and calls fn for each response line until fn returns
 // false or the daemon closes the connection.
 func Stream(path string, req Request, fn func(Response) bool) error {
+	return StreamUntil(path, req, nil, fn)
+}
+
+// ErrStopped: StreamUntil's stop channel closed before the stream ended.
+var ErrStopped = errors.New("stopped")
+
+// StreamUntil is Stream that hangs up when stop closes, which the daemon
+// sees as its waiter going away; it then returns ErrStopped. A nil stop
+// never closes.
+func StreamUntil(path string, req Request, stop <-chan struct{}, fn func(Response) bool) error {
 	conn, err := net.DialTimeout("unix", path, 3*time.Second)
 	if err != nil {
 		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
@@ -83,6 +94,28 @@ func Stream(path string, req Request, fn func(Response) bool) error {
 		return err
 	}
 	defer conn.Close()
+	if stop != nil {
+		var stopped atomic.Bool
+		finished := make(chan struct{})
+		defer close(finished)
+		go func() {
+			select {
+			case <-stop:
+				stopped.Store(true)
+				conn.Close()
+			case <-finished:
+			}
+		}()
+		err := stream(conn, req, fn)
+		if stopped.Load() {
+			return ErrStopped
+		}
+		return err
+	}
+	return stream(conn, req, fn)
+}
+
+func stream(conn net.Conn, req Request, fn func(Response) bool) error {
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return err
 	}

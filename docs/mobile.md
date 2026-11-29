@@ -149,6 +149,8 @@ it and open it again at any point.
    (systemd on Linux, a LaunchAgent on macOS) and starts it. On Linux, a user
    service stops when you log out unless lingering is on; the checklist shows
    `sudo loginctl enable-linger $USER` for you to run if the host is a server.
+   After an update the service keeps running the old binary; the step says
+   so and offers **Restart the relay**.
 3. **herdr-core found.** The relay has found `hc` and names its version.
 4. **Published on the tailnet.** The relay is published with `tailscale
    serve`, on its own HTTPS port (18765 unless you change it), and the step
@@ -159,14 +161,18 @@ it and open it again at any point.
      them on once, in the admin console.
    - On Linux, your user may not run `tailscale serve`: run
      `sudo tailscale set --operator=$USER` once.
-   - The port is taken by something else you serve: pick another.
+   - The port is taken by something else you serve: run the suggested
+     `gjetr-relay tailscale setup --https <port>` on the host, then **Check
+     again**; the relay finds its publication on that port.
 5. **Reachable from here.** The desktop fetches the relay's status over the
    tailnet. With the host on another machine this proves the publication;
    with the host on this machine it proves less, and the step says so.
 6. **Pair a device.** Name the phone, press **Show pairing code**, and go on
    to [Pair the phone](#4-pair-the-phone) below. The checklist shows the code,
    its link with **Copy link**, the relay's key as a short fingerprint, and
-   how long the code has left: ten minutes, for one phone. The link also
+   how long the code has left: ten minutes, for one phone. Closing the
+   checklist or pairing again cancels the code (with a relay older than
+   1.0.0-beta.3 over SSH, the code stays usable until it expires). The link also
    carries the vault's folder on the host and the runtime's space, so the
    phone knows them without synced settings.
 7. **Devices.** Every paired device with when it paired and when it was last
