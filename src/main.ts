@@ -14,6 +14,7 @@ import {
 import {
 	DEFAULT_SETTINGS,
 	migrateRenderMode,
+	normalizeNotifications,
 	normalizePinnedPanes,
 	normalizeTerminalPlacement,
 	normalizeTerminalTab,
@@ -533,18 +534,7 @@ export default class HerdrPlugin extends Plugin {
 			runtimes: runtimes.runtimes,
 			// This device's own choice wins over the synced one (ADR-0012).
 			activeRuntime: activeRuntimeHere(this.app, runtimes.activeRuntime, runtimes.runtimes),
-			notifications: {
-				...DEFAULT_SETTINGS.notifications,
-				...stored?.notifications,
-				blocked: {
-					...DEFAULT_SETTINGS.notifications.blocked,
-					...stored?.notifications?.blocked,
-				},
-				done: {
-					...DEFAULT_SETTINGS.notifications.done,
-					...stored?.notifications?.done,
-				},
-			},
+			notifications: normalizeNotifications(stored?.notifications),
 			// A hand-edited or older `data.json` must not put a non-list in a row's
 			// sort (issue #35).
 			pinnedPanes: normalizePinnedPanes(stored?.pinnedPanes),

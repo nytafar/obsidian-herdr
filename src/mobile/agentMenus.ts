@@ -15,7 +15,7 @@ import { buildCatalog, defaultEntry, launchOf, programsToProbe, type AgentLaunch
 import { probeOverHc, readHcTemplates } from '../agents/hcProbe';
 import { HcActions } from '../hc/actions';
 import { startMenuItems } from '../views/startMenu';
-import { DEFAULT_SETTINGS, withoutRemovedSettings, type HerdrSettings } from '../settings';
+import { DEFAULT_SETTINGS, normalizeNotifications, withoutRemovedSettings, type HerdrSettings } from '../settings';
 import { closeConfirmation } from '../views/rowMenu';
 import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
 import { ConfirmModal } from '../views/modals';
@@ -38,7 +38,9 @@ import {
  * order, the agent name pattern. Read only; the mobile half never writes them.
  */
 export function mobileSettings(stored: unknown): HerdrSettings {
-	return { ...DEFAULT_SETTINGS, ...withoutRemovedSettings(stored) };
+	const settings = withoutRemovedSettings(stored);
+	// Nested, so a partial or broken one is filled in, not taken whole.
+	return { ...DEFAULT_SETTINGS, ...settings, notifications: normalizeNotifications(settings.notifications) };
 }
 
 /**

@@ -471,6 +471,28 @@ export const REMOVED_SETTING_KEYS: readonly string[] = [
 ];
 
 /**
+ * Stored notification settings over the defaults, member by member: a file
+ * that names only some of them, or holds something else there, keeps the
+ * defaults for the rest. Only booleans are taken.
+ */
+export function normalizeNotifications(stored: unknown): NotificationSettings {
+	const record = (value: unknown): Record<string, unknown> =>
+		typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+	const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
+	const defaults = DEFAULT_SETTINGS.notifications;
+	const given = record(stored);
+	const transition = (value: unknown, fallback: TransitionNotificationSettings): TransitionNotificationSettings => {
+		const one = record(value);
+		return { notice: flag(one.notice, fallback.notice), os: flag(one.os, fallback.os) };
+	};
+	return {
+		statusBar: flag(given.statusBar, defaults.statusBar),
+		blocked: transition(given.blocked, defaults.blocked),
+		done: transition(given.done, defaults.done),
+	};
+}
+
+/**
  * A stored `data.json` with the keys this build no longer has taken out, so
  * nothing a past version wrote survives in the settings object or is written
  * back by the next save.
