@@ -18,7 +18,12 @@ export const SPACE = 'tindved';
  */
 export const TABS = ['ethnobotany', 'food forest', 'water', 'upkeep'];
 
-const READ_ONLY = 'Do not edit or write any file.';
+/**
+ * Read-only commands are fine: this Claude Code searches through Bash, and an
+ * agent told to run none guesses paths instead. A scratch file is ruled out by
+ * name, or an agent may write a helper script to /tmp and say so on screen.
+ */
+const READ_ONLY = 'Read-only: change no file and write none, not even a scratch file; read-only commands are fine.';
 
 /**
  * `state` is what the agent must reach before the shots: `done` (finished,
