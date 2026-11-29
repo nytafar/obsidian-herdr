@@ -1,15 +1,23 @@
 name: Relay
 
-# CI for gjetr-relay (relay/, its own Go module). It runs only when the relay
-# or this workflow changes; the plugin's own CI is lint.yml.
+# CI for gjetr-relay (relay/, its own Go module), and the cross-language
+# test of the relay against the plugin's JS client. It runs only when the
+# relay, the plugin's Noise code or its WebSocket transport, the test or this
+# workflow changes; the plugin's own CI is lint.yml.
 on:
     push:
         paths:
             - 'relay/**'
+            - 'src/relay/**'
+            - 'src/hc/webSocketProcess.ts'
+            - 'tests/relayCross.test.ts'
             - '.github/workflows/relay.yml'
     pull_request:
         paths:
             - 'relay/**'
+            - 'src/relay/**'
+            - 'src/hc/webSocketProcess.ts'
+            - 'tests/relayCross.test.ts'
             - '.github/workflows/relay.yml'
 
 jobs:
@@ -42,7 +50,21 @@ jobs:
               if: runner.os == 'Linux'
               run: shellcheck --shell=sh install.sh
 
-            # Cross-language handshake test: to be added with the plugin's JS
-            # Noise client (spec-relay-daemon section 7). It will run the Go
-            # relay against the JS client, both patterns, in this job, and
-            # this workflow's paths will gain the plugin's Noise code.
+            # Cross-language test (spec-relay-daemon, section 7): the built
+            # relay against the plugin's JS client, pairing (IKpsk2), a
+            # session (IK) through the mobile transport, and a revoke as 4002.
+            # GJETR_RELAY_CROSS=1 makes it fail rather than skip without go.
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22.x
+                  cache: 'npm'
+
+            - name: npm ci
+              working-directory: .
+              run: npm ci
+
+            - name: cross-language test
+              working-directory: .
+              env:
+                  GJETR_RELAY_CROSS: '1'
+              run: npx vitest run tests/relayCross.test.ts
