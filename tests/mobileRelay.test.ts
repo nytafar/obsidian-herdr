@@ -5,6 +5,7 @@
  * the sheet and the session tab say.
  */
 import { describe, expect, it } from 'vitest';
+import { MobileConnection } from '../src/mobile/connection';
 import { tabConnectionStatus } from '../src/mobile/connectionStatus';
 import { pairDevice, pairingRuntimeId } from '../src/mobile/relayPairing';
 import {
@@ -243,5 +244,119 @@ describe('the minimum relay version', () => {
 		expect(relayVersionOutdated('v1.2.0', '1.0.0')).toBe(false);
 		expect(relayVersionOutdated('dev', '1.0.0')).toBe(false);
 		expect(relayVersionOutdated('', '1.0.0')).toBe(false);
+	});
+});
+
+describe('the mobile connection over a paired relay', () => {
+	type Listener = (event: { data?: unknown; code?: number }) => void;
+	class Socket {
+		static readonly all: Socket[] = [];
+		readyState = 0;
+		binaryType = '';
+		readonly sent: Uint8Array[] = [];
+		private readonly listeners = new Map<string, Listener[]>();
+		constructor(readonly url: string) {
+			Socket.all.push(this);
+		}
+		addEventListener(type: string, listener: Listener): void {
+			this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+		}
+		send(data: Uint8Array): void {
+			this.sent.push(data);
+		}
+		close(): void {
+			this.readyState = 2;
+		}
+		emit(type: string, event: { code?: number } = {}): void {
+			if (type === 'open') this.readyState = 1;
+			for (const listener of this.listeners.get(type) ?? []) listener(event);
+		}
+	}
+
+	function connect() {
+		Socket.all.length = 0;
+		const pending = new Map<number, { callback: () => void; ms: number }>();
+		let next = 1;
+		const lost: RelayCloseKind[] = [];
+		const relay = paired();
+		const connection = new MobileConnection({
+			runtime: { ...newRuntime('herdr-core', 'ssh', []), id: 'rt-1' },
+			url: relay.url,
+			vaultName: 'hvelv',
+			onChange: () => undefined,
+			relay: {
+				keys: { relayKey: relay.relayKey, device: relay.device, deviceName: 'Pixel', client: 'gjetr test' },
+				hostLabel: 'oma',
+			},
+			onPairingLost: (kind) => lost.push(kind),
+			WebSocketImpl: Socket,
+			timers: {
+				set: (callback, ms) => {
+					pending.set(next, { callback, ms });
+					return next++;
+				},
+				clear: (handle) => {
+					pending.delete(handle as number);
+				},
+			},
+		});
+		connection.start();
+		const socket = Socket.all[0];
+		if (!socket) throw new Error('no socket');
+		return { connection, socket, pending, lost };
+	}
+
+	const settle = (): Promise<void> => new Promise((done) => setImmediate(done));
+
+	it('4002: says so, stops redialling, offers Pair again, and dials no more', async () => {
+		const { connection, socket, pending, lost } = connect();
+		socket.emit('open');
+		socket.emit('close', { code: 4002 });
+		await settle();
+		expect(lost).toEqual(['revoked']);
+		expect(connection.client.stopped).toBe(true);
+		expect([...pending.values()].filter((entry) => entry.ms < 10_000)).toEqual([]);
+		expect(connection.relayIssue).toMatchObject({ text: 'This phone was revoked on oma.', pairAgain: true });
+		connection.reconnect();
+		connection.resumed();
+		await settle();
+		expect(Socket.all).toHaveLength(1);
+		// A terminal tab's own dial is refused here, never sent.
+		connection.transport().spawn([], {});
+		expect(Socket.all).toHaveLength(1);
+		connection.dispose();
+	});
+
+	it('4029: tries again in 10 s', async () => {
+		const { connection, socket, pending } = connect();
+		socket.emit('open');
+		socket.emit('close', { code: 4029 });
+		await settle();
+		expect([...pending.values()].map((entry) => entry.ms)).toContain(TOO_MANY_RETRY_MS);
+		expect(connection.relayIssue?.text).toContain('Too many open sessions');
+		connection.dispose();
+	});
+
+	it('4400 twice: redials once at once, then waits for Reconnect', async () => {
+		const { connection, socket, pending } = connect();
+		socket.emit('open');
+		socket.emit('close', { code: 4400 });
+		await settle();
+		const first = [...pending.entries()].find(([, entry]) => entry.ms === 0);
+		if (!first) throw new Error('no redial at once');
+		pending.delete(first[0]);
+		first[1].callback();
+		await settle();
+		const second = Socket.all[1];
+		if (!second) throw new Error('no second socket');
+		second.emit('open');
+		second.emit('close', { code: 4400 });
+		await settle();
+		expect(connection.client.stopped).toBe(true);
+		expect(connection.relayIssue).toMatchObject({ reconnect: true, pairAgain: false });
+		connection.reconnect();
+		await settle();
+		expect(Socket.all).toHaveLength(3);
+		connection.dispose();
 	});
 });
