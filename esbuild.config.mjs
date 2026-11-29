@@ -154,7 +154,11 @@ export function buildOptions({ prod = false, outfile = 'main.js' } = {}) {
 			'.wasm': 'dataurl',
 		},
 		format: 'cjs',
-		target: 'es2021',
+		// Obsidian iOS's floor is iOS 15.6 (findings/mobile-ios.md, section 4):
+		// syntax newer than that WebKit is lowered or fails the build. A regex
+		// literal it cannot keep becomes `new RegExp(…)`, so lookbehind and the
+		// `v` flag are left to the lint rules in `eslint.config.mts`.
+		target: ['es2021', 'safari15.6'],
 		logLevel: 'info',
 		sourcemap: prod ? false : 'inline',
 		treeShaking: true,
