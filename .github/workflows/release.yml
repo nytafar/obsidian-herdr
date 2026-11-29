@@ -99,7 +99,12 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
                   tag="${GITHUB_REF#refs/tags/}"
+                  # A version with a suffix (0.8.0-beta.13) is a pre-release:
+                  # BRAT can install it, and the stable release stays Latest.
+                  pre=()
+                  case "$tag" in *-*) pre=(--prerelease) ;; esac
                   gh release create "$tag" \
                     --title "$tag" \
                     --generate-notes \
+                    "${pre[@]}" \
                     main.js manifest.json styles.css
