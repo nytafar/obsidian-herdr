@@ -1,16 +1,5 @@
 # Gjetr on your phone
 
-<!--
-CHECK BEFORE RELEASE. Two kinds of marker in this file, both HTML comments,
-neither shown to a reader:
-  CHECK BEFORE RELEASE (relay): a name, command, message or step taken from
-    the relay daemon's spec before the daemon was built. Compare it with what
-    landed on branch gjetr-relay, then delete the marker.
-  SCREENSHOT: where an image goes once the screenshots exist.
-`grep -n "CHECK BEFORE RELEASE\|SCREENSHOT" docs/mobile.md README.md` lists
-them all.
--->
-
 Obsidian on a phone or tablet cannot run an agent, start a program or open an
 SSH connection. So in mobile mode the agents stay where they are, on a
 computer of yours running [herdr-core](https://github.com/herdrdev/herdr-core),
@@ -35,9 +24,12 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   whatever is on screen, with status, current task and folder on each row, as
   in the desktop list. It opens from the agents button in Obsidian's
   navigation bar, which also counts the agents that are blocked or done, and
-  from **Gjetr: Show agents**. Sort and group it from the sheet's own menu;
-  the choice is kept per device. A long press on a row offers the native
-  view, the terminal, pin and terminate.
+  from **Gjetr: Show agents**; swipe its handle down to close it. Beside
+  **New agent** are the sort menu, whose choice is kept per device, and the
+  gear for [the phone's settings](#the-phones-settings). The status line at
+  the bottom names the runtime and switches between runtimes when the phone
+  knows several. A long press on a row offers the native view, the terminal,
+  pin and terminate.
 - **The native view**: tap an agent and its Claude Code session opens as
   Markdown, the same renderer as on desktop: wikilinks into your vault, tool
   calls folded, the to-do list, the table of contents, find, and turn by turn
@@ -59,7 +51,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   A long press on a note or folder offers **Gjetr: start agent here**, and
   the empty tab behind the navigation bar's **+** has **New agent** too.
 - **Notices**: while Obsidian is in front, an agent that becomes blocked or
-  done raises a notice; tap it to open the agent.
+  done raises a notice; tap it to open the agent. Each kind can be turned off
+  for this phone alone in its settings.
 
 <p>
   <img src="../images/mobile-3-prompt-expanded.webp" width="31%" alt="The native view's prompt box in focus and expanded on a phone: a drafted reply, the attach button, a pill reading Sonnet 5.5 medium, the context used and the send button.">
@@ -74,7 +67,7 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
 - **Tailscale** on the host and on the phone, both in the same tailnet, with
   [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) turned
   on for the tailnet.
-- **Gjetr 0.8 or newer** in Obsidian on the phone, and in Obsidian on a
+- **Gjetr 0.9 or newer** in Obsidian on the phone, and in Obsidian on a
   desktop that has the host as a herdr-core runtime, on that machine or over
   SSH. The desktop runs the setup and shows the pairing code; after that the
   phone does not need it.
@@ -87,9 +80,8 @@ Mobile mode is for herdr-core. A herdr runtime and Claude run by Obsidian
 both need processes on the device, so the phone lists them as unavailable.
 Windows hosts are not supported.
 
-Built and tested on an Android phone. Tablets and iOS run the same code and
-have had less testing.
-<!-- CHECK BEFORE RELEASE: say what was actually tested on iOS, or keep this. -->
+Built and tested on an Android phone, pairing from its camera app included.
+Tablets and iOS run the same code and have had less testing.
 
 ## How it fits together
 
@@ -108,10 +100,6 @@ them is encrypted with those keys, inside Tailscale's own encryption.
 
 ## Setting it up
 
-<!-- CHECK BEFORE RELEASE (relay): this whole section is written from the
-spec. Nothing of the daemon or the setup flow existed on branch gjetr-relay
-when it was written (2026-11-29). Check every label, command and step. -->
-
 Steps 1 and 3 happen at the desktop, step 2 on the phone, and step 4 with
 both in front of you.
 
@@ -127,17 +115,20 @@ Install the Claude session hook when it asks.
 
 In Obsidian on the phone: **Settings → Community plugins → Browse**, search
 for **Gjetr**, install and enable it. An agents button appears in the
-navigation bar. Its sheet says "Not connected." until the phone is paired.
+navigation bar. Until the phone is paired, its sheet says **Use your agents
+from this phone**, with the two steps and the buttons
+[step 4](#4-pair-the-phone) uses: **Scan with camera** and **Paste pairing
+link**.
 
-### 3. Run "Set up phone access" on the desktop
+### 3. Open Phone access on the desktop
 
-Run **Gjetr: Set up phone access** from the command palette, or press **Set
-up** beside **Phone access** on the runtime's page in settings. It opens a
-checklist that works on the host, directly or over the runtime's SSH
-connection. Each step shows where it stands, and only the first unfinished one
-asks anything of you. You can close it and open it again at any point.
-<!-- CHECK BEFORE RELEASE (relay): command name, the "Phone access" row and
-its "Set up" button, and the seven step titles below. -->
+With the host's runtime active, click the phone icon at the top of Gjetr's
+agent list, beside the runtime switch. **Set up** beside **Phone access** on
+the runtime's page in settings opens the same, and so does **Gjetr: Set up
+phone access** from the command palette. It is a checklist that works on the
+host, directly or over the runtime's SSH connection. Each step shows where it
+stands, and only the first unfinished one asks anything of you. You can close
+it and open it again at any point.
 
 1. **Relay installed.** Not found: the checklist shows the install command,
    with **Copy**, **Run in a terminal tab** and **Ask Claude**, the same three
@@ -149,13 +140,11 @@ its "Set up" button, and the seven step titles below. -->
 
    It puts one binary in `~/.local/bin/gjetr-relay`, without sudo, after
    checking its checksum.
-   <!-- CHECK BEFORE RELEASE (relay): the install URL, the install path, and
-   that relay/install.sh is on main when 0.8.0 ships. -->
 2. **Service running.** **Start the relay** installs it as a user service
    (systemd on Linux, a LaunchAgent on macOS) and starts it. On Linux, a user
    service stops when you log out unless lingering is on; the checklist shows
    `sudo loginctl enable-linger $USER` for you to run if the host is a server.
-3. **hc reachable.** The relay has found `hc` and names its version.
+3. **herdr-core found.** The relay has found `hc` and names its version.
 4. **Published on the tailnet.** The relay is published with `tailscale
    serve`, on its own HTTPS port (18765 unless you change it), and the step
    then shows its address, such as `wss://myhost.tailnet-name.ts.net:18765/`.
@@ -166,47 +155,52 @@ its "Set up" button, and the seven step titles below. -->
    - On Linux, your user may not run `tailscale serve`: run
      `sudo tailscale set --operator=$USER` once.
    - The port is taken by something else you serve: pick another.
-   <!-- CHECK BEFORE RELEASE (relay): default port, the address form, and
-   the macOS behaviour (the spec left open whether serve needs sudo there). -->
 5. **Reachable from here.** The desktop fetches the relay's status over the
    tailnet. With the host on another machine this proves the publication;
    with the host on this machine it proves less, and the step says so.
 6. **Pair a device.** Name the phone, press **Show pairing code**, and go on
-   to [Pair the phone](#4-pair-the-phone) below. The code is good for ten
-   minutes and for one phone.
+   to [Pair the phone](#4-pair-the-phone) below. The checklist shows the code,
+   its link with **Copy link**, the relay's key as a short fingerprint, and
+   how long the code has left: ten minutes, for one phone. The link also
+   carries the vault's folder on the host and the runtime's space, so the
+   phone knows them without synced settings.
 7. **Devices.** Every paired device with when it paired and when it was last
    seen, and **Revoke** for each.
 
 ### 4. Pair the phone
 
-Point the phone's camera at the QR code. It holds a link that opens Obsidian,
-where Gjetr asks **Pair this phone with myhost?** Say yes. The phone makes its
-own key, exchanges keys with the relay, and connects; the desktop shows
-**Paired** with the phone's name.
-<!-- CHECK BEFORE RELEASE (relay): the question's wording, and whether the
-iOS camera opens obsidian:// links from a QR code (open in the spec). -->
+Any of three ways gets the code to the phone:
 
-If the camera does not offer to open the link, copy the link shown under the
-code, send it to the phone, and open it there. Treat it like a password for
-its ten minutes.
+- **The phone's camera app.** Point it at the code and tap the link it
+  shows. On Android this opens Obsidian directly.
+- **Scan with camera**, in Gjetr's sheet on the phone. It opens the phone's
+  own camera app; take a photo of the code, and Gjetr reads the code in it.
+  This also works where the camera app does not open the link, as on an
+  iPhone.
+- **Paste pairing link.** Press **Copy link** on the desktop, get the link to
+  the phone, and paste it there. Treat it like a password for its ten
+  minutes.
+
+Gjetr then asks **Pair this phone with myhost?**, and shows the host, the
+phone's name, the relay's address and key, and the vault's folder on the host
+and the space. Check that the key matches the one on the desktop, and press
+**Pair**. The phone makes its own key, exchanges keys with the relay, and
+connects; the desktop shows **Paired** with the phone's name.
 
 Open the agent sheet. The agents on the host are there.
-
-<!-- SCREENSHOT: the desktop checklist at "Pair a device", QR code shown.
-The QR in the image must be a dummy or blurred. -->
 
 ### When the phone has no synced settings
 
 Pairing attaches to the desktop's runtime entry when your vault sync carries
 Gjetr's settings to the phone. Many syncs leave plugin settings out, and then
-the phone makes a runtime of its own from the pairing link. That runtime
-lists the agents of the herdr-core space named like the vault. To start
-agents from the phone it also needs to know where the vault is on the host:
-the gear in the agent sheet opens **Connection settings**, with **Vault
-folder on the host**, prefilled from where the agents run. Until it is set,
-**New agent** is greyed out and says why.
-<!-- CHECK BEFORE RELEASE (relay): whether the pairing link ends up carrying
-the vault folder, which would make this field unnecessary after pairing. -->
+the phone makes a runtime of its own from the pairing link, named **herdr-core
+on myhost**. The link gives it what it needs: the vault's folder on the host,
+for starting agents, and the space, for listing the vault's agents.
+
+A link made by hand without them (see below) leaves the phone to guess. It
+lists the agents of the herdr-core space named like the vault, and **New
+agent** stays greyed out, with **Set vault folder**, until the folder is set
+under **Connection** in [the phone's settings](#the-phones-settings).
 
 ### By hand, without the checklist
 
@@ -217,14 +211,52 @@ set up in a shell works the same way:
 curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh
 gjetr-relay service install     # user service, started now and at login
 gjetr-relay tailscale setup     # publish on the tailnet, with its checks
-gjetr-relay pair --name Phone   # prints the pairing link, good for ten minutes
+gjetr-relay pair --name Phone --vault-path ~/vault --space myvault
+                                # prints the pairing link, good for ten minutes
 gjetr-relay doctor              # every check in one list, each with its fix
 ```
 
 `gjetr-relay devices` lists the paired devices, `gjetr-relay revoke <id>`
 removes one, and `gjetr-relay tailscale remove` takes the relay off the
-tailnet again without touching anything else you serve.
-<!-- CHECK BEFORE RELEASE (relay): every subcommand and flag above. -->
+tailnet again without touching anything else you serve. `--vault-path` and
+`--space` are optional; the desktop's checklist fills them in.
+
+## The phone's settings
+
+The gear beside **New agent** in the sheet opens them, and they are also in
+Obsidian's own **Settings → Gjetr** on the phone. Everything on this page is
+kept on this phone only; the phone never writes Gjetr's settings file.
+
+**Connection**, for the runtime the phone is on:
+
+- Paired: **Paired with myhost**, as which phone and since when, and
+  **Forget this relay**, which deletes this phone's keys for it.
+- Not paired: **Paste pairing link**, and an **Unpaired relay address
+  (trial)** for a plain WebSocket relay without keys.
+- **Vault folder on the host**, when the runtime does not name one: where the
+  vault is on the host, for starting agents. **Use …** fills in what the
+  agents' folders suggest.
+
+**This phone** holds how the phone shows things, each a choice of its own or
+the value it would have anyway:
+
+| Setting | What it changes |
+|---|---|
+| Notify when an agent is blocked | A notice when an agent waits for an answer. |
+| Notify when an agent is done | A notice when an agent finished its turn. |
+| Open agents in | What a tapped agent shows first: the native view or the terminal. |
+| Tool groups | How a turn's tool calls look in the native view. |
+| Prompt box | Rounded, or a low strip that leaves more room. |
+| Terminal font size | 11 to 18 px. Larger gives fewer columns. |
+| Terminal theme | The terminal tab's colours. |
+
+Each list's first choice keeps the phone on the value it would have anyway,
+and names it. **Same as desktop (…)** follows the desktop's setting, when
+your vault sync carries Gjetr's settings to the phone; **Default (…)** is the
+built-in value when it does not. Prompt box and terminal font size start
+from **Phone default (…)** instead, since a desktop's choice there is wrong on
+a small screen. When the sync brings a changed settings file, the phone
+reads it again, without a restart.
 
 ## Limits to know about
 
@@ -259,25 +291,21 @@ host as you. The relay is what stands in front of it, so:
   the phone with that in mind.
 - **The host's key** is `~/.config/gjetr-relay/relay.key`. If it is lost,
   every device pairs again.
-<!-- CHECK BEFORE RELEASE (relay): the key's path. -->
 
 ## Troubleshooting
 
-<!-- CHECK BEFORE RELEASE (relay): the quoted messages below are the spec's.
-Replace each with what the phone actually shows. "Not connected.",
-"Reconnecting… What is shown may be out of date." and "Connecting…" exist in
-0.8.0-beta.11. -->
-
-**"This phone is not paired with myhost".** The relay does not know this
+**"This phone is not paired with myhost."** The relay does not know this
 phone's key: the phone was never paired with this host, the relay's own key
 was replaced, or Obsidian's local storage on the phone was cleared. Press
 **Pair again** and scan a new code from the desktop.
 
-**The same, saying "revoked".** The device was revoked on the host. The phone
-has deleted its keys for that relay. Pair again if that was a mistake.
+**"This phone was revoked on myhost."** The device was revoked on the host,
+and the phone has deleted its keys for that relay. Pair again if that was a
+mistake.
 
-**"The pairing link has expired".** A code works once, for ten minutes, and
-restarting the relay drops it. Press **Show pairing code** again.
+**"The pairing link has expired. Ask for a new one."** A code works once, for
+ten minutes, and restarting the relay drops it. Press **Show a new pairing
+code** on the desktop.
 
 **"Not connected." or "Reconnecting…" that does not pass: the phone cannot
 reach the relay.** In order:
@@ -285,22 +313,24 @@ reach the relay.** In order:
 1. Tailscale on the phone: is it on, and in the same tailnet as the host?
 2. The host: is it awake and online? `tailscale status` on another device
    shows it.
-3. The relay: open **Set up phone access** on the desktop. Steps 2, 4 and 5
+3. The relay: open **Phone access** on the desktop. Steps 2, 4 and 5
    say whether the service runs, whether it is published and whether it
    answers. On the host, `gjetr-relay doctor` says the same.
 4. The address: after a host is renamed in Tailscale, its address changes.
    Pair again to give the phone the new one.
 
-**"herdr-core is not running on myhost".** The relay answered but could not
+**"herdr-core is not running on myhost."** The relay answered but could not
 start `hc`. Check step 3 of the checklist; if `hc` is somewhere unusual, set
 `hc_path` in `~/.config/gjetr-relay/config.toml`.
 
-**"Too many open sessions".** The relay allows a few connections per device;
-every terminal tab is one. Close terminal tabs you are not using.
+**"Too many open sessions. Trying again in 10 seconds."** The relay allows
+four connections per device and eight in all; every terminal tab is one.
+Close terminal tabs you are not using.
 
-**The relay is too old, or too new.** The phone and the relay did not agree
-on a protocol version. Update the older of the two: the plugin from Obsidian,
-the relay by running its install command again.
+**"The relay on myhost did not answer as expected."** The phone and the relay
+did not understand each other, most often because one of them is much older.
+Update the older of the two: the plugin from Obsidian, the relay by running
+its install command again.
 
 **It said "Reconnecting…" when I came back to Obsidian.** Expected: the app
 was in the background and the connection went with it. It redials at once on
@@ -310,8 +340,8 @@ screen meanwhile and may be a little out of date.
 **The sheet says "No agents are running here." but agents run on the host.**
 The list is scoped to this vault: the herdr-core space named like the vault,
 or the terminals inside the vault's folder on the host. Check the runtime's
-**Space** on the desktop, or **Vault folder on the host** in the sheet's
-connection settings.
+**Space** on the desktop, or **Vault folder on the host** under
+**Connection** in the phone's settings.
 
 **New agent is greyed out.** The phone does not know the vault's folder on
 the host. Press **Set vault folder**.
@@ -321,8 +351,9 @@ for Claude Code, and needs the Claude session hook on the host. The tab says
 which of the two is missing; see
 [runtimes.md](runtimes.md#the-claude-session-hook).
 
-**The camera does not open Obsidian from the QR code.** Copy the link under
-the code on the desktop and open it on the phone.
+**The camera does not open Obsidian from the QR code.** Press **Scan with
+camera** in Gjetr's sheet and take a photo of the code, or press **Copy link**
+on the desktop and **Paste pairing link** on the phone.
 
 **The terminal on my desktop changed size.** The phone's terminal tab took
 it. Click into the desktop tab to take it back.
