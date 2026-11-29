@@ -531,3 +531,59 @@ func TestFailedHandshakesSlowNewConnections(t *testing.T) {
 		t.Fatalf("after the window: %v", d)
 	}
 }
+
+func TestCancelledPairWaitSpendsTheInvite(t *testing.T) {
+	e := start(t, hcEcho)
+	var first control.Response
+	// Returning false hangs up right after the invite, as the desktop's
+	// Cancel does by killing `pair --wait`.
+	if err := control.Stream(e.sock, control.Request{Op: control.OpPair, Name: "Pixel", Wait: true}, func(r control.Response) bool {
+		first = r
+		return false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := wire.DecodeKey(first.Secret)
+	key, _ := client.NewDeviceKey()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		_, _, err := client.Pair(e.dial(), e.static.Public, key, secret, wire.Hello{})
+		if code := websocket.CloseStatus(err); code == wire.CloseInvite {
+			return
+		}
+		if err == nil || time.Now().After(deadline) {
+			t.Fatalf("a cancelled invite still paired or failed otherwise: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestRevokedKeyCannotPairUnderAnotherEncoding(t *testing.T) {
+	e := start(t, hcEcho)
+	key, _ := client.NewDeviceKey()
+	inv, _, _ := e.srv.Invites.Create("Pixel")
+	paired, _, err := client.Pair(e.dial(), e.static.Public, key, inv.Secret, wire.Hello{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.Devices.Revoke(paired.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	// The same X25519 key with bit 255 set: a different byte string that
+	// every DH treats as the same key.
+	alias := key
+	alias.Public = append([]byte(nil), key.Public...)
+	alias.Public[31] |= 0x80
+	inv2, _, _ := e.srv.Invites.Create("Pixel")
+	_, _, err = client.Pair(e.dial(), e.static.Public, alias, inv2.Secret, wire.Hello{})
+	if code := websocket.CloseStatus(err); code != wire.CloseUnknownDevice {
+		t.Fatalf("close %d (%v), want 4001", code, err)
+	}
+	if _, ok := e.srv.Invites.Live(inv2.ID); !ok {
+		t.Fatal("the refused alias spent the invite")
+	}
+	_, err = client.Open(e.dial(), e.static.Public, alias, wire.Hello{})
+	if code := websocket.CloseStatus(err); code != wire.CloseUnknownDevice {
+		t.Fatalf("session under the alias: close %d (%v), want 4001", code, err)
+	}
+}

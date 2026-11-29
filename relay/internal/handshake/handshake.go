@@ -117,6 +117,9 @@ func (r *Responder) session(c Conn, hs *noise.HandshakeState, payload []byte) (*
 	if hello.Mode != wire.ModeSession {
 		return nil, refuse(wire.CloseProtocol, "IK with a mode other than session")
 	}
+	if !wire.CanonicalKey(hs.PeerStatic()) {
+		return nil, refuse(wire.CloseUnknownDevice, "non-canonical device key")
+	}
 	dev, err := r.Devices.Authorize(hs.PeerStatic())
 	switch {
 	case errors.Is(err, devices.ErrUnknown):
@@ -151,6 +154,9 @@ func (r *Responder) pair(c Conn, hs *noise.HandshakeState, payload []byte) (*Res
 		return nil, refuse(wire.CloseInvite, "no live invite with that id")
 	}
 	pub := hs.PeerStatic()
+	if !wire.CanonicalKey(pub) {
+		return nil, refuse(wire.CloseUnknownDevice, "non-canonical device key")
+	}
 	proposed, err := r.Devices.ProposeID(pub)
 	switch {
 	case errors.Is(err, devices.ErrRevoked):

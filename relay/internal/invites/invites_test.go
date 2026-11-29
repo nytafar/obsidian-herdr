@@ -128,3 +128,35 @@ func TestLiveCap(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCancelSpendsAnUnclaimedInvite(t *testing.T) {
+	b := NewBook()
+	inv, done, err := b.Create("Pixel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Cancel(inv.ID)
+	if _, ok := b.Live(inv.ID); ok {
+		t.Fatal("live after cancel")
+	}
+	if b.Spend(inv.ID) {
+		t.Fatal("a cancelled invite paired")
+	}
+	if o := <-done; o.Device != nil {
+		t.Fatal(o)
+	}
+}
+
+func TestCancelLeavesAClaimedInviteToFinish(t *testing.T) {
+	b := NewBook()
+	inv, done, _ := b.Create("Pixel")
+	if !b.Spend(inv.ID) {
+		t.Fatal("spend")
+	}
+	b.Cancel(inv.ID)
+	dev := &devices.Device{ID: "d_000000000001"}
+	b.Finish(inv.ID, dev)
+	if o := <-done; o.Device != dev {
+		t.Fatal("the pairing in flight lost its outcome")
+	}
+}

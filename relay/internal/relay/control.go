@@ -142,7 +142,7 @@ func (s *Server) pair(ctx context.Context, c net.Conn, r *bufio.Reader, enc *jso
 		enc.Encode(errResp("bad_request", err.Error())) //nolint:errcheck
 		return
 	}
-	s.Log.Info("invite made", "invite", inv.ID, "expires_at", inv.ExpiresAt.UTC().Format(time.RFC3339))
+	s.Log.Info("invite made", "expires_at", inv.ExpiresAt.UTC().Format(time.RFC3339))
 	err = enc.Encode(control.Response{
 		Event:     "invite",
 		Secret:    base64.RawURLEncoding.EncodeToString(inv.Secret),
@@ -180,6 +180,11 @@ func (s *Server) pair(ctx context.Context, c net.Conn, r *bufio.Reader, enc *jso
 		}
 		enc.Encode(control.Response{Event: "expired"}) //nolint:errcheck
 	case <-gone:
+		// The desktop cancelled or went away: the code it showed must not
+		// pair anything now that nobody is watching.
+		s.Invites.Cancel(inv.ID)
+		s.Log.Info("invite cancelled")
 	case <-ctx.Done():
+		s.Invites.Cancel(inv.ID)
 	}
 }

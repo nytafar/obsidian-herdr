@@ -108,3 +108,31 @@ func TestKeys(t *testing.T) {
 		t.Fatal("31 bytes accepted")
 	}
 }
+
+func TestCanonicalKey(t *testing.T) {
+	key := make([]byte, 32)
+	key[0] = 9
+	if !CanonicalKey(key) {
+		t.Fatal("the base point refused")
+	}
+	high := append([]byte(nil), key...)
+	high[31] |= 0x80
+	if CanonicalKey(high) {
+		t.Fatal("bit 255 accepted")
+	}
+	p := make([]byte, 32)
+	for i := range p {
+		p[i] = 0xff
+	}
+	p[0], p[31] = 0xed, 0x7f
+	if CanonicalKey(p) {
+		t.Fatal("p accepted")
+	}
+	p[0] = 0xec
+	if !CanonicalKey(p) {
+		t.Fatal("p-1 refused")
+	}
+	if CanonicalKey(key[:31]) {
+		t.Fatal("short key accepted")
+	}
+}

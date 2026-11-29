@@ -171,6 +171,20 @@ func (b *Book) Spend(id string) bool {
 	return true
 }
 
+// Cancel spends an invite nobody waits for any more (the desktop's Cancel,
+// or the CLI hanging up), so a link that was shown cannot pair afterwards.
+// An invite a pairing has already claimed is left to finish.
+func (b *Book) Cancel(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.m[id]
+	if !ok || e.spent {
+		return
+	}
+	e.spent = true
+	b.finish(e, Outcome{})
+}
+
 // Finish reports the pairing's result to the waiter: the stored device, or
 // nil when storing it failed.
 func (b *Book) Finish(id string, dev *devices.Device) {

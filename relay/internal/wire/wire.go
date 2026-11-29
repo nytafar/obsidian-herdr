@@ -124,3 +124,25 @@ func DecodeKey(s string) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// CanonicalKey reports whether k is the one encoding of its X25519 public
+// key: 32 bytes, bit 255 clear, and a value below p = 2^255 - 19. X25519
+// ignores bit 255 and reduces mod p, so without this check one key has
+// several byte strings, and a revoked key could pass as a new one. Keys
+// made by X25519 itself are always canonical.
+func CanonicalKey(k []byte) bool {
+	if len(k) != 32 || k[31]&0x80 != 0 {
+		return false
+	}
+	// Below p unless k is 2^255-19 .. 2^255-1: 0xed..0xff, then 30 bytes of
+	// 0xff, then 0x7f (little-endian).
+	if k[31] != 0x7f || k[0] < 0xed {
+		return true
+	}
+	for _, b := range k[1:31] {
+		if b != 0xff {
+			return true
+		}
+	}
+	return false
+}
