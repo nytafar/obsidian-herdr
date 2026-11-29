@@ -873,6 +873,7 @@ export class TerminalView extends ItemView {
 		await super.setState(state, result);
 		const parsed = parseTerminalState(state);
 		if (!parsed) return;
+		const before = JSON.stringify(this.getState());
 		this.storedView = parsed.view ?? null;
 		this.storedEngine = parsed.engine ?? null;
 		// A change clears the old pane's output, retitles through
@@ -880,6 +881,11 @@ export class TerminalView extends ItemView {
 		// The endpoint may have moved too, and native is local-only (ADR-0002),
 		// so the view is re-decided after it.
 		await this.setIdentity(parsed);
+		// Obsidian saves the layout after `setViewState` only when the view
+		// type changes (read in 1.15.1's `WorkspaceLeaf.setViewState`), so the
+		// reuse tab mode, which points the one tab at another pane, was restored
+		// on the first pane it ever showed.
+		if (JSON.stringify(this.getState()) !== before) this.app.workspace.requestSaveLayout();
 	}
 
 	protected override async onOpen(): Promise<void> {
