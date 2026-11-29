@@ -26,6 +26,7 @@ import {
 	type AgentCatalogSettings,
 	type AgentProbe,
 	type UserAgentProfile,
+	windowsCommandIssue,
 } from '../src/agents/catalog';
 import {
 	parseProbeOutput,
@@ -263,6 +264,14 @@ describe('Windows program paths (review F2)', () => {
 		expect(kindIssue(userProfile(user({ command: '-x' })), 'herdr-core')).toBe('not a plain command: -x');
 		expect(kindIssue(userProfile(user({ command: "C:\\it's\\a.exe" })), 'herdr-core')).not.toBeNull();
 		expect(kindIssue(userProfile(user({ command: 'C:\\a;calc.exe' })), 'herdr-core')).not.toBeNull();
+	});
+
+	it('takes letters of any script, and still no curly quote', () => {
+		expect(windowsCommandIssue('C:\\Users\\Jørgen\\bin\\agent.exe')).toBeNull();
+		expect(windowsCommandIssue('C:\\Users\\Åse Øvrebø\\agent.exe')).toBeNull();
+		expect(windowsCommandIssue('C:\\Users\\O\u2019Brien\\agent.exe')).not.toBeNull();
+		expect(windowsCommandIssue('C:\\Users\\O\u2018Brien\\agent.exe')).not.toBeNull();
+		expect(windowsCommandIssue('C:\\Tools\\a\u201Cb.exe')).not.toBeNull();
 	});
 });
 

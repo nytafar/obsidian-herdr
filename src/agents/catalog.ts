@@ -189,10 +189,11 @@ const PLAIN_PROGRAM = /^(~\/)?[A-Za-z0-9._+/-]+$/;
  * A Windows program path (review F2): a drive (`C:\` or `C:/`) or `~\` at the
  * front, either separator, and the spaces and parentheses of `Program Files
  * (x86)`. Nothing PowerShell reads inside single quotes (`'`, and the curly
- * quotes it takes as `'`, are outside the ASCII set), and no `$`, backtick,
- * `;` or `&`, so the word is plain wherever it ends up.
+ * quotes it takes as `'`, are punctuation, not letters), and no `$`,
+ * backtick, `;` or `&`, so the word is plain wherever it ends up. Letters and
+ * digits of any script, for a folder like `C:\Users\Jørgen`.
  */
-const WINDOWS_PROGRAM = /^(?:[A-Za-z]:[\\/]|~[\\/])?[A-Za-z0-9._+ ()\\/-]+$/;
+const WINDOWS_PROGRAM = /^(?:[A-Za-z]:[\\/]|~[\\/])?[\p{L}\p{N}._+ ()\\/-]+$/u;
 
 /** Why an argument cannot be used, or null. */
 export function argIssue(arg: string): string | null {
