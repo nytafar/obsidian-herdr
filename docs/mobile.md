@@ -106,7 +106,8 @@ them is encrypted with those keys, inside Tailscale's own encryption.
 spec. Nothing of the daemon or the setup flow existed on branch gjetr-relay
 when it was written (2026-11-29). Check every label, command and step. -->
 
-Do steps 1 to 3 at the desktop and step 4 with the phone in your hand.
+Steps 1 and 3 happen at the desktop, step 2 on the phone, and step 4 with
+both in front of you.
 
 ### 1. Have the host as a herdr-core runtime on the desktop
 
@@ -165,7 +166,8 @@ its "Set up" button, and the seven step titles below. -->
    tailnet. With the host on another machine this proves the publication;
    with the host on this machine it proves less, and the step says so.
 6. **Pair a device.** Name the phone, press **Show pairing code**, and go on
-   to step 4 below. The code is good for ten minutes and for one phone.
+   to [Pair the phone](#4-pair-the-phone) below. The code is good for ten
+   minutes and for one phone.
 7. **Devices.** Every paired device with when it paired and when it was last
    seen, and **Revoke** for each.
 
