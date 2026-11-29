@@ -1,0 +1,560 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nytafar/obsidian-herdr/relay/internal/config"
+	"github.com/nytafar/obsidian-herdr/relay/internal/control"
+	"github.com/nytafar/obsidian-herdr/relay/internal/devices"
+	"github.com/nytafar/obsidian-herdr/relay/internal/hcfind"
+	"github.com/nytafar/obsidian-herdr/relay/internal/invites"
+	"github.com/nytafar/obsidian-herdr/relay/internal/keys"
+	"github.com/nytafar/obsidian-herdr/relay/internal/service"
+	"github.com/nytafar/obsidian-herdr/relay/internal/tailscale"
+	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
+)
+
+var errNotRunning = control.ErrNotRunning
+
+func goos() string { return runtime.GOOS }
+
+func currentUser() string {
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	if u := os.Getenv("USER"); u != "" {
+		return u
+	}
+	return os.Getenv("LOGNAME")
+}
+
+func (o out) ts(cfg config.Config, https int) *tailscale.Tailscale {
+	if https == 0 {
+		https = cfg.HTTPSPort
+	}
+	return &tailscale.Tailscale{R: o.env.R, GOOS: o.env.GOOS, UID: o.env.UID, User: o.env.User, LocalPort: cfg.Port, HTTPSPort: https}
+}
+
+func (o out) svc(dir string) *service.Service {
+	s := &service.Service{R: o.env.R, GOOS: o.env.GOOS, Home: o.env.Home, Exe: o.env.Exe, UID: o.env.UID, User: o.env.User}
+	if os.Getenv(config.EnvHome) != "" {
+		s.Env = map[string]string{config.EnvHome: dir}
+	}
+	return s
+}
+
+// ---- status
+
+type hcOut struct {
+	Found   bool    `json:"found"`
+	Path    string  `json:"path"`
+	Version *string `json:"version"`
+	Error   *string `json:"error"`
+}
+
+type statusOut struct {
+	Version   string           `json:"version"`
+	Running   bool             `json:"running"`
+	Port      int              `json:"port"`
+	PublicKey *string          `json:"public_key"`
+	HC        hcOut            `json:"hc"`
+	Tailscale tailscale.Status `json:"tailscale"`
+	Devices   struct {
+		Total  int `json:"total"`
+		Active int `json:"active"`
+	} `json:"devices"`
+	Sessions *int `json:"sessions"`
+}
+
+func strp(s string) *string { return &s }
+
+func (o out) gather(dir string, cfg config.Config) (statusOut, error) {
+	var st statusOut
+	st.Version = o.env.Version
+	st.Port = cfg.Port
+	if k, err := keys.Load(dir); err == nil {
+		st.PublicKey = strp(wire.EncodeKey(k.Public))
+	}
+	if p, err := hcfind.Find(cfg.HCPath, o.env.R.LookPath, o.env.Home); err != nil {
+		st.HC.Error = strp(err.Error())
+	} else {
+		st.HC.Found, st.HC.Path = true, p
+		if v, err := hcfind.Version(o.env.R, p); err != nil {
+			st.HC.Error = strp(err.Error())
+		} else {
+			st.HC.Version = strp(v)
+		}
+	}
+	st.Tailscale = o.ts(cfg, 0).Status(context.Background())
+	list, err := devices.Open(dir).List()
+	if err != nil {
+		return st, err
+	}
+	for _, d := range list {
+		st.Devices.Total++
+		if !d.Revoked() {
+			st.Devices.Active++
+		}
+	}
+	res, err := control.Call(config.ControlSocket(dir), control.Request{Op: control.OpStatus})
+	switch {
+	case err == nil:
+		st.Running = true
+		st.Sessions = &res.Sessions
+		if res.Port != 0 {
+			st.Port = res.Port
+		}
+	case !isNotRunning(err):
+		return st, fmt.Errorf("control socket: %w", err)
+	}
+	return st, nil
+}
+
+func status(o out) int {
+	dir, cfg, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	st, err := o.gather(dir, cfg)
+	if err != nil {
+		return o.fail("status", err.Error())
+	}
+	return o.emit(st, func(w io.Writer) {
+		if st.Running {
+			fmt.Fprintf(w, "gjetr-relay %s: running on 127.0.0.1:%d, %d session(s)\n", st.Version, st.Port, *st.Sessions)
+		} else {
+			fmt.Fprintf(w, "gjetr-relay %s: not running (port %d)\n", st.Version, st.Port)
+		}
+		switch {
+		case st.HC.Found && st.HC.Version != nil:
+			fmt.Fprintf(w, "hc: %s (%s)\n", st.HC.Path, *st.HC.Version)
+		case st.HC.Found:
+			fmt.Fprintf(w, "hc: %s (%s)\n", st.HC.Path, *st.HC.Error)
+		default:
+			fmt.Fprintf(w, "hc: %s\n", *st.HC.Error)
+		}
+		if st.Tailscale.URL != nil {
+			fmt.Fprintf(w, "tailscale: published at %s\n", *st.Tailscale.URL)
+		} else if f := st.Tailscale.FirstFailure(); f != nil {
+			fmt.Fprintf(w, "tailscale: %s\n", f.Message)
+		} else {
+			fmt.Fprintln(w, "tailscale: not published (gjetr-relay tailscale setup)")
+		}
+		fmt.Fprintf(w, "devices: %d (%d active)\n", st.Devices.Total, st.Devices.Active)
+	})
+}
+
+// ---- pair
+
+// PairLink builds the obsidian://gjetr-pair link (spec section 3). Values
+// are percent-encoded with %20 for spaces, never '+'.
+func PairLink(relayURL, pub, secret, name, runtimeID, hostLabel string) string {
+	esc := func(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+	var b strings.Builder
+	b.WriteString("obsidian://gjetr-pair?v=1")
+	b.WriteString("&u=" + esc(relayURL))
+	b.WriteString("&k=" + esc(pub))
+	b.WriteString("&s=" + esc(secret))
+	b.WriteString("&n=" + esc(name))
+	if runtimeID != "" {
+		b.WriteString("&r=" + esc(runtimeID))
+	}
+	b.WriteString("&h=" + esc(hostLabel))
+	return b.String()
+}
+
+// Output shapes, in the field order of spec section 8.
+
+type pairedOut struct {
+	Event  string                  `json:"event"`
+	Device *control.DeviceSessions `json:"device,omitempty"`
+}
+
+type devicesOut struct {
+	Devices []control.DeviceSessions `json:"devices"`
+}
+
+type revokeOut struct {
+	Device        control.DeviceSessions `json:"device"`
+	SessionsEnded int                    `json:"sessions_ended"`
+}
+
+type doctorOut struct {
+	OK     bool          `json:"ok"`
+	Checks []doctorCheck `json:"checks"`
+}
+
+type inviteOut struct {
+	Event      string `json:"event"`
+	Link       string `json:"link"`
+	URL        string `json:"url"`
+	PublicKey  string `json:"public_key"`
+	DeviceName string `json:"device_name"`
+	ExpiresAt  string `json:"expires_at"`
+}
+
+func pair(o out, args []string) int {
+	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
+	name := fs.String("name", "", "")
+	runtimeID := fs.String("runtime", "", "")
+	hostLabel := fs.String("host-label", "", "")
+	relayURL := fs.String("url", "", "")
+	wait := fs.Bool("wait", false, "")
+	pos, err := parse(fs, args)
+	if err != nil || len(pos) > 0 {
+		return o.fail("bad_usage", "usage: gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--wait]")
+	}
+	if !invites.ValidName(*name) {
+		return o.fail("bad_usage", "--name must be 1 to 64 characters with no control characters")
+	}
+	dir, cfg, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	if *hostLabel == "" {
+		*hostLabel = shortHost(o.env.Hostname)
+	}
+	if *relayURL == "" {
+		st := o.ts(cfg, 0).Status(context.Background())
+		if st.URL == nil {
+			return o.fail("not_published", "the relay is not published on the tailnet; run gjetr-relay tailscale setup, or pass --url")
+		}
+		*relayURL = *st.URL
+	} else if u, err := url.Parse(*relayURL); err != nil || (u.Scheme != "wss" && u.Scheme != "ws") || u.Host == "" {
+		return o.fail("bad_usage", "--url must be a ws:// or wss:// URL")
+	}
+
+	sock := config.ControlSocket(dir)
+	rc = 0
+	err = control.Stream(sock, control.Request{Op: control.OpPair, Name: *name, Wait: *wait}, func(r control.Response) bool {
+		switch r.Event {
+		case "invite":
+			inv := inviteOut{
+				Event: "invite", URL: *relayURL, PublicKey: r.PublicKey, DeviceName: *name,
+				ExpiresAt: r.ExpiresAt.UTC().Format(time.RFC3339),
+				Link:      PairLink(*relayURL, r.PublicKey, r.Secret, *name, *runtimeID, *hostLabel),
+			}
+			o.emit(inv, func(w io.Writer) {
+				fmt.Fprintf(w, "Pairing link for %s (one use, expires %s):\n\n%s\n\n", *name, r.ExpiresAt.Local().Format("15:04:05"), inv.Link)
+				if *wait {
+					fmt.Fprintln(w, "Waiting for the device…")
+				}
+			})
+			return *wait
+		case "paired":
+			o.emit(pairedOut{Event: "paired", Device: r.Device}, func(w io.Writer) {
+				fmt.Fprintf(w, "Paired: %s (%s)\n", r.Device.Name, r.Device.ID)
+			})
+		case "expired":
+			o.emit(pairedOut{Event: "expired"}, func(w io.Writer) {
+				fmt.Fprintln(w, "The pairing link expired; run pair again for a new one.")
+			})
+		}
+		return false
+	})
+	if isNotRunning(err) {
+		return o.fail("daemon_not_running", "the relay daemon is not running; start it with gjetr-relay service install")
+	}
+	var ce *control.Error
+	if errors.As(err, &ce) {
+		return o.fail(ce.Code, ce.Message)
+	}
+	if err != nil {
+		return o.fail("control_socket", err.Error())
+	}
+	return rc
+}
+
+// ---- devices and revoke
+
+func deviceRows(list []control.DeviceSessions) func(w io.Writer) {
+	return func(w io.Writer) {
+		if len(list) == 0 {
+			fmt.Fprintln(w, "No devices paired.")
+			return
+		}
+		for _, d := range list {
+			state := "active"
+			if d.RevokedAt != nil {
+				state = "revoked " + d.RevokedAt.Local().Format("2006-01-02")
+			}
+			seen := "never"
+			if d.LastSeen != nil {
+				seen = d.LastSeen.Local().Format("2006-01-02 15:04")
+			}
+			fmt.Fprintf(w, "%s  %-20s paired %s  last seen %s  %s  %d session(s)\n", d.ID, d.Name, d.PairedAt.Local().Format("2006-01-02"), seen, state, d.Sessions)
+		}
+	}
+}
+
+func listDevices(o out) int {
+	dir, _, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	var list []control.DeviceSessions
+	res, err := control.Call(config.ControlSocket(dir), control.Request{Op: control.OpDevices})
+	switch {
+	case err == nil:
+		list = res.Devices
+	case isNotRunning(err):
+		plain, err := devices.Open(dir).List()
+		if err != nil {
+			return o.fail("devices_unreadable", err.Error())
+		}
+		for _, d := range plain {
+			list = append(list, control.DeviceSessions{Device: d})
+		}
+	default:
+		return o.fail("control_socket", err.Error())
+	}
+	if list == nil {
+		list = []control.DeviceSessions{}
+	}
+	return o.emit(devicesOut{Devices: list}, deviceRows(list))
+}
+
+func revoke(o out, args []string) int {
+	fs := flag.NewFlagSet("revoke", flag.ContinueOnError)
+	pos, err := parse(fs, args)
+	if err != nil || len(pos) != 1 {
+		return o.fail("bad_usage", "usage: gjetr-relay revoke <id>")
+	}
+	id := pos[0]
+	dir, _, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	var dev control.DeviceSessions
+	ended := 0
+	res, err := control.Call(config.ControlSocket(dir), control.Request{Op: control.OpRevoke, ID: id})
+	var ce *control.Error
+	switch {
+	case err == nil:
+		dev, ended = *res.Device, res.SessionsEnded
+	case errors.As(err, &ce):
+		return o.fail(ce.Code, ce.Message)
+	case isNotRunning(err):
+		// No daemon: write the file. A daemon that starts later, or one we
+		// could not reach, reads it before every handshake and ends the
+		// device's sessions within seconds.
+		d, err := devices.Open(dir).Revoke(id)
+		if errors.Is(err, devices.ErrUnknown) {
+			return o.fail("unknown_device", "no device with id "+strconv.Quote(id))
+		}
+		if err != nil {
+			return o.fail("devices_unwritable", err.Error())
+		}
+		dev = control.DeviceSessions{Device: d}
+	default:
+		return o.fail("control_socket", err.Error())
+	}
+	return o.emit(revokeOut{Device: dev, SessionsEnded: ended}, func(w io.Writer) {
+		fmt.Fprintf(w, "Revoked %s (%s); %d session(s) ended.\n", dev.Name, dev.ID, ended)
+	})
+}
+
+// ---- service
+
+func serviceCmd(o out, args []string) int {
+	if len(args) != 1 {
+		return o.fail("bad_usage", "usage: gjetr-relay service install|uninstall|status")
+	}
+	dir, _, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	s := o.svc(dir)
+	ctx := context.Background()
+	var st service.Status
+	var err error
+	switch args[0] {
+	case "install":
+		st, err = s.Install(ctx)
+	case "uninstall":
+		st, err = s.Uninstall(ctx)
+	case "status":
+		if o.env.GOOS != "linux" && o.env.GOOS != "darwin" {
+			err = service.ErrUnsupported
+		} else {
+			st = s.Status(ctx)
+		}
+	default:
+		return o.fail("bad_usage", "usage: gjetr-relay service install|uninstall|status")
+	}
+	if errors.Is(err, service.ErrUnsupported) {
+		return o.fail("unsupported", err.Error())
+	}
+	if err != nil {
+		return o.fail("service_failed", err.Error())
+	}
+	return o.emit(st, func(w io.Writer) {
+		fmt.Fprintf(w, "%s: %s\ninstalled %v, enabled %v, running %v\n", st.Manager, st.UnitPath, st.Installed, st.Enabled, st.Running)
+		if st.Linger != nil && !*st.Linger {
+			fmt.Fprintf(w, "Linger is off: the relay stops at logout and does not start at boot. To change that: sudo loginctl enable-linger %s\n", o.env.User)
+		}
+	})
+}
+
+// ---- tailscale
+
+func tailscaleCmd(o out, args []string) int {
+	fs := flag.NewFlagSet("tailscale", flag.ContinueOnError)
+	https := fs.Int("https", 0, "")
+	pos, err := parse(fs, args)
+	if err != nil || len(pos) != 1 {
+		return o.fail("bad_usage", "usage: gjetr-relay tailscale status|setup|remove [--https N]")
+	}
+	if *https != 0 {
+		if err := config.ValidPort(*https); err != nil {
+			return o.fail("bad_usage", "--https: "+err.Error())
+		}
+	}
+	_, cfg, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	t := o.ts(cfg, *https)
+	ctx := context.Background()
+	var st tailscale.Status
+	var code, msg string
+	switch pos[0] {
+	case "status":
+		st = t.Status(ctx)
+	case "setup":
+		st, code, msg = t.Setup(ctx)
+	case "remove":
+		st, code, msg = t.Remove(ctx)
+	default:
+		return o.fail("bad_usage", "usage: gjetr-relay tailscale status|setup|remove [--https N]")
+	}
+	if code != "" {
+		if !o.json {
+			printChecks(o.env.Stderr, st.Checks)
+		}
+		return o.fail(code, msg)
+	}
+	return o.emit(st, func(w io.Writer) {
+		printChecks(w, st.Checks)
+		if st.URL != nil {
+			fmt.Fprintf(w, "Published at %s\n", *st.URL)
+		} else {
+			fmt.Fprintln(w, "Not published.")
+		}
+	})
+}
+
+func printChecks(w io.Writer, checks []tailscale.Check) {
+	for _, c := range checks {
+		mark := "ok  "
+		if !c.OK {
+			mark = "FAIL"
+		}
+		fmt.Fprintf(w, "%s %-9s %s\n", mark, c.ID, c.Message)
+		if !c.OK && c.Fix != nil {
+			fmt.Fprintf(w, "     fix: %s\n", *c.Fix)
+		}
+		if !c.OK && c.FixURL != nil {
+			fmt.Fprintf(w, "     see: %s\n", *c.FixURL)
+		}
+	}
+}
+
+// ---- doctor
+
+type doctorCheck struct {
+	ID      string  `json:"id"`
+	OK      bool    `json:"ok"`
+	Message string  `json:"message"`
+	Fix     *string `json:"fix"`
+}
+
+func doctor(o out) int {
+	dir, cfg, rc := loadConfig(o)
+	if rc != 0 {
+		return rc
+	}
+	var checks []doctorCheck
+	add := func(id string, ok bool, msg string, fix string) {
+		c := doctorCheck{ID: id, OK: ok, Message: msg}
+		if !ok && fix != "" {
+			c.Fix = strp(fix)
+		}
+		checks = append(checks, c)
+	}
+	st, err := o.gather(dir, cfg)
+	if err != nil {
+		add("status", false, err.Error(), "")
+	}
+	add("daemon", st.Running, map[bool]string{true: "the daemon is running", false: "the daemon is not running"}[st.Running], "gjetr-relay service install")
+	if st.HC.Found && st.HC.Version != nil {
+		add("hc", true, "hc "+*st.HC.Version+" at "+st.HC.Path, "")
+	} else {
+		msg := "hc not found"
+		if st.HC.Error != nil {
+			msg = *st.HC.Error
+		}
+		add("hc", false, msg, "install herdr-core (Gjetr's Get started shows how), or set hc_path in "+filepath.Join(dir, config.FileName))
+	}
+	if keys.Insecure(dir) {
+		add("key", false, "relay.key is readable by others", "chmod 600 "+filepath.Join(dir, keys.FileName))
+	} else {
+		add("key", true, "relay.key is private (or not made yet)", "")
+	}
+	lingerOff := false
+	if o.env.GOOS == "linux" || o.env.GOOS == "darwin" {
+		sv := o.svc(dir).Status(context.Background())
+		add("service", sv.Installed && sv.Enabled && sv.Running, fmt.Sprintf("%s service: installed %v, enabled %v, running %v", sv.Manager, sv.Installed, sv.Enabled, sv.Running), "gjetr-relay service install")
+		if sv.Linger != nil {
+			lingerOff = !*sv.Linger
+			add("linger", *sv.Linger, map[bool]string{true: "linger is on: the relay runs without a login", false: "linger is off: the relay stops at logout and does not start at boot (a warning, not a blocker)"}[*sv.Linger], "sudo loginctl enable-linger "+o.env.User)
+		}
+	}
+	for _, c := range st.Tailscale.Checks {
+		fix := ""
+		if c.Fix != nil {
+			fix = *c.Fix
+		}
+		if c.FixURL != nil {
+			fix = strings.TrimSpace(fix + " " + *c.FixURL)
+		}
+		add("tailscale_"+c.ID, c.OK, c.Message, fix)
+	}
+	if st.Tailscale.FirstFailure() == nil {
+		msg := "not published on the tailnet"
+		if st.Tailscale.URL != nil {
+			msg = "published at " + *st.Tailscale.URL
+		}
+		add("published", st.Tailscale.Published, msg, "gjetr-relay tailscale setup")
+	}
+	ok := true
+	for _, c := range checks {
+		if !c.OK && !(c.ID == "linger" && lingerOff) {
+			ok = false
+		}
+	}
+	return o.emit(doctorOut{OK: ok, Checks: checks}, func(w io.Writer) {
+		for _, c := range checks {
+			mark := "ok  "
+			if !c.OK {
+				mark = "FAIL"
+			}
+			fmt.Fprintf(w, "%s %-20s %s\n", mark, c.ID, c.Message)
+			if c.Fix != nil {
+				fmt.Fprintf(w, "     fix: %s\n", *c.Fix)
+			}
+		}
+	})
+}
