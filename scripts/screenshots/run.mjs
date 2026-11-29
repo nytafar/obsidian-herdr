@@ -13,7 +13,14 @@
  *   5. removes everything it made: terminals, the space, the vault copy, the
  *      relay and its folder, Obsidian's profile and the Claude transcripts.
  *
+ * A run with new agents saves the finished ones (their Claude sessions and the
+ * notes as they left them) once it succeeds; the next run resumes those with
+ * `claude --resume` instead of asking the models again, so their answers, and
+ * the alt texts, stay as they were. Only the blocked and the working agent
+ * start anew each time.
+ *
  * Options:
+ *   --fresh           new sessions for every agent, saved for later runs
  *   --only <regex>    take only the shots whose name matches
  *   --keep            leave everything running; `--shots` and `--cleanup` reuse it
  *   --shots           take the shots again on what a --keep run left
@@ -26,6 +33,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { accessSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -33,7 +41,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { connectPage } from './cdp.mjs';
 import { docId, editAppDoc, HcRpc, spaceDoc } from './hc.mjs';
-import { AGENTS, claudeArgs, SPACE, TABS } from './scenario.mjs';
+import { AGENTS, claudeArgs, resumable, SPACE, TABS } from './scenario.mjs';
 import { SHOTS } from './shots.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +50,12 @@ const ROOT = path.resolve(HERE, '../..');
 const VAULT = path.join(homedir(), SPACE);
 const WORK = '/tmp/gjetr-screens';
 const STATE = path.join(WORK, 'state.json');
+/**
+ * The saved run: the finished agents' Claude sessions and the notes as they
+ * left them, kept between runs on this machine (the sessions are this
+ * machine's). Not removed by the cleanup; `--fresh` replaces it.
+ */
+const SAVED = path.join(process.env.XDG_STATE_HOME ?? path.join(homedir(), '.local/state'), 'gjetr-screens');
 /** Where a failed shot's window is saved; not removed by the cleanup. */
 const FAILED = '/tmp/gjetr-screens-failed';
 const CDP_PORT = 9347;
@@ -54,10 +68,11 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const log = (message) => process.stdout.write(`${message}\n`);
 
 function options(argv) {
-	const out = { only: null, keep: false, shots: false, cleanup: false, vault: null, out: path.join(ROOT, 'images'), theme: null, themes: path.join(homedir(), 'hvelv/.obsidian/themes'), light: false };
+	const out = { fresh: false, only: null, keep: false, shots: false, cleanup: false, vault: null, out: path.join(ROOT, 'images'), theme: null, themes: path.join(homedir(), 'hvelv/.obsidian/themes'), light: false };
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
-		if (arg === '--only') out.only = new RegExp(argv[++i]);
+		if (arg === '--fresh') out.fresh = true;
+		else if (arg === '--only') out.only = new RegExp(argv[++i]);
 		else if (arg === '--keep') out.keep = true;
 		else if (arg === '--shots') out.shots = true;
 		else if (arg === '--cleanup') out.cleanup = true;
@@ -142,9 +157,14 @@ function applyTheme(opts) {
 	writeFileSync(file, `${JSON.stringify(appearance, null, '\t')}\n`);
 }
 
-function makeVault(source) {
+/** The vault copy: the demo vault's notes, or a saved run's, and the demo vault's `.obsidian` either way. */
+function makeVault(source, saved) {
 	if (existsSync(VAULT)) throw new Error(`${VAULT} exists (left from an earlier run?); run with --cleanup first`);
-	cpSync(source, VAULT, { recursive: true });
+	if (saved) {
+		cpSync(path.join(SAVED, 'vault'), VAULT, { recursive: true });
+		const look = path.join(source, '.obsidian');
+		if (existsSync(look)) cpSync(look, path.join(VAULT, '.obsidian'), { recursive: true });
+	} else cpSync(source, VAULT, { recursive: true });
 	const config = path.join(VAULT, '.obsidian');
 	mkdirSync(config, { recursive: true });
 	const plugin = path.join(config, 'plugins', 'gjetr');
@@ -205,7 +225,7 @@ function pairLink(state) {
 
 // --- 3. The agents ----------------------------------------------------------
 
-async function startAgents(rpc, tool, state) {
+async function startAgents(rpc, tool, state, saved) {
 	const live = await rpc.request('terminal.list', {});
 	const taken = new Set((live?.terminals ?? live ?? []).map((terminal) => terminal.name).filter(Boolean));
 	const clash = AGENTS.filter((agent) => taken.has(agent.name)).map((agent) => agent.name);
@@ -221,11 +241,17 @@ async function startAgents(rpc, tool, state) {
 
 	for (const agent of AGENTS) {
 		const tab = tabs.find((candidate) => candidate.name === agent.tab);
+		const cwd = path.join(VAULT, agent.folder);
+		const kept = saved?.sessions.find((entry) => entry.name === agent.name);
+		const session = kept?.id ?? randomUUID();
+		if (kept) restoreSession(cwd, session);
+		// A resumed session reports turn 0: seen at -1 keeps a finished one unseen, as it is after a new turn.
+		const seen = kept && agent.state === 'done' ? '-1' : '0';
 		const result = await rpc.request('terminal.run', {
-			argv: [tool.claude, ...claudeArgs(agent, VAULT)],
-			cwd: path.join(VAULT, agent.folder),
+			argv: [tool.claude, ...claudeArgs(agent, VAULT, { session, resume: Boolean(kept) })],
+			cwd,
 			name: agent.name,
-			labels: { 'herdr.space': space.id, 'herdr.tab': tab.id, 'herdr.seen': '0' },
+			labels: { 'herdr.space': space.id, 'herdr.tab': tab.id, 'herdr.seen': seen },
 			env: { PATH: process.env.PATH ?? '' },
 			size: { cols: 110, rows: 40 },
 			no_parent: true,
@@ -234,9 +260,9 @@ async function startAgents(rpc, tool, state) {
 		const address = result?.address ?? result?.terminal?.address;
 		if (!address) throw new Error(`hc started ${agent.name} without an address`);
 		tab.terminals.push(address);
-		state.terminals.push({ name: agent.name, address });
+		state.terminals.push({ name: agent.name, address, session, resumed: Boolean(kept) });
 		saveState(state);
-		log(`  ${agent.name} (${agent.model}) in ${agent.folder || '/'}: ${address}`);
+		log(`  ${agent.name} (${kept ? 'resumed' : agent.model}) in ${agent.folder || '/'}: ${address}`);
 	}
 	// Our space's tabs, wholesale: it is ours alone, and herdr-app may have
 	// adopted a terminal into a tab of its own meanwhile.
@@ -289,6 +315,60 @@ async function awaitStates(rpc, state, timeoutMs = 8 * 60_000) {
 		const info = await terminal(rpc, address);
 		await rpc.request('terminal.label', { terminal: address, labels: { 'herdr.seen': String(info?.turn ?? 1) } });
 	}
+}
+
+// --- Saved runs -------------------------------------------------------------
+
+/** The saved run, when there is one and all its sessions are still on disk. */
+function loadSaved() {
+	const file = path.join(SAVED, 'run.json');
+	if (!existsSync(file)) return null;
+	const saved = JSON.parse(readFileSync(file, 'utf8'));
+	const whole = existsSync(path.join(SAVED, 'vault')) && saved.sessions.every((entry) => existsSync(path.join(SAVED, `${entry.id}.jsonl`)));
+	if (!whole) {
+		log(`The saved run in ${SAVED} is incomplete: starting new agents.`);
+		return null;
+	}
+	return saved;
+}
+
+/** Puts a saved session back where Claude looks for it, as it was saved: a resume appends to it. */
+function restoreSession(cwd, id) {
+	const dir = projectDir(cwd);
+	mkdirSync(dir, { recursive: true });
+	cpSync(path.join(SAVED, `${id}.jsonl`), path.join(dir, `${id}.jsonl`));
+	// Large tool results live beside the transcript, in a folder named after the session.
+	if (existsSync(path.join(SAVED, id))) cpSync(path.join(SAVED, id), path.join(dir, id), { recursive: true });
+}
+
+/** Stages the finished agents' sessions and the notes for saving; `commitSave` keeps them once the run succeeds. */
+function stageSave(state) {
+	const stage = path.join(WORK, 'save');
+	rmSync(stage, { recursive: true, force: true });
+	mkdirSync(stage, { recursive: true });
+	const sessions = [];
+	for (const agent of AGENTS.filter(resumable)) {
+		const { session } = state.terminals.find((entry) => entry.name === agent.name);
+		const dir = projectDir(path.join(VAULT, agent.folder));
+		const transcript = path.join(dir, `${session}.jsonl`);
+		if (!existsSync(transcript)) throw new Error(`no transcript for ${agent.name} at ${transcript}`);
+		cpSync(transcript, path.join(stage, `${session}.jsonl`));
+		if (existsSync(path.join(dir, session))) cpSync(path.join(dir, session), path.join(stage, session), { recursive: true });
+		sessions.push({ name: agent.name, id: session });
+	}
+	// The notes as the agents left them; Obsidian's settings come from the demo vault each run.
+	cpSync(VAULT, path.join(stage, 'vault'), { recursive: true, filter: (file) => path.relative(VAULT, file).split(path.sep)[0] !== '.obsidian' });
+	const version = JSON.parse(readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).version;
+	writeFileSync(path.join(stage, 'run.json'), `${JSON.stringify({ saved: new Date().toISOString(), version, sessions }, null, '\t')}\n`);
+}
+
+function commitSave() {
+	const stage = path.join(WORK, 'save');
+	if (!existsSync(stage)) return;
+	rmSync(SAVED, { recursive: true, force: true });
+	mkdirSync(path.dirname(SAVED), { recursive: true });
+	cpSync(stage, SAVED, { recursive: true });
+	log(`Saved the finished agents in ${SAVED}: the next run resumes them (--fresh for new ones).`);
 }
 
 // --- 4. Obsidian ------------------------------------------------------------
@@ -494,6 +574,8 @@ async function main() {
 	}
 	if (existsSync(WORK)) throw new Error(`${WORK} exists: an earlier run is still up; --shots or --cleanup`);
 	const source = opts.vault ?? path.join(homedir(), 'hvelv/repos/obsidian-herdr/demo-vault');
+	// A saved run belongs to the demo vault it was made from; another --vault always starts anew and saves nothing.
+	const saved = opts.fresh || opts.vault ? null : loadSaved();
 	if (!existsSync(path.join(source, 'tindved.md'))) throw new Error(`no demo vault at ${source}; pass --vault`);
 	if (!existsSync(path.join(ROOT, 'main.js'))) throw new Error('no main.js: npm run build first');
 	mkdirSync(WORK, { recursive: true });
@@ -508,19 +590,22 @@ async function main() {
 	process.on('SIGTERM', interrupted);
 	try {
 		log(`Vault: ${VAULT}`);
-		makeVault(source);
+		if (saved) log(`Resuming the finished agents saved ${saved.saved} (on ${saved.version}); --fresh for new ones.`);
+		makeVault(source, saved);
 		applyTheme(opts);
 		await startRelay(tool, state);
 		log('Agents:');
 		const rpc = new HcRpc(tool.hc);
 		try {
-			await startAgents(rpc, tool, state);
+			await startAgents(rpc, tool, state, saved);
 			await awaitStates(rpc, state);
 		} finally {
 			rpc.dispose();
 		}
+		if (!saved && !opts.vault) stageSave(state);
 		await takeShots(tool, state, opts);
 		ok = true;
+		commitSave();
 	} finally {
 		if (opts.keep) log(`Kept: ${WORK}, ${VAULT}, the agents and the relay. --shots to retake, --cleanup to remove.`);
 		else if (!(await cleanup(loadState() ?? state, tool))) ok = false;
