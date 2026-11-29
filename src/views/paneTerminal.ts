@@ -45,6 +45,7 @@
  * costs nothing: the next mount reads the setting anyway.
  */
 
+import { prependPath, type HostOs } from '../platform';
 import { endpointLabel, type Endpoint } from '../connection';
 import type {
 	FrameMeta,
@@ -236,22 +237,15 @@ export class PerfCounter {
 /**
  * PATH for the spawned bridge. Obsidian inherits the launcher's environment, so
  * a GUI launch may not see `~/.local/bin`; the same `extraPath` setting that
- * feeds binary discovery is prepended here (deduplicated, order preserved).
+ * feeds binary discovery is prepended here (deduplicated, order preserved), in
+ * the OS's delimiter and, on Windows, under the one PATH key it already has.
  */
-export function spawnEnv(env: NodeJS.ProcessEnv, extraPath: string): NodeJS.ProcessEnv {
-	const extra = extraPath
-		.split(':')
-		.map((part) => part.trim())
-		.filter((part) => part.length > 0);
-	if (extra.length === 0) return { ...env };
-	const seen = new Set<string>();
-	const parts: string[] = [];
-	for (const part of [...extra, ...(env.PATH ?? '').split(':')]) {
-		if (part.length === 0 || seen.has(part)) continue;
-		seen.add(part);
-		parts.push(part);
-	}
-	return { ...env, PATH: parts.join(':') };
+export function spawnEnv(
+	env: NodeJS.ProcessEnv,
+	extraPath: string,
+	os: HostOs = process.platform,
+): NodeJS.ProcessEnv {
+	return prependPath(env, os, extraPath);
 }
 
 /** What the status line shows, derived from the session's last words. */

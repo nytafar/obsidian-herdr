@@ -43,9 +43,18 @@
  * run, timed out), the shim counts, as before.
  */
 
-import { basename, dirname, join } from 'node:path';
 import { shellQuote } from '../hc/client';
-import { BINARY_DIRECTORIES, expandHome, loginShellPath, type DiscoveryDeps } from '../herdr/binary';
+import { depsOs, userPath, type DiscoveryDeps } from '../herdr/binary';
+import {
+	binaryDirectories,
+	executableNames,
+	expandHomeFor,
+	isPathLike,
+	pathApi,
+	readPath,
+	splitPathList,
+	type HostOs,
+} from '../platform';
 import type { RunCommand } from '../herdr/ssh';
 import type { AgentProbe, HcTemplate } from './catalog';
 
@@ -151,13 +160,6 @@ export async function probeOverSsh(
 	return found ? { found } : { found: null, error: `ssh ${trimmed} did not answer` };
 }
 
-function splitPath(value: string): string[] {
-	return value
-		.split(':')
-		.map((part) => part.trim())
-		.filter((part) => part.length > 0);
-}
-
 /** A version manager whose shims resolve per working directory. */
 export type ShimManager = 'mise' | 'asdf';
 
@@ -170,12 +172,16 @@ export function shimManagerOf(
 	path: string,
 	realPath: string | null,
 	env: NodeJS.ProcessEnv = {},
+	os: HostOs = 'linux',
 ): ShimManager | null {
-	if (path.includes('/mise/shims/')) return 'mise';
-	if (realPath && basename(realPath) === 'mise' && basename(path) !== 'mise') return 'mise';
-	if (path.includes('/.asdf/shims/')) return 'asdf';
+	const paths = pathApi(os);
+	const slashed = path.replace(/\\/g, '/');
+	const stem = (file: string): string => paths.basename(file).replace(/\.exe$/i, '');
+	if (slashed.includes('/mise/shims/')) return 'mise';
+	if (realPath && stem(realPath) === 'mise' && stem(path) !== 'mise') return 'mise';
+	if (slashed.includes('/.asdf/shims/')) return 'asdf';
 	const asdfData = env.ASDF_DATA_DIR?.trim();
-	if (asdfData && dirname(path) === join(asdfData, 'shims')) return 'asdf';
+	if (asdfData && paths.dirname(path) === paths.join(asdfData, 'shims')) return 'asdf';
 	return null;
 }
 
@@ -195,21 +201,25 @@ export async function probeLocal(
 	options: { extraPath?: string; vaultRoot?: string; skipLoginShell?: boolean; loginShellTimeoutMs?: number },
 	deps: DiscoveryDeps,
 ): Promise<AgentProbe> {
+	const os = depsOs(deps);
+	const paths = pathApi(os);
 	const hits = new Map<string, string>();
 	const missing: string[] = [];
-	const directories = [...BINARY_DIRECTORIES, ...splitPath(options.extraPath ?? '')].map((dir) =>
-		expandHome(dir, deps.home),
+	const directories = binaryDirectories(os, deps.env, deps.home, splitPathList(options.extraPath ?? '', os)).map(
+		(entry) => entry.path,
 	);
 	const inAny = (program: string, dirs: readonly string[]): string | null => {
 		for (const dir of dirs) {
-			const path = join(dir, program);
-			if (deps.isExecutable(path)) return path;
+			for (const file of executableNames(program, os)) {
+				const path = paths.join(expandHomeFor(os, dir, deps.home), file);
+				if (deps.isExecutable(path)) return path;
+			}
 		}
 		return null;
 	};
 	for (const program of programs) {
-		if (program.includes('/')) {
-			const path = expandHome(program, deps.home);
+		if (isPathLike(program, os)) {
+			const path = expandHomeFor(os, program, deps.home);
 			if (deps.isExecutable(path)) hits.set(program, path);
 			continue;
 		}
@@ -219,8 +229,8 @@ export async function probeLocal(
 	}
 	let shellDirs: string[] = [];
 	if (missing.length > 0 && !options.skipLoginShell) {
-		const shellPath = await loginShellPath(deps, options.loginShellTimeoutMs);
-		shellDirs = splitPath(shellPath ?? '').map((dir) => expandHome(dir, deps.home));
+		const shellPath = await userPath(deps, options.loginShellTimeoutMs);
+		shellDirs = splitPathList(shellPath ?? '', os).map((dir) => expandHomeFor(os, dir, deps.home));
 		for (const program of missing) {
 			const path = inAny(program, shellDirs);
 			if (path) hits.set(program, path);
@@ -228,20 +238,23 @@ export async function probeLocal(
 	}
 	// Where a manager is looked for when the shim does not name it.
 	const managerDirs = (manager: ShimManager): string[] => [
-		...(manager === 'asdf' ? [join(expandHome(deps.env.ASDF_DIR?.trim() || '~/.asdf', deps.home), 'bin')] : []),
+		...(manager === 'asdf'
+			? [paths.join(expandHomeFor(os, deps.env.ASDF_DIR?.trim() || '~/.asdf', deps.home), 'bin')]
+			: []),
 		...directories,
-		...splitPath(deps.env.PATH ?? ''),
+		...splitPathList(readPath(deps.env, os), os),
 		...shellDirs,
 	];
 	const cwd = options.vaultRoot?.trim() || deps.home;
 	const active = async (path: string): Promise<boolean> => {
 		const real = deps.realPath?.(path) ?? null;
-		const manager = shimManagerOf(path, real, deps.env);
+		const manager = shimManagerOf(path, real, deps.env, os);
 		if (!manager) return true;
+		const stem = (file: string): string => paths.basename(file).replace(/\.exe$/i, '');
 		const binary =
-			manager === 'mise' && real && basename(real) === 'mise' ? real : inAny(manager, managerDirs(manager));
+			manager === 'mise' && real && stem(real) === 'mise' ? real : inAny(manager, managerDirs(manager));
 		if (!binary) return true;
-		const result = await deps.run(binary, ['which', basename(path)], {
+		const result = await deps.run(binary, ['which', stem(path)], {
 			timeoutMs: SHIM_TIMEOUT_MS,
 			env: deps.env,
 			cwd,

@@ -8,7 +8,7 @@
  */
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -275,7 +275,19 @@ describe('the script, run by sh', () => {
 		execFileSync('mkdir', ['-p', join(home, '.local', 'bin')]);
 		writeFileSync(join(home, '.local', 'bin', 'herdr-core'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_HC_OUT"\n');
 		chmodSync(join(home, '.local', 'bin', 'herdr-core'), 0o755);
-		expect(labelOf(run(start({}), { PATH: '/usr/bin:/bin', HOME: home }).args)).not.toBeNull();
+		// A PATH with the system's tools but no hc, which a machine with hc
+		// installed system-wide (`/usr/bin/hc`) would otherwise put first.
+		const system = join(dir, 'system-bin');
+		execFileSync('mkdir', ['-p', system]);
+		const linked = new Set(['hc', 'herdr-core']);
+		for (const root of ['/usr/bin', '/bin']) {
+			for (const name of readdirSync(root)) {
+				if (linked.has(name)) continue;
+				linked.add(name);
+				symlinkSync(join(root, name), join(system, name));
+			}
+		}
+		expect(labelOf(run(start({}), { PATH: system, HOME: home }).args)).not.toBeNull();
 	});
 });
 

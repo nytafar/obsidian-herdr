@@ -56,9 +56,22 @@ import {
 	type RuntimeConfig,
 	type RuntimeKind,
 } from '../runtimes';
+import { isWindows, type HostOs } from '../platform';
 import type { TabKey } from './effects';
 import { blockOf } from './lists';
 import { runtimeKey, type RuntimeField } from './runtimeKeys';
+
+/** "Leave empty to search …": where this machine's search looks for a program. */
+export function searchSentence(os: HostOs = process.platform): string {
+	return isWindows(os)
+		? 'Leave empty to search the PATH, the PATH in the registry and the usual install folders.'
+		: 'Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin, other usual install folders and a login-shell PATH.';
+}
+
+/** How the extra PATH entries are separated on this machine. */
+function extraPathDescription(os: HostOs = process.platform): string {
+	return `${isWindows(os) ? 'Semicolon' : 'Colon'}-separated directories put before PATH for every process the plugin spawns, so your agents find their tools.`;
+}
 
 /** The page's name, and the first step of every runtime page's path. */
 export const RUNTIMES_PAGE = 'Runtimes';
@@ -134,8 +147,12 @@ export function runtimesPage(settings: () => HerdrSettings, host: RuntimesHost):
 				items: [
 					{
 						name: 'Extra PATH entries',
-						desc: 'Colon-separated directories put before PATH for every process the plugin spawns, so your agents find their tools.',
-						control: { type: 'text', key: 'extraPath', placeholder: '/opt/homebrew/bin:/usr/local/bin' },
+						desc: extraPathDescription(),
+						control: {
+							type: 'text',
+							key: 'extraPath',
+							placeholder: isWindows(process.platform) ? 'C:\\Tools;C:\\Other' : '/opt/homebrew/bin:/usr/local/bin',
+						},
 					},
 				],
 			},
@@ -287,13 +304,13 @@ export function runtimePage(
 		variant(herdrOn('local'), [
 			text(
 				'Socket path',
-				'Unix socket of the running herdr server. Leave the default unless you start herdr with a custom socket.',
+				'Socket of the running herdr server (on Windows, the file that names its pipe). Leave the default unless you start herdr with a custom socket.',
 				DEFAULT_HERDR_SOCKET,
 				'socketPath',
 			),
 			text(
 				'Herdr binary',
-				'Absolute path to the herdr executable. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH. Set it if Obsidian was launched from the Dock and cannot find herdr.',
+				`Absolute path to the herdr executable. ${searchSentence()} Set it if Obsidian cannot find herdr.`,
 				'Auto-discover',
 				'binary',
 			),
@@ -319,7 +336,7 @@ export function runtimePage(
 		variant(coreOn('local'), [
 			text(
 				'Hc binary',
-				'Absolute path to the hc executable. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH.',
+				`Absolute path to the hc executable. ${searchSentence()}`,
 				'hc',
 				'binary',
 			),
@@ -343,7 +360,7 @@ export function runtimePage(
 			items: [
 				text(
 					'Claude binary',
-					'Absolute path to the claude executable. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH.',
+					`Absolute path to the claude executable. ${searchSentence()}`,
 					'Auto-discover',
 					'binary',
 				),

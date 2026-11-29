@@ -87,19 +87,19 @@ describe('resolveHerdrBinary (M2)', () => {
 		const calls: Call[] = [];
 		const resolved = await resolveHerdrBinary(
 			{},
-			deps(['/Users/test/.cargo/bin/herdr'], {
+			deps(['/Users/test/tools/bin/herdr'], {
 				env: { SHELL: '/bin/zsh' },
 				calls,
 				responses: {
 					'/bin/zsh -lic printf %s "$PATH"': {
-						stdout: '/usr/bin:/Users/test/.cargo/bin\n',
+						stdout: '/usr/bin:/Users/test/tools/bin\n',
 						stderr: '',
 						code: 0,
 					},
 				},
 			}),
 		);
-		expect(resolved).toEqual({ path: '/Users/test/.cargo/bin/herdr', source: 'login-shell' });
+		expect(resolved).toEqual({ path: '/Users/test/tools/bin/herdr', source: 'login-shell' });
 		expect(calls[0]).toEqual({ file: '/bin/zsh', args: ['-lic', 'printf %s "$PATH"'] });
 	});
 
