@@ -13,6 +13,7 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isWindowsPath } from '../../paths';
 import type { SessionLocation } from '../format';
 
 /** Claude Code's cap on a project folder name before it hashes the rest. */
@@ -33,9 +34,12 @@ function pathHash(path: string): number {
  * started in `cwd`.
  */
 export function encodeProjectDir(cwd: string): string {
-	const encoded = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+	// Claude keys the folder by its own cwd, which has no trailing separator;
+	// herdr on Windows reports one (`C:\\Users\\me\\`). A drive root keeps its.
+	const own = isWindowsPath(cwd) ? cwd.replace(/^(.*[^\\/:])[\\/]+$/, '$1') : cwd;
+	const encoded = own.replace(/[^a-zA-Z0-9]/g, '-');
 	if (encoded.length <= MAX_PROJECT_DIR) return encoded;
-	return `${encoded.slice(0, MAX_PROJECT_DIR)}-${Math.abs(pathHash(cwd)).toString(36)}`;
+	return `${encoded.slice(0, MAX_PROJECT_DIR)}-${Math.abs(pathHash(own)).toString(36)}`;
 }
 
 /**
