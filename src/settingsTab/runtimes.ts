@@ -357,7 +357,7 @@ export function runtimePage(
 			text('SSH host', SSH_HOST_DESC, 'user@host', 'host'),
 			text(
 				'Remote hc binary',
-				'Path to hc on the remote host. Leave empty to use hc or herdr-core from the non-interactive SSH PATH, then ~/.local/bin.',
+				'Path to hc on the remote host. Leave empty to use hc or herdr-core from the non-interactive SSH PATH, then ~/.local/bin. For a Windows host, enter hc.exe or its full path.',
 				'hc',
 				'binary',
 			),
