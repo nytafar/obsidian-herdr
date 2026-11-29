@@ -2844,6 +2844,23 @@ button.herdr-native-session-context {
 	border-radius: var(--radius-xl) var(--radius-xl) 0 0;
 }
 
+/* No title and no close button: the handle says it is a sheet, and swiping
+   down, back or a tap outside closes it. */
+.herdr-agent-sheet .modal-header,
+.herdr-agent-sheet .modal-close-button,
+.herdr-agent-sheet .modal-header-button {
+	display: none;
+}
+
+.herdr-agent-sheet-handle {
+	flex: none;
+	width: 36px;
+	height: 4px;
+	margin: 0 auto var(--size-4-4);
+	border-radius: 2px;
+	background-color: var(--background-modifier-border-hover);
+}
+
 .herdr-agent-sheet-empty {
 	padding: var(--size-4-4) 0;
 	color: var(--text-muted);
@@ -2894,24 +2911,60 @@ button.herdr-native-session-context {
 	flex: none;
 }
 
-/* The connection line, with the sort and group button at its right. */
-.herdr-agent-sheet-head {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-	padding-bottom: var(--size-4-2);
+/* Sort and settings at the end of the "New agent" row. */
+.herdr-agent-sheet-order,
+.herdr-agent-sheet-settings {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
 }
 
-.herdr-agent-sheet-status {
-	flex: 1;
-	min-width: 0;
+/* The runtime and the connection, under "New agent". */
+.herdr-agent-sheet-head {
+	padding-bottom: var(--size-4-2);
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 }
 
-.herdr-agent-sheet-order,
-.herdr-agent-sheet-settings {
+.herdr-agent-sheet-status-line {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	min-width: 0;
+}
+
+.herdr-agent-sheet-runtime {
 	flex: none;
+	color: var(--text-normal);
+}
+
+/* The runtime as a switch: text with a chevron, not a raised button. */
+button.herdr-agent-sheet-runtime {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	height: auto;
+	padding: var(--size-2-2) 0;
+	background: none;
+	box-shadow: none;
+	font-size: inherit;
+}
+
+.herdr-agent-sheet-runtime-chevron {
+	display: inline-flex;
+	--icon-size: var(--icon-xs);
+}
+
+.herdr-agent-sheet-status {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-agent-sheet-status::before {
+	content: "·";
+	margin-right: var(--size-4-1);
 }
 
 .herdr-agent-sheet-list {
