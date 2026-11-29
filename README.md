@@ -5,9 +5,9 @@ vault, next to your notes: open any one as a live terminal tab, or, for Claude
 Code, as a native view that renders the session as Markdown.
 
 The plugin doesn't own the harness. Agents run in
-[herdr](https://github.com/herdrdev/herdr) or
-[herdr-core](https://github.com/herdrdev/herdr-core) with your own CLIs, flags
-and config, and keep running when Obsidian closes.
+[herdr-core](https://github.com/herdrdev/herdr-core) or
+[herdr](https://github.com/herdrdev/herdr) with your own CLIs, flags and
+config, and keep running when Obsidian closes.
 
 No herdr yet? Run Claude Code directly from Obsidian to get up and running
 straight away.
@@ -18,10 +18,6 @@ straight away.
 
 **Remote:** run agents on another machine over SSH, with the vault kept in sync
 there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-machines).
-
-**Windows:** herdr, herdr-core and Claude Code run natively, and herdr-core also
-inside WSL. The [Windows setup guide](docs/windows.md) takes you from install
-to the native view.
 
 ## What you get
 
@@ -45,21 +41,31 @@ to the native view.
 
 | Runtime | Machine | Terminal | Native view | Keeps running when Obsidian closes |
 |---|---|---|---|---|
+| herdr-core (`hc`) | this machine or over SSH | yes | yes, with the Claude session hook | yes |
 | herdr | this machine | yes | yes | yes |
 | herdr | over SSH | yes | no | yes |
-| herdr-core (`hc`) | this machine or over SSH | yes | yes, with the Claude session hook | yes |
 | Claude, run by Obsidian | this machine | Linux only | yes | no |
 
 The native view is for Claude Code; every other agent CLI gets the terminal.
 You can add several runtimes and switch between them; one is active at a time.
 Details per runtime are in [docs/runtimes.md](docs/runtimes.md).
 
-**Requirements:** Obsidian desktop 1.14.4 or newer on macOS, Linux or
-Windows, and one of: herdr 0.8.0 or newer, already running; herdr-core; or
-Claude Code. Over SSH: key-based login that does not prompt. Windows support
-is new in 0.8.0 and less tested than macOS and Linux. herdr over SSH and
-Claude's terminal view are not available there
-([docs/windows.md](docs/windows.md)).
+## Platforms
+
+Obsidian desktop 1.14.4 or newer, and one of: herdr-core; herdr 0.8.0 or
+newer, already running; or just Claude Code for starters. Over SSH: key-based
+login that does not prompt.
+
+| | herdr-core | herdr | Claude Code alone |
+|---|---|---|---|
+| macOS | this machine or over SSH | this machine or over SSH | native view |
+| Linux | this machine or over SSH | this machine or over SSH | native view and terminal |
+| Windows | this machine, over SSH, or in WSL | this machine | native view |
+| iOS and Android | coming in 0.9.0: follow and answer your agents from your phone | | |
+
+Windows is new in 0.8.0. Its setup differs in a few places: ordinary rather
+than elevated windows, PowerShell, WSL. See the
+[Windows guide](docs/windows.md).
 
 ## Install
 
