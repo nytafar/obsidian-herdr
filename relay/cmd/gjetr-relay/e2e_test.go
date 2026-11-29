@@ -42,7 +42,14 @@ func TestBinaryEndToEnd(t *testing.T) {
 	port := freePort(t)
 	os.MkdirAll(home, 0o700)
 	os.WriteFile(filepath.Join(home, "config.toml"), []byte("port = "+strconv.Itoa(port)+"\nhc_path = \""+hc+"\"\n"), 0o600)
-	env := append(os.Environ(), "GJETR_RELAY_HOME="+home, "GJETR_RELAY_SOCKET=")
+	// A short socket path: macOS caps them at 104 bytes.
+	sockDir, err := os.MkdirTemp("/tmp", "gjr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "c.sock")
+	env := append(os.Environ(), "GJETR_RELAY_HOME="+home, "GJETR_RELAY_SOCKET="+sock)
 
 	daemon := exec.Command(bin, "serve")
 	daemon.Env = env
@@ -168,7 +175,7 @@ func TestBinaryEndToEnd(t *testing.T) {
 			t.Fatalf("hc %d left", pid)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(home, "control.sock")); !os.IsNotExist(err) {
+	if _, err := os.Stat(sock); !os.IsNotExist(err) {
 		t.Fatal("control socket left")
 	}
 	if strings.Contains(logs.String(), "ping") {

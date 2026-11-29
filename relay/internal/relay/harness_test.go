@@ -95,7 +95,7 @@ func start(t *testing.T, hcBody string, opts ...option) *env {
 	e := &env{t: t, dir: dir, srv: srv, url: "ws://" + ln.Addr().String() + "/", static: static, pids: pids, cancel: cancel, done: make(chan error, 1)}
 	go func() { e.done <- srv.Serve(ctx, ln) }()
 
-	e.sock = filepath.Join(dir, "c.sock")
+	e.sock = filepath.Join(shortTempDir(t), "c.sock")
 	cln, err := ListenControl(e.sock)
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +288,17 @@ func isClose(err error) bool {
 }
 
 type wsconnConn = wsconn.Conn
+
+// shortTempDir is a temporary directory with a short path: macOS's
+// t.TempDir paths can pass the 104-byte limit of a Unix socket's path.
+func shortTempDir(t *testing.T) string {
+	d, err := os.MkdirTemp("/tmp", "gjr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
 
 // openOn runs a session handshake on an already dialled connection.
 func openOn(t *testing.T, e *env, c *wsconn.Conn, d device) *client.Session {
