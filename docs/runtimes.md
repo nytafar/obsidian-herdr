@@ -536,8 +536,11 @@ Newer and less tested than macOS and Linux (issue #121).
   `script(1)` for its terminal view and shell tabs. An npm install
   (`claude.cmd`) works: the plugin runs the program it points at.
 - **Not on Windows:** herdr over SSH (its socket is forwarded as a Unix
-  socket); use herdr-core over SSH, which needs only Windows' own `ssh`. The
-  herdr-core Claude session hook is a shell script for macOS and Linux.
+  socket); use herdr-core over SSH, which needs only Windows' own `ssh`.
+- **The Claude session hook** for herdr-core has a PowerShell version, which
+  the plugin installs on a Windows core the same way, after you agree. On
+  Windows, herdr's native view needs herdr's own Claude integration
+  (`herdr integration install claude`).
 
 ## Upgrading from the local/remote settings
 
