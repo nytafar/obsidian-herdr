@@ -104,6 +104,10 @@ function decode(b64: unknown): string {
 	return typeof b64 === 'string' ? Buffer.from(b64, 'base64').toString('utf8') : '';
 }
 
+/** Why the hook cannot go on a machine without `sh`, such as a Windows core. */
+export const NO_POSIX_SHELL =
+	'the Claude session hook is a shell script for macOS and Linux, and the runtime’s machine has no sh (a Windows core)';
+
 /** The machine a herdr-core connection reaches: its core's own files and environment. */
 export function hcHookMachine(request: HcRequest): HookMachine {
 	const exec = async (argv: string[]): Promise<ExecResult> => {
@@ -112,7 +116,15 @@ export function hcHookMachine(request: HcRequest): HookMachine {
 	};
 	return {
 		environment: async () => {
-			const result = await exec(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+			let result: ExecResult;
+			try {
+				result = await exec(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+			} catch (error) {
+				// A Windows core has no sh (hc 0.1.22: "cannot start sh: program
+				// not found"), and the hook is a sh script: nothing is written.
+				if (error instanceof HcError && error.kind === 'spawn_failed') throw new Error(NO_POSIX_SHELL);
+				throw error;
+			}
 			if (result.code !== 0) {
 				throw new Error(`could not read the environment there: ${result.stderr.trim() || `exit ${result.code}`}`);
 			}
