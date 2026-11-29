@@ -23,7 +23,7 @@ small program you install on the host. It listens on the host only and is
 published to your [Tailscale](https://tailscale.com) network, never to the
 internet. Each phone is paired with it once, from Gjetr on the desktop.
 
-<!-- SCREENSHOT: the agent sheet open over a note on a phone. -->
+![Three phone screens: the agent sheet slid up over a note, listing five agents with their status; a Claude Code answer in the native view with a one-line message box under it; and the same agent's terminal asking to approve a command, above a key bar with Esc, Tab, Ctrl and the arrow keys.](../images/mobile.webp)
 
 ## What you can do
 
@@ -57,8 +57,7 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
 - **Notices**: while Obsidian is in front, an agent that becomes blocked or
   done raises a notice; tap it to open the agent.
 
-<!-- SCREENSHOT: a Claude Code session in the native view on a phone, and the
-terminal with its key bar, side by side if the index has both. -->
+![Two phone screens of the native view. First, the prompt box in focus and expanded: a drafted reply, the attach button, a pill reading Sonnet 5.5 medium, the context used and the send button. Second, the top of a session: the header with Claude Code's version, model, effort and working folder, the first prompt, a folded line reading "Worked · read 1 file", and the start of the answer.](../images/mobile-prompt.webp)
 
 ## What it needs
 
