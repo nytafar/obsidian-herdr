@@ -122,6 +122,7 @@ describe('the card model', () => {
 		const model = getStartedModel({ platform: 'linux', scan, settings: registry(), shellsAvailable: true });
 		expect(model.install).toEqual({
 			command: HC_INSTALL_POSIX,
+			terminalLabel: 'Run in a terminal tab',
 			terminal: { available: true },
 			askClaude: { available: true },
 		});
@@ -331,6 +332,25 @@ describe('the flow', () => {
 			await new GetStartedFlow(windows).copyInstaller();
 			expect(windows.copied).toEqual([HC_INSTALL_WINDOWS]);
 			expect(windows.notices[0]).toContain('clipboard');
+		});
+
+		it('runs the installer in a PowerShell window of its own on Windows, which has no terminal tab', async () => {
+			const host = fakeHost({ platform: 'win32' });
+			const opened: [string, string][] = [];
+			host.openConsoleWindow = (command, folder) => {
+				opened.push([command, folder]);
+			};
+			const flow = await scanned(host);
+			const model = flow.model();
+			expect(model.install.terminalLabel).toBe('Run in a PowerShell window');
+			expect(model.install.terminal.available).toBe(true);
+			expect(await flow.runInTerminal()).toBeNull();
+			expect(opened).toEqual([[HC_INSTALL_WINDOWS, host.vaultPath()]]);
+			expect(host.notices.at(-1)).toContain('PowerShell window');
+			// Without a console to open, Windows keeps the disabled tab and its reason.
+			const bare = getStartedModel({ platform: 'win32', scan: null, settings: registry(), shellsAvailable: false });
+			expect(bare.install.terminalLabel).toBe('Run in a terminal tab');
+			expect(bare.install.terminal.available).toBe(false);
 		});
 
 		it('says so when the clipboard refuses', async () => {

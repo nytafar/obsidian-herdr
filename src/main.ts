@@ -87,6 +87,7 @@ import { HcClient } from './hc/client';
 import { hcHookMachine } from './sessionHook/installer';
 import { SESSION_HOOK_COMMAND_NAME } from './hc/sessionWatcher';
 import { SessionHookModal, sessionHookStatusLine, type SessionHookTarget } from './sessionHook/modal';
+import { openPowerShellWindow } from './getStarted/console';
 import { resolveHerdrBinary } from './herdr/binary';
 import { readLegacyData, retireLegacyPlugin, type LegacyPluginManager } from './legacyData';
 import type { PaneView } from './native/renderMode';
@@ -702,6 +703,7 @@ export default class HerdrPlugin extends Plugin {
 				return typeof paneId === 'string' ? paneId : null;
 			},
 			openShellHere: (folder, options) => this.openShellHere(folder, options),
+			...(process.platform === 'win32' ? { openConsoleWindow: (command: string, folder: string) => openPowerShellWindow(command, folder) } : {}),
 			copy: (text) => navigator.clipboard.writeText(text),
 			openSessionHook: () => this.openSessionHook(),
 			notice: (message) => {
