@@ -357,11 +357,45 @@ A herdr-core runtime shows only its own machine's terminals, never the
 `machine/tN` ones the core federates from elsewhere. To see hc on another
 machine, add an SSH runtime for it.
 
+### Phone access
+
+Gjetr on a phone reaches a herdr-core runtime through `gjetr-relay`, a small
+daemon on the runtime's host (`relay/README.md` in this repository). The
+relay listens on loopback, Tailscale publishes it on your tailnet with
+`tailscale serve`, and each phone pairs with its own key.
+
+**Set up** on the runtime's page, the command **Gjetr: Set up phone
+access**, or the line in Get started opens a checklist. Each step runs the
+installed `gjetr-relay` CLI on the runtime's host (directly, or over SSH
+with the same options as the hc connection) and only the first unfinished
+step can be acted on:
+
+1. **Relay installed.** If not, its official install command, with Copy,
+   Run in a terminal tab (`ssh -t <host> '…'` for an SSH runtime) and Ask
+   Claude. The plugin never downloads or runs the installer itself.
+2. **Service running.** **Start the relay** runs `gjetr-relay service
+   install`. On Linux without lingering the relay stops at logout; the
+   checklist shows `sudo loginctl enable-linger $USER` to copy.
+3. **herdr-core found** by the relay.
+4. **Published on the tailnet.** Each failed Tailscale check with its fix;
+   with every check passed, **Publish** runs `gjetr-relay tailscale setup`.
+5. **Reachable from here**: this machine fetches the relay's `/status`.
+6. **Pair a device**: a name, then a QR code and the link. Scan it with the
+   phone's camera, or copy the link and paste it in Gjetr on the phone
+   (**Pair with a relay**). The code expires after ten minutes.
+7. **Devices**, each with **Revoke**. A revoked phone is dropped at once,
+   deletes its keys and offers to pair again.
+
+On the phone, the agent sheet's connection settings show the paired relay
+and **Forget this relay**. A runtime with only a relay address and no keys
+still connects, as an "unpaired relay (trial)".
+
 ### Checking by hand
 
 ```bash
 hc ls                      # this machine
 ssh -T <host> hc connect   # should wait silently; Ctrl-D to leave
+gjetr-relay doctor         # the relay's checks, each failure with its fix
 ```
 
 ## Claude, run by Obsidian

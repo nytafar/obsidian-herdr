@@ -48,7 +48,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.wasm');
 
 /**
- * `main.js` on 2026-11-28 with the `/` list checked against Claude Code
+ * `main.js` on 2026-11-29 with phone access through gjetr-relay
+ * (spec-relay-daemon): the Noise handshake's @noble crypto, X25519,
+ * ChaCha20-Poly1305 and SHA-256 (about 45 KB, which nothing imported before),
+ * `qrcode-generator` for the pairing code (about 21 KB), and the phone's
+ * pairing and encrypted transport with the desktop's setup checklist (about
+ * 50 KB), up from 1,216,461 bytes. Before that, `main.js` on 2026-11-28 with the `/` list checked against Claude Code
  * 2.1.332: its built-ins and bundled skills, their aliases and the chip on
  * each row (about 2.5 KB). The mobile half (ADR-0012) and the 0.7 work had
  * already brought the bundle to 1,180,464 bytes, within 1.5 KB of the old
@@ -71,7 +76,7 @@ const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.w
  * after #63 (Brotli-compressing the inlined ghostty wasm) landed: the bundle we
  * actually intend to ship, not the pre-#63 one (issue #64).
  */
-const MAIN_JS_BASELINE_BYTES = 1_182_953;
+const MAIN_JS_BASELINE_BYTES = 1_331_923;
 
 /**
  * About 15% above the baseline, rounded. Leaves room for ordinary feature
@@ -79,7 +84,7 @@ const MAIN_JS_BASELINE_BYTES = 1_182_953;
  * accidental second copy of something already embedded, or a base64 fallback
  * creeping back in.
  */
-const MAIN_JS_CEILING_BYTES = 1_360_000;
+const MAIN_JS_CEILING_BYTES = 1_530_000;
 
 /** The base64 of the wasm magic number `\0asm\1\0\0\0`, i.e. an unencoded wasm. */
 const WASM_BASE64_HEAD = 'AGFzbQEAAAA';

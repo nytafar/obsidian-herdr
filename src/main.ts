@@ -97,6 +97,8 @@ import {
 	type GetStartedHost,
 } from './getStarted/flow';
 import { GetStartedModal } from './getStarted/card';
+import { openRelaySetup } from './relaySetup/open';
+import { RELAY_SETUP_COMMAND_NAME } from './relaySetup/flow';
 import { AgentCatalogs } from './agents/catalogs';
 import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
@@ -709,6 +711,7 @@ export default class HerdrPlugin extends Plugin {
 			openShellHere: (folder, options) => this.openShellHere(folder, options),
 			copy: (text) => navigator.clipboard.writeText(text),
 			openSessionHook: () => this.openSessionHook(),
+			openPhoneAccess: () => this.openRelaySetup(),
 			notice: (message) => {
 				new Notice(message);
 			},
@@ -719,6 +722,14 @@ export default class HerdrPlugin extends Plugin {
 	/** The `Get started` command's modal. */
 	openGetStarted(): void {
 		new GetStartedModal(this.app, this.getStarted).open();
+	}
+
+	/** "Set up phone access" for a herdr-core runtime (spec-relay-daemon, section 5). */
+	openRelaySetup(runtimeId?: string): void {
+		openRelaySetup(
+			{ app: this.app, settings: this.settings, getStarted: this.getStarted, openGetStarted: () => this.openGetStarted() },
+			runtimeId,
+		);
 	}
 
 	/** Opens the runtime picker over every runtime, the active one marked. */
@@ -1122,6 +1133,12 @@ export default class HerdrPlugin extends Plugin {
 			id: 'get-started',
 			name: GET_STARTED_COMMAND_NAME,
 			callback: () => this.openGetStarted(),
+		});
+		// Phone access through gjetr-relay; it says so when there is no herdr-core runtime.
+		this.addCommand({
+			id: 'set-up-phone-access',
+			name: RELAY_SETUP_COMMAND_NAME,
+			callback: () => this.openRelaySetup(),
 		});
 		// ADR-0006: offered while the active runtime is herdr-core.
 		this.addCommand({
