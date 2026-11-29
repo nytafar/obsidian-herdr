@@ -170,6 +170,9 @@ export function webSocketHcProcess(url: string, options: WebSocketHcOptions): Hc
 		} catch {
 			// Already closing; the close event reports the exit.
 		}
+		// A socket hung in CONNECTING (WebKit 308073) may never fire its close
+		// event, so a close before it opened is reported here, as ours.
+		if (!opened) finish({ code: 0, signal: null }, { code: null, kind: 'normal', reason: 'closed before it opened' });
 	};
 	/** Something on the wire broke the protocol: end the session as the relay would. */
 	const protocolError = (why: string): void => {

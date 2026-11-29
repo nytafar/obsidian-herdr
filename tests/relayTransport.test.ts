@@ -464,8 +464,14 @@ describe('the open timeout (WebKit bug 308073)', () => {
 		killed.process.kill();
 		expect(vi.getTimerCount()).toBe(0);
 		vi.advanceTimersByTime(RELAY_OPEN_TIMEOUT_MS);
-		expect(killed.exits).toEqual([]);
+		// A socket hung in CONNECTING sends no close event; the kill is the exit, once.
+		expect(killed.exits).toEqual([{ code: 0, signal: null }]);
+		expect(killed.closes).toEqual([
+			{ code: null, kind: 'normal', opened: false, handshaken: false, reason: 'closed before it opened', byUs: true },
+		]);
 		expect(killed.socket.closes).toEqual([{ code: 1000, reason: undefined }]);
+		killed.socket.emit('close', { code: 1006 });
+		expect(killed.exits).toHaveLength(1);
 
 		const refused = paired();
 		refused.socket.emit('error');
