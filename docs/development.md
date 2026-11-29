@@ -66,9 +66,11 @@ build in a running vault.
 The seven screenshots in `images/` (the README's and `docs/mobile.md`'s) are
 taken by `npm run screenshots`, on Linux with herdr-core (`hc`), Claude Code,
 Obsidian's `app.asar` with a system Electron, Go and ImageMagick. Build first
-(`npm run build`): the run installs this checkout's `main.js`. A run takes about
-five minutes, most of it the agents' own work, and uses Claude: two Opus and
-five Sonnet sessions, each a short task.
+(`npm run build`): the run installs this checkout's `main.js`. A run with new
+agents takes about five minutes, most of it the agents' own work, and uses
+Claude: two Opus and five Sonnet sessions, each a short task. A run that resumes
+a saved one (below) asks the models only for the two agents that must be live,
+one Opus and one Sonnet.
 
 It shows **tindved**, a made-up vault for an off-grid permaculture outpost:
 efforts, a registry of plants, sensors and structures, ethnobotany and
@@ -79,7 +81,8 @@ elsewhere. Its theme and Obsidian settings are its `.obsidian/`.
 
 What the run does:
 
-1. Copies the vault to `~/tindved` (which must not exist) and installs the
+1. Copies the vault (or a saved run's notes) to `~/tindved`, which must not
+   exist, and installs the
    plugin with a herdr-core runtime named "Field station", so no host name shows.
 2. Builds `relay/` and starts that relay on loopback port 18793, with its own
    folder; the phone pairs with it.
@@ -95,10 +98,31 @@ What the run does:
    layout (`app.emulateMobile`) at 412×915 CSS px and scale 2.625, cropped to
    1080×2400. Each shot types into a prompt box and leaves its menu open: the
    `/` skill menu, an `@` file mention, the question card's own answer.
-5. Removes everything it made: the terminals it started (by address, and only
+5. Saves the finished agents, when it started them new and every shot
+   succeeded (see "Saved runs").
+6. Removes everything it made: the terminals it started (by address, and only
    while they still have its names), its space, the relay, the vault copy,
    Obsidian's profile in `/tmp/gjetr-screens`, and the Claude transcripts of
    the vault's folders. A run that is interrupted cleans up too.
+
+### Saved runs
+
+The agents that finish (guild-check, buckthorn-draft, swale-audit, vault-lint,
+week-digest) need not be asked again. A run that starts them new gives each a
+session id of its own, and once it succeeds keeps their Claude transcripts and
+the notes as they left them (without `.obsidian`) in
+`~/.local/state/gjetr-screens/`, with `run.json` naming each agent's session
+and the plugin version it ran on. The next run copies those back and starts
+each with `claude --resume <id>`, so their answers, and the alt texts that
+describe them, stay as they were; the `herdr.seen` label is set to -1 on the
+done ones, since a resumed session reports turn 0. understory-trial (its
+question must be pending) and elder-lineage (it must be working) start new
+every time, so desktop-3's card can differ.
+
+The saved run is this machine's: Claude's transcripts are. `--fresh` starts
+every agent new and replaces it, which is what to do after changing the demo
+vault or the prompts in `scenario.mjs`. A run with `--vault` neither resumes nor
+saves.
 
 Options: `--theme "<name>"` shows another community theme, taken from the
 vault's `.obsidian/themes/` or else `~/hvelv/.obsidian/themes/` (`--themes <dir>`
@@ -109,7 +133,8 @@ saves what the window showed as `/tmp/gjetr-screens-failed/<shot>.png`. The agen
 (`AGENTS.md`); the run refuses to start when one of them is live already.
 
 After a run, look at each image and update its alt text in the README and
-`docs/mobile.md` from what it shows: the agents' answers differ every time.
+`docs/mobile.md` from what it shows: after a `--fresh` run all of them, after a
+resumed run desktop-3 at least, since its question is asked anew.
 
 ## Releases
 

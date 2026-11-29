@@ -106,9 +106,23 @@ export const AGENTS = [
 	},
 ];
 
-/** Claude Code's flags for every agent; the prompt goes last. */
-export function claudeArgs(agent, vault) {
+/**
+ * Whether a saved run can bring this agent back with `claude --resume` instead
+ * of a new session: only one that has finished. A blocked one must ask its
+ * question live (a resumed session does not show a pending question again),
+ * and a working one must be working.
+ */
+export function resumable(agent) {
+	return agent.state === 'done' || agent.state === 'idle';
+}
+
+/**
+ * Claude Code's flags for an agent: a new session with the id the run chose,
+ * the prompt last, or `resume` an earlier one as it ended, with no prompt.
+ */
+export function claudeArgs(agent, vault, { session, resume }) {
 	return [
+		...(resume ? ['--resume', session] : ['--session-id', session]),
 		'--model',
 		agent.model,
 		'--effort',
@@ -118,7 +132,6 @@ export function claudeArgs(agent, vault) {
 		// No status line: the user's own may show their usage, and the terminal shot shows it.
 		'--settings',
 		JSON.stringify({ statusLine: { type: 'command', command: 'true' } }),
-		'--',
-		agent.prompt,
+		...(resume ? [] : ['--', agent.prompt]),
 	];
 }
