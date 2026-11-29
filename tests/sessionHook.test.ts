@@ -33,6 +33,7 @@ import {
 	claudePathsFor,
 	hcHookMachine,
 	inspectSessionHook,
+	NO_POSIX_SHELL,
 	planInstall,
 	planRemove,
 	type HookMachine,
@@ -640,6 +641,19 @@ describe('hcHookMachine', () => {
 		});
 		await expect(hcHookMachine(request).environment()).resolves.toEqual({ home: '/home/u', claudeConfigDir: '/srv/c' });
 		expect(calls[0]?.[1].argv).toEqual(['sh', '-c', 'printf "%s\\n%s\\n" "$HOME" "${CLAUDE_CONFIG_DIR:-}"']);
+	});
+
+	it('says the hook needs sh when the core has none, as a Windows core has not', async () => {
+		const windows = fakeRequest({
+			'machine.exec': () => {
+				throw new HcError('machine.exec', {
+					code: -32000,
+					message: 'cannot start sh: program not found',
+					data: { kind: 'spawn_failed' },
+				});
+			},
+		});
+		await expect(hcHookMachine(windows.request).environment()).rejects.toThrow(NO_POSIX_SHELL);
 	});
 
 	it('reads a missing file as null and passes other errors on', async () => {
