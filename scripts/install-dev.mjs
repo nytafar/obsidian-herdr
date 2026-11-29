@@ -27,9 +27,18 @@ if (!vault) {
 // settings from there on first load.
 const target = join(resolve(vault), '.obsidian', 'plugins', 'gjetr');
 const legacy = join(resolve(vault), '.obsidian', 'plugins', 'herdr');
-if (existsSync(target) || lstatSafe(target)) rmSync(target, { recursive: true, force: true });
+// Only the three artifacts are replaced: the folder also holds the vault's
+// settings (`data.json`), which a fresh folder would lose, and the plugin would
+// then adopt the old `herdr` folder's settings in their place (it did, on the
+// Mac, 2026-11-29). A folder that is itself a symlink, the old way of
+// installing, is removed whole.
+if (lstatSafe(target)?.isSymbolicLink()) rmSync(target, { force: true });
 mkdirSync(target, { recursive: true });
-for (const file of ARTIFACTS) symlinkSync(join(repo, file), join(target, file));
+for (const file of ARTIFACTS) {
+	const link = join(target, file);
+	if (existsSync(link) || lstatSafe(link)) rmSync(link, { force: true });
+	symlinkSync(join(repo, file), link);
+}
 writeFileSync(join(target, '.hotreload'), '');
 console.log(`linked ${ARTIFACTS.join(', ')} into ${target}`);
 if (lstatSafe(join(legacy, 'manifest.json'))?.isSymbolicLink()) {
