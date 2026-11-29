@@ -13,6 +13,7 @@ import {
 	setPhoneOverride,
 	type PhoneStore,
 } from '../src/mobile/phoneSettings';
+import { mobileSettings } from '../src/mobile/agentMenus';
 
 function store(): PhoneStore & { map: Map<string, unknown> } {
 	const map = new Map<string, unknown>();
@@ -80,5 +81,20 @@ describe('phone settings', () => {
 		expect(baselineLabel('openIn', shared({ defaultView: 'terminal' }), true)).toBe('Same as desktop (Terminal)');
 		expect(baselineLabel('openIn', shared(), false)).toBe('Default (Native view)');
 		expect(baselineLabel('terminalFontSize', shared(), true)).toBe('Phone default (13 px)');
+	});
+});
+
+describe('synced notifications that are partial or broken (review F4)', () => {
+	it('fill in the rest from the defaults, so the phone settings resolve', () => {
+		const partial = mobileSettings({ notifications: { done: { notice: false } } });
+		expect(partial.notifications).toEqual({
+			...DEFAULT_SETTINGS.notifications,
+			done: { ...DEFAULT_SETTINGS.notifications.done, notice: false },
+		});
+		expect(resolvePhoneSettings(store(), partial).notifyBlocked).toBe(DEFAULT_SETTINGS.notifications.blocked.notice);
+		expect(mobileSettings({ notifications: null }).notifications).toEqual(DEFAULT_SETTINGS.notifications);
+		expect(mobileSettings({ notifications: { blocked: 'yes', statusBar: 3 } }).notifications).toEqual(
+			DEFAULT_SETTINGS.notifications,
+		);
 	});
 });
