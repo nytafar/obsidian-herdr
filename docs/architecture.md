@@ -2932,3 +2932,41 @@ and the cross-language test (`tests/relayCross.test.ts`) cover.
   `pair` kept waiting, so a photographed code paired until it expired.
 - Not measured: logout, reboot and sleep. A LaunchAgent in the `gui` domain
   runs while the user is logged in.
+
+**Windows, in CI** (GitHub's `windows-2025` runner image, Windows Server
+2025, as its elevated administrator, 2026-11-30; `relay.yml`'s Windows job
+and `TestWindowsServiceLive`)
+
+- `service install` registered `\gjetr-relay` from its UTF-16 definition
+  with `schtasks /Create /TN gjetr-relay /XML <file> /F`, and `schtasks /Run`
+  started it: the daemon answered on its control pipe within Install's 5 s.
+  `status` reported it running with its version, `doctor`'s service check
+  passed, the log reached `%LOCALAPPDATA%\gjetr-relay\gjetr-relay.log`
+  through `serve --log`, a second `service install` over the running daemon
+  stopped it over the control pipe and started the task again, and
+  `uninstall` deleted the task.
+- `schtasks /Query /TN gjetr-relay /XML` prints the definition without its
+  defaults: no `<RunLevel>` for `LeastPrivilege`, no `<Enabled>true`, and the
+  logon trigger's `UserId`, given as a SID, comes back as `DOMAIN\user`.
+  `service status` reads "enabled" as no `<Enabled>false</Enabled>`.
+- The control pipe has the owner and the one protected allow entry it was
+  made with. SDDL prints the built-in Administrator's SID as the alias `LA`,
+  so the tests compare SIDs, not text. A pipe of the name made first, owned
+  by Administrators: `Listen` refused to start on it and the CLI's `Dial`
+  refused it as another user's.
+- `CreateDirectory` and `CreateFile` with an owner of the user's SID and a
+  protected DACL for the user and SYSTEM work from the elevated process (its
+  default owner is Administrators otherwise). A file made inside such a
+  folder inherits the two entries.
+- A child that hc's session started with `CREATE_BREAKAWAY_FROM_JOB` left
+  the session's job and outlived the session; the session's own process
+  ended with it. A child started without it (the grandchild that holds hc's
+  stdout) ended when hc exited and the job's handle closed.
+- `install.ps1` under Windows PowerShell 5.1 took the newest `relay-v*`, a
+  pin, refused a wrong checksum, and upgraded over a binary held open the way
+  the loader holds a running program (read and delete shared): the old one
+  was renamed to `gjetr-relay.exe.old` and the new one took its name.
+- Pairing under the race detector took over 300 ms there (every new
+  `devices.json` is written, flushed and scanned), past the handshake limit
+  two tests had set for the step after it.
+
