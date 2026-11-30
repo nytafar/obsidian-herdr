@@ -349,15 +349,18 @@ describe('the session bar in the native surface (#161)', () => {
 		expect(sender.calls).toEqual(['model w4:p1 sonnet session', 'effort w4:p1 high session', 'mode w4:p1 acceptEdits']);
 	});
 
-	it('puts the permission mode in the rounded style\'s + menu, after attaching images (Lasse, 2026-11-28)', async () => {
+	it.each(['rounded', 'divided', 'joined', 'floating'] as const)(
+		'puts the permission mode in the %s style\'s + menu, after attaching images (Lasse, 2026-11-28 and 2026-11-30)',
+		async (boxStyle) => {
 		const model = new FakeModel();
 		const sender = new FakeSender();
-		const { surface, el, host } = surfaceOn(model, sender);
+		const { surface, el, host } = surfaceOn(model, sender, { composer: () => ({ boxStyle, readout: 'detail' }) });
 		await surface.attach(host);
 		model.read(LINES.slice(0, 3));
-		// Rounded is the default: + is there on desktop too, and opens a menu.
+		// Every style has the +, on desktop too, and it opens a menu.
 		const plus = el.find('herdr-native-prompt-attach');
 		expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+		expect(plus.getAttribute('aria-label')).toBe('Attach images or change the permission mode');
 		plus.dispatch('click', { clientX: 5, clientY: 6 });
 		await settle();
 		const menu = Menu.shown[0];
@@ -375,7 +378,8 @@ describe('the session bar in the native surface (#161)', () => {
 		menu?.items[5]?.click?.();
 		await settle();
 		expect(sender.calls).toEqual(['mode w4:p1 auto']);
-	});
+		},
+	);
 
 	it('disables the + menu\'s modes with the reason when no sender can set them', async () => {
 		const model = new FakeModel();

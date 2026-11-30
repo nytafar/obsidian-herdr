@@ -17,10 +17,20 @@ import { PANE_VIEW_NAMES, type PaneView } from '../native/renderMode';
 import type { ToolGroupPresentation } from '../native/toolCalls';
 import type { ReturnKeyMode } from '../native/promptBox';
 import { TERMINAL_THEMES, TERMINAL_THEME_LABELS, type TerminalThemeName } from '../views/renderer/themes';
+import {
+	CONTEXT_READOUT_SETTINGS,
+	CONTEXT_READOUT_SETTING_LABELS,
+	PROMPT_BOX_STYLE_LABELS,
+	type ContextReadoutSetting,
+	type PromptBoxStyle,
+} from '../native/composerLook';
 
-/** The prompt box's looks on a phone: the rounded card (Claude's app) and the low strip. */
-export const MOBILE_PROMPT_STYLES = ['rounded', 'divided'] as const;
-export type MobilePromptStyle = (typeof MOBILE_PROMPT_STYLES)[number];
+/**
+ * The prompt box's looks on a phone: the four the desktop has (Lasse,
+ * 2026-11-30), the rounded card (Claude's app) first as the phone default.
+ */
+export const MOBILE_PROMPT_STYLES: readonly PromptBoxStyle[] = ['rounded', 'divided', 'joined', 'floating'];
+export type MobilePromptStyle = PromptBoxStyle;
 
 /** The taste settings this phone may choose for itself, each a row in its settings. */
 export interface PhoneChoices {
@@ -32,6 +42,8 @@ export interface PhoneChoices {
 	openIn: PaneView;
 	toolGroups: ToolGroupPresentation;
 	promptStyle: MobilePromptStyle;
+	/** How the prompt box shows how full the context is; by style unless set. */
+	contextReadout: ContextReadoutSetting;
 	/** Terminal font size in pixels. */
 	terminalFontSize: number;
 	terminalTheme: TerminalThemeName;
@@ -111,12 +123,15 @@ export const PHONE_SETTINGS: { readonly [K in PhoneSettingKey]: PhoneSettingSpec
 	},
 	promptStyle: {
 		name: 'Prompt box',
-		desc: 'The rounded card, as in Claude’s app, or a low strip that leaves more room for the conversation.',
-		options: [
-			{ value: 'rounded', label: 'Rounded' },
-			{ value: 'divided', label: 'Strip' },
-		],
+		desc: 'How the box you type in looks. Rounded is one card, as in Claude’s app; divided and joined are a low strip that leaves more room for the conversation; floating raises the box over it. Each has a + for images and the permission mode.',
+		options: MOBILE_PROMPT_STYLES.map((style) => ({ value: style, label: PROMPT_BOX_STYLE_LABELS[style] })),
 		phoneDefault: 'rounded',
+	},
+	contextReadout: {
+		name: 'Context readout',
+		desc: 'How the prompt box shows how full the context window is. By style is a ring in the rounded and floating boxes and the token counts in the others; detail and gauge hold in every style.',
+		options: CONTEXT_READOUT_SETTINGS.map((setting) => ({ value: setting, label: CONTEXT_READOUT_SETTING_LABELS[setting] })),
+		shared: (settings) => settings.nativeContextReadout,
 	},
 	returnKey: {
 		name: 'Return key',

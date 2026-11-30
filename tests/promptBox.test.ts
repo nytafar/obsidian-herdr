@@ -165,6 +165,23 @@ describe('PromptBox: the box itself', () => {
 		expect(sendButton(el).getAttribute('aria-label')).toBeNull();
 	});
 
+	it('has the same + in every style, a menu button with its words for a screen reader (Lasse, 2026-11-30)', () => {
+		const { el, host } = hostEl();
+		const box = new PromptBox({
+			paneId: () => 'w4:p1',
+			sender: fakeSender(),
+			plusItems: async () => null,
+		});
+		box.mount(host);
+		const plus = el.find('herdr-native-prompt-attach');
+		for (const style of ['rounded', 'divided', 'joined', 'floating'] as const) {
+			box.setStyle(style);
+			expect(el.find('herdr-native-prompt-attach')).toBe(plus);
+			expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+			expect(plus.getAttribute('aria-label')).toBe('Attach images or change the permission mode');
+		}
+	});
+
 	it('takes no dropped image while the waiting card stands in (#173)', async () => {
 		const { box, el, notices } = boxOn('idle', fakeSender());
 		const root = el.find('herdr-native-prompt-box');

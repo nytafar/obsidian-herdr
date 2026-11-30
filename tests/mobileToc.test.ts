@@ -117,7 +117,9 @@ describe('the table of contents on mobile', () => {
 		expect(menu.items.map((item) => item.title)).toEqual([
 			'Table of contents',
 			'Prompt box: rounded',
-			'Prompt box: strip',
+			'Prompt box: divided',
+			'Prompt box: joined',
+			'Prompt box: floating',
 		]);
 
 		unavailable = 'no Claude session in this terminal';
