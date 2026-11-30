@@ -119,7 +119,8 @@ describe('PromptBox: the box itself', () => {
 	});
 
 	it('is one box: the text area, then a strip with the bar slot and Send at its end (#173)', () => {
-		const { el } = boxOn('idle', fakeSender());
+		const { box, el } = boxOn('idle', fakeSender());
+		box.setStyle('divided');
 		const card = el.find('herdr-native-prompt-card');
 		expect(card.children.map((child) => [...child.classList][0])).toEqual([
 			'herdr-native-prompt-images',
@@ -132,6 +133,107 @@ describe('PromptBox: the box itself', () => {
 			'herdr-native-prompt-controls',
 		]);
 		expect(toolbar.findAll('herdr-native-prompt-send')).toHaveLength(1);
+	});
+
+	it('lays the rounded box out as one strip: text, hint, +, bar slot, then Stop and Send, and back for the others (review of 0.9.0)', () => {
+		const { el, host } = hostEl();
+		const box = new PromptBox({
+			paneId: () => 'w4:p1',
+			sender: { ...fakeSender(), interrupt: async () => {} },
+			plusItems: async () => null,
+		});
+		box.mount(host);
+		box.setStatus('unknown');
+		const names = (parent: FakeElement): string[] => parent.children.map((child) => [...child.classList][0] ?? '');
+		const card = el.find('herdr-native-prompt-card');
+		const toolbar = el.find('herdr-native-prompt-toolbar');
+		const controls = el.find('herdr-native-prompt-controls');
+		// Rounded is the default.
+		expect(names(card)).toEqual(['herdr-native-prompt-images', 'herdr-native-prompt-toolbar']);
+		expect(names(toolbar)).toEqual([
+			'herdr-native-prompt-input',
+			'herdr-native-prompt-hint',
+			'herdr-native-prompt-attach',
+			'herdr-native-prompt-bar-slot',
+			'herdr-native-prompt-controls',
+		]);
+		expect(names(controls)).toEqual(['herdr-native-prompt-file', 'herdr-native-prompt-stop', 'herdr-native-prompt-send']);
+
+		box.setStyle('floating');
+		expect(names(card)).toEqual([
+			'herdr-native-prompt-images',
+			'herdr-native-prompt-input',
+			'herdr-native-prompt-hint',
+			'herdr-native-prompt-toolbar',
+		]);
+		expect(names(toolbar)).toEqual(['herdr-native-prompt-bar-slot', 'herdr-native-prompt-controls']);
+		expect(names(controls)).toEqual([
+			'herdr-native-prompt-file',
+			'herdr-native-prompt-attach',
+			'herdr-native-prompt-stop',
+			'herdr-native-prompt-send',
+		]);
+
+		// A hint drawn while the box is rounded goes after the text there too.
+		box.setStatus('idle');
+		box.setStyle('rounded');
+		box.setStatus('unknown');
+		expect(names(toolbar).slice(0, 3)).toEqual([
+			'herdr-native-prompt-input',
+			'herdr-native-prompt-hint',
+			'herdr-native-prompt-attach',
+		]);
+	});
+
+	it('moves the text area only when the style changes between rounded and the others, since a move drops the focus', () => {
+		const { box, el } = boxOn('idle', fakeSender());
+		const card = el.find('herdr-native-prompt-card');
+		const toolbar = el.find('herdr-native-prompt-toolbar');
+		const moves = (): number => card.inserted + toolbar.inserted;
+		const before = moves();
+		box.setStyle('rounded');
+		expect(moves()).toBe(before);
+		box.setStyle('divided');
+		const afterDivided = moves();
+		expect(afterDivided).toBeGreaterThan(before);
+		box.setStyle('joined');
+		expect(moves()).toBe(afterDivided);
+	});
+
+	it('marks the card empty while nothing is typed and no image waits, which the rounded box folds on (review of 0.9.0)', async () => {
+		const sender = fakeSender();
+		const { box, el } = boxOn('idle', sender);
+		const card = el.find('herdr-native-prompt-card');
+		expect(card.hasClass('herdr-is-empty')).toBe(true);
+
+		input(el).value = 'hello';
+		input(el).dispatch('input');
+		expect(card.hasClass('herdr-is-empty')).toBe(false);
+
+		await box.send();
+		expect(input(el).value).toBe('');
+		expect(card.hasClass('herdr-is-empty')).toBe(true);
+
+		// A suggestion writes the text without an input event; the blur counts it.
+		input(el).dispatch('focus');
+		input(el).value = '/clear ';
+		input(el).dispatch('blur');
+		expect(card.hasClass('herdr-is-empty')).toBe(false);
+
+		input(el).value = '';
+		input(el).dispatch('input');
+		box.restore('again', [], false);
+		expect(card.hasClass('herdr-is-empty')).toBe(false);
+	});
+
+	it('takes a press on the text area in the rounded strip as typing, not as a press on a control', () => {
+		const { el } = boxOn('idle', fakeSender());
+		const card = el.find('herdr-native-prompt-card');
+		input(el).dispatch('focus');
+		expect(input(el).dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+		expect(card.hasClass('herdr-is-held')).toBe(false);
+		expect(sendButton(el).dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
+		expect(card.hasClass('herdr-is-held')).toBe(true);
 	});
 
 	it('swaps its style class and nothing else (#173)', () => {
