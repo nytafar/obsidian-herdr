@@ -9,8 +9,8 @@ import type { SettingDefinitionPage } from 'obsidian';
 import type { HerdrSettings } from '../settings';
 import { normalizePaneView, PANE_VIEWS, PANE_VIEW_LABELS } from '../native/renderMode';
 import {
-	CONTEXT_READOUT_STYLES,
-	CONTEXT_READOUT_STYLE_LABELS,
+	CONTEXT_READOUT_SETTINGS,
+	CONTEXT_READOUT_SETTING_LABELS,
 	PROMPT_BOX_STYLES,
 	PROMPT_BOX_STYLE_LABELS,
 } from '../native/composerLook';
@@ -45,7 +45,7 @@ export function viewsPage(settings: () => HerdrSettings): SettingDefinitionPage<
 					},
 					{
 						name: 'Prompt box style',
-						desc: 'How the box you type in looks. Rounded (the default) is one rounded card, with the pickers as pills and a + menu; divided gives the strip with the pickers and buttons its own background; joined keeps it on one surface with the text; floating raises the box over the conversation, with icon buttons.',
+						desc: 'How the box you type in looks. Rounded (the default) is one rounded card with the pickers as pills, folded to one row while empty; divided gives the strip with the pickers and buttons its own background; joined keeps it on one surface with the text; floating raises the box over the conversation, with icon buttons. Each has a + that attaches images and sets the permission mode.',
 						control: {
 							type: 'dropdown',
 							key: 'nativePromptBoxStyle',
@@ -54,11 +54,11 @@ export function viewsPage(settings: () => HerdrSettings): SettingDefinitionPage<
 					},
 					{
 						name: 'Context readout',
-						desc: 'How the prompt box shows how full the context window is. Detail shows the tokens, the window and the share; gauge shows a small ring with the share, and the tokens when you hover it. Either opens the context breakdown when clicked.',
+						desc: 'How the prompt box shows how full the context window is. Detail shows the tokens, the window and the share; gauge shows a small ring with the share, and the tokens when you hover it. By style (the default) is the gauge in the rounded and floating boxes and the detail in the others. Either opens the context breakdown when clicked.',
 						control: {
 							type: 'dropdown',
 							key: 'nativeContextReadout',
-							options: optionsOf(CONTEXT_READOUT_STYLES, CONTEXT_READOUT_STYLE_LABELS),
+							options: optionsOf(CONTEXT_READOUT_SETTINGS, CONTEXT_READOUT_SETTING_LABELS),
 						},
 					},
 					{

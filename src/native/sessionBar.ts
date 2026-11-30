@@ -54,9 +54,10 @@ import type { SessionInfo } from './conversation';
 import { fromStart, withStartInfo } from './sessionStart';
 import {
 	contextReadoutLabel,
-	DEFAULT_CONTEXT_READOUT_STYLE,
+	DEFAULT_PROMPT_BOX_STYLE,
 	GAUGE_CLASS,
 	gaugeDash,
+	styleReadout,
 	type ContextReadoutStyle,
 } from './composerLook';
 import {
@@ -191,7 +192,7 @@ export class SessionBar {
 	/** The gauge's arc, an SVG circle whose dash is the share used (#173). */
 	private arcEl: SVGCircleElement | null = null;
 	/** How the readout reads (#173), from the setting. */
-	private readoutStyle: ContextReadoutStyle = DEFAULT_CONTEXT_READOUT_STYLE;
+	private readoutStyle: ContextReadoutStyle = styleReadout(DEFAULT_PROMPT_BOX_STYLE);
 	/** Why nothing may be typed into the pane now, when something stops it. */
 	private noteEl: HTMLElement | null = null;
 	/** True from a click on the readout until the breakdown came or failed. */
@@ -578,8 +579,8 @@ export class SessionBar {
 	}
 
 	/**
-	 * The mode picker's menu as a section of another menu: the rounded
-	 * style's `+`, which stands in for the mode pill it hides. Read as the
+	 * The mode picker's menu as a section of another menu: the prompt box's
+	 * `+` in every style, which stands in for the mode pill it hides. Read as the
 	 * picker reads it, the agent's footer first where the kind can, so the
 	 * check is on the mode the agent shows now. Null when the format offers
 	 * no modes; disabled items, with the reason as the label, when the mode

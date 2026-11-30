@@ -48,6 +48,7 @@ describe('phone settings', () => {
 			terminalFontSize: 20,
 			terminalFontFamily: 'JetBrains Mono',
 			nativePromptBoxStyle: 'floating',
+			nativeContextReadout: 'detail',
 			notifications: { ...DEFAULT_SETTINGS.notifications, done: { notice: false, os: true } },
 		});
 		expect(resolvePhoneSettings(s, desktop)).toEqual({
@@ -57,6 +58,8 @@ describe('phone settings', () => {
 			toolGroups: 'collapse',
 			// The desktop's 20 px and floating box are not the phone's.
 			promptStyle: 'rounded',
+			// The readout is shared taste with no phone default (ADR-0015).
+			contextReadout: 'detail',
 			returnKey: 'auto',
 			agentListSide: 'right',
 			terminalFontSize: 13,
@@ -70,6 +73,36 @@ describe('phone settings', () => {
 		expect(resolvePhoneSettings(s, desktop)).toMatchObject({ openIn: 'native', terminalFontSize: 16, notifyDone: true });
 		setPhoneOverride(s, 'openIn', null);
 		expect(resolvePhoneSettings(s, desktop).openIn).toBe('terminal');
+	});
+
+	it('offers all four prompt box styles, and keeps what the phone kept before (Lasse, 2026-11-30)', () => {
+		expect(PHONE_SETTINGS.promptStyle.options.map((option) => option.value)).toEqual([
+			'rounded',
+			'divided',
+			'joined',
+			'floating',
+		]);
+		const s = store();
+		for (const style of ['joined', 'floating', 'divided', 'rounded'] as const) {
+			setPhoneOverride(s, 'promptStyle', style);
+			// The bare string, under the key it always had.
+			expect(s.map.get('gjetr-prompt-style')).toBe(style);
+			expect(phoneOverride(s, 'promptStyle')).toBe(style);
+		}
+	});
+
+	it('reads the context readout by style unless the desktop or the phone says otherwise', () => {
+		const s = store();
+		expect(PHONE_SETTINGS.contextReadout.options.map((option) => option.value)).toEqual(['auto', 'detail', 'gauge']);
+		expect(resolvePhoneSettings(s, shared()).contextReadout).toBe('auto');
+		expect(resolvePhoneSettings(s, shared({ nativeContextReadout: 'gauge' })).contextReadout).toBe('gauge');
+		expect(baselineLabel('contextReadout', shared({ nativeContextReadout: 'gauge' }), true)).toBe('Same as desktop (Gauge)');
+		setPhoneOverride(s, 'contextReadout', 'detail');
+		expect(s.map.get('gjetr-phone:contextReadout')).toBe('"detail"');
+		expect(resolvePhoneSettings(s, shared({ nativeContextReadout: 'gauge' })).contextReadout).toBe('detail');
+		// A hand-edited data.json is read as by style.
+		const odd = { ...shared(), nativeContextReadout: 'ring' } as unknown as HerdrSettings;
+		expect(resolvePhoneSettings(store(), odd).contextReadout).toBe('auto');
 	});
 
 	it('keeps the prompt style where the phone kept it before, and ignores what is not an option', () => {
