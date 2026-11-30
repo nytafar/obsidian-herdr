@@ -3,7 +3,7 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## 0.9.0 — YYYY-MM-DD
+## 0.9.0 — 2026-11-30
 
 Gjetr on phones and tablets. Obsidian on Android, iPhone and iPad shows the
 agents of a herdr-core machine live: the agent list, the native view and the
