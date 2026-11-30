@@ -1,7 +1,8 @@
 // Package control is the protocol between the CLI and the running daemon
 // over the control socket: one JSON request line, then one JSON response
-// line (or, for pair with wait, a line per event). The socket is mode 0600
-// and the daemon also checks the peer's uid, so only the same user talks to it.
+// line (or, for pair with wait, a line per event). The socket is private to
+// the user and the daemon also checks the peer's identity, so only the same
+// user talks to it (package ctlsock: uid on Unix, SID on Windows).
 package control
 
 import (
@@ -10,9 +11,9 @@ import (
 	"errors"
 	"net"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/nytafar/obsidian-herdr/relay/internal/ctlsock"
 	"github.com/nytafar/obsidian-herdr/relay/internal/devices"
 )
 
@@ -22,6 +23,9 @@ const (
 	OpDevices = "devices"
 	OpRevoke  = "revoke"
 	OpPair    = "pair"
+	// OpStop asks the daemon to stop as it does on SIGTERM. `service
+	// install` uses it on Windows, which has no signal to send it.
+	OpStop = "stop"
 )
 
 // Request is one call.
@@ -86,9 +90,9 @@ var ErrStopped = errors.New("stopped")
 // sees as its waiter going away; it then returns ErrStopped. A nil stop
 // never closes.
 func StreamUntil(path string, req Request, stop <-chan struct{}, fn func(Response) bool) error {
-	conn, err := net.DialTimeout("unix", path, 3*time.Second)
+	conn, err := ctlsock.Dial(path, 3*time.Second)
 	if err != nil {
-		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
+		if ctlsock.NotRunning(err) {
 			return ErrNotRunning
 		}
 		return err

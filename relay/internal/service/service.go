@@ -1,7 +1,8 @@
 // Package service installs the daemon as a per-user service: a systemd user
-// unit on Linux, a LaunchAgent on macOS. Install writes the file, enables
-// and (re)starts it, and is idempotent, so running it again after an upgrade
-// restarts the new binary. Nothing here needs root.
+// unit on Linux, a LaunchAgent on macOS, a Task Scheduler logon task on
+// Windows (task.go). Install writes the definition, enables and (re)starts
+// it, and is idempotent, so running it again after an upgrade restarts the
+// new binary. Nothing here needs root or administrator rights.
 package service
 
 import (
@@ -43,10 +44,17 @@ type Service struct {
 	UID  int
 	User string
 	Env  map[string]string // passed to the daemon (GJETR_RELAY_HOME when set)
+
+	// Windows only. SID is the user the task runs as. DaemonRunning says
+	// whether the daemon answers on its control socket; StopDaemon asks it
+	// to stop there and waits up to wait for it to go.
+	SID           string
+	DaemonRunning func() bool
+	StopDaemon    func(ctx context.Context, wait time.Duration) error
 }
 
 // ErrUnsupported: no service manager for this OS.
-var ErrUnsupported = errors.New("services are supported on Linux (systemd) and macOS (launchd) only")
+var ErrUnsupported = errors.New("services are supported on Linux (systemd), macOS (launchd) and Windows (Task Scheduler) only")
 
 func (s *Service) manager() (string, error) {
 	switch s.GOOS {
@@ -54,12 +62,18 @@ func (s *Service) manager() (string, error) {
 		return "systemd", nil
 	case "darwin":
 		return "launchd", nil
+	case "windows":
+		return "taskscheduler", nil
 	}
 	return "", ErrUnsupported
 }
 
-// UnitPath is where the unit or plist goes.
+// UnitPath is where the unit or plist goes; on Windows the task's path in
+// the Task Scheduler library.
 func (s *Service) UnitPath() string {
+	if s.GOOS == "windows" {
+		return taskPath
+	}
 	if s.GOOS == "darwin" {
 		return filepath.Join(s.Home, "Library", "LaunchAgents", Label+".plist")
 	}
@@ -158,6 +172,9 @@ func (s *Service) run(ctx context.Context, name string, args ...string) error {
 func (s *Service) Install(ctx context.Context) (Status, error) {
 	if _, err := s.manager(); err != nil {
 		return Status{}, err
+	}
+	if s.GOOS == "windows" {
+		return s.installTask(ctx)
 	}
 	path := s.UnitPath()
 	text := s.UnitText()
@@ -266,6 +283,9 @@ func (s *Service) Uninstall(ctx context.Context) (Status, error) {
 	if _, err := s.manager(); err != nil {
 		return Status{}, err
 	}
+	if s.GOOS == "windows" {
+		return s.uninstallTask(ctx)
+	}
 	if s.GOOS == "darwin" {
 		s.R.Run(ctx, "launchctl", "bootout", s.target())
 	} else {
@@ -287,6 +307,10 @@ func (s *Service) Uninstall(ctx context.Context) (Status, error) {
 func (s *Service) Status(ctx context.Context) Status {
 	m, _ := s.manager()
 	st := Status{Manager: m, UnitPath: s.UnitPath()}
+	if s.GOOS == "windows" {
+		s.taskStatus(ctx, &st)
+		return st
+	}
 	if _, err := os.Stat(st.UnitPath); err == nil {
 		st.Installed = true
 	}

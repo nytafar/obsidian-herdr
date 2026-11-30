@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -30,6 +29,7 @@ type session struct {
 	send   *noise.CipherState
 
 	cmd    *exec.Cmd
+	tree   procTree // hc's process group (Unix) or job (Windows)
 	stdin  io.WriteCloser
 	stdout *os.File
 
@@ -50,7 +50,7 @@ func newSession(srv *Server, device string, conn *wsconn.Conn) *session {
 func (s *session) start(hcPath string) error {
 	cmd := exec.Command(hcPath, "connect")
 	cmd.Env = os.Environ()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareHC(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -74,6 +74,15 @@ func (s *session) start(hcPath string) error {
 		return err
 	}
 	outW.Close() // hc holds the only write end now
+	if err := s.tree.started(cmd); err != nil {
+		stdin.Close()
+		outR.Close()
+		cmd.Wait() //nolint:errcheck
+		return err
+	}
+	if w := s.tree.warning(); w != "" {
+		s.srv.Log.Warn(w, "device", s.device)
+	}
 	s.cmd, s.stdin, s.stdout = cmd, stdin, outR
 	go s.logStderr(stderr)
 	return nil
@@ -106,6 +115,7 @@ func (s *session) run(first []byte) {
 	<-s.ended
 	s.stopHC()
 	<-s.exited
+	s.tree.release()
 	<-pumpOut
 	s.stdout.Close()
 	s.closing.Wait()
@@ -129,7 +139,8 @@ func (s *session) end(code int, why string, send bool) {
 	})
 }
 
-// stopHC closes hc's stdin, then signals its process group if it lingers.
+// stopHC closes hc's stdin, then signals its process group if it lingers
+// (on Windows: ends its job at KillAfter; see procTree).
 func (s *session) stopHC() {
 	s.stdin.Close()
 	term := time.NewTimer(s.srv.TermAfter)
@@ -141,9 +152,9 @@ func (s *session) stopHC() {
 		case <-s.exited:
 			return
 		case <-term.C:
-			syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM) //nolint:errcheck
+			s.tree.term(s.cmd)
 		case <-kill.C:
-			syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL) //nolint:errcheck
+			s.tree.kill(s.cmd)
 		}
 	}
 }

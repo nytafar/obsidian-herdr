@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func TestCreateThenLoadSameKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := os.Stat(filepath.Join(dir, FileName))
-	if st.Mode().Perm() != 0o600 || st.Size() != 32 {
+	if (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) || st.Size() != 32 {
 		t.Fatalf("mode %v size %d", st.Mode(), st.Size())
 	}
 	b, err := LoadOrCreate(dir)
@@ -25,9 +26,12 @@ func TestCreateThenLoadSameKey(t *testing.T) {
 	if Insecure(dir) {
 		t.Fatal("0600 reported insecure")
 	}
-	os.Chmod(filepath.Join(dir, FileName), 0o644)
+	expose(t, filepath.Join(dir, FileName))
 	if !Insecure(dir) {
-		t.Fatal("0644 not reported")
+		t.Fatal("a key readable by others is not reported")
+	}
+	if err := MakePrivate(dir); err != nil || Insecure(dir) {
+		t.Fatalf("MakePrivate: %v, still insecure %v", err, Insecure(dir))
 	}
 }
 

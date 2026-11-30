@@ -68,7 +68,39 @@ func (o out) svc(dir string) *service.Service {
 	if os.Getenv(config.EnvHome) != "" {
 		s.Env = map[string]string{config.EnvHome: dir}
 	}
+	if o.env.GOOS == "windows" {
+		sock := config.ControlSocket(dir)
+		s.SID = o.env.SID
+		s.DaemonRunning = func() bool {
+			_, err := control.Call(sock, control.Request{Op: control.OpStatus})
+			return err == nil
+		}
+		s.StopDaemon = func(ctx context.Context, wait time.Duration) error { return stopDaemon(ctx, sock, wait) }
+	}
 	return s
+}
+
+// stopDaemon asks the daemon on sock to stop and waits up to wait for its
+// control socket to go. Nobody answering is not an error.
+func stopDaemon(ctx context.Context, sock string, wait time.Duration) error {
+	if _, err := control.Call(sock, control.Request{Op: control.OpStop}); err != nil {
+		if isNotRunning(err) {
+			return nil
+		}
+		return err
+	}
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		if _, err := control.Call(sock, control.Request{Op: control.OpStatus}); isNotRunning(err) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return errors.New("the daemon did not stop within " + wait.String())
 }
 
 // ---- status
@@ -434,6 +466,9 @@ func revoke(o out, args []string) int {
 
 // ---- service
 
+// serviceOS: an OS with a service manager we install into.
+func serviceOS(goos string) bool { return goos == "linux" || goos == "darwin" || goos == "windows" }
+
 func serviceCmd(o out, args []string) int {
 	if len(args) != 1 {
 		return o.fail("bad_usage", "usage: gjetr-relay service install|uninstall|status")
@@ -452,7 +487,7 @@ func serviceCmd(o out, args []string) int {
 	case "uninstall":
 		st, err = s.Uninstall(ctx)
 	case "status":
-		if o.env.GOOS != "linux" && o.env.GOOS != "darwin" {
+		if !serviceOS(o.env.GOOS) {
 			err = service.ErrUnsupported
 		} else {
 			st = s.Status(ctx)
@@ -578,12 +613,12 @@ func doctor(o out) int {
 		add("hc", false, msg, "install herdr-core (Gjetr's Get started shows how), or set hc_path in "+filepath.Join(dir, config.FileName))
 	}
 	if keys.Insecure(dir) {
-		add("key", false, "relay.key is readable by others", "chmod 600 "+filepath.Join(dir, keys.FileName))
+		add("key", false, "relay.key is readable by others", keys.FixCommand(dir))
 	} else {
 		add("key", true, "relay.key is private (or not made yet)", "")
 	}
 	lingerOff := false
-	if o.env.GOOS == "linux" || o.env.GOOS == "darwin" {
+	if serviceOS(o.env.GOOS) {
 		sv := o.svc(dir).Status(context.Background())
 		add("service", sv.Installed && sv.Enabled && sv.Running, fmt.Sprintf("%s service: installed %v, enabled %v, running %v", sv.Manager, sv.Installed, sv.Enabled, sv.Running), "gjetr-relay service install")
 		if sv.Linger != nil {

@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,8 +20,15 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/client"
+	"github.com/nytafar/obsidian-herdr/relay/internal/control"
+	"github.com/nytafar/obsidian-herdr/relay/internal/fakehc"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
+
+func TestMain(m *testing.M) {
+	fakehc.Main()
+	os.Exit(m.Run())
+}
 
 // The built binary, end to end: serve with a fake hc, pair through the CLI's
 // link, a session, revoke through the CLI, and a clean stop on SIGTERM.
@@ -29,6 +38,9 @@ func TestBinaryEndToEnd(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "gjetr-relay")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-ldflags", "-X main.version=9.9.9-e2e", "-o", bin, ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -37,13 +49,20 @@ func TestBinaryEndToEnd(t *testing.T) {
 
 	home := filepath.Join(tmp, "home")
 	pids := filepath.Join(tmp, "pids")
-	hc := filepath.Join(tmp, "hc")
-	os.WriteFile(hc, []byte("#!/bin/sh\necho $$ >> '"+pids+"'\nexec cat\n"), 0o700)
+	hcDir := filepath.Join(tmp, "hc")
+	os.Mkdir(hcDir, 0o700)
+	hc := fakehc.Install(t, hcDir, fakehc.Conf{Mode: fakehc.Echo, PIDs: pids})
 	port := freePort(t)
 	os.MkdirAll(home, 0o700)
-	os.WriteFile(filepath.Join(home, "config.toml"), []byte("port = "+strconv.Itoa(port)+"\nhc_path = \""+hc+"\"\n"), 0o600)
-	// A short socket path: macOS caps them at 104 bytes.
-	sockDir, err := os.MkdirTemp("/tmp", "gjr")
+	// A TOML literal string: a Windows path's backslashes stay as they are.
+	os.WriteFile(filepath.Join(home, "config.toml"), []byte("port = "+strconv.Itoa(port)+"\nhc_path = '"+hc+"'\n"), 0o600)
+	// A short socket path: macOS caps them at 104 bytes. (On Windows the
+	// control socket is a pipe named after this path.)
+	sockRoot := "/tmp"
+	if runtime.GOOS == "windows" {
+		sockRoot = ""
+	}
+	sockDir, err := os.MkdirTemp(sockRoot, "gjr")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,8 +208,15 @@ func TestBinaryEndToEnd(t *testing.T) {
 		t.Fatalf("after revoke: %v", err)
 	}
 
-	// SIGTERM: a clean stop, no hc left, no control socket.
-	daemon.Process.Signal(syscall.SIGTERM)
+	// SIGTERM: a clean stop, no hc left, no control socket. Windows has no
+	// SIGTERM to send: the control socket's stop, as service install uses.
+	if runtime.GOOS == "windows" {
+		if _, err := control.Call(sock, control.Request{Op: control.OpStop}); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	} else {
+		daemon.Process.Signal(syscall.SIGTERM)
+	}
 	select {
 	case err := <-exited:
 		if err != nil {
@@ -202,12 +228,15 @@ func TestBinaryEndToEnd(t *testing.T) {
 	data, _ := os.ReadFile(pids)
 	for _, f := range strings.Fields(string(data)) {
 		pid, _ := strconv.Atoi(f)
-		if syscall.Kill(pid, 0) == nil {
+		if fakehc.Alive(pid) {
 			t.Fatalf("hc %d left", pid)
 		}
 	}
 	if _, err := os.Stat(sock); !os.IsNotExist(err) {
 		t.Fatal("control socket left")
+	}
+	if _, err := control.Call(sock, control.Request{Op: control.OpStatus}); !errors.Is(err, control.ErrNotRunning) {
+		t.Fatalf("control socket still answers: %v", err)
 	}
 	if strings.Contains(logs.String(), "ping") {
 		t.Fatal("frame content in the log")

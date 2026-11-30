@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -98,6 +99,18 @@ func (t *Tailscale) find() (string, bool) {
 	if t.GOOS == "darwin" {
 		const app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 		if p, err := t.R.LookPath(app); err == nil {
+			return p, true
+		}
+	}
+	if t.GOOS == "windows" {
+		// Tailscale's Windows installer puts its CLI beside the service,
+		// and adds the folder to the machine's PATH; a PATH read before the
+		// install (a running Obsidian) does not have it yet.
+		pf := os.Getenv("ProgramFiles")
+		if pf == "" {
+			pf = `C:\Program Files`
+		}
+		if p, err := t.R.LookPath(pf + `\Tailscale\tailscale.exe`); err == nil {
 			return p, true
 		}
 	}
@@ -239,6 +252,11 @@ func (t *Tailscale) operator(ctx context.Context, bin string) Check {
 }
 
 func (t *Tailscale) notOperator() Check {
+	if t.GOOS == "windows" {
+		// Not measured: Windows has no operator setting; the Tailscale
+		// service takes changes from the user signed in to it.
+		return Check{ID: "operator", Message: "tailscale serve was refused for " + t.User + ": on Windows, Tailscale takes changes only from the user signed in to it", Fix: str("Run this as the Windows user signed in to Tailscale"), Code: "not_operator"}
+	}
 	return Check{ID: "operator", Message: t.User + " is not the tailscale operator, so tailscale serve is refused", Fix: str("sudo tailscale set --operator=" + t.User), Code: "not_operator"}
 }
 

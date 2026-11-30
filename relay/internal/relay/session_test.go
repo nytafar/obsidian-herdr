@@ -5,13 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/control"
+	"github.com/nytafar/obsidian-herdr/relay/internal/fakehc"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
 
@@ -91,14 +91,14 @@ func TestHCKilledClosesWith4010(t *testing.T) {
 	e := start(t, hcEcho)
 	s := e.live(e.pair("Pixel"))
 	pid := e.waitPIDs(1)[0]
-	syscall.Kill(pid, syscall.SIGKILL)
+	fakehc.Kill(pid)
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseHcExited {
 		t.Fatalf("close %d, want 4010", code)
 	}
 }
 
 func TestHCExitSendsItsLastOutputThen4010(t *testing.T) {
-	e := start(t, `read line; printf 'bye'; exit 0`)
+	e := start(t, fakehc.Bye)
 	s := e.open(e.pair("Pixel"))
 	s.Write([]byte("hi\n"))
 	if got := readN(t, s, 3); string(got) != "bye" {
@@ -314,7 +314,7 @@ func waitNoSessions(t *testing.T, e *env, within time.Duration) {
 func TestHCExitEndsASessionWhosePeerStoppedReading(t *testing.T) {
 	// The background writer outlives hc and holds its stdout, as a
 	// grandchild can; it ends on SIGPIPE once the relay closes the pipe.
-	e := start(t, `read line; (head -c 200000000 /dev/zero &); sleep 1; exit 0`)
+	e := start(t, fakehc.Grandchild)
 	s := e.open(e.pair("Pixel"))
 	s.Write([]byte("go\n"))
 	pid := e.waitPIDs(1)[0]
@@ -325,7 +325,7 @@ func TestHCExitEndsASessionWhosePeerStoppedReading(t *testing.T) {
 // hc that stops reading its stdin leaves the input pump blocked in a pipe
 // write; the phone going away must still end the session.
 func TestPeerGoneEndsASessionWhoseHCStoppedReading(t *testing.T) {
-	e := start(t, `exec sleep 60`, func(s *Server) {
+	e := start(t, fakehc.Sleep, func(s *Server) {
 		s.TermAfter = 100 * time.Millisecond
 		s.KillAfter = 300 * time.Millisecond
 	})
@@ -339,4 +339,20 @@ func TestPeerGoneEndsASessionWhoseHCStoppedReading(t *testing.T) {
 	tcp.Close()
 	e.waitGone(pid, 2*time.Second)
 	waitNoSessions(t, e, 2*time.Second)
+}
+
+// Nothing hc started outlives the session for long: the grandchild holding
+// hc's stdout ends when the relay closes the pipe (SIGPIPE) on Unix, and
+// with the session's job on Windows.
+func TestNothingOfASessionOutlivesIt(t *testing.T) {
+	e := start(t, fakehc.Grandchild)
+	s := e.open(e.pair("Pixel"))
+	s.Write([]byte("go\n"))
+	pids := e.waitPIDs(2)
+	for _, pid := range pids {
+		e.waitGone(pid, 8*time.Second)
+	}
+	// The phone here never reads: the close frame waits behind the blocked
+	// write, at most 5 s (as in the test above).
+	waitNoSessions(t, e, 10*time.Second)
 }

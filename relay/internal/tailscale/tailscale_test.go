@@ -269,3 +269,38 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+// Windows: the CLI from Tailscale's installer folder when PATH (read before
+// the install) lacks it; no operator to check; a refused serve says why
+// without a sudo fix.
+func TestWindowsFindsTheInstallerFolderAndHasNoOperator(t *testing.T) {
+	t.Setenv("ProgramFiles", `C:\PF`)
+	f := &runner.Fake{
+		Paths: map[string]string{`C:\PF\Tailscale\tailscale.exe`: `C:\PF\Tailscale\tailscale.exe`},
+		Answers: map[string]runner.Result{
+			"tailscale.exe status --json":                                   runner.OK(running),
+			"tailscale.exe serve status --json":                             runner.OK("{}"),
+			"tailscale.exe serve --bg --https=18767 http://127.0.0.1:18767": runner.Fail("Access denied: serve config denied"),
+		},
+	}
+	x := ts(f)
+	x.GOOS = "windows"
+	x.User = `PAKKE\marti`
+	st := x.Status(context.Background())
+	if !st.Installed || st.Checks[0].Message != `tailscale at C:\PF\Tailscale\tailscale.exe` {
+		t.Fatalf("%+v", st.Checks[0])
+	}
+	if !st.Checks[3].OK || st.Checks[3].Message != "not checked on windows" {
+		t.Fatalf("%+v", st.Checks[3])
+	}
+	_, code, msg := x.Setup(context.Background())
+	if code != "not_operator" || strings.Contains(msg, "sudo") {
+		t.Fatal(code, msg)
+	}
+	for _, c := range f.Joined() {
+		if strings.Contains(c, "debug") {
+			t.Fatal("read prefs on windows")
+		}
+	}
+	noForbidden(t, f)
+}

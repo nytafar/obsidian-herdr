@@ -16,6 +16,8 @@ type Fake struct {
 	Answers map[string]Result
 	Paths   map[string]string // LookPath answers; missing means not found
 	Calls   [][]string
+	// Func, when set, answers first; ok false falls through to Answers.
+	Func func(argv []string) (r Result, ok bool)
 }
 
 // ExitErr is a stand-in non-zero exit.
@@ -27,6 +29,11 @@ func (f *Fake) Run(_ context.Context, name string, args ...string) Result {
 	defer f.mu.Unlock()
 	argv := append([]string{base(name)}, args...)
 	f.Calls = append(f.Calls, argv)
+	if f.Func != nil {
+		if r, ok := f.Func(argv); ok {
+			return r
+		}
+	}
 	if r, ok := f.Answers[strings.Join(argv, " ")]; ok {
 		return r
 	}
@@ -53,7 +60,7 @@ func (f *Fake) Joined() []string {
 }
 
 func base(p string) string {
-	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
 		return p[i+1:]
 	}
 	return p

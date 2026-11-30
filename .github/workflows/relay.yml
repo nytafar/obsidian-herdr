@@ -24,12 +24,17 @@ jobs:
     go:
         strategy:
             matrix:
-                os: [ubuntu-latest, macos-latest]
+                os: [ubuntu-latest, macos-latest, windows-latest]
+            fail-fast: false
         runs-on: ${{ matrix.os }}
         defaults:
             run:
                 working-directory: relay
+                # Git's bash on Windows, so every step reads the same.
+                shell: bash
         steps:
+            - run: git config --global core.autocrlf false
+              working-directory: .
             - uses: actions/checkout@v6
 
             - uses: actions/setup-go@v6
@@ -43,6 +48,9 @@ jobs:
             - name: go vet
               run: go vet ./...
 
+            # On Windows the named pipe, the job object, the DACLs and the
+            # Task Scheduler definition are tested here; install.ps1's tests
+            # run under Windows PowerShell there and pwsh elsewhere.
             - name: go test
               run: go test -race ./...
 
