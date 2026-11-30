@@ -1514,7 +1514,8 @@ button.herdr-native-session-context {
 
 /*
  * Floating: raised over the transcript with the theme's shadow, a fade above
- * it, and Stop and Send as icon buttons with the theme's own button radius.
+ * it, and +, Stop and Send as square icon buttons with the theme's own
+ * button radius.
  */
 .herdr-prompt-style-floating::before {
 	background: linear-gradient(to bottom, transparent, var(--background-primary));
@@ -1540,6 +1541,7 @@ button.herdr-native-session-context {
 	padding: var(--size-2-2) var(--size-4-2) var(--size-4-2);
 }
 
+.herdr-prompt-style-floating .herdr-native-prompt-attach,
 .herdr-prompt-style-floating .herdr-native-prompt-send,
 .herdr-prompt-style-floating .herdr-native-prompt-stop {
 	border-radius: var(--button-radius);
