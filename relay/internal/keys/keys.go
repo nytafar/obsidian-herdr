@@ -1,5 +1,6 @@
 // Package keys loads the relay's static X25519 key from relay.key, making it
-// on first use. The file holds the 32 raw private-key bytes, mode 0600. An
+// on first use. The file holds the 32 raw private-key bytes, private to this
+// user (mode 0600; on Windows a DACL for this user and SYSTEM, package perm). An
 // existing file of the wrong size is an error, never overwritten: losing the
 // key means pairing every device again.
 package keys
@@ -13,6 +14,8 @@ import (
 
 	"github.com/flynn/noise"
 	"golang.org/x/crypto/curve25519"
+
+	"github.com/nytafar/obsidian-herdr/relay/internal/perm"
 )
 
 // FileName is the key file's name in the config directory.
@@ -23,7 +26,7 @@ func LoadOrCreate(dir string) (noise.DHKey, error) {
 	if k, err := Load(dir); err == nil || !errors.Is(err, os.ErrNotExist) {
 		return k, err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := perm.MkdirAll(dir); err != nil {
 		return noise.DHKey{}, err
 	}
 	priv := make([]byte, 32)
@@ -31,7 +34,7 @@ func LoadOrCreate(dir string) (noise.DHKey, error) {
 		return noise.DHKey{}, err
 	}
 	path := filepath.Join(dir, FileName)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := perm.CreateExcl(path)
 	if errors.Is(err, os.ErrExist) {
 		return Load(dir) // another process made it first
 	}
@@ -67,10 +70,20 @@ func Load(dir string) (noise.DHKey, error) {
 	return fromPrivate(priv)
 }
 
-// Insecure reports whether the key file is readable by group or others.
+// Insecure reports whether the key file is readable by group or others (on
+// Windows: by any account but this user, SYSTEM and Administrators).
 func Insecure(dir string) bool {
-	st, err := os.Stat(filepath.Join(dir, FileName))
-	return err == nil && st.Mode().Perm()&0o077 != 0
+	return perm.Exposed(filepath.Join(dir, FileName))
+}
+
+// MakePrivate tightens the key file to this user.
+func MakePrivate(dir string) error {
+	return perm.Protect(filepath.Join(dir, FileName))
+}
+
+// FixCommand is what a person runs to make the key file private.
+func FixCommand(dir string) string {
+	return perm.FixCommand(filepath.Join(dir, FileName))
 }
 
 func fromPrivate(priv []byte) (noise.DHKey, error) {

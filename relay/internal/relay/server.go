@@ -37,6 +37,9 @@ type Server struct {
 	Log         *slog.Logger
 	// FindHC is called per session, so hc installed later is found.
 	FindHC func() (string, error)
+	// Shutdown, when set, stops the daemon as SIGTERM does; the control
+	// socket's stop calls it (Windows has no SIGTERM to send).
+	Shutdown func()
 
 	HandshakeTimeout time.Duration // 10 s
 	TermAfter        time.Duration // 2 s after the socket closes

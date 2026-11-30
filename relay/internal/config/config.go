@@ -1,8 +1,9 @@
 // Package config finds the relay's directory, reads config.toml, and names
 // the control socket.
 //
-// The directory is ~/.config/gjetr-relay on Linux and macOS alike, or
-// $GJETR_RELAY_HOME when set (tests, and a second relay on one host).
+// The directory is ~/.config/gjetr-relay on Linux, macOS and Windows alike
+// (%USERPROFILE%\.config\gjetr-relay), or $GJETR_RELAY_HOME when set (tests,
+// and a second relay on one host).
 package config
 
 import (
@@ -110,10 +111,15 @@ func ValidPort(p int) error {
 // test, never meets the default one) and on macOS; or on Linux
 // $XDG_RUNTIME_DIR/gjetr-relay.sock, falling back to /run/user/<uid> when the
 // variable is missing, as in some SSH sessions, and to the config directory
-// when neither exists.
+// when neither exists. On Windows it is a named pipe instead (see
+// platformSocket); $GJETR_RELAY_SOCKET still wins, a pipe name or a path the
+// control transport turns into one.
 func ControlSocket(dir string) string {
 	if s := os.Getenv(EnvSocket); s != "" {
 		return s
+	}
+	if name, ok := platformSocket(dir, os.Getenv(EnvHome) != ""); ok {
+		return name
 	}
 	if runtime.GOOS == "darwin" || os.Getenv(EnvHome) != "" {
 		return filepath.Join(dir, "control.sock")

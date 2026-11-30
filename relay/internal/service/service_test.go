@@ -276,7 +276,7 @@ func TestLaunchdInstallReplacesARunningJob(t *testing.T) {
 }
 
 func TestUnsupported(t *testing.T) {
-	if _, err := svc(t, "windows", &runner.Fake{}).Install(context.Background()); err != ErrUnsupported {
+	if _, err := svc(t, "freebsd", &runner.Fake{}).Install(context.Background()); err != ErrUnsupported {
 		t.Fatal(err)
 	}
 }

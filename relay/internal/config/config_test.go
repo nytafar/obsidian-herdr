@@ -40,6 +40,9 @@ func TestBadFile(t *testing.T) {
 }
 
 func TestDirAndSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths; Windows is TestWindowsPipe")
+	}
 	t.Setenv(EnvSocket, "")
 	t.Setenv(EnvHome, "/tmp/relay-x")
 	if d, _ := Dir(); d != "/tmp/relay-x" {

@@ -1,4 +1,4 @@
-package relay
+package ctlsock
 
 import (
 	"net"
@@ -15,7 +15,7 @@ func peerUID(c *net.UnixConn) (int, error) {
 	uid := -1
 	var cerr error
 	err = raw.Control(func(fd uintptr) {
-		cred, e := unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
+		cred, e := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 		if e != nil {
 			cerr = e
 			return

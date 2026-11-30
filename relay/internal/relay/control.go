@@ -8,42 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/control"
+	"github.com/nytafar/obsidian-herdr/relay/internal/ctlsock"
 	"github.com/nytafar/obsidian-herdr/relay/internal/devices"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
 
-// ListenControl listens on the control socket at path, mode 0600. A socket
-// file nobody answers on is stale and replaced; one that answers means a
-// daemon is already running, which is an error.
-func ListenControl(path string) (net.Listener, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
-		c.Close()
-		return nil, fmt.Errorf("a relay daemon already answers on %s", path)
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	old := syscall.Umask(0o177) // the socket is created 0600, never briefly wider
-	ln, err := net.Listen("unix", path)
-	syscall.Umask(old)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		ln.Close()
-		return nil, err
-	}
-	return ln, nil
-}
+// ListenControl listens on the control socket at path, private to this
+// user (package ctlsock). One that answers means a daemon is already
+// running, which is an error.
+func ListenControl(path string) (net.Listener, error) { return ctlsock.Listen(path) }
 
 // ServeControl answers CLI requests on ln until ctx ends.
 func (s *Server) ServeControl(ctx context.Context, ln net.Listener) {
@@ -63,19 +39,25 @@ func (s *Server) ServeControl(ctx context.Context, ln net.Listener) {
 
 func (s *Server) handleControl(ctx context.Context, c net.Conn) {
 	defer c.Close()
-	uc, ok := c.(*net.UnixConn)
-	if !ok {
-		return
+	refused := func() bool {
+		if err := ctlsock.CheckPeer(c); err != nil {
+			s.Log.Warn("control connection from another user refused")
+			return true
+		}
+		return false
 	}
-	uid, err := peerUID(uc)
-	if err != nil || uid != os.Getuid() {
-		s.Log.Warn("control connection from another user refused")
+	if !ctlsock.CheckAfterRead && refused() {
 		return
 	}
 	c.SetReadDeadline(time.Now().Add(5 * time.Second)) //nolint:errcheck
 	r := bufio.NewReader(c)
 	line, err := r.ReadBytes('\n')
 	if err != nil {
+		return
+	}
+	// On Windows the peer can be identified only now; nothing has been
+	// acted on before this.
+	if ctlsock.CheckAfterRead && refused() {
 		return
 	}
 	c.SetReadDeadline(time.Time{}) //nolint:errcheck
@@ -100,6 +82,14 @@ func (s *Server) handleControl(ctx context.Context, c net.Conn) {
 		enc.Encode(s.revoke(req.ID)) //nolint:errcheck
 	case control.OpPair:
 		s.pair(ctx, c, r, enc, req)
+	case control.OpStop:
+		if s.Shutdown == nil {
+			enc.Encode(errResp("bad_request", "this daemon cannot be stopped over its control socket")) //nolint:errcheck
+			return
+		}
+		s.Log.Info("stop asked on the control socket")
+		enc.Encode(control.Response{}) //nolint:errcheck
+		s.Shutdown()
 	default:
 		enc.Encode(errResp("bad_request", "unknown op")) //nolint:errcheck
 	}

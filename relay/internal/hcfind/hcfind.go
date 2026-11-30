@@ -1,12 +1,14 @@
 // Package hcfind finds the herdr-core binary: the config's hc_path, then
 // PATH, then ~/.local/bin/hc, then ~/.local/bin/herdr-core. Non-interactive
-// environments (SSH, systemd) often lack ~/.local/bin on PATH.
+// environments (SSH, systemd) often lack ~/.local/bin on PATH. On Windows the
+// folders after PATH are herdr-core's installer's,
+// %LOCALAPPDATA%\Programs\herdr-core, then ~\.local\bin, each with hc.exe and
+// herdr-core.exe.
 package hcfind
 
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,7 +17,7 @@ import (
 )
 
 // ErrNotFound: no candidate is an executable file.
-var ErrNotFound = errors.New("hc not found (looked at hc_path, PATH, ~/.local/bin/hc, ~/.local/bin/herdr-core)")
+var ErrNotFound = errors.New(notFoundText)
 
 // Find returns the first candidate that is an executable file.
 func Find(configured string, lookPath func(string) (string, error), home string) (string, error) {
@@ -28,20 +30,12 @@ func Find(configured string, lookPath func(string) (string, error), home string)
 		}
 		return p, nil
 	}
-	if home != "" {
-		for _, name := range []string{"hc", "herdr-core"} {
-			p := filepath.Join(home, ".local", "bin", name)
-			if executable(p) {
-				return p, nil
-			}
+	for _, p := range folderCandidates(home) {
+		if executable(p) {
+			return p, nil
 		}
 	}
 	return "", ErrNotFound
-}
-
-func executable(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0
 }
 
 // Version runs `<hc> --version` and returns the version: "hc 0.1.19" gives

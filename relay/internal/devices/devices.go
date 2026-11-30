@@ -17,9 +17,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/nytafar/obsidian-herdr/relay/internal/perm"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
 
@@ -58,7 +58,7 @@ var idPattern = regexp.MustCompile(`^d_[0-9a-f]{12}$`)
 // Store is the device list in one directory.
 type Store struct {
 	dir string
-	mu  sync.Mutex // serialises this process; the flock serialises processes
+	mu  sync.Mutex // serialises this process; the file lock serialises processes
 	Now func() time.Time
 }
 
@@ -78,13 +78,13 @@ func NewID() string {
 	return "d_" + hex.EncodeToString(b[:])
 }
 
-// with runs fn under the process mutex and an flock on the lock file, with
+// with runs fn under the process mutex and a lock on the lock file, with
 // the list freshly read from disk. If fn returns write=true, the list is
 // written back before the lock is released.
 func (s *Store) with(fn func(f *file) (write bool, err error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+	if err := perm.MkdirAll(s.dir); err != nil {
 		return err
 	}
 	lf, err := os.OpenFile(filepath.Join(s.dir, lockName), os.O_RDWR|os.O_CREATE, 0o600)
@@ -92,10 +92,10 @@ func (s *Store) with(fn func(f *file) (write bool, err error)) error {
 		return err
 	}
 	defer lf.Close()
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(lf); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(lf.Fd()), syscall.LOCK_UN) //nolint:errcheck
+	defer unlockFile(lf) //nolint:errcheck
 
 	f, err := s.read()
 	if err != nil {
@@ -157,7 +157,7 @@ func (s *Store) write(f *file) error {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // no-op after the rename
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := perm.ProtectFile(tmp); err != nil {
 		tmp.Close()
 		return err
 	}

@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -21,22 +21,29 @@ import (
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/client"
 	"github.com/nytafar/obsidian-herdr/relay/internal/devices"
+	"github.com/nytafar/obsidian-herdr/relay/internal/fakehc"
 	"github.com/nytafar/obsidian-herdr/relay/internal/invites"
 	"github.com/nytafar/obsidian-herdr/relay/internal/keys"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wsconn"
 )
 
-// Fake hc programs. Each appends its pid to $PIDS, then behaves.
+// Fake hc programs (package fakehc). Each appends its pid to the pids file,
+// then behaves.
 const (
-	hcEcho = `exec cat`
+	hcEcho = fakehc.Echo
 	// hcBig answers its first line with BIG (69,000 bytes), then echoes.
-	hcBig = `read line; cat "$BIG"; exec cat`
+	hcBig = fakehc.Big
 	// hcExit exits after its first line.
-	hcExit = `read line; exit 3`
+	hcExit = fakehc.Exit3
 	// hcStubborn ignores stdin EOF and SIGTERM; only SIGKILL ends it.
-	hcStubborn = `trap '' TERM; exec sleep 60`
+	hcStubborn = fakehc.Stubborn
 )
+
+func TestMain(m *testing.M) {
+	fakehc.Main()
+	os.Exit(m.Run())
+}
 
 type env struct {
 	t      *testing.T
@@ -54,8 +61,8 @@ type env struct {
 
 type option func(*Server)
 
-// start runs a relay on an ephemeral loopback port with the fake hc body.
-func start(t *testing.T, hcBody string, opts ...option) *env {
+// start runs a relay on an ephemeral loopback port with the fake hc mode.
+func start(t *testing.T, hcMode string, opts ...option) *env {
 	t.Helper()
 	dir := t.TempDir()
 	pids := filepath.Join(dir, "pids")
@@ -63,11 +70,11 @@ func start(t *testing.T, hcBody string, opts ...option) *env {
 	if err := os.WriteFile(big, bigReply(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := filepath.Join(dir, "hc")
-	body := "#!/bin/sh\necho $$ >> '" + pids + "'\nBIG='" + big + "'\n" + hcBody + "\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+	hcDir := filepath.Join(dir, "hc")
+	if err := os.Mkdir(hcDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	script := fakehc.Install(t, hcDir, fakehc.Conf{Mode: hcMode, PIDs: pids, Big: big})
 	static, err := keys.LoadOrCreate(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +112,7 @@ func start(t *testing.T, hcBody string, opts ...option) *env {
 	t.Cleanup(func() {
 		e.stop()
 		for _, pid := range e.hcPIDs() {
-			syscall.Kill(pid, syscall.SIGKILL) //nolint:errcheck
+			fakehc.Kill(pid)
 		}
 	})
 	return e
@@ -143,7 +150,7 @@ func (e *env) hcPIDs() []int {
 	return out
 }
 
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+func alive(pid int) bool { return fakehc.Alive(pid) }
 
 // waitGone fails unless pid is gone within d.
 func (e *env) waitGone(pid int, d time.Duration) {
@@ -304,9 +311,14 @@ func isClose(err error) bool {
 type wsconnConn = wsconn.Conn
 
 // shortTempDir is a temporary directory with a short path: macOS's
-// t.TempDir paths can pass the 104-byte limit of a Unix socket's path.
+// t.TempDir paths can pass the 104-byte limit of a Unix socket's path. On
+// Windows the control socket is a pipe named after the path, so any will do.
 func shortTempDir(t *testing.T) string {
-	d, err := os.MkdirTemp("/tmp", "gjr")
+	root := "/tmp"
+	if runtime.GOOS == "windows" {
+		root = ""
+	}
+	d, err := os.MkdirTemp(root, "gjr")
 	if err != nil {
 		t.Fatal(err)
 	}

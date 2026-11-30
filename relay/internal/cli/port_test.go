@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -29,6 +30,16 @@ func tailscaleFake(serveStatus string) *runner.Fake {
 	}
 }
 
+// sockRoot is where a short socket path goes: /tmp, as macOS caps Unix
+// socket paths at 104 bytes; anywhere on Windows, where the control socket
+// is a pipe named after the path.
+func sockRoot() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return "/tmp"
+}
+
 // startDaemon answers the control socket as a daemon run with serve --port.
 func startDaemon(t *testing.T, dir string, port int) {
 	t.Helper()
@@ -37,7 +48,7 @@ func startDaemon(t *testing.T, dir string, port int) {
 
 func startDaemonAt(t *testing.T, dir string, port int, version string) {
 	t.Helper()
-	sockDir, err := os.MkdirTemp("/tmp", "gjr")
+	sockDir, err := os.MkdirTemp(sockRoot(), "gjr")
 	if err != nil {
 		t.Fatal(err)
 	}

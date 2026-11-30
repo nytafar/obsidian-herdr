@@ -36,13 +36,15 @@ import (
 type Env struct {
 	Stdout, Stderr io.Writer
 	// Stdin is read only by pair --wait --watch-stdin; nil never closes.
-	Stdin    io.Reader
-	R        runner.Runner
-	GOOS     string
-	Home     string
-	Exe      string
-	UID      int
-	User     string
+	Stdin io.Reader
+	R     runner.Runner
+	GOOS  string
+	Home  string
+	Exe   string
+	UID   int
+	User  string
+	// SID is the user's SID on Windows, empty elsewhere.
+	SID      string
 	Hostname string
 	Version  string
 }
@@ -50,7 +52,7 @@ type Env struct {
 const usage = `gjetr-relay: lets Gjetr on a phone reach herdr-core on this host.
 
 Usage:
-  gjetr-relay serve [--port N]
+  gjetr-relay serve [--port N] [--home <dir>]
   gjetr-relay status
   gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>]
                    [--vault-path <dir>] [--space <name>] [--wait [--watch-stdin]]
@@ -174,8 +176,14 @@ func loadConfig(o out) (string, config.Config, int) {
 func serve(o out, args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := fs.Int("port", 0, "")
+	// --home is $GJETR_RELAY_HOME as a flag, for the Windows task, which
+	// cannot set an environment.
+	home := fs.String("home", "", "")
 	if _, err := parse(fs, args); err != nil {
 		return o.fail("bad_usage", err.Error())
+	}
+	if *home != "" {
+		os.Setenv(config.EnvHome, *home) //nolint:errcheck
 	}
 	dir, cfg, rc := loadConfig(o)
 	if rc != 0 {
@@ -196,8 +204,8 @@ func serve(o out, args []string) int {
 		// Whoever reads the key can pose as this relay to every paired
 		// phone: tighten it, and refuse to serve if that fails.
 		path := filepath.Join(dir, keys.FileName)
-		if err := os.Chmod(path, 0o600); err != nil || keys.Insecure(dir) {
-			return o.fail("key", "relay.key is readable by others and could not be made private: chmod 600 "+path)
+		if err := keys.MakePrivate(dir); err != nil || keys.Insecure(dir) {
+			return o.fail("key", "relay.key is readable by others and could not be made private: "+keys.FixCommand(dir))
 		}
 		log.Warn("relay.key was readable by others; made it private", "path", path)
 	}
@@ -224,8 +232,11 @@ func serve(o out, args []string) int {
 			return hcfind.Find(cfg.HCPath, exec.LookPath, o.env.Home)
 		},
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	ctx, shutdown := context.WithCancel(sigCtx)
+	defer shutdown()
+	srv.Shutdown = shutdown
 	go srv.ServeControl(ctx, cln)
 	log.Info("listening", "addr", ln.Addr().String(), "version", o.env.Version, "public_key", wire.EncodeKey(static.Public), "control", sock)
 	if err := srv.Serve(ctx, ln); err != nil {
@@ -252,6 +263,6 @@ func DefaultEnv(version string) Env {
 	host, _ := os.Hostname()
 	return Env{
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, R: runner.Exec{}, GOOS: goos(),
-		Home: home, Exe: exe, UID: os.Getuid(), User: currentUser(), Hostname: host, Version: version,
+		Home: home, Exe: exe, UID: os.Getuid(), User: currentUser(), SID: userSID(), Hostname: host, Version: version,
 	}
 }

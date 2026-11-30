@@ -1,3 +1,5 @@
+//go:build !windows
+
 package hcfind
 
 import (
@@ -5,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/nytafar/obsidian-herdr/relay/internal/runner"
 )
 
 func exe(t *testing.T, path string) {
@@ -54,16 +54,5 @@ func TestNotExecutableIsSkipped(t *testing.T) {
 	os.Chmod(p, 0o644)
 	if _, err := Find("", noPath, home); err != ErrNotFound {
 		t.Fatal(err)
-	}
-}
-
-func TestVersion(t *testing.T) {
-	f := &runner.Fake{Answers: map[string]runner.Result{"hc --version": runner.OK("hc 0.1.19\n")}}
-	if v, err := Version(f, "/x/hc"); err != nil || v != "0.1.19" {
-		t.Fatal(v, err)
-	}
-	f.Answers["hc --version"] = runner.Fail("boom")
-	if _, err := Version(f, "/x/hc"); err == nil {
-		t.Fatal("no error")
 	}
 }
