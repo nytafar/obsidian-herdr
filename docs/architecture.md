@@ -825,6 +825,24 @@ session model never reopens a tail for a source that did not change.
     the native view shows it in the empty line, above any turns already read.
     The next successful read clears it.
   - Pages follow `last` to `lines`, 4000 lines at most per read.
+  - **The session's own tail opens at the end** (`TailOptions.startNearEnd`,
+    set by the session model; a local source ignores it): one read of line 1
+    (head and line count), then pages of 32 lines back from the end until
+    they hold 256 KB or reach line 2, delivered with `skipped`, the lines
+    before them. From there it is an ordinary anchored tail. The model folds
+    that suffix with its line count starting at `skipped`, marks the window
+    `unread`, and "Load earlier turns" reads from line 1 into one page. The
+    first turn shown may have begun before the cut (no prompt, an id of its
+    assistant message); the load brings it whole. Measured on this machine's
+    transcripts through the fake `file.read` (`tests/fixtures/fakeHc.ts`),
+    characters sent on open, before and after: 1,099,898 to 299,778 (t8v's
+    session, 8 reads), 7,460,488 to 1,461,679 (one 1.3 MB line among the last
+    64), 33,419,164 to 1,496,729. One line can be over a megabyte, so pages
+    stay small rather than doubling.
+  - **A paused tail** (`TranscriptStream.pause`, the registry once every
+    holder of the model said it looks away) clears its timers, ignores kicks
+    and reads once at once on `resume`. Only the mobile native view pauses,
+    30 s after its tab lost its box or the app went to the background.
   - **Cost, not redesigned:** the core reads the whole file for every
     `file.read`, whatever `offset` and `limit` say. Each poll and each kick is
     at least one whole-file read on the remote host (two when something new
@@ -2174,6 +2192,26 @@ these are the facts it relies on.
   herdr card's button trusted a fresh folder. Unlike the spike, the dangling
   `AskUserQuestion` was there in both hc questions and missing in both herdr
   ones.
+- **A numbered start-up choice (2026-11-29).** Claude 2.1.332 asks "Try
+  the new fullscreen renderer?" at start-up where `tui` is unset in its user
+  settings and the upsell has been shown fewer times than its cap
+  (`fullscreenUpsellSeenCount` in `~/.claude.json`, as the 2.1.332 binary
+  reads them); `CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL=1` forces it. Read live on
+  hc 0.1.21 (fixture `claude-2.1.332/hc-renderer-choice.txt`): under the
+  banner, a rule of `─`, then two-space indented the question, an empty row,
+  three `· ` lines, an empty row, `❯ 1. Yes, try it` / `  2. Not now`, an
+  empty row and `Enter to confirm · Esc to cancel`; Lasse's Windows screen
+  showed the same words. hc reported it `blocked` with the message `dialog
+  open`. A `down` moved the cursor to row 2 on the next read. Read as a
+  `choice` (`ChoiceDialog`) only when no other dialog parses: the hint as the
+  last line, rows one line each, numbered from 1, one cursor; the question and
+  body from a rule of `─` above, or else only the lines directly above the
+  rows. A list under a settings picker's `▔` rule ("Switch model?") is never
+  one. The card offers every row in Claude's words; a press moves to the row
+  with `up`/`down`, reads the cursor there and the screen still showing the
+  same question, body and rows, and presses `enter` once. Nothing in a
+  transcript answers it, so the screen moving on is the outcome ("Sent. The
+  terminal moved on."); the `enter` was not pressed live.
 
 ## Model, effort, permission mode and context
 
@@ -2219,6 +2257,30 @@ it works mid-turn as its capabilities. A kind without one shows the values
 disabled, with the reason. Nothing is shown as changed until the runtime or
 the transcript says it is; a refusal is a notice with the runtime's words.
 
+**Before the first turn (2026-11-29).** Claude writes no transcript until the
+first prompt, so the pickers showed `—` until then. The session's start values
+now sit under its own info, field by field (`src/native/sessionStart.ts`,
+`withStartInfo`): whatever the transcript or the runtime states replaces them,
+a start effort goes once the session names another model, and the bar labels a
+start value "as the session started". The surface reads them through the
+settings sender's `readStart` when it binds a session and on every status
+change, while model, effort or mode is missing, four reads 1.5 s apart per
+status. herdr and herdr-core read the screen: the banner (`Claude Code
+v2.1.332`, then `Opus 5.5 with high effort · …` on Linux, `Opus 5.5 · …` on
+Lasse's Windows screen: the model is the text before the first ` · `, without
+"with … effort"), and the footer's mode, a prompt with no mode word being the
+default mode (`claudeScreenStart`). Under the banner's model, the effort
+Claude's user settings give it (`modelSettings.<id>.effortLevel`, then
+`effortLevel`), read from `$CLAUDE_CONFIG_DIR/settings.json` or
+`~/.claude/settings.json` on the runtime's machine: hc's `machine.exec` and
+`file.read` on herdr-core, this machine's file on local herdr, nothing on herdr
+over SSH (`src/runtime/claudeDefaults.ts`). The `claude` kind has no screen: the
+mode its process starts with (`agent.start_info`), and the model and effort the
+settings give a new session (an alias as the alias, its effort the newest
+model of that family the settings name). Read live on hc 0.1.21 with 2.1.332
+(fixture `claude-2.1.332/hc-fresh-session.txt`): version, Opus 5.5, high and
+auto mode before any prompt.
+
 **herdr and herdr-core's sender (#169, #170)** drives Claude's own pickers on
 the pane's screen (`src/native/screenSettings.ts`), with the screens read by
 the format (`AgentFormat.screenSettings`, `parseClaudeSettingsScreen` in
@@ -2247,6 +2309,22 @@ idle). The bar shows the footer's mode, read when the
 mode menu opens and after every change, until the transcript's next prompt
 says a mode; before that the transcript's mode carries "(at the last
 prompt)" in its tooltip. One change per pane at a time, plugin-wide.
+
+**Claude 2.1.332 redrew the pickers** (measured 2026-11-28 over hc 0.1.21, in
+an `oh-test-*` terminal; fixtures in `tests/fixtures/screens/claude-2.1.332/`).
+Every picker line is indented two spaces, not three. The model picker's hint
+is `s to use this session only · Enter to save · Esc to cancel` and the
+effort picker's `←/→ to adjust · s to use this session only · Enter to save ·
+Esc to cancel`: `s` is still this session only and Enter still the default.
+The model list shows five rows and then `▸   More models`, a menu of its own,
+instead of scrolling; the reader takes the five as the whole list and never
+moves onto that row. "Switch model?" ends in `Enter to confirm · Esc to
+cancel`. The line under the echo is `⎿`, a space and a no-break space, where
+2.1.318 had two spaces; its words are unchanged. The footer and the effort
+indicator (now a line of its own above the prompt) read as before. The reader
+holds a screen to one release's indent and hints together
+(`PICKER_LAYOUTS` in `src/agents/claude/screenDialog.ts`), so a mix is no
+picker. Not measured at a narrow width.
 
 Since the safety review of #169 and #170:
 
@@ -2796,3 +2874,174 @@ on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
   vault is refused (`wsl.exe` would use the default distribution, which the
   plugin cannot tell, and the same folder there is other files): name the
   distribution or set the vault path in WSL.
+
+## The phone relay (`gjetr-relay`): hosts measured
+
+The daemon, its wire and its CLI are specified in `relay/README.md`. These are
+the facts measured on real hosts with real Tailscale, beyond what the Go tests
+and the cross-language test (`tests/relayCross.test.ts`) cover.
+
+**Linux** (Arch, systemd, `tailscaled`, 2026-11-29)
+
+- `service install` writes a systemd user unit and starts it. Without linger
+  the relay stops at logout; with it, the unit runs from boot.
+- `hc` is found on the PATH first. Where an older `/usr/bin/hc` comes before
+  `~/.local/bin/hc`, `hc_path` in `config.toml` pins the right one.
+- `tailscale setup` needs the user to be the tailscale operator. The relay is
+  then reached as `wss://<host>.<tailnet>.ts.net:<port>/`. A live session
+  through `tailscale serve` carried a 69,185-byte `rpc.discover` intact, and
+  the relay logged the connection under the tailnet node's address and login.
+- Not measured: whether the relay and the `serve` publication come back after
+  a reboot.
+
+**macOS** (macOS 26.6, Apple silicon, standalone Tailscale 1.104.6, 2026-11-29)
+
+- `install.sh` from the branch, run over SSH: picked the newest `relay-v*`
+  release (`darwin-arm64`), checked its SHA-256 and installed to
+  `~/.local/bin`. The binary carries no quarantine attribute (fetched by
+  `curl`) and Go's ad-hoc signature, and it runs.
+- `service install` writes `~/Library/LaunchAgents/com.github.nytafar.gjetr-relay.plist`
+  (`RunAtLoad`, `KeepAlive` on failure, log `~/Library/Logs/gjetr-relay.log`)
+  and runs `launchctl bootstrap gui/<uid>`. `bootstrap` returns before the job
+  runs: a status read straight after it said not running, and the job was up
+  a moment later. `Install` therefore waits up to 3 s for launchd to report it
+  running. `bootout` returns before the old job is gone too: run over a
+  running 1.0.0-beta.2 daemon (after an update to beta.3), the `bootstrap`
+  right after it failed with `Bootstrap failed: 5: Input/output error` and
+  left the relay stopped. `Install` now waits for the job to leave launchd
+  (up to the plist's 10 s `ExitTimeOut`) and tries `bootstrap` up to three
+  times; replacing a running daemon then took 0.6 s. The control socket is
+  `~/.config/gjetr-relay/control.sock`.
+- launchd's PATH has no `~/.local/bin`; the relay's own search found
+  `~/.local/bin/hc` anyway.
+- There was no `tailscale` on the PATH. The relay ran
+  `/Applications/Tailscale.app/Contents/MacOS/Tailscale` (bundle id
+  `io.tailscale.ipn.macsys`, the standalone variant). `serve --bg` worked
+  without sudo and without an operator setting (`doctor` reports the
+  operator check as not applicable on darwin). The Mac App Store variant and
+  open-source `tailscaled` on macOS are not measured.
+- `doctor` passed every check. An invite made with `pair --vault-path
+  --space` carried both in the link (`p`, `w`). A device paired with it
+  through `tailscale serve` from another tailnet machine, then opened a
+  session: hc 0.1.22's `hello` and a 74,487-byte `rpc.discover` came through.
+  `revoke` marked it revoked.
+- Cancel over SSH (`pair --wait --watch-stdin`, 1.0.0-beta.3): with `ssh -T`
+  and its stdin held open, the invite stayed live; killing the local `ssh`
+  (SIGKILL) ended the remote `pair` and cancelled the invite 18 ms later, and
+  its code was then refused with 4003. Without the flag (beta.2) the remote
+  `pair` kept waiting, so a photographed code paired until it expired.
+- Not measured: logout, reboot and sleep. A LaunchAgent in the `gui` domain
+  runs while the user is logged in.
+
+**Windows** (Windows 11 Home 26H2, build 26300, x64, Norwegian locale; hc
+0.1.22 with its core running; no Tailscale; driven over an elevated OpenSSH
+session as an administrator, and unelevated in the desktop session through
+scheduled tasks; 2026-11-30, relay built from this branch as 1.0.0-win.1 to
+.3 and served from a local fake release)
+
+- The relay's Windows test binaries (pipe, DACLs, job, task, sessions)
+  passed there as in CI, and so did `install.ps1`'s tests and the plugin's
+  cross-language test, run with Node 26 from the prebuilt relay and fake hc
+  (`GJETR_RELAY_CROSS_BIN`, `_HC`; no Go on the machine).
+- `irm …/install.ps1 | iex` (the script piped to `Invoke-Expression`)
+  installed `%USERPROFILE%\.local\bin\gjetr-relay.exe` and said the folder
+  is not on the PATH. `service install` from the SSH session took 648 ms:
+  the relay ran in the desktop session (1), **unelevated**, as the child of
+  `"C:\WINDOWS\System32\conhost.exe" --headless <exe> serve --log …`, whose
+  parent is Task Scheduler's `svchost.exe`. The desktop's visible top-level
+  windows, listed from inside that session, had none for either process.
+  (A test task's `powershell.exe -WindowStyle Hidden` did open a Windows
+  Terminal window there: Terminal, the default console host, ignores it.)
+- The config folder and `relay.key` came out as `<user>:(F)` and
+  `SYSTEM:(F)` only (the folder with `(OI)(CI)`). The control pipe was
+  `\\.\pipe\gjetr-relay-<user SID>`. The elevated SSH CLI and an
+  unelevated one in the desktop session both reached the unelevated daemon:
+  identification-level impersonation reads a high-integrity client's SID
+  from a medium-integrity server.
+- **Another local user** (a temporary account, run through Task Scheduler):
+  opening the pipe was denied (`UnauthorizedAccessException`), the CLI's
+  `status` and `revoke` with that pipe named got "Access is denied", and
+  `relay.key` and `devices.json` could not be read. With the relay stopped,
+  that user created a pipe of the relay's name first: the owner's CLI refused it
+  ("the control pipe is owned by another user"), and the relay started by
+  `service install` exited instead of listening; once that user let go,
+  `service install` started it. (Its refusal reached no log, since serve
+  wrote it to stderr; `--log` now takes it.)
+- A device paired over loopback from `pair --url ws://127.0.0.1:18765/`, and
+  a session through hc 0.1.22 carried its hello and a 74,487-byte
+  `rpc.discover`. `hc connect` ran as the relay's child, unelevated, in a
+  job; the relay itself runs inside Task Scheduler's job, and creating and
+  joining the session's job inside it works. A client killed without a
+  close frame: `hc connect` gone in 86 ms, the running core untouched.
+  `revoke` during a session: 4002 at once, `hc connect` gone in 94 ms, and the
+  revoked key refused with 4002 at the next handshake. The relay killed
+  outright (`Stop-Process -Force`): `hc connect` gone in 82 ms, the job closing
+  with the process.
+- **hc's core started by a session**: a second relay, started by a scheduled
+  task as the service is, with `HC_SESSION` naming an isolated core that was
+  not running. The first session's `hc connect` started that core
+  (unelevated, in session 1), and it kept running after the session ended,
+  after that relay was killed, and after `schtasks /End` on its task: it
+  left the session's job and is not ended with Task Scheduler's.
+- `schtasks /End` ends the task's own process, conhost, and **leaves the
+  relay running**, holding its port and pipe. `service install` and
+  `uninstall` therefore stop it over the control socket's `stop` (the
+  session closed with 4020, the daemon gone before `/Run`), and fail if it
+  will not stop. A relay killed outright is **not** started again by the
+  task's restart-on-failure: the task went back to Ready with result 0.
+- An update over a running relay with a live session: `install.ps1` renamed
+  the running binary to `gjetr-relay.exe.old` and installed the new one;
+  `status` said binary 1.0.0-win.2, daemon 1.0.0-win.1, and `doctor` failed
+  `daemon_version`; `service install` (569 ms) closed the session with 4020,
+  started 1.0.0-win.2 with the same key, and deleted the `.old`.
+- **Elevated, then unelevated**: a task registered from the elevated session
+  is owned by Administrators with read only for the user, and an unelevated
+  `service install` (as Gjetr's checklist runs it) was refused by `schtasks
+  /Create … /F` ("Access denied"), after it had stopped the relay. The task
+  XML now carries `RegistrationInfo/SecurityDescriptor` with full control for
+  the user, Administrators and SYSTEM, and registers before it stops
+  anything; with that, an unelevated install replaced an elevated one. The
+  descriptor is applied when a task is created, not when `/F` replaces one.
+  An unelevated process may create a task with this logon trigger for its own
+  user.
+- Not measured there: a logon (the desktop session was in use, so nobody
+  logged off and on), Tailscale (not installed; left so), a phone, and the
+  checklist in Obsidian (its CLI calls were measured directly).
+
+**Windows, in CI** (GitHub's `windows-2025` runner image, Windows Server
+2025, as its elevated administrator, 2026-11-30; `relay.yml`'s Windows job
+and `TestWindowsServiceLive`)
+
+- `service install` registered `\gjetr-relay` from its UTF-16 definition
+  with `schtasks /Create /TN gjetr-relay /XML <file> /F`, and `schtasks /Run`
+  started it: the daemon answered on its control pipe within Install's 5 s.
+  `status` reported it running with its version, `doctor`'s service check
+  passed, the log reached `%LOCALAPPDATA%\gjetr-relay\gjetr-relay.log`
+  through `serve --log`, a second `service install` over the running daemon
+  stopped it over the control pipe and started the task again, and
+  `uninstall` deleted the task.
+- `schtasks /Query /TN gjetr-relay /XML` prints the definition without its
+  defaults: no `<RunLevel>` for `LeastPrivilege`, no `<Enabled>true`, and the
+  logon trigger's `UserId`, given as a SID, comes back as `DOMAIN\user`.
+  `service status` reads "enabled" as no `<Enabled>false</Enabled>`.
+- The control pipe has the owner and the one protected allow entry it was
+  made with. SDDL prints the built-in Administrator's SID as the alias `LA`,
+  so the tests compare SIDs, not text. A pipe of the name made first, owned
+  by Administrators: `Listen` refused to start on it and the CLI's `Dial`
+  refused it as another user's.
+- `CreateDirectory` and `CreateFile` with an owner of the user's SID and a
+  protected DACL for the user and SYSTEM work from the elevated process (its
+  default owner is Administrators otherwise). A file made inside such a
+  folder inherits the two entries.
+- A child that hc's session started with `CREATE_BREAKAWAY_FROM_JOB` left
+  the session's job and outlived the session; the session's own process
+  ended with it. A child started without it (the grandchild that holds hc's
+  stdout) ended when hc exited and the job's handle closed.
+- `install.ps1` under Windows PowerShell 5.1 took the newest `relay-v*`, a
+  pin, refused a wrong checksum, and upgraded over a binary held open the way
+  the loader holds a running program (read and delete shared): the old one
+  was renamed to `gjetr-relay.exe.old` and the new one took its name.
+- Pairing under the race detector took over 300 ms there (every new
+  `devices.json` is written, flushed and scanned), past the handshake limit
+  two tests had set for the step after it.
+

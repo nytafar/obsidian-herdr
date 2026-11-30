@@ -175,6 +175,18 @@ export interface TerminalRenderer {
 	 * (0, 0). Optional: a renderer without it simply reports no position.
 	 */
 	cellAt?(clientX: number, clientY: number): CellCoordinates | undefined;
+	/**
+	 * A selection driven from outside the engine, for touch (mobile mode,
+	 * `src/mobile/touchScroll.ts`): start at the cell under a point, extend to
+	 * the cell under another, read it, drop it. The anchor is kept in buffer
+	 * rows, so output scrolling the view does not move it. Optional: desktop
+	 * selects with the engine's own mouse handling, and a renderer without
+	 * these offers no touch selection.
+	 */
+	startSelection?(clientX: number, clientY: number): boolean;
+	extendSelection?(clientX: number, clientY: number): void;
+	selectionText?(): string;
+	clearSelection?(): void;
 	focus(): void;
 	/**
 	 * Re-apply colours and fonts (PRD S18, issue #26).
@@ -344,6 +356,35 @@ export function cellFromPoint(input: CellHitInput): CellCoordinates | undefined 
 	return {
 		column: clamp(Math.floor(x / cellWidthPx), 0, Math.floor(cols) - 1),
 		row: clamp(Math.floor(y / cellHeightPx), 0, Math.floor(rows) - 1),
+	};
+}
+
+/** A cell in the buffer: scrollback rows first, then the screen's. */
+export interface BufferCell {
+	column: number;
+	row: number;
+}
+
+/**
+ * The span xterm.js's `select(column, row, length)` takes for the cells from
+ * `a` to `b`, both included, in either order: the earlier cell and the number
+ * of cells to its last, counted across rows of `cols`. `endWidth` is the width
+ * of the cell the span ends on, so a wide glyph is taken whole.
+ */
+export function selectionSpan(
+	a: BufferCell,
+	b: BufferCell,
+	cols: number,
+	endWidth: number,
+): { column: number; row: number; length: number } {
+	const aFirst = a.row < b.row || (a.row === b.row && a.column <= b.column);
+	const from = aFirst ? a : b;
+	const to = aFirst ? b : a;
+	const width = endWidth === 2 ? 2 : 1;
+	return {
+		column: from.column,
+		row: from.row,
+		length: (to.row - from.row) * cols + to.column - from.column + width,
 	};
 }
 

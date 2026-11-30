@@ -36,11 +36,15 @@ import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type Disco
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { screenSettingsSender } from '../native/screenSettings';
+import { hcClaudeDefaults } from './claudeDefaults';
 import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
-import { HcError, type HcMismatch, type HcSpawn } from '../hc/connection';
-import { HcTerminalSession } from '../hc/terminalSession';
-import { HERDR_APP_DOC, LABEL_SEEN, parseSpaces } from '../hc/model';
+import { type HcMismatch, type HcSpawn } from '../hc/connection';
+import { spawnHcProcess } from '../hc/spawnProcess';
+import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
+import { HERDR_APP_DOC, LABEL_SEEN } from '../hc/model';
+import { loadSpaces } from '../hc/spaces';
+import { clearTimer, setTimer } from '../timers';
 import { HcScope } from '../hc/scope';
 import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
@@ -55,7 +59,19 @@ import type { HostOs } from '../platform';
 import { wslConnectArgv, wslUnavailable } from '../hc/wsl';
 import { HERDR_CORE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
 
-export { HERDR_APP_DOC };
+export { HERDR_APP_DOC, loadSpaces };
+
+/** Node's timers for the client's redial and stall clocks: a hidden window does not throttle them. */
+const NODE_TIMERS: HcTimers = {
+	set: (callback, ms) => setTimer(callback, ms),
+	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+};
+
+/** The same, in the shape a terminal tab's session takes them. */
+const NODE_SESSION_TIMERS: HcSessionTimers = {
+	setTimeout: (callback, ms) => setTimer(callback, ms),
+	clearTimeout: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+};
 
 export interface HerdrCoreKindHost {
 	/** Colon-separated PATH additions from the settings, read per attempt. */
@@ -85,27 +101,6 @@ export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunn
 /** What `discover` reports for a target; herdr's status fields stay empty. */
 function discovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
 	return { binary, status: null, identity: null, socketPath: '', error };
-}
-
-/**
- * Reads the `herdr-app` spaces into the scope. A core without the document,
- * or too old for `doc.get`, has no spaces, which leaves the cwd rule; only a
- * lost connection is an error.
- */
-export async function loadSpaces(
-	client: Pick<HcClient, 'request'>,
-	scope: Pick<HcScope, 'setSpaces'>,
-	retired: () => boolean,
-): Promise<void> {
-	let value: unknown = null;
-	try {
-		const doc = await client.request<{ value?: unknown } | null>('doc.get', { name: HERDR_APP_DOC });
-		value = doc?.value ?? null;
-	} catch (error) {
-		if (!(error instanceof HcError)) throw error;
-	}
-	if (retired()) return;
-	scope.setSpaces(parseSpaces(value));
 }
 
 /** The transport line as the settings tab shows it. */
@@ -241,8 +236,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				return new HcClient({
 					argv,
 					env: host.spawnEnv(),
-					spawn: host.spawn,
-					timers: host.timers,
+					spawn: host.spawn ?? spawnHcProcess,
+					timers: host.timers ?? NODE_TIMERS,
 					onMismatch: (mismatch) => host.onMismatch(mismatch, runtime),
 				});
 			},
@@ -296,7 +291,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				rows: options.rows,
 				provisionalSize: options.provisionalSize,
 				env: options.env,
-				spawn: host.spawn,
+				spawn: host.spawn ?? spawnHcProcess,
+				timers: NODE_SESSION_TIMERS,
 			});
 		},
 		createActions: (actionHost) =>
@@ -339,6 +335,15 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						owner: () => client(),
 						models: format.models,
 						modeLabels: format.modeLabels,
+						// Claude's effort default per model, from its settings on the core's machine.
+						...(format.agent === 'claude'
+							? {
+									startDefaults: hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
+										const current = client();
+										return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
+									}),
+								}
+							: {}),
 					})
 				: null,
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),

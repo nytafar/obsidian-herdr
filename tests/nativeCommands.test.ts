@@ -245,6 +245,20 @@ describe('NativePaneSurface: find in the conversation (#145)', () => {
 		expect(el.findAll(FIND_HIT_CLASS).map((hit) => hit.textContent)).toEqual(['first prompt']);
 	});
 
+	it('unfolds a long prompt whose text the picked match is in', async () => {
+		const long = [...Array.from({ length: 19 }, (_, index) => `line ${index + 1}`), 'the needle'].join('\n');
+		const { surface, el } = await surfaceOn([turn('t1', long, 'done')]);
+		const promptEl = el.find('herdr-native-prompt');
+		expect(promptEl.hasClass('is-folded')).toBe(true);
+
+		surface.findInConversation();
+		const modal = SuggestModal.opened.at(-1) as unknown as ConversationFindModal;
+		modal.onChooseSuggestion(modal.getSuggestions('needle')[0] as FindHit);
+
+		expect(promptEl.hasClass('is-folded')).toBe(false);
+		expect(el.findAll(FIND_HIT_CLASS)).toHaveLength(1);
+	});
+
 	it('renders a snippet with the match marked and the turn it is in', () => {
 		const modal = new ConversationFindModal({} as App, () => [], () => {});
 		const { el } = hostEl();

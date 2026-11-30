@@ -11,8 +11,7 @@
  * the cwd is the real one (a symlink resolved, measured 2026-11-06).
  */
 
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { nodeOs, nodePath } from '../../nodeOnDemand';
 import { isWindowsPath } from '../../paths';
 import type { SessionLocation } from '../format';
 
@@ -50,7 +49,9 @@ export function encodeProjectDir(cwd: string): string {
  */
 export function transcriptPath(location: SessionLocation): string | null {
 	if (!location.cwd || !location.agentSession) return null;
-	const home = location.home ?? homedir();
+	// This machine's home, required on first use: a runtime that names its
+	// transcripts (herdr-core, on mobile too) never comes here without one.
+	const home = location.home ?? nodeOs().homedir();
 	return `${home}/.claude/projects/${encodeProjectDir(location.cwd)}/${location.agentSession}.jsonl`;
 }
 
@@ -61,7 +62,7 @@ export function transcriptPath(location: SessionLocation): string | null {
  * filed under the folder the link points to (measured 2026-11-06).
  */
 export function claudeTranscriptFile(configDir: string, realCwd: string, sessionId: string): string {
-	return join(configDir, 'projects', encodeProjectDir(realCwd), `${sessionId}.jsonl`);
+	return nodePath().join(configDir, 'projects', encodeProjectDir(realCwd), `${sessionId}.jsonl`);
 }
 
 /**

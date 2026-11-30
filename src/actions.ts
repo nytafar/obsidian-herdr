@@ -22,7 +22,7 @@ import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
 import { splitPathList, windowsPanePath } from './platform';
 import { machinePhrase } from './agents/catalog';
-import { HerdrError } from './herdr/client';
+import { HerdrError } from './herdr/error';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
 import type { StartAgentOptions } from './runtime/kind';
 import type { PaneView } from './native/renderMode';
@@ -102,6 +102,11 @@ export interface ActionHost {
 	 * tests read the same on every CI host.
 	 */
 	platform?(): NodeJS.Platform;
+	/**
+	 * The core is known to run on macOS or Linux, so a herdr-core runtime
+	 * over SSH need not ask: true on a phone, whose relay runs only there.
+	 */
+	posixCore?: boolean;
 	/** This process's environment; absent is `process.env`. */
 	processEnv?(): NodeJS.ProcessEnv;
 	/**

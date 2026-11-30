@@ -39,6 +39,7 @@ import { probeLocal, probeOverSsh } from '../agents/probe';
 import { clientKeySender, clientPromptSender } from '../native/promptSender';
 import { herdrAgentStatus, herdrScreenAccess } from '../native/screenAccess';
 import { screenSettingsSender } from '../native/screenSettings';
+import { localClaudeDefaults } from './claudeDefaults';
 import { gatePromptSender } from '../native/paneGate';
 import { LocalTranscriptSource } from '../native/transcriptSource';
 import { herdrSessionWatcher, sessionBelongsTo } from '../herdr/sessionWatcher';
@@ -87,6 +88,12 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	 * only searches, since an override is read from the runtime itself.
 	 */
 	const discovered = new Map<string, string>();
+	/** The local ends of SSH tunnels: a client on one of them talks to a herdr on another machine. */
+	const tunnelSockets = new Set<string>();
+	const overSsh = (client: unknown): boolean => {
+		const socket = (client as { socket?: unknown } | null)?.socket;
+		return typeof socket !== 'string' || tunnelSockets.has(socket);
+	};
 	const discoverLocal = (runtime: Readonly<RuntimeConfig>) =>
 		discoverHerdr(
 			{
@@ -195,7 +202,10 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 					host: runtime.host,
 					remoteSocketPath: runtime.socketPath,
 					onStatus: (status) => {
-						if (status.state === 'connected') onSocket(status.localSocketPath);
+						if (status.state === 'connected') {
+							tunnelSockets.add(status.localSocketPath);
+							onSocket(status.localSocketPath);
+						}
 					},
 				});
 			},
@@ -280,6 +290,11 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 						owner: () => client(),
 						models: format.models,
 						modeLabels: format.modeLabels,
+						// Claude's effort default per model, from its settings on this machine;
+						// not for a herdr over SSH, whose files this side cannot read.
+						...(format.agent === 'claude' && !overSsh(client())
+							? { startDefaults: localClaudeDefaults() }
+							: {}),
 					})
 				: null,
 		// One `tab.list` cache per connection (issue #43), over its own client

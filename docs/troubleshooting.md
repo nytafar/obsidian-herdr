@@ -2,7 +2,8 @@
 
 Start with **Settings → Gjetr**: the line at the top says whether the active
 runtime is connected, and clicking it opens that runtime's page, whose Status
-group shows every problem below.
+group shows every problem below. On a phone, see
+[mobile.md](mobile.md#troubleshooting).
 
 **"Herdr binary not found", or terminals never start.** Obsidian was launched
 from the Dock and has no login `PATH`. Set the local runtime's **Herdr binary**
@@ -11,11 +12,6 @@ to the absolute path from `which herdr`.
 **"Server: not reachable".** herdr is not running, or listens on another socket.
 `herdr status server --json` prints the socket; copy it into the runtime's
 **Socket path**.
-
-**"Herdr-core runtimes are not available in this version of the plugin yet".**
-The active runtime is a herdr-core one, which this version can list but not
-connect. Switch to a herdr runtime with **Gjetr: Switch runtime** or the list's
-toolbar.
 
 **"No herdr workspace matches this vault yet".** Neither the label nor the cwd
 rule matched. Label a herdr workspace like the vault folder, open a pane whose
@@ -55,6 +51,11 @@ the pane. The refresh button reconnects.
 **"The runtime … is no longer configured" in a terminal tab.** The tab was
 opened on a runtime that has since been removed. Close it, or open the agent
 again from the list.
+
+**Phone access: "The service still runs gjetr-relay …; … is installed."** The
+relay was updated, and its service still runs the binary from before. Press **Restart the
+relay** in the checklist, or run `gjetr-relay service install` on the host.
+The phone's own messages are under [mobile.md](mobile.md#troubleshooting).
 
 **Remote: the tunnel connects but nothing answers.** Almost always a wrong
 remote socket path. Verify with `ssh <host> <remote binary> status server --json`.

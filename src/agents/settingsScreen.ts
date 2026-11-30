@@ -12,6 +12,7 @@
  * presses nothing on a screen it cannot read whole.
  */
 
+import type { SessionInfo } from '../native/conversation';
 import type { SettingChoice } from '../native/sessionSettings';
 
 /** One row of a model picker, as shown. */
@@ -145,4 +146,10 @@ export interface ScreenSettingsReader {
 	 * false, or null when the styled screen shows no suggestion to judge.
 	 */
 	placeholderStyled?(styled: string, placeholder: string): boolean | null;
+	/**
+	 * What a fresh session's screen says it runs with, before its transcript
+	 * says anything (`../native/sessionStart.ts`): Claude's banner and footer.
+	 * Null when the screen shows none of it.
+	 */
+	startInfo?(screen: string): SessionInfo | null;
 }

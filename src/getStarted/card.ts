@@ -21,7 +21,8 @@ export type GetStartedAction =
 	| 'terminal'
 	| 'ask-claude'
 	| 'check-again'
-	| 'use-herdr-core';
+	| 'use-herdr-core'
+	| 'phone-access';
 
 const ACTIONS: readonly GetStartedAction[] = [
 	'simple',
@@ -30,6 +31,7 @@ const ACTIONS: readonly GetStartedAction[] = [
 	'ask-claude',
 	'check-again',
 	'use-herdr-core',
+	'phone-access',
 ];
 
 /** The attribute a card button keeps its action in. */
@@ -61,6 +63,9 @@ export function runGetStartedAction(flow: GetStartedFlow, action: GetStartedActi
 			return flow.rescan();
 		case 'use-herdr-core':
 			return flow.useHerdrCore();
+		case 'phone-access':
+			flow.openPhoneAccess();
+			return Promise.resolve();
 	}
 }
 
@@ -151,6 +156,17 @@ export function renderGetStartedCard(parent: HTMLElement, model: GetStartedModel
 	}
 	const check = after.createDiv({ cls: 'herdr-get-started-actions' });
 	button(check, 'Check again', 'check-again');
+
+	// Phone access, once there is a herdr-core runtime to reach.
+	if (model.phoneAccess) {
+		const phone = section(card, 'Reach your agents from your phone');
+		phone.createDiv({
+			cls: 'herdr-get-started-note',
+			text: 'gjetr-relay lets Gjetr on your phone reach herdr-core over your tailnet, with a key paired per device.',
+		});
+		const row = phone.createDiv({ cls: 'herdr-get-started-actions' });
+		button(row, 'Set up phone access', 'phone-access');
+	}
 
 	// 3. herdr instead.
 	const herdr = section(card, 'Prefer the herdr terminal app?');

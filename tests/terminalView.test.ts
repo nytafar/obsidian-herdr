@@ -646,7 +646,11 @@ describe('statusLine', () => {
 			text: 'Controlling this pane on local.',
 			warning: false,
 			detail: null,
+			// The steady state: the strip hides.
+			quiet: true,
 		});
+		expect(statusLine({ mode: 'control', endpoint: 'local', ...live, stderr: ['oops'] }).quiet).toBe(false);
+		expect(statusLine({ mode: 'observe', endpoint: 'local', ...live }).quiet).toBeUndefined();
 		// The endpoint is in the line (issue #54): a terminal pinned to the other
 		// herdr keeps saying so after the list switches.
 		expect(statusLine({ mode: 'observe', endpoint: 'ssh lasse@xl', ...live }).text).toBe(

@@ -32,6 +32,7 @@ import {
 	isCurrentMode,
 	isCurrentModel,
 	modelText,
+	claudeModelName,
 	NO_AGENT_REASON,
 	NO_CHOICES_REASON,
 	NO_SENDER_REASON,
@@ -110,6 +111,7 @@ class FakeSender implements SessionSettingsSender {
 	midTurn = true;
 	modes?: readonly string[];
 	readMode?: (paneId: string) => Promise<string | null>;
+	readStart?: (paneId: string) => Promise<SessionInfo | null>;
 	unavailable?: (paneId: string) => string | null;
 	readonly calls: string[] = [];
 	failWith: string | null = null;
@@ -347,6 +349,76 @@ describe('the session bar in the native surface (#161)', () => {
 		expect(sender.calls).toEqual(['model w4:p1 sonnet session', 'effort w4:p1 high session', 'mode w4:p1 acceptEdits']);
 	});
 
+	it.each(['rounded', 'divided', 'joined', 'floating'] as const)(
+		'puts the permission mode in the %s style\'s + menu, after attaching images (Lasse, 2026-11-28 and 2026-11-30)',
+		async (boxStyle) => {
+		const model = new FakeModel();
+		const sender = new FakeSender();
+		const { surface, el, host } = surfaceOn(model, sender, { composer: () => ({ boxStyle, readout: 'detail' }) });
+		await surface.attach(host);
+		model.read(LINES.slice(0, 3));
+		// Every style has the +, on desktop too, and it opens a menu.
+		const plus = el.find('herdr-native-prompt-attach');
+		expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+		expect(plus.getAttribute('aria-label')).toBe('Attach images or change the permission mode');
+		plus.dispatch('click', { clientX: 5, clientY: 6 });
+		await settle();
+		const menu = Menu.shown[0];
+		expect(menu?.items.map((item) => item.title)).toEqual([
+			'Attach images',
+			'Permission mode',
+			'Manual',
+			'Accept edits',
+			'Plan',
+			'Auto',
+			"Don't ask",
+		]);
+		expect(menu?.items.find((item) => item.checked)?.title).toBe('Manual');
+		expect(menu?.position).toEqual({ x: 5, y: 6 });
+		menu?.items[5]?.click?.();
+		await settle();
+		expect(sender.calls).toEqual(['mode w4:p1 auto']);
+		},
+	);
+
+	it('disables the + menu\'s modes with the reason when no sender can set them', async () => {
+		const model = new FakeModel();
+		const { surface, el, host } = surfaceOn(model, null);
+		await surface.attach(host);
+		model.read(LINES.slice(0, 3));
+		el.find('herdr-native-prompt-attach').dispatch('click', {});
+		await settle();
+		// No sender: only attaching images, as the mode cannot be read or set.
+		expect(Menu.shown[0]?.items.map((item) => item.title)).toEqual(['Attach images']);
+	});
+
+	it('joins the model and the effort in one picker on a narrow screen, with what a pick applies to', async () => {
+		const model = new FakeModel();
+		const sender = new FakeSender();
+		sender.scopes = ['session', 'default'];
+		const { surface, el, host } = surfaceOn(model, sender, { combineModelEffort: true });
+		await surface.attach(host);
+		model.read(LINES.slice(0, 3));
+		expect(el.findAll('herdr-native-session-effort')).toHaveLength(0);
+		expect(shown(el, 'model')).toBe('Opus 5.5');
+		expect(picker(el, 'model').find('herdr-native-session-effort-word').textContent).toBe('medium');
+		expect(picker(el, 'model').getAttribute('aria-label')).toBe('Model and effort: Opus 5.5, ◐ medium');
+
+		picker(el, 'model').dispatch('click', { clientX: 1, clientY: 2 });
+		const menu = Menu.shown[0];
+		const titles = menu?.items.map((item) => (item.isLabel ? `#${item.title}` : item.title));
+		expect(titles?.slice(0, 4)).toEqual(['This session', 'Default for new sessions', '#Model', 'Opus']);
+		expect(titles).toContain('#Effort');
+		expect(menu?.items.filter((item) => item.checked).map((item) => item.title)).toEqual([
+			'This session',
+			'Opus',
+			'◐ medium',
+		]);
+		menu?.items.find((item) => item.title === '● high')?.click?.();
+		await settle();
+		expect(sender.calls).toEqual(['effort w4:p1 high session']);
+	});
+
 	it('offers the default as a second group where the kind can save it', async () => {
 		const model = new FakeModel();
 		const sender = new FakeSender();
@@ -521,6 +593,58 @@ describe('the session bar in the native surface (#161)', () => {
 	});
 });
 
+describe('before the first turn: what the session started with (Lasse, 2026-11-29)', () => {
+	const START: SessionInfo = {
+		agentVersion: '2.1.332',
+		model: { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+		effort: 'high',
+		permissionMode: 'auto',
+	};
+
+	it('shows the start values, labelled as such, until the transcript states its own', async () => {
+		const model = new FakeModel();
+		model.path = null;
+		const sender = new FakeSender();
+		const asked: string[] = [];
+		sender.readStart = async (paneId) => {
+			asked.push(paneId);
+			return START;
+		};
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+
+		expect(asked).toEqual(['w4:p1']);
+		expect(shown(el, 'model')).toBe('Opus 5.5');
+		expect(shown(el, 'effort')).toBe('● high');
+		expect(shown(el, 'mode')).toBe('Auto');
+		expect(picker(el, 'effort').getAttribute('aria-label')).toBe('Effort: ● high (as the session started)');
+		expect(picker(el, 'mode').getAttribute('aria-label')).toBe('Permission mode: Auto (as the session started)');
+		// The header says the version and the model as Claude's TUI does.
+		expect(el.find('herdr-native-session-header').hasClass('herdr-is-hidden')).toBe(false);
+
+		// The first prompt, the model attachment and the first reply: all the transcript's now.
+		model.path = '/transcript.jsonl';
+		model.read(LINES.slice(0, 3));
+		expect(shown(el, 'effort')).toBe('◐ medium');
+		expect(shown(el, 'mode')).toBe('Manual');
+		expect(picker(el, 'effort').getAttribute('aria-label')).toBe('Effort: ◐ medium');
+		expect(picker(el, 'model').getAttribute('aria-label')).toBe('Model: Opus 5.5');
+		await surface.detach();
+	});
+
+	it('keeps — where nothing could be read', async () => {
+		const model = new FakeModel();
+		const sender = new FakeSender();
+		sender.readStart = async () => null;
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+		expect(shown(el, 'effort')).toBe('—');
+		await surface.detach();
+	});
+});
+
 describe('the pane gate in the view (review of #169)', () => {
 	beforeEach(() => {
 		vi.stubGlobal('window', globalThis);
@@ -569,7 +693,8 @@ describe('the pane gate in the view (review of #169)', () => {
 		reason = null;
 		model.emit();
 		expect(send.disabled).toBe(false);
-		expect(send.getAttribute('aria-label')).toBeNull();
+		// The rounded default's Send is an icon alone, its word the label.
+		expect(send.getAttribute('aria-label')).toBe('Send');
 		expect(readout.disabled).toBe(false);
 		expect(note.hasClass('herdr-is-hidden')).toBe(true);
 		input.dispatch('keydown', { key: 'Enter', preventDefault: () => {} });
@@ -679,6 +804,13 @@ describe('session settings helpers (#161)', () => {
 		expect(isCurrentModel(undefined, opus)).toBe(false);
 		expect(modelText(undefined)).toEqual({ full: '—', short: '—' });
 		expect(modelText({ id: 'claude-haiku-5-5', label: 'Haiku 5.5' })).toEqual({ full: 'Haiku 5.5', short: 'Haiku' });
+		// No label, or the id as the label (a transcript opened at its tail): Claude's own name for it.
+		expect(modelText({ id: 'claude-opus-5-5', label: 'claude-opus-5-5' }).full).toBe('Opus 5.5');
+		expect(modelText({ id: 'claude-opus-5-5', label: '' }).full).toBe('Opus 5.5');
+		expect(claudeModelName('claude-sonnet-4-5-20250929')).toBe('Sonnet 4.5');
+		expect(claudeModelName('claude-haiku-4')).toBe('Haiku 4');
+		expect(claudeModelName('claude-opus-4-6[1m]')).toBe('Opus 4.6 (1M context)');
+		expect(claudeModelName('gpt-5')).toBe('gpt-5');
 	});
 
 	it('takes default and manual for one mode, and shows Claude’s effort glyphs', () => {

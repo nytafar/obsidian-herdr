@@ -20,6 +20,23 @@ lives with what it describes. The root says which runtime is active and
 whether it is connected; that runtime's page says how, at its top; the
 runtime list marks the active runtime and the ones with problems.
 
+Gjetr keeps its settings in the vault, in `.obsidian/plugins/gjetr/data.json`.
+When a vault sync replaces that file with another device's, Gjetr reads it
+again at once and applies what changed, without a restart, and writes
+nothing back; a synced rename does not reconnect.
+
+What is about this machine stays on it, in Obsidian's local storage for the
+vault, and never goes into `data.json` (ADR-0015): which runtime is active, a
+local runtime's binary (**Herdr binary**, **Hc binary** or **Claude
+binary**), **Socket path** and **Relay binary**, **Extra PATH entries**, Claude run by Obsidian's sessions and the
+`/` commands used here. So another device switching runtimes does not switch
+this one, and a synced vault does not carry one machine's paths to another.
+Values saved by an earlier version carry over on the first load. Fields of
+SSH runtimes, which name the remote machine, stay in `data.json` and are
+shared. On a phone the settings are a
+page of their own, kept on the phone only; see
+[mobile.md](mobile.md#the-phones-settings).
+
 ## Active runtime
 
 | Setting | Meaning |
@@ -72,9 +89,11 @@ have none, and say "Not active" by **Use this runtime**.
 | Socket path / Remote socket path | herdr only. The server's socket on the target. Default `~/.config/herdr/herdr.sock`; on Windows herdr's own `%APPDATA%\herdr\herdr.sock`, the file that names its pipe. |
 | Herdr binary / Remote herdr binary | An override for discovery, empty to search: locally Homebrew, /usr/local/bin, ~/.local/bin, a login-shell PATH, then the other usual install folders (on Windows: the usual install folders, then the PATH in the registry); over SSH the remote PATH, then Homebrew, /usr/local/bin and ~/.local/bin on the remote host. |
 | Hc binary / Remote hc binary | herdr-core only. The same for `hc`: locally the usual places and a login-shell PATH; over SSH `hc` or `herdr-core` on the remote PATH, then ~/.local/bin. |
+| Relay binary / Remote relay binary | herdr-core only. Where `gjetr-relay` is, for phone access; empty searches the usual places locally, and `gjetr-relay` on the remote PATH, then ~/.local/bin, over SSH. |
 | SSH host, Remote vault path | SSH targets only. The vault path is required for folder actions. |
 | Distribution, Hc binary in WSL, Vault path in WSL | WSL targets only (herdr-core, Obsidian on Windows). The distribution as `wsl -l` names it, empty for the default; hc inside it, empty for its PATH then ~/.local/bin; the vault's path inside it, empty for the WSL mount of the vault (`/mnt/c/…`). |
 | Workspace ID / Space | Pins the workspace (herdr) or space (herdr-core). Empty resolves by the vault folder's name, then by working directories inside the vault. |
+| Phone access | herdr-core on this machine or over SSH. **Set up** opens the phone access checklist: install `gjetr-relay` on the runtime's host, run it as a service, publish it on the tailnet, pair a phone and revoke devices. Also the phone icon at the top of the agent list and the command **Gjetr: Set up phone access**. See [runtimes.md](runtimes.md#phone-access). |
 | Claude session hook | herdr-core only. Whether the hook that lets the native view follow Claude in its terminals is installed on the runtime's machine, and **Review** to install, update or remove it. The active runtime only. See [runtimes.md](runtimes.md#the-claude-session-hook). |
 | Default agent | herdr and herdr-core only. What the + button and **Start agent here** start on this runtime. **First installed** (the default) is the first agent CLI of its catalog found on its machine; a choice it cannot start falls back to it. |
 | Problems | What the runtime's setup lacks, such as an SSH host or the remote vault path folder actions need, or a kind this build cannot run; else "None.". Updated as you type. |
@@ -148,8 +167,8 @@ The page's entry shows the default view.
 | Setting | Meaning |
 |---|---|
 | Tool groups | Highlight vault changes and sources (default): the notes the agent changed and the sources it read stay in the text where they happened, the rest of a turn's tool calls fold into one line. Collapse everything: every call goes inside the group. |
-| Prompt box style | Divided (default): the strip with the pickers and buttons has its own background. Joined: one surface with the text. Floating: the box is raised over the conversation, with icon buttons. Applies to open native views at once. |
-| Context readout | Detail (default): the tokens, the window and the share. Gauge: a small ring with the share, the tokens in its tooltip. Either opens Claude's context breakdown when clicked. |
+| Prompt box style | Rounded (default): one rounded card, as in Claude's phone app, with the pickers as pills and round **+**, Stop and Send; empty and unfocused it folds to one row, and the conversation scrolls on under it. Divided: the strip with the pickers and buttons has its own background. Joined: one surface with the text. Floating: the box is raised over the conversation, with icon buttons. Every style has the **+** menu, holding Attach images and the permission mode, which has no pill of its own; images can also be pasted or dropped. Applies to open native views at once. A phone sets its own, from the same four. |
+| Context readout | By style (default): the gauge in the rounded and floating boxes, the detail in divided and joined. Detail: the tokens, the window and the share. Gauge: a small ring with the share, the tokens in its tooltip. Detail or gauge holds in every style. Either opens Claude's context breakdown when clicked. A phone follows this unless it sets its own. |
 | Trust new folders automatically | Answers Claude's workspace trust prompt for an agent open in a tab, on herdr and herdr-core, once the prompt is read on the screen and names the agent's own folder. Nothing else is answered for you: tool permissions, questions and plan approval stay yours, on the waiting card or in the terminal. Off by default. |
 
 See [native-view.md](native-view.md).

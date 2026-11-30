@@ -1,0 +1,93 @@
+name: Relay
+
+# CI for gjetr-relay (relay/, its own Go module), and the cross-language
+# test of the relay against the plugin's JS client. It runs only when the
+# relay, the plugin's Noise code or its WebSocket transport, the test or this
+# workflow changes; the plugin's own CI is lint.yml.
+on:
+    push:
+        paths:
+            - 'relay/**'
+            - 'src/relay/**'
+            - 'src/hc/webSocketProcess.ts'
+            - 'tests/relayCross.test.ts'
+            - '.github/workflows/relay.yml'
+    pull_request:
+        paths:
+            - 'relay/**'
+            - 'src/relay/**'
+            - 'src/hc/webSocketProcess.ts'
+            - 'tests/relayCross.test.ts'
+            - '.github/workflows/relay.yml'
+
+jobs:
+    go:
+        strategy:
+            matrix:
+                os: [ubuntu-latest, macos-latest, windows-latest]
+            fail-fast: false
+        runs-on: ${{ matrix.os }}
+        defaults:
+            run:
+                working-directory: relay
+                # Git's bash on Windows, so every step reads the same.
+                shell: bash
+        steps:
+            - run: git config --global core.autocrlf false
+              working-directory: .
+            - uses: actions/checkout@v6
+
+            - uses: actions/setup-go@v6
+              with:
+                  go-version-file: relay/go.mod
+                  cache-dependency-path: relay/go.sum
+
+            - name: gofmt
+              run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+            - name: go vet
+              run: go vet ./...
+
+            # On Windows the named pipe, the job object, the DACLs and the
+            # Task Scheduler definition are tested here; install.ps1's tests
+            # run under Windows PowerShell there and pwsh elsewhere.
+            - name: go test
+              run: go test -race ./...
+              env:
+                  # A throwaway runner: the live Task Scheduler test may
+                  # register the gjetr-relay task there.
+                  GJETR_RELAY_TASK_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
+
+            # Which of the Windows-only tests ran and which skipped (a live
+            # task needs an interactive logon, a squatted pipe an elevated
+            # runner, a breakaway a job that allows it).
+            - name: Windows-only tests, each by name
+              if: runner.os == 'Windows'
+              env:
+                  GJETR_RELAY_TASK_TEST: '1'
+              run: |
+                  go test -v -run 'Windows|Squatted|Pipe|Breakaway|PS1|Private|Exposed|NotRunning|SecondListen' ./... \
+                    | grep -E -- '^\s*--- (PASS|SKIP|FAIL)|_test\.go:[0-9]+:' || true
+
+            - name: shellcheck install.sh
+              if: runner.os == 'Linux'
+              run: shellcheck --shell=sh install.sh
+
+            # Cross-language test (spec-relay-daemon, section 7): the built
+            # relay against the plugin's JS client, pairing (IKpsk2), a
+            # session (IK) through the mobile transport, and a revoke as 4002.
+            # GJETR_RELAY_CROSS=1 makes it fail rather than skip without go.
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22.x
+                  cache: 'npm'
+
+            - name: npm ci
+              working-directory: .
+              run: npm ci
+
+            - name: cross-language test
+              working-directory: .
+              env:
+                  GJETR_RELAY_CROSS: '1'
+              run: npx vitest run tests/relayCross.test.ts

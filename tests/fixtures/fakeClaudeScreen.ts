@@ -76,6 +76,8 @@ export type SimDialog =
 	  }
 	| { kind: 'plan'; id: string; slug: string; plan: string[]; cursor: number; feedback: string }
 	| { kind: 'trust'; folder: string; cursor: 'no' | 'yes' }
+	/** A numbered start-up choice ("Try the new fullscreen renderer?"), drawn as Lasse's Windows screen showed it. */
+	| { kind: 'choice'; title: string; body: string[]; options: string[]; cursor: number }
 	| { kind: 'composer' };
 
 export function questionDialog(questions: SimQuestion[], id = 'toolu_q'): SimDialog {
@@ -138,6 +140,21 @@ export function trustDialog(folder: string): SimDialog {
 	return { kind: 'trust', folder, cursor: 'no' };
 }
 
+/** "Try the new fullscreen renderer?" as Claude 2.1.332 asks it at start-up, the cursor on row 1. */
+export function rendererChoice(): SimDialog {
+	return {
+		kind: 'choice',
+		title: 'Try the new fullscreen renderer?',
+		body: [
+			'· Flicker-free output',
+			'· Mouse support: click to move your cursor or expand results',
+			'· Selected text auto-copies to your clipboard',
+		],
+		options: ['Yes, try it', 'Not now'],
+		cursor: 1,
+	};
+}
+
 // ------------------------------------------------------------------ drawing
 
 function draw(dialog: SimDialog): string {
@@ -151,6 +168,16 @@ function draw(dialog: SimDialog): string {
 			return [...top, RULE, ...drawPermission(dialog), ''].join('\n');
 		case 'plan':
 			return [...top, ...drawPlan(dialog), ''].join('\n');
+		case 'choice':
+			return [
+				'…/tmp ❯ claude',
+				'',
+				dialog.title,
+				...dialog.body,
+				...dialog.options.map((label, i) => `${dialog.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${label}`),
+				'Enter to confirm · Esc to cancel',
+				'',
+			].join('\n');
 		case 'trust':
 			return [
 				'…/tmp ❯ claude',
@@ -432,7 +459,7 @@ export class FakeClaudeScreen implements ScreenAccess {
 		const d = this.dialog;
 		const got = this.options.received ? this.options.received(receipt) : receipt;
 		this.results.push({
-			id: d.kind === 'trust' || d.kind === 'composer' ? d.kind : d.id,
+			id: d.kind === 'trust' || d.kind === 'choice' || d.kind === 'composer' ? d.kind : d.id,
 			kind: d.kind,
 			questions: d.kind === 'question' ? d.questions.map((q) => q.question) : [],
 			slug: d.kind === 'plan' ? d.slug : null,
@@ -509,6 +536,13 @@ export class FakeClaudeScreen implements ScreenAccess {
 				if (key === 'up') d.cursor = 'no';
 				if (key === 'enter') this.send(d.cursor === 'yes' ? { kind: 'started' } : { kind: 'exited' });
 				if (key === 'esc') this.send({ kind: 'exited' });
+				return;
+			case 'choice':
+				if (key === 'down') d.cursor = Math.min(d.options.length, d.cursor + 1);
+				if (key === 'up') d.cursor = Math.max(1, d.cursor - 1);
+				// What Claude did with it shows nowhere but the screen; the result records the row.
+				if (key === 'enter') this.send({ kind: 'result', text: `chose ${d.options[d.cursor - 1] ?? ''}`, isError: false });
+				if (key === 'esc') this.send({ kind: 'result', text: 'cancelled', isError: false });
 				return;
 			case 'composer':
 				return;

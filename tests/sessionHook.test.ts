@@ -379,7 +379,9 @@ describe.skipIf(process.platform === 'win32')('the script, run by sh', () => {
 		}
 	});
 
-	it('finds herdr-core under ~/.local/bin when hc is not on the PATH', () => {
+	// Only where the test's own PATH has no hc: a machine with hc in /usr/bin finds that one first.
+	const systemHc = ['/usr/bin', '/bin'].some((bin) => existsSync(join(bin, 'hc')) || existsSync(join(bin, 'herdr-core')));
+	it.skipIf(systemHc)('finds herdr-core under ~/.local/bin when hc is not on the PATH', () => {
 		const home = join(dir, 'home');
 		execFileSync('mkdir', ['-p', join(home, '.local', 'bin')]);
 		writeFileSync(join(home, '.local', 'bin', 'herdr-core'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_HC_OUT"\n');

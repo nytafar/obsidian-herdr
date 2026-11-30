@@ -24,6 +24,7 @@ import type {
 import { Setting } from './fixtures/obsidian';
 import { DEFAULT_SETTINGS, MAX_PANES_PER_TAB, MAX_SCROLLBACK_MB, type HerdrSettings } from '../src/settings';
 import {
+	applyExternalChange,
 	isControlKey,
 	readSetting,
 	SETTING_EFFECTS,
@@ -170,10 +171,12 @@ describe('the layout (#120)', () => {
 				'Workspace ID',
 				'Hc binary',
 				'Space',
+				'Relay binary',
 				'SSH host',
 				'Remote hc binary',
 				'Remote vault path',
 				'Space',
+				'Remote relay binary',
 				'Distribution',
 				'Hc binary in WSL',
 				'Vault path in WSL',
@@ -182,6 +185,7 @@ describe('the layout (#120)', () => {
 				'Permission mode',
 				'Terminal view',
 				'Claude session hook',
+				'Phone access',
 				'Default agent',
 				'Problems',
 				'Reconnect',
@@ -276,6 +280,20 @@ describe('the layout (#120)', () => {
 		};
 		expect(options('Default view')).toEqual(['terminal', 'native']);
 		expect(options('Terminal engine')).toEqual(['ghostty-web', 'xterm.js']);
+	});
+
+	it('offers the context readout by style as the default, with detail and gauge as overrides (Lasse, 2026-11-30)', () => {
+		const settings = settingsOf();
+		const def = definitionNamed(definitionsOf(settings), 'Context readout');
+		const control = 'control' in def && def.control?.type === 'dropdown' ? def.control : null;
+		expect(control?.options).toEqual({ auto: 'By style', detail: 'Detail', gauge: 'Gauge' });
+		expect(readSetting(settings, 'nativeContextReadout')).toBe('auto');
+		// A stored explicit choice survives; an unknown one is by style.
+		const loose = settings as unknown as Record<string, unknown>;
+		loose.nativeContextReadout = 'detail';
+		expect(readSetting(settings, 'nativeContextReadout')).toBe('detail');
+		loose.nativeContextReadout = 'ring';
+		expect(readSetting(settings, 'nativeContextReadout')).toBe('auto');
 	});
 
 	it('names every setting, page and heading in sentence case', () => {
@@ -403,7 +421,7 @@ describe('the key→effect table', () => {
 		loose.nativeAutoTrustFolders = 'yes';
 		delete loose.terminalCursorBlink;
 		expect(readSetting(settings, 'terminalTab')).toBe('per-agent');
-		expect(readSetting(settings, 'nativePromptBoxStyle')).toBe('divided');
+		expect(readSetting(settings, 'nativePromptBoxStyle')).toBe('rounded');
 		expect(readSetting(settings, 'nativeAutoTrustFolders')).toBe(false);
 		expect(readSetting(settings, 'terminalCursorBlink')).toBe(true);
 	});
@@ -636,5 +654,60 @@ describe('docs/settings.md', () => {
 			(name) => !docHeadings.has(name),
 		);
 		expect(missing).toEqual([]);
+	});
+});
+
+describe('a data.json changed by a vault sync (ADR-0015)', () => {
+	it('runs each changed setting\'s effect once, and nothing for an unchanged file', () => {
+		const { calls, host } = hostRecorder();
+		const before = settingsOf();
+		applyExternalChange(before, structuredClone(before), host);
+		expect(calls).toEqual([]);
+		const after = settingsOf({
+			nativeToolGroups: 'collapse',
+			nativePromptBoxStyle: 'divided',
+			terminalFontSize: 15,
+			terminalCursorBlink: false,
+			agentNamePattern: '{folder}-{n}',
+		});
+		applyExternalChange(before, after, host);
+		expect(calls).toEqual([
+			'refreshNativeViews',
+			'applyTerminalSetting:terminalCursorBlink',
+			'applyTerminalSetting:terminalFontSize',
+		]);
+	});
+
+	it('reconnects when the active runtime or its config changed, and only redraws for another runtime', () => {
+		const base = settingsOf();
+		const other = { ...structuredClone(base.runtimes[0]!), id: 'rt-2', name: 'Two' };
+		const before = settingsOf({ runtimes: [...base.runtimes, other] });
+		const renamedOther = settingsOf({ runtimes: [...base.runtimes, { ...other, name: 'Renamed' }] });
+		const a = hostRecorder();
+		applyExternalChange(before, renamedOther, a.host);
+		expect(a.calls).toEqual(['refreshRuntimes']);
+		const b = hostRecorder();
+		applyExternalChange(before, { ...structuredClone(before), activeRuntime: 'rt-2' }, b.host);
+		expect(b.calls).toEqual(['refreshRuntimes', 'reconnect']);
+	});
+
+	it('never reconnects for a rename or a relay binary of the active runtime; a connection field does', () => {
+		const before = settingsOf();
+		const active = before.runtimes.find((runtime) => runtime.id === before.activeRuntime)!;
+		const change = (over: Partial<typeof active>) =>
+			settingsOf({ runtimes: before.runtimes.map((runtime) => (runtime.id === active.id ? { ...runtime, ...over } : runtime)) });
+		const renamed = hostRecorder();
+		applyExternalChange(before, change({ name: 'Renamed', relayBinary: '~/bin/gjetr-relay' }), renamed.host);
+		expect(renamed.calls).toEqual(['refreshRuntimes']);
+		const moved = hostRecorder();
+		applyExternalChange(before, change({ workspace: 'elsewhere' }), moved.host);
+		expect(moved.calls).toEqual(['refreshRuntimes', 'reconnect']);
+	});
+
+	it('redraws the list for pins and the agent catalog', () => {
+		const { calls, host } = hostRecorder();
+		const before = settingsOf();
+		applyExternalChange(before, settingsOf({ pinnedPanes: { local: ['w1:p1'] } }), host);
+		expect(calls).toEqual(['refreshAgentList']);
 	});
 });

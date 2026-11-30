@@ -20,9 +20,9 @@ import {
 } from './views/renderer/TerminalRenderer';
 import { DEFAULT_TOOL_GROUP_PRESENTATION, type ToolGroupPresentation } from './native/toolCalls';
 import {
-	DEFAULT_CONTEXT_READOUT_STYLE,
+	DEFAULT_CONTEXT_READOUT,
 	DEFAULT_PROMPT_BOX_STYLE,
-	type ContextReadoutStyle,
+	type ContextReadoutSetting,
 	type PromptBoxStyle,
 } from './native/composerLook';
 import { DEFAULT_PANE_VIEW, normalizePaneView, splitRenderMode, type PaneView } from './native/renderMode';
@@ -222,16 +222,25 @@ export interface HerdrSettings extends RuntimeSettings {
 	 */
 	nativeAutoTrustFolders: boolean;
 	/**
-	 * How the native view's prompt box looks (issue #173): the toolbar strip
-	 * divided off, joined to the text, or the whole box floating over the
-	 * transcript. A class only, applied live. See `native/composerLook.ts`.
+	 * How the native view's prompt box looks (issue #173): the rounded card
+	 * (default), the toolbar strip divided off, joined to the text, or the
+	 * whole box floating over the transcript. A class only, applied live. See
+	 * `native/composerLook.ts`.
 	 */
 	nativePromptBoxStyle: PromptBoxStyle;
 	/**
-	 * How the prompt box's context readout reads (issue #173): the token
-	 * counts and percentage, or a small ring with the percentage.
+	 * How the prompt box's context readout reads (issue #173): by style
+	 * (`auto`, the default: the ring in the styles drawn as icons, the counts
+	 * in the others), or the token counts and percentage, or a small ring with
+	 * the percentage, in every style. See `native/composerLook.ts`.
 	 */
-	nativeContextReadout: ContextReadoutStyle;
+	nativeContextReadout: ContextReadoutSetting;
+	/**
+	 * Written with every save from 0.9.0 on, never shown: a file without it was
+	 * saved before "By style" existed, so its `detail` is the old default, not a
+	 * choice (`storedContextReadout`).
+	 */
+	nativeContextReadoutByStyle?: boolean;
 	/**
 	 * How often each `/` command was picked in the native prompt box, by name
 	 * (issue #149), so the popover offers the most used first. Read through
@@ -428,7 +437,8 @@ export const DEFAULT_SETTINGS: HerdrSettings = {
 	nativeToolGroups: DEFAULT_TOOL_GROUP_PRESENTATION,
 	nativeAutoTrustFolders: false,
 	nativePromptBoxStyle: DEFAULT_PROMPT_BOX_STYLE,
-	nativeContextReadout: DEFAULT_CONTEXT_READOUT_STYLE,
+	nativeContextReadout: DEFAULT_CONTEXT_READOUT,
+	nativeContextReadoutByStyle: true,
 	commandUsage: {},
 	openTerminalAfterStart: true,
 	splitIntoFolderTab: true,
@@ -469,6 +479,28 @@ export const REMOVED_SETTING_KEYS: readonly string[] = [
 	'remote',
 	'defaultAgentKind',
 ];
+
+/**
+ * Stored notification settings over the defaults, member by member: a file
+ * that names only some of them, or holds something else there, keeps the
+ * defaults for the rest. Only booleans are taken.
+ */
+export function normalizeNotifications(stored: unknown): NotificationSettings {
+	const record = (value: unknown): Record<string, unknown> =>
+		typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+	const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
+	const defaults = DEFAULT_SETTINGS.notifications;
+	const given = record(stored);
+	const transition = (value: unknown, fallback: TransitionNotificationSettings): TransitionNotificationSettings => {
+		const one = record(value);
+		return { notice: flag(one.notice, fallback.notice), os: flag(one.os, fallback.os) };
+	};
+	return {
+		statusBar: flag(given.statusBar, defaults.statusBar),
+		blocked: transition(given.blocked, defaults.blocked),
+		done: transition(given.done, defaults.done),
+	};
+}
 
 /**
  * A stored `data.json` with the keys this build no longer has taken out, so

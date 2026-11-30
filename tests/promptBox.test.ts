@@ -10,7 +10,17 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { hostEl, type FakeElement } from './fixtures/dom';
-import { PromptBox, promptBoxState, sendButtonLabel } from '../src/native/promptBox';
+import {
+	isSendKey,
+	noteKeyboardKey,
+	resetKeyboardSeen,
+	returnIsNewline,
+	type ReturnKeyMode,
+	keepsTypingFocus,
+	PromptBox,
+	promptBoxState,
+	sendButtonLabel,
+} from '../src/native/promptBox';
 import { NativePaneSurface } from '../src/native/surface';
 import { emptyTranscript, type TranscriptState } from '../src/agents/claude/transcript';
 import type { PromptSender } from '../src/native/promptSender';
@@ -128,10 +138,11 @@ describe('PromptBox: the box itself', () => {
 		const { box, el } = boxOn('idle', fakeSender());
 		const root = el.find('herdr-native-prompt-box');
 		const send = sendButton(el);
-		expect(root.hasClass('herdr-prompt-style-divided')).toBe(true);
+		// Rounded until the setting says otherwise (Lasse, 2026-11-28).
+		expect(root.hasClass('herdr-prompt-style-rounded')).toBe(true);
 		box.setStyle('joined');
 		expect(root.hasClass('herdr-prompt-style-joined')).toBe(true);
-		expect(root.hasClass('herdr-prompt-style-divided')).toBe(false);
+		expect(root.hasClass('herdr-prompt-style-rounded')).toBe(false);
 		expect(el.find('herdr-native-prompt-send')).toBe(send);
 	});
 
@@ -142,6 +153,9 @@ describe('PromptBox: the box itself', () => {
 		expect(sendButtonLabel('Send', 'A change is on its way.', 'divided')).toBe('A change is on its way.');
 
 		const { box, el } = boxOn('idle', fakeSender());
+		// The rounded default shows icons alone, so its words are the label.
+		expect(sendButton(el).getAttribute('aria-label')).toBe('Send');
+		box.setStyle('divided');
 		expect(sendButton(el).getAttribute('aria-label')).toBeNull();
 		box.setStyle('floating');
 		expect(sendButton(el).getAttribute('aria-label')).toBe('Send');
@@ -149,6 +163,23 @@ describe('PromptBox: the box itself', () => {
 		expect(sendButton(el).getAttribute('aria-label')).toBe('Queue');
 		box.setStyle('joined');
 		expect(sendButton(el).getAttribute('aria-label')).toBeNull();
+	});
+
+	it('has the same + in every style, a menu button with its words for a screen reader (Lasse, 2026-11-30)', () => {
+		const { el, host } = hostEl();
+		const box = new PromptBox({
+			paneId: () => 'w4:p1',
+			sender: fakeSender(),
+			plusItems: async () => null,
+		});
+		box.mount(host);
+		const plus = el.find('herdr-native-prompt-attach');
+		for (const style of ['rounded', 'divided', 'joined', 'floating'] as const) {
+			box.setStyle(style);
+			expect(el.find('herdr-native-prompt-attach')).toBe(plus);
+			expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+			expect(plus.getAttribute('aria-label')).toBe('Attach images or change the permission mode');
+		}
 	});
 
 	it('takes no dropped image while the waiting card stands in (#173)', async () => {
@@ -352,6 +383,130 @@ describe('PromptBox: sending', () => {
 
 		expect(sender.sent).toEqual([]);
 		expect(preventDefault).not.toHaveBeenCalled();
+	});
+
+	it('leaves an enter with key code 229 to the input method', () => {
+		expect(isSendKey({ key: 'Enter', keyCode: 229 })).toBe(false);
+		expect(isSendKey({ key: 'Enter', keyCode: 13 })).toBe(true);
+	});
+
+	it('makes Return a newline on a touch screen, where mod+enter and Send still send', async () => {
+		// Earlier tests' Shift+Enter would count as a hardware keyboard.
+		resetKeyboardSeen();
+		expect(isSendKey({ key: 'Enter' }, true)).toBe(false);
+		expect(isSendKey({ key: 'Enter', shiftKey: true }, true)).toBe(false);
+		expect(isSendKey({ key: 'Enter', ctrlKey: true }, true)).toBe(true);
+		expect(isSendKey({ key: 'Enter', metaKey: true }, true)).toBe(true);
+
+		const sender = fakeSender();
+		const { el, host } = hostEl();
+		let coarse = true;
+		const box = new PromptBox({ paneId: () => 'w4:p1', sender, coarsePointer: () => coarse });
+		box.mount(host);
+		box.setStatus('idle');
+		input(el).value = 'first line';
+		const preventDefault = vi.fn();
+
+		input(el).dispatch('keydown', { key: 'Enter', preventDefault });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([]);
+		expect(preventDefault).not.toHaveBeenCalled();
+
+		sendButton(el).dispatch('click');
+		await Promise.resolve();
+		expect(sender.sent).toEqual([{ paneId: 'w4:p1', text: 'first line' }]);
+
+		// The pointer is read at the keystroke: with a mouse again, enter sends.
+		coarse = false;
+		input(el).value = 'second';
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toHaveLength(2);
+	});
+
+	it('sends on Return on a touch screen once a hardware keyboard is seen, Shift+Return a newline (iPad)', async () => {
+		resetKeyboardSeen();
+		expect(returnIsNewline('auto', true, false)).toBe(true);
+		expect(returnIsNewline('auto', true, true)).toBe(false);
+		expect(returnIsNewline('auto', false, false)).toBe(false);
+		expect(returnIsNewline('send', true, false)).toBe(false);
+		expect(returnIsNewline('newline', false, true)).toBe(true);
+		// An input method's keystrokes and a plain letter tell nothing.
+		expect(noteKeyboardKey({ key: 'a' })).toBe(false);
+		expect(noteKeyboardKey({ key: 'Shift', keyCode: 229 })).toBe(false);
+
+		const sender = fakeSender();
+		const { el, host } = hostEl();
+		let mode: ReturnKeyMode = 'auto';
+		const box = new PromptBox({ paneId: () => 'w4:p1', sender, coarsePointer: () => true, returnKey: () => mode });
+		box.mount(host);
+		box.setStatus('idle');
+		input(el).value = 'from the soft keyboard';
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([]);
+		// A capital letter typed on the iPad's keyboard: its Shift comes first.
+		input(el).dispatch('keydown', { key: 'Shift' });
+		input(el).dispatch('keydown', { key: 'Enter', shiftKey: true });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([]);
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toEqual([{ paneId: 'w4:p1', text: 'from the soft keyboard' }]);
+		// The phone's setting overrides it.
+		mode = 'newline';
+		input(el).value = 'two\nlines';
+		input(el).dispatch('keydown', { key: 'Enter' });
+		await Promise.resolve();
+		expect(sender.sent).toHaveLength(1);
+		resetKeyboardSeen();
+	});
+
+	it('keeps the focus in the text area on a touch press of Send, not on a mouse press', () => {
+		expect(keepsTypingFocus('touch', true)).toBe(true);
+		expect(keepsTypingFocus('pen', true)).toBe(true);
+		expect(keepsTypingFocus('mouse', true)).toBe(false);
+		expect(keepsTypingFocus('touch', false)).toBe(false);
+		expect(keepsTypingFocus(undefined, true)).toBe(false);
+		// On a touch screen a trackpad's press too: iOS gives the button no focus.
+		expect(keepsTypingFocus('mouse', true, true)).toBe(true);
+		expect(keepsTypingFocus('mouse', false, true)).toBe(false);
+
+		const { el } = boxOn('idle', fakeSender());
+		const send = sendButton(el);
+		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+		input(el).dispatch('focus');
+		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
+		expect(send.dispatch('pointerdown', { pointerType: 'mouse' }).defaultPrevented).toBe(false);
+		input(el).dispatch('blur');
+		expect(send.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+	});
+
+	it('keeps the focus on a touch press of a picker in the bar slot, so the empty box does not fold (iPad)', () => {
+		const { box, el } = boxOn('idle', fakeSender());
+		const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
+		input(el).dispatch('focus');
+		expect(picker.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
+		input(el).dispatch('blur');
+		expect(picker.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+	});
+
+	it('holds the card open from a press in the toolbar until just after it ends, whatever the focus does (iPad)', () => {
+		vi.useFakeTimers();
+		try {
+			const { box, el } = boxOn('idle', fakeSender());
+			const card = el.find('herdr-native-prompt-card');
+			const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
+			picker.dispatch('pointerdown', { pointerType: 'touch' });
+			expect(card.hasClass('herdr-is-held')).toBe(true);
+			picker.dispatch('pointerup', { pointerType: 'touch' });
+			vi.advanceTimersByTime(400);
+			expect(card.hasClass('herdr-is-held')).toBe(true);
+			vi.advanceTimersByTime(200);
+			expect(card.hasClass('herdr-is-held')).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('leaves the enter to the suggest while its popover is open (#98)', async () => {

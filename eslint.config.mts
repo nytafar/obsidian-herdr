@@ -2,11 +2,14 @@ import obsidianmd from 'eslint-plugin-obsidianmd';
 import tseslint from 'typescript-eslint';
 import { globalIgnores, defineConfig } from 'eslint/config';
 import { DEFAULT_BRANDS } from 'eslint-plugin-obsidianmd/dist/lib/rules/ui/brands.js';
+import { builtinModules } from 'node:module';
+import globals from 'globals';
 
 // Setup follows https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md.
 // The recommended config already brings @eslint/js, typescript-eslint
-// (type-checked), browser globals, node globals (isDesktopOnly) and Obsidian's
-// DOM helper globals, so none of that is repeated here.
+// (type-checked), browser globals and Obsidian's DOM helper globals, so none of
+// that is repeated here. It brings node globals only for a desktop-only
+// plugin, which this no longer is; see the desktop half's block below.
 export default defineConfig(
 	globalIgnores([
 		'node_modules',
@@ -15,8 +18,9 @@ export default defineConfig(
 		'.claude/**',
 		'esbuild.config.mjs',
 		'version-bump.mjs',
-		// Build-time script, not plugin code, and not in tsconfig's project.
-		'scripts/*.mjs',
+		// Build-time scripts (the screenshot harness too), not plugin code,
+		// and not in tsconfig's project.
+		'scripts/**/*.mjs',
 		// Standalone audit reproductions, outside the plugin TypeScript project.
 		'docs/reviews/**/*.mjs',
 		// Generated from `herdr api schema --json`; `npm run gen:types` owns it.
@@ -50,16 +54,57 @@ export default defineConfig(
 				'warn',
 				{
 					// "cursor" is the terminal cursor, not the Cursor editor.
-					brands: DEFAULT_BRANDS.filter((b) => b !== 'Cursor'),
+					brands: [...DEFAULT_BRANDS.filter((b) => b !== 'Cursor'), 'Gjetr'],
 					ignoreRegex: [
 						// A placeholder showing the format, not prose.
 						'^user@host$',
+						// A placeholder showing a relay address, not prose.
+						'^wss://',
 						// Strings naming the PATH variable. Brands and acronyms
 						// match case-insensitively, so PATH cannot be an acronym
 						// without turning every "path" into "PATH".
 						'\\bPATH\\b',
 					],
 				},
+			],
+		},
+	},
+	{
+		// Obsidian iOS runs on WebKit from iOS 15.6 (findings/mobile-ios.md,
+		// section 4), and both halves share code, so all of `src/` stays within
+		// it. esbuild's `safari15.6` target catches syntax, but it rewrites a
+		// regex literal it cannot keep into `new RegExp(…)`, which then throws
+		// where it runs; and built-ins are not syntax at all. Lookbehind is
+		// the recommended config's `obsidianmd/regex-lookbehind`; the `v` flag
+		// and the built-ins are here. tsconfig's `lib` misses most of them
+		// too, but a newer `lib` would let them through silently.
+		files: ['src/**/*.ts'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector: 'Literal[regex.flags=/v/]',
+					message: 'No RegExp v flag: WebKit has it from iOS 17.',
+				},
+				{
+					selector: 'NewExpression[callee.name=/^(De)?[Cc]ompressionStream$/]',
+					message: 'CompressionStream is missing on iOS before 16.4.',
+				},
+			],
+			'no-restricted-properties': [
+				'error',
+				...['toSorted', 'toReversed', 'toSpliced', 'with'].map((property) => ({
+					property,
+					message: 'Missing on iOS before 16 (Array change-by-copy); copy and mutate instead.',
+				})),
+				...['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom'].map(
+					(property) => ({ property, message: 'The Set methods are missing on iOS before 17.' }),
+				),
+				{ object: 'Object', property: 'groupBy', message: 'Missing on iOS before 17.4.' },
+				{ object: 'Map', property: 'groupBy', message: 'Missing on iOS before 17.4.' },
+				{ object: 'Promise', property: 'withResolvers', message: 'Missing on iOS before 17.4.' },
+				{ object: 'AbortSignal', property: 'timeout', message: 'Missing on iOS before 16; use a timer and an AbortController.' },
+				{ object: 'Atomics', property: 'waitAsync', message: 'Missing on iOS before 16.4.' },
 			],
 		},
 	},
@@ -74,10 +119,76 @@ export default defineConfig(
 		rules: { 'obsidianmd/validate-manifest': 'warn' },
 	},
 	{
+		// With `isDesktopOnly` false the recommended config warns on every Node
+		// import and drops the Node globals. The desktop half is all of `src/`
+		// outside `src/mobile/`, and it is only ever loaded behind the platform
+		// check in `src/entry.ts`; the tests run under node.
+		files: ['src/**/*.ts', 'tests/**'],
+		ignores: ['src/mobile/**', 'src/entry.ts'],
+		// `NodeJS` is the type namespace (`NodeJS.ProcessEnv`), which `no-undef` reads as a global.
+		languageOptions: { globals: { ...globals.node, NodeJS: 'readonly' } },
+		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+	},
+	{
+		// The entry's one `require` is esbuild's, resolved inside the bundle.
+		files: ['src/entry.ts'],
+		languageOptions: { globals: { require: 'readonly' } },
+	},
+	{
+		// The mobile half (ADR-0012) runs where there is no Node. This rule
+		// covers what the folder imports directly; `tests/bundle.test.ts` covers
+		// what those imports pull in, by loading the built bundle as mobile.
+		files: ['src/mobile/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [...builtinModules, 'electron'].map((name) => ({
+						name,
+						message: 'The mobile half runs without Node and Electron.',
+					})),
+					patterns: [
+						{ group: ['node:*'], message: 'The mobile half runs without Node.' },
+						{ group: ['**/main'], message: 'The desktop plugin is never loaded on mobile.' },
+					],
+				},
+			],
+			'no-restricted-globals': [
+				'error',
+				...['Buffer', 'process', 'require', '__dirname', '__filename'].map((name) => ({
+					name,
+					message: 'The mobile half runs without Node.',
+				})),
+			],
+		},
+	},
+	{
+		// The terminal surface's lazy load: like the entry's, this `require` is
+		// esbuild's, resolved inside the bundle, and names one of our own
+		// modules. The other Node globals stay forbidden here.
+		files: ['src/mobile/lazyTerminal.ts'],
+		languageOptions: { globals: { require: 'readonly' } },
+		rules: {
+			'no-restricted-globals': [
+				'error',
+				...['Buffer', 'process', '__dirname', '__filename'].map((name) => ({
+					name,
+					message: 'The mobile half runs without Node.',
+				})),
+			],
+		},
+	},
+	{
 		// src/timers.ts: process-side modules also run under plain node in the
 		// unit tests, where there is no window; see the comment in that file.
 		files: ['src/timers.ts'],
 		rules: { 'obsidianmd/no-global-this': 'off' },
+	},
+	{
+		// src/hc/portableTimers.ts: the hc protocol code runs under plain node in
+		// the tests and in a mobile WebView, so it takes the host's global timers.
+		files: ['src/hc/portableTimers.ts'],
+		rules: { 'obsidianmd/prefer-window-timers': 'off' },
 	},
 	{
 		// Tests run in node under vitest, not in an Obsidian window, and the

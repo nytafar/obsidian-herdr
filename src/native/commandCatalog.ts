@@ -30,6 +30,12 @@ export interface CatalogEntry {
 	argumentHint: string;
 	/** The file it was read from, symlinks resolved; null for a built-in. */
 	path: string | null;
+	/**
+	 * Other names the agent accepts for it, without the slash: Claude's `/rc`
+	 * for `/remote-control`. Only built-ins have them; a pick still inserts
+	 * {@link CatalogEntry.name}.
+	 */
+	aliases?: readonly string[];
 }
 
 /** Scope order, strongest first. A name is taken by the first scope that has it. */
@@ -75,13 +81,20 @@ export function withCommandUsed(usage: CommandUsage, name: string): Record<strin
 
 /**
  * The entries a query offers. Matching is case-insensitive and on the name
- * only: a description is there to be read, not to be searched.
+ * and the aliases only: a description is there to be read, not to be searched.
  *
  * A typed query ranks prefix matches before substring matches, then the more
  * used before the less (#149), then by name, whatever the scope: a project
  * command that starts with the query must not sit under a built-in that only
  * contains it. A bare `/` lists everything grouped by scope, in precedence
  * order (project, user, plugin, built-in), by use and then name inside a group.
+ *
+ * **Aliases** count for less than names. A query that *is* an alias is a
+ * prefix match sorted as if the entry were called by it, so `/rc` puts
+ * `/remote-control` first, ahead of a `/rclone` and behind a command whose own
+ * name is `rc`. A query an alias only starts with is a substring-tier match,
+ * and an alias that merely contains the query matches nothing: `/re` must not
+ * fill up with everything that has a `re…` alias.
  */
 export function matchCommands(
 	entries: CatalogEntry[],
@@ -89,12 +102,19 @@ export function matchCommands(
 	usage: CommandUsage = {},
 ): CatalogEntry[] {
 	const needle = query.toLowerCase();
-	const ranked: { entry: CatalogEntry; tier: number }[] = [];
+	// `key` is what an entry sorts by inside a tier; `byAlias` puts a real name
+	// before an alias that reads the same.
+	const ranked: { entry: CatalogEntry; tier: number; key: string; byAlias: boolean }[] = [];
 	for (const entry of entries) {
 		const name = entry.name.toLowerCase();
-		if (needle === '') ranked.push({ entry, tier: SCOPE_ORDER.indexOf(entry.scope) });
-		else if (name.startsWith(needle)) ranked.push({ entry, tier: 0 });
-		else if (name.includes(needle)) ranked.push({ entry, tier: 1 });
+		const aliases = (entry.aliases ?? []).map((alias) => alias.toLowerCase());
+		const hit = (tier: number, key = entry.name, byAlias = false): void => {
+			ranked.push({ entry, tier, key, byAlias });
+		};
+		if (needle === '') hit(SCOPE_ORDER.indexOf(entry.scope));
+		else if (name.startsWith(needle)) hit(0);
+		else if (aliases.includes(needle)) hit(0, needle, true);
+		else if (name.includes(needle) || aliases.some((alias) => alias.startsWith(needle))) hit(1);
 	}
 	const uses = (entry: CatalogEntry): number => usage[entry.name] ?? 0;
 	return ranked
@@ -102,6 +122,8 @@ export function matchCommands(
 			(a, b) =>
 				a.tier - b.tier ||
 				uses(b.entry) - uses(a.entry) ||
+				a.key.localeCompare(b.key) ||
+				Number(a.byAlias) - Number(b.byAlias) ||
 				a.entry.name.localeCompare(b.entry.name),
 		)
 		.map(({ entry }) => entry);
@@ -122,4 +144,15 @@ export interface CommandCatalogSource {
 export function scopeLabel(scope: CommandScope): string {
 	if (scope === 'builtin') return 'Built-in';
 	return `${scope[0]?.toUpperCase() ?? ''}${scope.slice(1)}`;
+}
+
+/**
+ * What an entry is, in a word or two: the chip on its row of the `/` popover.
+ * A built-in command is "Built-in", a skill the agent ships is "Bundled
+ * skill", and a file's is its scope and kind, "User skill" or "Project
+ * command".
+ */
+export function entryBadge(entry: Pick<CatalogEntry, 'scope' | 'kind'>): string {
+	if (entry.scope === 'builtin') return entry.kind === 'skill' ? 'Bundled skill' : 'Built-in';
+	return `${scopeLabel(entry.scope)} ${entry.kind === 'skill' ? 'skill' : 'command'}`;
 }

@@ -4,7 +4,12 @@
  * stdout the test writes, in whatever chunks it likes.
  */
 import { spawnSync } from 'node:child_process';
-import { encodeFrame, FrameDecoder, FrameKind, type Frame } from '../../src/hc/frames';
+import { encodeFrame as encodeBytes, FrameDecoder, FrameKind, type Frame as BytesFrame } from '../../src/hc/frames';
+
+/** The codec speaks `Uint8Array`; the fake hands tests `Buffer`s to read. */
+type Frame = BytesFrame & { payload: Buffer };
+const encodeFrame = (channel: number, kind: number, payload?: Uint8Array | string): Buffer =>
+	Buffer.from(encodeBytes(channel, kind, payload));
 import type { HcProcess, HcSpawn, HcTimers } from '../../src/hc/connection';
 
 export type Handler = (params: Record<string, unknown>, core: FakeCore, id: number) => unknown;
@@ -52,7 +57,7 @@ export class FakeCore {
 	constructor(readonly argv: readonly string[]) {
 		this.decoder = new FrameDecoder({
 			line: (text) => this.onLine(text),
-			frame: (frame) => this.onFrame(frame),
+			frame: (frame) => this.onFrame({ ...frame, payload: Buffer.from(frame.payload) }),
 			error: () => undefined,
 		});
 		this.handlers.set('hello', () => HELLO_RESULT);
@@ -78,7 +83,8 @@ export class FakeCore {
 	 * made from inside an event handler) is queued behind the chunk being
 	 * read, as a real pipe would deliver it.
 	 */
-	write(bytes: Buffer, chunk = 0): void {
+	write(input: Uint8Array, chunk = 0): void {
+		const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input);
 		const pieces: Buffer[] = [];
 		if (chunk <= 0) pieces.push(bytes);
 		else {

@@ -254,6 +254,21 @@ export class SessionReader {
 		if (stdout !== null) this.commandOutput(stdout);
 	}
 
+	/**
+	 * Every main-chain `user` and `assistant` line names the Claude Code that
+	 * wrote it (`version`), its working folder (`cwd`) and that folder's git
+	 * branch (`gitBranch`); the newest wins, as for the other fields. An empty
+	 * branch (not a repository, or a detached head) is left unsaid.
+	 */
+	origin(line: Json): void {
+		const version = stringField(line, 'version');
+		if (version) this.set('agentVersion', version);
+		const cwd = stringField(line, 'cwd');
+		if (cwd) this.set('cwd', cwd);
+		const branch = stringField(line, 'gitBranch');
+		if (branch && branch !== 'HEAD') this.set('gitBranch', branch);
+	}
+
 	/** The info and the reading as the batch leaves them. */
 	finish(): { info: SessionInfo; reading: SessionReading } {
 		const id = this.info.model?.id;
@@ -311,7 +326,7 @@ export class SessionReader {
 		this.info = { ...this.info, model: { id, label } };
 	}
 
-	private set<K extends 'effort' | 'permissionMode' | 'contextUsed'>(key: K, value: SessionInfo[K]): void {
+	private set<K extends 'effort' | 'permissionMode' | 'contextUsed' | 'agentVersion' | 'cwd' | 'gitBranch'>(key: K, value: SessionInfo[K]): void {
 		if (this.info[key] === value) return;
 		this.info = { ...this.info, [key]: value };
 	}

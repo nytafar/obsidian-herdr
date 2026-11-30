@@ -27,8 +27,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { compileFunction, runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import esbuild from 'esbuild';
+import * as obsidianStub from 'obsidian';
 // @ts-expect-error -- the build config is plain ESM JavaScript and carries no types.
 import * as buildConfig from '../esbuild.config.mjs';
 
@@ -45,7 +48,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.wasm');
 
 /**
- * `main.js` on 2026-11-06 with the native-view parity work of #153: the
+ * `main.js` on 2026-11-29 with phone access through gjetr-relay
+ * (spec-relay-daemon): the Noise handshake's @noble crypto, X25519,
+ * ChaCha20-Poly1305 and SHA-256 (about 45 KB, which nothing imported before),
+ * `qrcode-generator` for the pairing code (about 21 KB), and the phone's
+ * pairing and encrypted transport with the desktop's setup checklist (about
+ * 50 KB), 1,332,234 bytes up from 1,216,461. Before that, `main.js` on 2026-11-28 with the `/` list checked against Claude Code
+ * 2.1.332: its built-ins and bundled skills, their aliases and the chip on
+ * each row (about 2.5 KB). The mobile half (ADR-0012) and the 0.7 work had
+ * already brought the bundle to 1,180,464 bytes, within 1.5 KB of the old
+ * ceiling. Before that, the 1,026,967-byte bundle on 2026-11-06 with the
+ * native-view parity work of #153: the
  * session bar and its context breakdown (#161, #171), a subagent followed
  * while it works (#147), the screen answers, find, images, the TOC and the
  * rest, which had grown the bundle past the last baseline. Before
@@ -63,7 +76,7 @@ const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.w
  * after #63 (Brotli-compressing the inlined ghostty wasm) landed: the bundle we
  * actually intend to ship, not the pre-#63 one (issue #64).
  */
-const MAIN_JS_BASELINE_BYTES = 1_026_967;
+const MAIN_JS_BASELINE_BYTES = 1_332_234;
 
 /**
  * About 15% above the baseline, rounded. Leaves room for ordinary feature
@@ -71,7 +84,7 @@ const MAIN_JS_BASELINE_BYTES = 1_026_967;
  * accidental second copy of something already embedded, or a base64 fallback
  * creeping back in.
  */
-const MAIN_JS_CEILING_BYTES = 1_182_000;
+const MAIN_JS_CEILING_BYTES = 1_530_000;
 
 /** The base64 of the wasm magic number `\0asm\1\0\0\0`, i.e. an unencoded wasm. */
 const WASM_BASE64_HEAD = 'AGFzbQEAAAA';
@@ -158,6 +171,171 @@ describe('the production bundle', () => {
 		const onDisk = await readFile(GHOSTTY_WASM);
 		const base64Cost = Math.ceil(onDisk.length / 3) * 4;
 		expect(brotliLiteral(bundle).length).toBeLessThan(base64Cost / 3);
+	});
+});
+
+/**
+ * The loading split (ADR-0012): `src/entry.ts` exports the mobile half's
+ * plugin class on mobile and the desktop half's on desktop, and neither half
+ * is evaluated on the other platform. The bundle is run here the way Obsidian
+ * runs it, as a CommonJS module with an injected `require`.
+ */
+describe('the loading split in the production bundle', () => {
+	let dir: string;
+	let bundle: string;
+
+	beforeAll(async () => {
+		dir = await mkdtemp(path.join(tmpdir(), 'herdr-bundle-split-'));
+		const outfile = path.join(dir, 'main.js');
+		await esbuild.build({
+			...buildOptions({ prod: true, outfile }),
+			absWorkingDir: ROOT,
+			logLevel: 'silent',
+		});
+		bundle = await readFile(outfile, 'utf8');
+	}, 120_000);
+
+	afterAll(async () => {
+		if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+	});
+
+	/** Evaluates the bundle with `require` replaced, and returns what it exports as the plugin class. */
+	function pluginClass(requireModule: (id: string) => unknown): { half?: string } {
+		const module = { exports: {} as { default?: { half?: string } } };
+		const run = compileFunction(bundle, ['module', 'exports', 'require']) as (...args: unknown[]) => void;
+		run(module, module.exports, requireModule);
+		const exported = module.exports.default;
+		if (typeof exported !== 'function') throw new Error('the bundle exports no plugin class');
+		return exported;
+	}
+
+	it('loads on mobile without requiring anything but obsidian', () => {
+		const required: string[] = [];
+		const exported = pluginClass((id) => {
+			required.push(id);
+			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true } };
+			throw new Error(`the mobile half required "${id}", which Obsidian mobile does not have`);
+		});
+		expect(exported.half).toBe('mobile');
+		expect([...new Set(required)]).toEqual(['obsidian']);
+	});
+
+	it('loads on mobile where Node’s globals do not exist either', () => {
+		// A fresh context has the language's own globals and nothing of Node's:
+		// no `process`, no `Buffer`, no `require` but the one handed in. What a
+		// WebView has and the bundle may touch at load is added by hand.
+		const module = { exports: {} as { default?: { half?: string } } };
+		const sandbox: Record<string, unknown> = {
+			module,
+			exports: module.exports,
+			require: (id: string): unknown => {
+				if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true } };
+				throw new Error(`the mobile half required "${id}"`);
+			},
+			console,
+			setTimeout,
+			clearTimeout,
+			TextEncoder,
+			TextDecoder,
+			URL,
+			navigator: { userAgent: 'test' },
+			document: {},
+		};
+		sandbox.window = sandbox;
+		sandbox.self = sandbox;
+		runInNewContext(bundle, sandbox);
+		expect(module.exports.default?.half).toBe('mobile');
+	});
+
+	it('loads the desktop half on desktop, and only there is Node required', () => {
+		const nodeRequire = createRequire(import.meta.url);
+		const required: string[] = [];
+		const exported = pluginClass((id) => {
+			required.push(id);
+			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: false } };
+			if (id === 'electron') return {};
+			return nodeRequire(id) as unknown;
+		});
+		expect(exported.half).toBeUndefined();
+		expect(required.some((id) => id.startsWith('node:'))).toBe(true);
+	});
+});
+
+/**
+ * What loading the mobile half evaluates (survey backlog 14). esbuild wraps
+ * every ES module in `var init_<name> = __esm({ "<path>"() { init_a(); … } })`
+ * and starts a module's own imports as bare `init_x();` statements at the top
+ * of its body; a module reached through a `require()` is started where that
+ * call is, as `(init_x(), __toCommonJS(x_exports))`, and a CommonJS package
+ * such as xterm.js is `require_x()`. Built unminified so the names survive,
+ * with the production options otherwise. The eager closure of the mobile
+ * plugin is what runs when Obsidian loads it on a phone.
+ */
+describe('what the mobile half evaluates at load', () => {
+	let dir: string;
+	let bundle: string;
+
+	beforeAll(async () => {
+		dir = await mkdtemp(path.join(tmpdir(), 'herdr-bundle-lazy-'));
+		const outfile = path.join(dir, 'main.js');
+		await esbuild.build({
+			...buildOptions({ prod: true, outfile }),
+			minify: false,
+			absWorkingDir: ROOT,
+			logLevel: 'silent',
+		});
+		bundle = await readFile(outfile, 'utf8');
+	}, 120_000);
+
+	afterAll(async () => {
+		if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+	});
+
+	/** Each wrapped module's name, and the modules its body starts eagerly. */
+	function eagerImports(): Map<string, string[]> {
+		const modules = new Map<string, string[]>();
+		const starts = [...bundle.matchAll(/^var (init_\w+) = __esm\(\{$/gm)];
+		starts.forEach((start, index) => {
+			const from = start.index ?? 0;
+			const to = starts[index + 1]?.index ?? bundle.length;
+			const body = bundle.slice(from, to);
+			const name = start[1] ?? '';
+			modules.set(
+				name,
+				[...body.matchAll(/^\s+(init_\w+)\(\);$/gm)].map((call) => call[1] ?? '').filter((call) => call !== name),
+			);
+		});
+		return modules;
+	}
+
+	function closure(root: string): Set<string> {
+		const modules = eagerImports();
+		const seen = new Set<string>();
+		const queue = [root];
+		while (queue.length > 0) {
+			const next = queue.pop() ?? '';
+			if (seen.has(next)) continue;
+			seen.add(next);
+			queue.push(...(modules.get(next) ?? []));
+		}
+		return seen;
+	}
+
+	it('finds the mobile plugin and the terminal surface in the bundle', () => {
+		const modules = eagerImports();
+		expect(modules.has('init_plugin')).toBe(true);
+		expect(modules.has('init_terminalSurface')).toBe(true);
+		// The surface does start the renderer once it is required.
+		expect(closure('init_terminalSurface').has('init_xtermJs')).toBe(true);
+	});
+
+	it('starts neither the terminal surface nor the xterm.js renderer', () => {
+		const eager = closure('init_plugin');
+		expect(eager.has('init_lazyTerminal')).toBe(true);
+		expect(eager.has('init_terminalSurface')).toBe(false);
+		expect(eager.has('init_xtermJs')).toBe(false);
+		expect(eager.has('init_paneTerminal')).toBe(false);
+		expect(bundle).toContain('init_terminalSurface(), __toCommonJS(terminalSurface_exports)');
 	});
 });
 

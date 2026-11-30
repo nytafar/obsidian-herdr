@@ -52,6 +52,7 @@
 import { pathInside, trimTrailingSlashes } from '../paths';
 import {
 	wrappedEquals,
+	type ChoiceDialog,
 	type PermissionDialog,
 	type PlanDialog,
 	type QuestionDialog,
@@ -61,7 +62,7 @@ import {
 } from '../agents/screenDialog';
 import type { PendingQuestion } from './pendingRequest';
 import { screenTextIssue, type ScreenAccess, type ScreenKey } from './screenAccess';
-import { setTimer } from '../timers';
+import { setTimer } from '../hostTimers';
 
 // ------------------------------------------------------------------- inputs
 
@@ -126,6 +127,18 @@ export type ScreenExpectation =
 			kind: 'trust';
 			/** The pane's folder, which the prompt must name. */
 			cwd: string;
+	  }
+	| {
+			/**
+			 * A numbered choice read off the screen (`ChoiceDialog`), which has no
+			 * call and no transcript: the screen must show this question, body and
+			 * rows exactly, and the screen moving on is all the answer there is.
+			 */
+			kind: 'choice';
+			title: readonly string[];
+			body: readonly string[];
+			/** The rows' labels, in order, row 1 first. */
+			options: readonly string[];
 	  };
 
 /** One question's answer: the option labels chosen, and the user's own words ('' for none). */
@@ -161,7 +174,9 @@ export type ScreenAnswer =
 	/** Plan row 3, the words, `enter`: Claude keeps planning. */
 	| { kind: 'reject-plan'; feedback: string }
 	/** "Yes, I trust this folder". */
-	| { kind: 'trust' };
+	| { kind: 'trust' }
+	/** A choice's row, by its number and the label the card showed, which the row must still read. */
+	| { kind: 'choose'; number: number; label: string };
 
 /**
  * What the transcript (or, for trust, the runtime) shows the agent received,
@@ -355,7 +370,22 @@ export function matchScreen(dialog: ScreenDialog, expectation: ScreenExpectation
 				return { ok: false, detail: 'the trust prompt names another folder' };
 			}
 			return { ok: true, place: 'dialog' };
+		case 'choice':
+			return matchChoice(dialog, expectation);
 	}
+}
+
+/** Whether the screen shows the choice the card showed: its question, its body and its rows, exactly. */
+function matchChoice(dialog: ScreenDialog, expectation: Extract<ScreenExpectation, { kind: 'choice' }>): ScreenMatch {
+	if (dialog.kind !== 'choice') return miss(dialog, 'the choice');
+	const same = (a: readonly string[], b: readonly string[]): boolean =>
+		a.length === b.length && a.every((line, i) => line === b[i]);
+	if (!same(dialog.title, expectation.title) || !same(dialog.body, expectation.body)) {
+		return { ok: false, detail: 'the screen asks another question' };
+	}
+	const labels = dialog.options.map((row) => row.lines.join('\n'));
+	if (!same(labels, expectation.options)) return { ok: false, detail: 'the choice offers other rows' };
+	return { ok: true, place: 'dialog' };
 }
 
 const PLAN_ROW_3 = 'Tell Claude what to change';
@@ -512,6 +542,7 @@ export function answerIssue(expectation: ScreenExpectation, answer: ScreenAnswer
 		'approve-plan': 'plan',
 		'reject-plan': 'plan',
 		trust: 'trust',
+		choose: 'choice',
 	};
 	if (fits[answer.kind] !== expectation.kind) return `a ${answer.kind} answer does not fit a ${expectation.kind}`;
 	if (expectation.kind === 'plan' && expectation.plan === null) return 'the answer needs the plan the card showed';
@@ -531,6 +562,11 @@ export function answerIssue(expectation: ScreenExpectation, answer: ScreenAnswer
 		}
 		case 'allow-option-2':
 			return answer.label.trim() ? null : 'option 2 needs the label the card showed';
+		case 'choose':
+			if (expectation.kind !== 'choice') return 'not a choice';
+			return expectation.options[answer.number - 1] === answer.label && answer.label !== ''
+				? null
+				: 'the choice offers no such row';
 		case 'deny-with-feedback':
 		case 'reject-plan':
 			return wordsIssue(answer.feedback);
@@ -610,6 +646,8 @@ export function describeAnswer(expectation: ScreenExpectation, answer: ScreenAns
 			return `keep planning: ${answer.feedback.trim()}`;
 		case 'trust':
 			return 'trust the folder';
+		case 'choose':
+			return answer.label;
 	}
 }
 
@@ -627,6 +665,8 @@ const PLAN_APPROVED = 'User has approved your plan';
  */
 export function receiptAgrees(expectation: ScreenExpectation, answer: ScreenAnswer, receipt: AnswerReceipt): boolean {
 	if (answer.kind === 'trust') return receipt.kind === 'started';
+	// A choice has no transcript to answer it: no receipt is ever its own.
+	if (answer.kind === 'choose') return false;
 	if (receipt.kind !== 'result') return false;
 	const text = receipt.text.trim();
 	const rejected = text.startsWith(REJECTED);
@@ -727,6 +767,9 @@ function nextStep(seen: Seen, expectation: ScreenExpectation, answer: ScreenAnsw
 		case 'trust':
 			if (dialog.kind !== 'trust') return refuse('not the trust prompt');
 			return trustStep(dialog);
+		case 'choose':
+			if (dialog.kind !== 'choice') return refuse('not the choice');
+			return choiceStep(dialog, answer);
 	}
 }
 
@@ -965,6 +1008,27 @@ function trustStep(d: TrustDialog): Step {
 	// Never a bare `enter`: the cursor starts on "No, exit".
 	if (d.cursor === 'no') {
 		return { type: 'moves', keys: ['down'], until: (s) => s.dialog.kind === 'trust' && s.dialog.cursor === 'yes' };
+	}
+	return { type: 'final', key: 'enter' };
+}
+
+// choice
+
+/**
+ * Moves to the chosen row one key at a time, then `enter` once a read shows
+ * the cursor there and the row reading as the card showed it. Never a digit,
+ * and never `enter` on a row the cursor is not on.
+ */
+function choiceStep(d: ChoiceDialog, answer: Extract<ScreenAnswer, { kind: 'choose' }>): Step {
+	const target = answer.number;
+	const row = d.options[target - 1];
+	if (!row || row.lines.join('\n') !== answer.label) return refuse(`row ${target} does not read "${answer.label}"`);
+	if (d.cursor !== target) {
+		return {
+			type: 'moves',
+			keys: target > d.cursor ? repeat('down', target - d.cursor) : repeat('up', d.cursor - target),
+			until: (s) => s.dialog.kind === 'choice' && s.dialog.cursor === target,
+		};
 	}
 	return { type: 'final', key: 'enter' };
 }

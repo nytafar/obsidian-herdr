@@ -185,6 +185,12 @@ export interface StartedHcAgent {
 	kind: string;
 }
 
+/**
+ * Per connection (its scope), whether the core runs on Windows. Module-wide,
+ * because the mobile half makes an {@link HcActions} for each action.
+ */
+const windowsCores = new WeakMap<object, Promise<boolean>>();
+
 export class HcActions implements RuntimeActions {
 	constructor(
 		private readonly host: ActionHost,
@@ -194,9 +200,6 @@ export class HcActions implements RuntimeActions {
 	/** The last tab naming started, for tests; it never rejects. */
 	tabNamed: Promise<void> = Promise.resolve();
 
-	/** Per connection (its scope), whether the core runs on Windows. */
-	private readonly windowsCores = new WeakMap<object, Promise<boolean>>();
-
 	/**
 	 * Whether this connection's core runs on Windows: this machine's OS for a
 	 * local core, never for WSL, asked once per connection over SSH.
@@ -204,12 +207,12 @@ export class HcActions implements RuntimeActions {
 	private coreIsWindows(send: Requester): Promise<boolean> {
 		const target = this.host.runtime().target;
 		if (target === 'local') return Promise.resolve(this.host.platform?.() === 'win32');
-		if (target !== 'ssh') return Promise.resolve(false);
+		if (target !== 'ssh' || this.host.posixCore) return Promise.resolve(false);
 		const key = this.scope() ?? this;
-		let known = this.windowsCores.get(key);
+		let known = windowsCores.get(key);
 		if (!known) {
 			known = hcCoreIsWindows(send);
-			this.windowsCores.set(key, known);
+			windowsCores.set(key, known);
 		}
 		return known;
 	}

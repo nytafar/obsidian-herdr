@@ -60,7 +60,7 @@
  * mouse reports gets SGR wheel reports from `PaneTerminal` (the stream carries
  * its modes); otherwise the renderer scrolls its own scrollback.
  *
- * No Obsidian import; the process and the timers are injected.
+ * No Obsidian and no Node import; the process and the timers are injected.
  */
 
 import type {
@@ -68,8 +68,9 @@ import type {
 	TerminalSessionEventMap,
 	TerminalSessionMode,
 } from '../bridge/terminalSession';
-import { clearTimer, setTimer } from '../timers';
-import { HcConnection, HcError, HcTimeoutError, type HcSpawn, type HcTimers } from './connection';
+import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
+import { utf8Bytes } from '../bytes';
+import { HcConnection, HcError, HcTimeoutError, type HcEnv, type HcSpawn, type HcTimers } from './connection';
 import { LABEL_SEEN, TerminalStore, parseTerminal } from './model';
 import { SeenTracker } from './seen';
 import {
@@ -101,13 +102,17 @@ const RECENT_SIZES = 4;
 
 const CAN = 0x18;
 /** Erase the scrollback: the first paint brings the core's own. */
-const ERASE_SCROLLBACK = Buffer.from('\x1b[3J', 'latin1');
+const ERASE_SCROLLBACK = Uint8Array.of(0x1b, 0x5b, 0x33, 0x4a);
 
 export type HcSessionTimers = HcTimers;
 
+/**
+ * The half's timers (`src/hostTimers.ts`, ADR-0012); desktop passes Node's
+ * own as well (`runtime/herdrCoreKind.ts`).
+ */
 const defaultTimers: HcSessionTimers = {
-	setTimeout: (callback, ms) => setTimer(callback, ms),
-	clearTimeout: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+	setTimeout: (callback, ms) => setHostTimer(callback, ms),
+	clearTimeout: (handle) => clearHostTimer(handle as HostTimer),
 };
 
 export interface HcTerminalSessionOptions {
@@ -121,8 +126,8 @@ export interface HcTerminalSessionOptions {
 	mode: TerminalSessionMode;
 	cols: number;
 	rows: number;
-	env?: NodeJS.ProcessEnv;
-	spawn?: HcSpawn;
+	env?: HcEnv;
+	spawn: HcSpawn;
 	timers?: HcSessionTimers;
 	/** Scrollback lines in the first paint; {@link ATTACH_HISTORY_LINES} by default. */
 	history?: number;
@@ -132,6 +137,13 @@ export interface HcTerminalSessionOptions {
 	 * {@link HcTerminalSession.resize}.
 	 */
 	provisionalSize?: boolean;
+	/**
+	 * What the transport knows of a failure that the error does not say: a
+	 * relay's close code (spec-relay-daemon, section 1). A delay and the
+	 * words for it retry after that delay, before the first attach too; null
+	 * leaves the failure to the usual handling.
+	 */
+	retryAfter?: (error: unknown) => { delayMs: number; message: string } | null;
 }
 
 type Listener<K extends keyof TerminalSessionEventMap> = (...args: TerminalSessionEventMap[K]) => void;
@@ -307,7 +319,7 @@ export class HcTerminalSession {
 	input(data: string | Uint8Array): boolean {
 		const stream = this.stream;
 		if (!stream || this.options.mode !== 'control' || this.disposed) return false;
-		const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+		const bytes = typeof data === 'string' ? utf8Bytes(data) : data;
 		for (let at = 0; at < bytes.length; at += INPUT_CHUNK_BYTES) {
 			stream.write(bytes.subarray(at, at + INPUT_CHUNK_BYTES));
 		}
@@ -642,7 +654,7 @@ export class HcTerminalSession {
 		this.recordChanged();
 	}
 
-	private onData(token: number, bytes: Buffer): void {
+	private onData(token: number, bytes: Uint8Array): void {
 		if (token !== this.token || this.disposed) return;
 		const first = this.frameSeq === 0;
 		const out = copyBytes(first ? [ERASE_SCROLLBACK, bytes] : [bytes]);
@@ -716,7 +728,9 @@ export class HcTerminalSession {
 		// Before an attach on it, `connect` (or the attach) reports the failure:
 		// the call it was waiting on rejects a moment after this.
 		if (this.attachedOn !== connection) return;
-		this.scheduleRetry(`herdr-core connection lost: ${error?.message ?? 'closed'}`);
+		const told = this.options.retryAfter?.(error) ?? null;
+		if (told) this.scheduleRetry(told.message, told.delayMs);
+		else this.scheduleRetry(`herdr-core connection lost: ${error?.message ?? 'closed'}`);
 	}
 
 	/**
@@ -734,6 +748,11 @@ export class HcTerminalSession {
 			this.finish(`the program exited: ${error.message}`);
 			return;
 		}
+		const told = this.options.retryAfter?.(error) ?? null;
+		if (told) {
+			this.scheduleRetry(told.message, told.delayMs);
+			return;
+		}
 		if (this.everAttached || isTransient(error)) {
 			this.scheduleRetry(messageOf(error));
 			return;
@@ -741,11 +760,17 @@ export class HcTerminalSession {
 		this.finish(messageOf(error));
 	}
 
-	private scheduleRetry(message: string): void {
+	/** Tries again after the backoff; or after `delayMs`, saying `message` as it is. */
+	private scheduleRetry(message: string, delayMs?: number): void {
 		if (this.retryTimer !== null || this.disposed || this.ended) return;
-		this.showClosed(`${message}; trying again`);
-		const delay = this.backoff;
-		this.backoff = Math.min(this.backoff * 2, RETRY_MAX_MS);
+		this.showClosed(delayMs === undefined ? `${message}; trying again` : message);
+		let delay: number;
+		if (delayMs === undefined) {
+			delay = this.backoff;
+			this.backoff = Math.min(this.backoff * 2, RETRY_MAX_MS);
+		} else {
+			delay = delayMs;
+		}
 		this.retryTimer = this.timers.setTimeout(() => {
 			this.retryTimer = null;
 			if (this.disposed || this.ended) return;

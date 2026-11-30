@@ -21,11 +21,13 @@
 
 import {
 	HcConnection,
+	HcError,
 	type HcHello,
+	type HcEnv,
 	type HcMismatch,
 	type HcSpawn,
 } from './connection';
-import { clearTimer, setTimer } from '../timers';
+import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
 import {
 	attachTerminal,
 	HC_HEADLESS_SIZE,
@@ -56,19 +58,30 @@ export interface HcTimers {
 	clear(handle: unknown): void;
 }
 
+/**
+ * The half's timers (`src/hostTimers.ts`, ADR-0012): Node's own on desktop,
+ * which a hidden window does not throttle, the window's on mobile. The
+ * desktop kind passes Node's as well.
+ */
 const defaultTimers: HcTimers = {
-	set: (callback, ms) => setTimer(callback, ms),
-	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
+	set: (callback, ms) => setHostTimer(callback, ms),
+	clear: (handle) => clearHostTimer(handle as HostTimer),
 };
 
 export interface HcClientOptions {
 	/** `hc connect`, or the `ssh -T … connect` line. */
 	argv: readonly string[];
-	env?: NodeJS.ProcessEnv;
-	spawn?: HcSpawn;
+	env?: HcEnv;
+	spawn: HcSpawn;
 	timers?: HcTimers;
 	/** Called once per client when the core speaks another generation. */
 	onMismatch?: (mismatch: HcMismatch) => void;
+	/**
+	 * How long to wait before the next redial, given the backoff's own delay;
+	 * null stops redialling until {@link HcClient.redial}. The backoff by
+	 * default. The mobile relay reads its close codes here.
+	 */
+	retryDelay?: (backoffMs: number) => number | null;
 }
 
 export type HcClientState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disposed';
@@ -84,6 +97,8 @@ export class HcClient {
 	private backoff = RECONNECT_INITIAL_MS;
 	private mismatchReported = false;
 	private lastErrorValue: Error | null = null;
+	/** {@link HcClientOptions.retryDelay} said to stop: nothing redials until {@link redial}. */
+	private stoppedValue = false;
 	private stateValue: HcClientState = 'idle';
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
 	private readonly timers: HcTimers;
@@ -111,6 +126,11 @@ export class HcClient {
 
 	get lastError(): Error | null {
 		return this.lastErrorValue;
+	}
+
+	/** Whether redialling stopped and waits for {@link redial}. */
+	get stopped(): boolean {
+		return this.stoppedValue;
 	}
 
 	/** The herdr kind's socket; herdr-core's transport finds its own. */
@@ -147,6 +167,58 @@ export class HcClient {
 		if (this.disposed || this.streaming) return;
 		this.streaming = true;
 		void this.startStream();
+	}
+
+	/**
+	 * Redials at once instead of waiting out the backoff, for a host that knows
+	 * the world changed: a phone app back in front after the system froze it
+	 * (ADR-0012). Does nothing unless a redial is waiting on its timer.
+	 */
+	retryNow(): void {
+		if (this.disposed || !this.streaming || this.retryTimer === null) return;
+		this.clearTimer('retry');
+		this.backoff = RECONNECT_INITIAL_MS;
+		void this.startStream();
+	}
+
+	/**
+	 * Redials now, whatever the backoff or a stop said: the user asked. Does
+	 * nothing while connected or before {@link subscribe}.
+	 */
+	redial(): void {
+		if (this.disposed || !this.streaming || this.stateValue === 'connected') return;
+		if (this.retryTimer === null && !this.stoppedValue) return;
+		this.clearTimer('retry');
+		this.stoppedValue = false;
+		this.backoff = RECONNECT_INITIAL_MS;
+		void this.startStream();
+	}
+
+	/**
+	 * Asks a connection that looks up whether it still is, and drops it for a
+	 * redial when no answer comes within `ms`. A socket that died while the
+	 * app was frozen can stay "open" until the heartbeat window runs out; this
+	 * finds out in seconds. An error answer is still an answer.
+	 */
+	async checkAlive(ms: number): Promise<void> {
+		const connection = this.connection;
+		if (this.disposed || this.stateValue !== 'connected' || !connection) return;
+		let timer: unknown = null;
+		const timedOut = new Promise<boolean>((resolve) => {
+			timer = this.timers.set(() => resolve(false), ms);
+		});
+		const answered = connection.request('server.status', {}).then(
+			() => true,
+			(error: unknown) => error instanceof HcError,
+		);
+		const alive = await Promise.race([answered, timedOut]);
+		this.timers.clear(timer);
+		if (alive || this.disposed || this.connection !== connection) return;
+		this.subscription?.release();
+		this.subscription = null;
+		connection.close();
+		this.connection = null;
+		this.dropped(new Error('herdr-core did not answer'));
 	}
 
 	/** One JSON-RPC call over the connection as it is now. */
@@ -299,6 +371,7 @@ export class HcClient {
 			this.subscription = subscription;
 			this.backoff = RECONNECT_INITIAL_MS;
 			this.lastErrorValue = null;
+			this.stoppedValue = false;
 			this.stateValue = 'connected';
 			this.emit('connected');
 		} catch (error) {
@@ -342,10 +415,15 @@ export class HcClient {
 		if (this.retryTimer !== null) return;
 		const delay = this.backoff;
 		this.backoff = Math.min(this.backoff * 2, RECONNECT_MAX_MS);
+		const chosen = this.options.retryDelay ? this.options.retryDelay(delay) : delay;
+		if (chosen === null) {
+			this.stoppedValue = true;
+			return;
+		}
 		this.retryTimer = this.timers.set(() => {
 			this.retryTimer = null;
 			void this.startStream();
-		}, delay);
+		}, chosen);
 	}
 
 	/** Any sign of life on the stream pushes the stall deadline out. */

@@ -36,6 +36,7 @@ import { joinWrapped, type ScreenDialog } from '../../src/agents/screenDialog';
 import { TerminalSession } from '../../src/bridge/terminalSession';
 import { hcPromptSender, hcScreenAccess } from '../../src/hc/actions';
 import { HcClient, shellQuote } from '../../src/hc/client';
+import { spawnHcProcess } from '../../src/hc/spawnProcess';
 import { parseTerminal } from '../../src/hc/model';
 import { HerdrClient } from '../../src/herdr/client';
 import { DEFAULT_HERDR_SOCKET } from '../../src/runtimes';
@@ -743,7 +744,7 @@ async function main(): Promise<number> {
 	if (options.dryRun) return 0;
 
 	const herdrClient = new HerdrClient({ socketPath: options.socket, requestTimeoutMs: 15_000 });
-	const hcClient = new HcClient({ argv: [hc, 'connect'] });
+	const hcClient = new HcClient({ argv: [hc, 'connect'], spawn: spawnHcProcess });
 	const opened: Pane[] = [];
 	const footprint: Footprint = {
 		folders: [],

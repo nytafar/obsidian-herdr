@@ -244,6 +244,10 @@ A herdr-core runtime connects to `hc`, the headless herdr runtime, through
 `hc connect`: on this machine directly, on another over `ssh -T`. There is no
 socket to set and nothing to forward.
 
+It is also the runtime Obsidian on a phone can reach: there the same entry is
+connected through a relay on the host, not over SSH. See
+[mobile.md](mobile.md).
+
 ### Setting one up
 
 1. In **Settings → Gjetr → Runtimes**, add a runtime and set **Kind** to
@@ -363,11 +367,64 @@ A herdr-core runtime shows only its own machine's terminals, never the
 `machine/tN` ones the core federates from elsewhere. To see hc on another
 machine, add an SSH runtime for it.
 
+### Phone access
+
+Gjetr on a phone reaches a herdr-core runtime through `gjetr-relay`, a small
+daemon on the runtime's host (`relay/README.md` in this repository). The
+relay listens on loopback, Tailscale publishes it on your tailnet with
+`tailscale serve`, and each phone pairs with its own key.
+
+The phone icon at the top of the agent list, **Set up** on the runtime's
+page, the command **Gjetr: Set up phone access**, or the line in Get started
+opens a checklist. It is offered for herdr-core on this machine or over SSH,
+not through WSL. Over SSH the host must be Linux or macOS; a Windows host is
+set up from Obsidian on that machine. Each step runs the
+installed `gjetr-relay` CLI on the runtime's host (directly, or over SSH
+with the same options as the hc connection) and only the first unfinished
+step can be acted on:
+
+1. **Relay installed.** If not, its official install command, with Copy,
+   Run in a terminal tab (`ssh -t <host> '…'` for an SSH runtime) and Ask
+   Claude. For a local runtime on Windows it is `install.ps1`, run in a
+   PowerShell window. The plugin never downloads or runs the installer itself.
+2. **Service running.** **Start the relay** runs `gjetr-relay service
+   install`: a systemd user unit, a LaunchAgent, or on Windows a Task
+   Scheduler task at logon. On Linux without lingering the relay stops at logout; the
+   checklist shows `sudo loginctl enable-linger $USER` to copy. A service
+   still on the old binary after an update (its `status` reports a
+   `daemon_version` other than the installed binary's) gets **Restart the
+   relay**, the same command.
+3. **herdr-core found** by the relay.
+4. **Published on the tailnet.** Each failed Tailscale check with its fix;
+   with every check passed, **Publish** runs `gjetr-relay tailscale setup`.
+   When its HTTPS port already serves something else, the fix is the
+   suggested `gjetr-relay tailscale setup --https <port>` on the host; the
+   relay's commands find the publication on that port afterwards.
+5. **Reachable from here**: this machine fetches the relay's `/status`.
+6. **Pair a device**: a name, then a QR code and the link. Scan it with the
+   phone's camera app or with **Scan with camera** in Gjetr on the phone, or
+   copy the link and use **Paste pairing link** there. The link carries the
+   runtime's id, the vault's folder on the host (the remote vault path, or
+   this vault's folder for a local runtime) and the space, so a phone
+   without synced settings knows them. The code expires after ten minutes;
+   closing the checklist or pairing again cancels it before that. Over SSH
+   the cancel reaches the host with relay 1.0.0-beta.3 or newer
+   (`pair --wait --watch-stdin`); with an older relay the code stays
+   usable until it expires.
+7. **Devices**, each with **Revoke**. A revoked phone is dropped at once,
+   deletes its keys and offers to pair again.
+
+On the phone, **Connection** in its settings (the gear in the agent sheet)
+shows the paired relay and **Forget this relay**. A runtime the phone holds
+no keys for does not connect: the phone shows how to pair instead. The rest
+is in [mobile.md](mobile.md).
+
 ### Checking by hand
 
 ```bash
 hc ls                      # this machine
 ssh -T <host> hc connect   # should wait silently; Ctrl-D to leave
+gjetr-relay doctor         # the relay's checks, each failure with its fix
 ```
 
 ## Claude, run by Obsidian

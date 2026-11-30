@@ -45,8 +45,9 @@
 import { Menu, Notice, setIcon, setTooltip, type EventRef } from 'obsidian';
 import type HerdrPlugin from './main';
 import { resolveFolderPath } from './actions';
-import { samePath, trimTrailingSlashes } from './paths';
-import { isUnder, type PaneState } from './herdr/scope';
+import { trimTrailingSlashes } from './paths';
+import type { PaneState } from './herdr/scope';
+import { attachablePane } from './folderAgents';
 import { asElement } from './views/dom';
 
 /** View type of the built-in file explorer. */
@@ -90,30 +91,8 @@ export interface FolderMenuItem {
 	readonly action: FolderMenuAction;
 }
 
-/**
- * The agent pane the "Attach" entry should open for a folder, or null when no
- * agent runs there.
- *
- * A pane counts when its cwd *is* the folder or sits under it, so attaching from
- * a project root reaches the agent working in `src/`. An exact match wins over a
- * descendant, because an agent in the folder itself is the better answer to
- * "attach here"; among equals the first pane in scope order wins, which is
- * herdr's own pane order.
- */
-export function attachablePane(
-	folderAbsPath: string,
-	panes: readonly PaneState[],
-): PaneState | null {
-	if (!folderAbsPath) return null;
-	const folder = trimTrailingSlashes(folderAbsPath);
-	let descendant: PaneState | null = null;
-	for (const pane of panes) {
-		if (!isUnder(pane.cwd, folder)) continue;
-		if (samePath(pane.cwd, folder)) return pane;
-		descendant ??= pane;
-	}
-	return descendant;
-}
+/** Lives in `./folderAgents` since the mobile half needs it too; re-exported for existing importers. */
+export { attachablePane };
 
 /**
  * The menu for a folder, in the ticket's order: attach first and only when an

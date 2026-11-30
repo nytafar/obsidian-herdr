@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { SessionModelRegistry, type PaneSnapshot, type SessionChange, type SessionWatcher } from '../src/native/sessionModel';
-import { earlierTurnCount, type ToolEntry } from '../src/native/conversation';
+import { earlierTurnCount, earlierUnread, hasEarlierTurns, type ToolEntry } from '../src/native/conversation';
 import type { TailOptions, TranscriptLines, TranscriptSource, TranscriptStream } from '../src/native/transcriptSource';
 
 const PATH = '/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl';
@@ -21,6 +21,10 @@ class Tail implements TranscriptStream {
 	) {}
 	emit(lines: string[], restart = false): void {
 		if (!this.closed) this.onLines(lines, restart);
+	}
+	/** A first batch from near the end: `skipped` lines before it were not read. */
+	emitAfter(skipped: number, lines: string[]): void {
+		if (!this.closed) this.onLines(lines, false, undefined, skipped);
 	}
 	close(): void {
 		this.closed = true;
@@ -237,5 +241,93 @@ describe('SessionModel: a page of a long session (#152)', () => {
 		// Carried, not read again.
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(source.reads.length).toBe(reads);
+	});
+});
+
+describe('SessionModel: a session opened at its tail', () => {
+	it('asks its tail to start near the end, and the earlier read to start at line 1', () => {
+		const { source, registry } = setup();
+		source.lines = turns(1, 2);
+		const { model } = registry.acquire('local', PANE.paneId);
+		expect(source.tails[0]?.options.startNearEnd).toBe(true);
+		model.state.window!.unread = true;
+		model.loadEarlier();
+		expect(source.tails[1]?.options.startNearEnd).toBeUndefined();
+	});
+
+	it('shows the newest turns from a tail that skipped the start, then the whole page once loaded', () => {
+		const { source, registry } = setup({ turns: 5, bytes: Infinity });
+		source.defer = true;
+		source.lines = turns(1, 10);
+		const { model } = registry.acquire('local', PANE.paneId);
+		const changes: SessionChange[] = [];
+		model.on((change) => changes.push(change));
+		const tail = source.tails[0] as Tail;
+		// Turn 9's answer onwards: 17 of the 20 lines skipped.
+		tail.emitAfter(17, source.lines.slice(17));
+		expect(model.loaded).toBe(true);
+		expect(ids(model)).toEqual(['m9', 'u10']);
+		expect(earlierTurnCount(model.state)).toBe(0);
+		expect(earlierUnread(model.state)).toBe(true);
+		expect(hasEarlierTurns(model.state)).toBe(true);
+
+		// A read from the start, into the one page the session already counts.
+		model.loadEarlier();
+		expect(model.loadingEarlier).toBe(true);
+		const side = source.tails[1] as Tail;
+		side.emit(turns(1, 6));
+		expect(ids(model)).toEqual(['m9', 'u10']);
+		side.emit(turns(7, 10));
+		expect(model.loadingEarlier).toBe(false);
+		expect(ids(model)).toEqual(['u6', 'u7', 'u8', 'u9', 'u10']);
+		expect(earlierTurnCount(model.state)).toBe(5);
+		expect(earlierUnread(model.state)).toBe(false);
+		expect(changes.at(-1)).toEqual({ changedTurnIds: [], reset: true, earlier: true });
+		expect(tail.closed).toBe(true);
+	});
+
+	it('finishes loading earlier turns behind a line the source could not send, which both reads count', () => {
+		const { source, registry } = setup({ turns: 5, bytes: Infinity });
+		source.defer = true;
+		// Line 5 (turn 3's question) is over what hc sends in one answer.
+		source.lines = turns(1, 10);
+		const { model } = registry.acquire('local', PANE.paneId);
+		const tail = source.tails[0] as Tail;
+		tail.emitAfter(17, source.lines.slice(17));
+		model.loadEarlier();
+		const side = source.tails[1] as Tail;
+		side.emit(source.lines.slice(0, 4));
+		// The source skips line 5, and says so with the next batch.
+		side.emitAfter(1, source.lines.slice(5));
+		expect(model.loadingEarlier).toBe(false);
+		expect(tail.closed).toBe(true);
+	});
+
+	it('takes a short session read from its start as the whole of it, even when it holds no more turns', () => {
+		const { source, registry } = setup({ turns: 5, bytes: Infinity });
+		source.defer = true;
+		source.lines = turns(1, 2);
+		const { model } = registry.acquire('local', PANE.paneId);
+		(source.tails[0] as Tail).emitAfter(1, source.lines.slice(1));
+		expect(earlierUnread(model.state)).toBe(true);
+		model.loadEarlier();
+		(source.tails[1] as Tail).emit(turns(1, 2));
+		// Not read again with every page: the first read from the start was the answer.
+		expect(source.tails).toHaveLength(2);
+		expect(ids(model)).toEqual(['u1', 'u2']);
+		expect(hasEarlierTurns(model.state)).toBe(false);
+	});
+
+	it('follows on from the tail-first batch as from any other', () => {
+		const { source, registry } = setup({ turns: 5, bytes: Infinity });
+		source.defer = true;
+		source.lines = turns(1, 10);
+		const { model } = registry.acquire('local', PANE.paneId);
+		const tail = source.tails[0] as Tail;
+		tail.emitAfter(18, source.lines.slice(18));
+		expect(ids(model)).toEqual(['u10']);
+		source.append(turn(11));
+		expect(ids(model)).toEqual(['u10', 'u11']);
+		expect(earlierUnread(model.state)).toBe(true);
 	});
 });

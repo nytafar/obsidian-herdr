@@ -24,8 +24,15 @@ import { normalizeCursorStyle, normalizeEngineName } from '../views/renderer/Ter
 import { normalizeThemeName } from '../views/renderer/themes';
 import { normalizePaneView } from '../native/renderMode';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
-import { normalizeContextReadoutStyle, normalizePromptBoxStyle } from '../native/composerLook';
-import { parseRuntimeKey, readRuntimeField, writeRuntimeField, type RuntimeKey } from './runtimeKeys';
+import { normalizeContextReadout, normalizePromptBoxStyle } from '../native/composerLook';
+import {
+	parseRuntimeKey,
+	readRuntimeField,
+	RUNTIME_FIELD_EFFECTS,
+	writeRuntimeField,
+	type RuntimeField,
+	type RuntimeKey,
+} from './runtimeKeys';
 
 /** Every key a control of the tab reads and writes. */
 export type ControlKey =
@@ -105,7 +112,7 @@ export const SETTING_EFFECTS: { readonly [K in ControlKey]: SpecFor<K> } = {
 	defaultView: { effect: 'terminal', normalize: normalizePaneView },
 	nativeToolGroups: { effect: 'native-views', normalize: normalizeToolGroupPresentation },
 	nativePromptBoxStyle: { effect: 'native-views', normalize: normalizePromptBoxStyle },
-	nativeContextReadout: { effect: 'native-views', normalize: normalizeContextReadoutStyle },
+	nativeContextReadout: { effect: 'native-views', normalize: normalizeContextReadout },
 	// The waiting card on screen was drawn from the setting as it was, and a
 	// card is what a blocked pane shows until the block is over: without the
 	// redraw the switch would only reach the block after this one.
@@ -229,5 +236,53 @@ function runEffect(key: ControlKey, effect: SettingEffect, host: SettingsHost): 
 			// Only a TerminalSetting key may carry this effect (`SpecFor`).
 			host.applyTerminalSetting(key as TerminalSetting);
 			return;
+	}
+}
+
+/**
+ * What a `data.json` changed under the plugin needs (ADR-0015): a vault sync
+ * wrote it from another device, and Obsidian called
+ * `onExternalSettingsChange`. Every control key whose value differs runs its
+ * own effect, as the tab's write would have. A change to the runtime list or
+ * the active runtime's config redraws what names the runtimes, and reconnects
+ * when the active id changed, or a field of the active runtime that the
+ * connection is built from (`RUNTIME_FIELD_EFFECTS`): a rename or a relay
+ * binary never reconnects, as in the tab.
+ * Pins and the agent catalog's lists redraw the list. Each effect runs once.
+ */
+export function applyExternalChange(before: HerdrSettings, after: HerdrSettings, host: SettingsHost): void {
+	const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+	const done = new Set<string>();
+	const once = (name: string, run: () => void): void => {
+		if (done.has(name)) return;
+		done.add(name);
+		run();
+	};
+	for (const key of Object.keys(SETTING_EFFECTS) as ControlKey[]) {
+		if (same(readSetting(before, key), readSetting(after, key))) continue;
+		const effect = (SETTING_EFFECTS[key] as SettingSpec).effect;
+		// A terminal setting names its own change; the others are one redraw each.
+		once(effect === 'terminal' ? `terminal:${key}` : effect, () => runEffect(key, effect, host));
+	}
+	if (!same(before.runtimes, after.runtimes) || before.activeRuntime !== after.activeRuntime) {
+		once('runtimes', () => host.refreshRuntimes());
+		// What the connection is built from, of the active runtime.
+		const active = (settings: HerdrSettings): unknown => {
+			const runtime = settings.runtimes.find((one) => one.id === settings.activeRuntime);
+			if (!runtime) return null;
+			const fields = Object.keys(RUNTIME_FIELD_EFFECTS) as RuntimeField[];
+			return fields.filter((field) => RUNTIME_FIELD_EFFECTS[field].connection).map((field) => readRuntimeField(settings, runtime.id, field));
+		};
+		if (before.activeRuntime !== after.activeRuntime || !same(active(before), active(after))) {
+			once('reconnect', () => host.scheduleReconnect());
+		}
+	}
+	if (
+		!same(before.pinnedPanes, after.pinnedPanes) ||
+		!same(before.agentProfiles, after.agentProfiles) ||
+		!same(before.hiddenAgents, after.hiddenAgents) ||
+		!same(before.defaultAgents, after.defaultAgents)
+	) {
+		once('agent-list', () => host.refreshAgentList());
 	}
 }

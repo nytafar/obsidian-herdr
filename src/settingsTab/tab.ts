@@ -190,6 +190,7 @@ export class HerdrSettingTab extends PluginSettingTab {
 				review: (onDone) => plugin.openSessionHook(onDone),
 			},
 			drawDefaultAgent: (el, runtime) => buildDefaultAgentSetting(el, runtime, plugin.settings, lists),
+			openPhoneAccess: (id) => plugin.openRelaySetup(id),
 		};
 	}
 
