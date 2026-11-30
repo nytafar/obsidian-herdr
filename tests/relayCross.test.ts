@@ -1,7 +1,8 @@
 /**
  * Go and JS against each other (spec-relay-daemon, section 7): the real
  * `gjetr-relay` binary, built from `relay/`, serving on an ephemeral loopback
- * port with an echoing fake hc and a temporary `GJETR_RELAY_HOME`; the
+ * port with an echoing fake hc (`relay/internal/fakehc/echo`, built too, so
+ * it runs on Windows as well) and a temporary `GJETR_RELAY_HOME`; the
  * plugin's own client pairing with it (IKpsk2) from the link `pair --json
  * --wait` prints, a session through the real mobile transport (IK) with the
  * bytes echoed intact, and a revoke from the CLI arriving as 4002.
@@ -12,7 +13,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,7 @@ const HAVE_GO = spawnSync('go', ['version'], { stdio: 'ignore' }).status === 0;
 if (REQUIRED && !HAVE_GO) throw new Error('GJETR_RELAY_CROSS=1, but go is not on the PATH');
 
 const RELAY_DIR = resolve(fileURLToPath(new URL('../relay', import.meta.url)));
+const EXE = process.platform === 'win32' ? '.exe' : '';
 const NodeWebSocket = (globalThis as { WebSocket?: unknown }).WebSocket as HcWebSocketConstructor | undefined;
 
 function freePort(): Promise<number> {
@@ -76,24 +78,29 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 	beforeAll(async () => {
 		if (!NodeWebSocket) throw new Error('this Node has no global WebSocket');
 		tmp = mkdtempSync(join(tmpdir(), 'gjetr-cross-'));
-		bin = join(tmp, 'gjetr-relay');
-		const build = spawnSync('go', ['build', '-ldflags', '-X main.version=9.9.9-cross', '-o', bin, './cmd/gjetr-relay'], {
-			cwd: RELAY_DIR,
-			env: { ...process.env, CGO_ENABLED: '0' },
-			encoding: 'utf8',
-			timeout: 240_000,
-		});
-		if (build.status !== 0) throw new Error(`go build failed:\n${build.stderr}`);
+		bin = join(tmp, `gjetr-relay${EXE}`);
+		const hc = join(tmp, `hc${EXE}`);
+		for (const [out, pkg] of [
+			[bin, './cmd/gjetr-relay'],
+			[hc, './internal/fakehc/echo'],
+		] as const) {
+			const build = spawnSync('go', ['build', '-ldflags', '-X main.version=9.9.9-cross', '-o', out, pkg], {
+				cwd: RELAY_DIR,
+				env: { ...process.env, CGO_ENABLED: '0' },
+				encoding: 'utf8',
+				timeout: 240_000,
+			});
+			if (build.status !== 0) throw new Error(`go build ${pkg} failed:\n${build.stderr}`);
+		}
 
 		const home = join(tmp, 'home');
 		mkdirSync(home, { recursive: true, mode: 0o700 });
-		const hc = join(tmp, 'hc');
-		writeFileSync(hc, '#!/bin/sh\nexec cat\n');
-		chmodSync(hc, 0o700);
 		const port = await freePort();
-		writeFileSync(join(home, 'config.toml'), `port = ${port}\nhc_path = "${hc}"\n`, { mode: 0o600 });
-		// A short socket path: macOS caps them at 104 bytes.
-		sockDir = mkdtempSync('/tmp/gjx');
+		// A TOML literal string, so a Windows path's backslashes stay as they are.
+		writeFileSync(join(home, 'config.toml'), `port = ${port}\nhc_path = '${hc}'\n`, { mode: 0o600 });
+		// A short socket path: macOS caps them at 104 bytes. On Windows the
+		// control socket is a named pipe named after this path.
+		sockDir = mkdtempSync(process.platform === 'win32' ? join(tmpdir(), 'gjx') : '/tmp/gjx');
 		env = { ...process.env, GJETR_RELAY_HOME: home, GJETR_RELAY_SOCKET: join(sockDir, 'c.sock') };
 		url = `ws://127.0.0.1:${port}/`;
 

@@ -21,6 +21,7 @@ import {
 	LINGER_COMMAND,
 	NO_FACTS,
 	RELAY_INSTALL_COMMAND,
+	RELAY_INSTALL_WINDOWS,
 	RelaySetupFlow,
 	askClaudeRelayPrompt,
 	parseDevices,
@@ -50,13 +51,21 @@ const timers = {
 	clear: (handle: unknown): void => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** A `gjetr-relay` that answers from a shell `case`, and logs its argv. */
-function fakeRelay(name: string, body: string): { path: string; log: string } {
-	const path = join(tmp, name);
-	const log = `${path}.log`;
-	writeFileSync(path, `#!/bin/sh\necho "$*" >> '${log}'\n${body}\n`);
-	chmodSync(path, 0o755);
-	return { path, log };
+/**
+ * A `gjetr-relay` that prints `lines` and exits with `code`: a Node script,
+ * so it runs on every OS. `spawn` runs it with this Node in place of the
+ * binary the runner names, after checking that is the one it was given.
+ */
+function fakeRelay(name: string, lines: string[], code = 0): { path: string; spawn: typeof spawnHcProcess } {
+	const path = join(tmp, `${name}.mjs`);
+	writeFileSync(path, `${lines.map((line) => `console.log(${JSON.stringify(line)});`).join('\n')}\nprocess.exitCode = ${code};\n`);
+	return {
+		path,
+		spawn: (argv, env) => {
+			if (argv[0] !== path) throw new Error(`ran ${argv[0]}, not the fake`);
+			return spawnHcProcess([process.execPath, path, ...argv.slice(1)], env);
+		},
+	};
 }
 
 const ok = <T>(value: T) => ({ ok: true as const, value });
@@ -120,10 +129,10 @@ function step(f: RelayFacts, id: StepId) {
 
 describe('the relay CLI runner', () => {
 	it('runs the local binary with --json and returns its object', async () => {
-		const relay = fakeRelay('ok', `echo '{"relay":"gjetr-relay","version":"1.2.3","protocols":[1]}'`);
+		const relay = fakeRelay('ok', ['{"relay":"gjetr-relay","version":"1.2.3","protocols":[1]}']);
 		const cli = new RelayCli({
 			target: { target: 'local', host: '', binary: relay.path },
-			spawn: spawnHcProcess,
+			spawn: relay.spawn,
 			findLocal: () => Promise.resolve(null),
 			timers,
 		});
@@ -131,10 +140,10 @@ describe('the relay CLI runner', () => {
 	});
 
 	it('turns the error object into a RelayCliError with its code', async () => {
-		const relay = fakeRelay('err', `echo '{"error":{"code":"daemon_not_running","message":"the relay is not running"}}'; exit 1`);
+		const relay = fakeRelay('err', ['{"error":{"code":"daemon_not_running","message":"the relay is not running"}}'], 1);
 		const cli = new RelayCli({
 			target: { target: 'local', host: '', binary: relay.path },
-			spawn: spawnHcProcess,
+			spawn: relay.spawn,
 			findLocal: () => Promise.resolve(null),
 			timers,
 		});
@@ -152,16 +161,13 @@ describe('the relay CLI runner', () => {
 	});
 
 	it('streams pair --wait as events, the invite first', async () => {
-		const relay = fakeRelay(
-			'pair',
-			[
-				`echo '{"event":"invite","link":"obsidian://gjetr-pair?v=1","url":"wss://h/","public_key":"k","device_name":"Pixel","expires_at":"2026-11-29T10:10:00Z"}'`,
-				`echo '{"event":"paired","device":${JSON.stringify(DEVICE)}}'`,
-			].join('\n'),
-		);
+		const relay = fakeRelay('pair', [
+			'{"event":"invite","link":"obsidian://gjetr-pair?v=1","url":"wss://h/","public_key":"k","device_name":"Pixel","expires_at":"2026-11-29T10:10:00Z"}',
+			`{"event":"paired","device":${JSON.stringify(DEVICE)}}`,
+		]);
 		const cli = new RelayCli({
 			target: { target: 'local', host: '', binary: relay.path },
-			spawn: spawnHcProcess,
+			spawn: relay.spawn,
 			findLocal: () => Promise.resolve(null),
 			timers,
 		});
@@ -190,7 +196,8 @@ describe('the relay CLI runner', () => {
 		expect(argv?.at(-1)).toMatch(/^sh -c /);
 	});
 
-	it('the remote lookup finds ~/.local/bin/gjetr-relay, quotes the args, and says not_installed without it', () => {
+	// The remote half runs under sh on a Linux or macOS host.
+	it.skipIf(process.platform === 'win32')('the remote lookup finds ~/.local/bin/gjetr-relay, quotes the args, and says not_installed without it', () => {
 		const home = join(tmp, 'home');
 		mkdirSync(join(home, '.local', 'bin'), { recursive: true });
 		const env = { HOME: home, PATH: '/usr/bin:/bin' };
@@ -326,6 +333,28 @@ describe('the checklist, from the CLI answers', () => {
 		expect(terminalCommandFor('local', '', 'echo hi')).toBe('echo hi');
 		expect(terminalCommandFor('ssh', 'oma', "echo 'hi'")).toBe(`ssh -t oma 'echo '\\''hi'\\'''`);
 		expect(askClaudeRelayPrompt('ssh', 'oma')).toContain(`ssh -T oma '${RELAY_INSTALL_COMMAND}'`);
+	});
+
+	it('a local runtime on Windows offers install.ps1 in PowerShell; SSH keeps install.sh', () => {
+		const f: RelayFacts = { ...NO_FACTS, version: fail('not_installed') };
+		const windows = relaySetupModel({ runtimeName: 'here', target: 'local', host: '', facts: f, pair: { state: 'idle' }, busy: false, windows: true });
+		expect(windows.steps[0]?.install).toEqual({ command: RELAY_INSTALL_WINDOWS, label: 'Install', terminalCommand: RELAY_INSTALL_WINDOWS });
+		expect(RELAY_INSTALL_WINDOWS).toBe('irm https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.ps1 | iex');
+		const ssh = relaySetupModel({ runtimeName: 'oma', target: 'ssh', host: 'oma', facts: f, pair: { state: 'idle' }, busy: false, windows: true });
+		expect(ssh.steps[0]?.install?.command).toBe(RELAY_INSTALL_COMMAND);
+		const prompt = askClaudeRelayPrompt('local', '', true);
+		expect(prompt).toContain(RELAY_INSTALL_WINDOWS);
+		expect(prompt).toContain('in PowerShell');
+		expect(prompt).toContain('gjetr-relay.exe" version');
+		expect(prompt).not.toContain('sudo');
+	});
+
+	it('a Windows service is a Task Scheduler task at logon', () => {
+		const task = parseService({ manager: 'taskscheduler', installed: true, enabled: true, running: true, unit_path: '\\gjetr-relay', linger: null });
+		expect(step(facts({ service: ok(task) }), 'service')).toMatchObject({ state: 'done', lines: ['Running as a Task Scheduler task, started at logon.'] });
+		const byHand = facts({ service: ok({ ...task, installed: false, running: false }) });
+		expect(step(byHand, 'service').lines.join(' ')).toContain('does not start at logon');
+		expect(step(byHand, 'service').warning).toBeUndefined();
 	});
 });
 
@@ -614,6 +643,14 @@ describe('ending a pairing on the host (review of the relay line)', () => {
 		// The same version, or a relay that does not say, is done.
 		expect(step(facts({ status: ok({ ...STATUS, daemonVersion: '1.0.0' }) }), 'service').state).toBe('done');
 		expect(parseStatus({ ...STATUS }).daemonVersion).toBeNull();
+	});
+
+	it('a local target knows when this machine is Windows; an SSH one never says so', () => {
+		const local = newRuntime('herdr-core', 'local', []);
+		expect(relayCliTarget(local, '/home/lasse', 'win32').windows).toBe(true);
+		expect(relayCliTarget(local, '/home/lasse', 'linux').windows).toBe(false);
+		const ssh = { ...newRuntime('herdr-core', 'ssh', []), host: 'oma' };
+		expect(relayCliTarget(ssh, '/home/lasse', 'win32').windows).toBeUndefined();
 	});
 
 	it('a local Relay binary of ~/… is this home, expanded; over SSH it is left to the host', () => {

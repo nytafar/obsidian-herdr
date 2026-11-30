@@ -6,9 +6,10 @@
  * answer is the one JSON object section 8 pins (NDJSON for `pair --wait`).
  *
  * Finding the binary: the runtime's `relayBinary` when set, else
- * `gjetr-relay` on the PATH, then `~/.local/bin/gjetr-relay`, as for hc. Not
- * found is the error code `not_installed`, which the setup flow reads as its
- * first step.
+ * `gjetr-relay` on the PATH, then `~/.local/bin/gjetr-relay`, as for hc (on
+ * Windows `gjetr-relay.exe`, where `install.ps1` puts it in
+ * `%USERPROFILE%\.local\bin`). Not found is the error code `not_installed`,
+ * which the setup flow reads as its first step.
  *
  * Never the installer (ADR-0008): that runs only in a terminal the user
  * sees, or as a tool call the user allows.
@@ -35,6 +36,12 @@ export interface RelayCliTarget {
 	host: string;
 	/** The runtime's `relayBinary`: a path, or empty to search. */
 	binary: string;
+	/**
+	 * The CLI's host runs Windows: this machine, for a local runtime in
+	 * Obsidian on Windows. Over SSH the host is taken for Linux or macOS,
+	 * as everywhere else the plugin runs POSIX scripts on an SSH host.
+	 */
+	windows?: boolean;
 }
 
 /** The binary name, the only thing searched for on either side. */
