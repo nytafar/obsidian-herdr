@@ -83,6 +83,9 @@ func TestTaskXML(t *testing.T) {
 	if s.UnitPath() != `\gjetr-relay` {
 		t.Fatal(s.UnitPath())
 	}
+	if want := "<SecurityDescriptor>D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;" + s.SID + ")</SecurityDescriptor>"; !strings.Contains(s.TaskXML(), want) {
+		t.Fatal("the user lacks full control of the task")
+	}
 }
 
 func TestTaskXMLEscapes(t *testing.T) {
@@ -155,7 +158,8 @@ func TestWindowsInstallStopsCreatesRuns(t *testing.T) {
 		t.Fatalf("stops %d", stops)
 	}
 	calls := f.Joined()
-	if len(calls) < 3 || calls[0] != "schtasks /End /TN gjetr-relay" || !strings.HasPrefix(calls[1], "schtasks /Create /TN gjetr-relay /XML ") || !strings.HasSuffix(calls[1], " /F") || calls[2] != "schtasks /Run /TN gjetr-relay" {
+	// Registered first, then the running relay stopped, then started.
+	if len(calls) < 3 || !strings.HasPrefix(calls[0], "schtasks /Create /TN gjetr-relay /XML ") || !strings.HasSuffix(calls[0], " /F") || calls[1] != "schtasks /End /TN gjetr-relay" || calls[2] != "schtasks /Run /TN gjetr-relay" {
 		t.Fatalf("calls %v", calls)
 	}
 	if !bytes.HasPrefix(created, []byte{0xFF, 0xFE}) || len(created) < 100 {
@@ -169,11 +173,18 @@ func TestWindowsInstallStopsCreatesRuns(t *testing.T) {
 	}
 }
 
+// A refused registration (measured: an unelevated user replacing a task an
+// elevated session made without the user's full control) stops nothing.
 func TestWindowsInstallFailsWithSchtasks(t *testing.T) {
 	f := &runner.Fake{Answers: map[string]runner.Result{"schtasks /End /TN gjetr-relay": runner.OK("")}}
 	s := winSvc(t, f)
+	stopped := false
+	s.StopDaemon = func(context.Context, time.Duration) error { stopped = true; return nil }
 	if _, err := s.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "schtasks /Create") {
 		t.Fatal(err)
+	}
+	if stopped {
+		t.Fatal("stopped the running relay before the task was registered")
 	}
 }
 
@@ -230,7 +241,7 @@ func TestWindowsInstallStopsWhenTheDaemonWillNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range f.Joined() {
-		if strings.Contains(c, "/Create") || strings.Contains(c, "/Run") {
+		if strings.Contains(c, "/Run") {
 			t.Fatalf("went on to %s", c)
 		}
 	}

@@ -70,6 +70,9 @@ func TestWindowsServiceLive(t *testing.T) {
 			t.Fatalf("task definition lacks %q:\n%s", want, text)
 		}
 	}
+	if !strings.Contains(text, "<SecurityDescriptor>") {
+		t.Fatalf("task registered without its security descriptor:\n%s", text)
+	}
 	if strings.Contains(text, "HighestAvailable") || strings.Contains(text, "<Enabled>false</Enabled>") {
 		t.Fatalf("task elevated or disabled:\n%s", text)
 	}
