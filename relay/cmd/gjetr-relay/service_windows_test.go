@@ -76,6 +76,10 @@ func TestWindowsServiceLive(t *testing.T) {
 	if _, out := cli("doctor"); !strings.Contains(out, `"id":"service","ok":true`) {
 		t.Fatalf("doctor: %s", out)
 	}
+	logFile := filepath.Join(os.Getenv("LOCALAPPDATA"), "gjetr-relay", "gjetr-relay.log")
+	if b, err := os.ReadFile(logFile); err != nil || !strings.Contains(string(b), "9.9.9-task") {
+		t.Fatalf("the service's log %s: %v", logFile, err)
+	}
 	// Install again over the running daemon: stopped, then started anew.
 	if st, out := cli("service", "install"); st["running"] != true {
 		t.Fatalf("reinstall: %s", out)

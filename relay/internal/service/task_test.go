@@ -62,11 +62,12 @@ func parseTask(t *testing.T, text string) taskDef {
 func TestTaskXML(t *testing.T) {
 	s := winSvc(t, &runner.Fake{})
 	s.Env = map[string]string{"GJETR_RELAY_HOME": `C:\relay home`}
+	s.LogPath = `C:\Users\A B\AppData\Local\gjetr-relay\gjetr-relay.log`
 	def := parseTask(t, s.TaskXML())
 	if def.Exec.Command != `%SystemRoot%\System32\conhost.exe` {
 		t.Fatal(def.Exec.Command)
 	}
-	if want := `--headless "C:\Users\A B\.local\bin\gjetr-relay.exe" serve --home "C:\relay home"`; def.Exec.Arguments != want {
+	if want := `--headless "C:\Users\A B\.local\bin\gjetr-relay.exe" serve --home "C:\relay home" --log "C:\Users\A B\AppData\Local\gjetr-relay\gjetr-relay.log"`; def.Exec.Arguments != want {
 		t.Fatalf("args %q", def.Exec.Arguments)
 	}
 	if !def.Triggers.Logon.Enabled || def.Triggers.Logon.UserID != s.SID || def.Principal.UserID != s.SID {

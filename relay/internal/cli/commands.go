@@ -71,6 +71,7 @@ func (o out) svc(dir string) *service.Service {
 	if o.env.GOOS == "windows" {
 		sock := config.ControlSocket(dir)
 		s.SID = o.env.SID
+		s.LogPath = windowsLogPath(o.env.Home)
 		s.DaemonRunning = func() bool {
 			_, err := control.Call(sock, control.Request{Op: control.OpStatus})
 			return err == nil
@@ -78,6 +79,16 @@ func (o out) svc(dir string) *service.Service {
 		s.StopDaemon = func(ctx context.Context, wait time.Duration) error { return stopDaemon(ctx, sock, wait) }
 	}
 	return s
+}
+
+// windowsLogPath is the Windows service's log:
+// %LOCALAPPDATA%\gjetr-relay\gjetr-relay.log.
+func windowsLogPath(home string) string {
+	local := os.Getenv("LOCALAPPDATA")
+	if local == "" {
+		local = filepath.Join(home, "AppData", "Local")
+	}
+	return filepath.Join(local, "gjetr-relay", "gjetr-relay.log")
 }
 
 // stopDaemon asks the daemon on sock to stop and waits up to wait for its
