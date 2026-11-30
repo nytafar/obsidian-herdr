@@ -2933,6 +2933,81 @@ and the cross-language test (`tests/relayCross.test.ts`) cover.
 - Not measured: logout, reboot and sleep. A LaunchAgent in the `gui` domain
   runs while the user is logged in.
 
+**Windows** (Windows 11 Home 26H2, build 26300, x64, Norwegian locale; hc
+0.1.22 with its core running; no Tailscale; driven over an elevated OpenSSH
+session as an administrator, and unelevated in the desktop session through
+scheduled tasks; 2026-11-30, relay built from this branch as 1.0.0-win.1 to
+.3 and served from a local fake release)
+
+- The relay's Windows test binaries (pipe, DACLs, job, task, sessions)
+  passed there as in CI, and so did `install.ps1`'s tests and the plugin's
+  cross-language test, run with Node 26 from the prebuilt relay and fake hc
+  (`GJETR_RELAY_CROSS_BIN`, `_HC`; no Go on the machine).
+- `irm …/install.ps1 | iex` (the script piped to `Invoke-Expression`)
+  installed `%USERPROFILE%\.local\bin\gjetr-relay.exe` and said the folder
+  is not on the PATH. `service install` from the SSH session took 648 ms:
+  the relay ran in the desktop session (1), **unelevated**, as the child of
+  `"C:\WINDOWS\System32\conhost.exe" --headless <exe> serve --log …`, whose
+  parent is Task Scheduler's `svchost.exe`. The desktop's visible top-level
+  windows, listed from inside that session, had none for either process.
+  (A test task's `powershell.exe -WindowStyle Hidden` did open a Windows
+  Terminal window there: Terminal, the default console host, ignores it.)
+- The config folder and `relay.key` came out as `<user>:(F)` and
+  `SYSTEM:(F)` only (the folder with `(OI)(CI)`). The control pipe was
+  `\\.\pipe\gjetr-relay-<user SID>`. The elevated SSH CLI and an
+  unelevated one in the desktop session both reached the unelevated daemon:
+  identification-level impersonation reads a high-integrity client's SID
+  from a medium-integrity server.
+- **Another local user** (a temporary account, run through Task Scheduler):
+  opening the pipe was denied (`UnauthorizedAccessException`), the CLI's
+  `status` and `revoke` with that pipe named got "Access is denied", and
+  `relay.key` and `devices.json` could not be read. With the relay stopped,
+  that user created a pipe of the relay's name first: the owner's CLI refused it
+  ("the control pipe is owned by another user"), and the relay started by
+  `service install` exited instead of listening; once that user let go,
+  `service install` started it. (Its refusal reached no log, since serve
+  wrote it to stderr; `--log` now takes it.)
+- A device paired over loopback from `pair --url ws://127.0.0.1:18765/`, and
+  a session through hc 0.1.22 carried its hello and a 74,487-byte
+  `rpc.discover`. `hc connect` ran as the relay's child, unelevated, in a
+  job; the relay itself runs inside Task Scheduler's job, and creating and
+  joining the session's job inside it works. A client killed without a
+  close frame: `hc connect` gone in 86 ms, the running core untouched.
+  `revoke` during a session: 4002 at once, `hc connect` gone in 94 ms, and the
+  revoked key refused with 4002 at the next handshake. The relay killed
+  outright (`Stop-Process -Force`): `hc connect` gone in 82 ms, the job closing
+  with the process.
+- **hc's core started by a session**: a second relay, started by a scheduled
+  task as the service is, with `HC_SESSION` naming an isolated core that was
+  not running. The first session's `hc connect` started that core
+  (unelevated, in session 1), and it kept running after the session ended,
+  after that relay was killed, and after `schtasks /End` on its task: it
+  left the session's job and is not ended with Task Scheduler's.
+- `schtasks /End` ends the task's own process, conhost, and **leaves the
+  relay running**, holding its port and pipe. `service install` and
+  `uninstall` therefore stop it over the control socket's `stop` (the
+  session closed with 4020, the daemon gone before `/Run`), and fail if it
+  will not stop. A relay killed outright is **not** started again by the
+  task's restart-on-failure: the task went back to Ready with result 0.
+- An update over a running relay with a live session: `install.ps1` renamed
+  the running binary to `gjetr-relay.exe.old` and installed the new one;
+  `status` said binary 1.0.0-win.2, daemon 1.0.0-win.1, and `doctor` failed
+  `daemon_version`; `service install` (569 ms) closed the session with 4020,
+  started 1.0.0-win.2 with the same key, and deleted the `.old`.
+- **Elevated, then unelevated**: a task registered from the elevated session
+  is owned by Administrators with read only for the user, and an unelevated
+  `service install` (as Gjetr's checklist runs it) was refused by `schtasks
+  /Create … /F` ("Access denied"), after it had stopped the relay. The task
+  XML now carries `RegistrationInfo/SecurityDescriptor` with full control for
+  the user, Administrators and SYSTEM, and registers before it stops
+  anything; with that, an unelevated install replaced an elevated one. The
+  descriptor is applied when a task is created, not when `/F` replaces one.
+  An unelevated process may create a task with this logon trigger for its own
+  user.
+- Not measured there: a logon (the desktop session was in use, so nobody
+  logged off and on), Tailscale (not installed; left so), a phone, and the
+  checklist in Obsidian (its CLI calls were measured directly).
+
 **Windows, in CI** (GitHub's `windows-2025` runner image, Windows Server
 2025, as its elevated administrator, 2026-11-30; `relay.yml`'s Windows job
 and `TestWindowsServiceLive`)

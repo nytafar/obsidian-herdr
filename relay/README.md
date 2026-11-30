@@ -123,7 +123,9 @@ WSL is involved.
   sign in, the relay is not running.
 - **Over SSH**, Windows' OpenSSH gives you an elevated session if you are an
   administrator. The task still runs unelevated, and `service install` from
-  that session registers and starts it the same way. Run the relay by hand
+  that session registers and starts it the same way; the task gives you full
+  control of it, so a later `service install` from Obsidian, unelevated, can
+  still replace it. Run the relay by hand
   with `gjetr-relay serve` only for a test: a relay started elevated starts
   hc elevated too.
 - **hc** is found on the PATH, then in herdr-core's install folder
