@@ -3,6 +3,32 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.9.1 — 2026-11-30
+
+A fix release for the community directory's review of 0.9.0. Nothing changes
+in how Gjetr looks or works.
+
+### Fixed
+
+- **Node's modules are reached only behind a desktop check.** Every use goes
+  through one module that opens with `Platform.isDesktop`, so the review's
+  `no-nodejs-modules` rule passes for the whole plugin, not only the mobile
+  half.
+- **The hc protocol's timers** are called through a local binding instead of
+  the bare global, which the review's `prefer-window-timers` rule asked for.
+- **The rounded prompt box** no longer uses `display: contents` or `:has`,
+  which the review's browser check flags. The box sets a class while it is
+  empty, and the text area and the + sit in the strip in that style; it
+  folds, opens and holds open exactly as before, on desktop, phone and iPad.
+- **The phone's session tab** follows the soft keyboard's own events to drop
+  the navigation bar's room, instead of `:has` on the bar.
+
+### Notes
+
+- The terminal's underline styles (double, wavy, dotted, dashed, and with an
+  overline) keep `text-decoration-line` and `text-decoration-style`, which the
+  browser check still reports: no other form draws them.
+
 ## 0.9.0 — 2026-11-30
 
 Gjetr on phones and tablets. Obsidian on Android, iPhone and iPad shows the
