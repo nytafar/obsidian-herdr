@@ -53,6 +53,10 @@ jobs:
             # run under Windows PowerShell there and pwsh elsewhere.
             - name: go test
               run: go test -race ./...
+              env:
+                  # A throwaway runner: the live Task Scheduler test may
+                  # register the gjetr-relay task there.
+                  GJETR_RELAY_TASK_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
 
             - name: shellcheck install.sh
               if: runner.os == 'Linux'

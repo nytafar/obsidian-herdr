@@ -345,7 +345,9 @@ func TestHandshakeTimeout(t *testing.T) {
 // A session's gate ends with its first transport message: none within the
 // handshake timeout is 4400, and hc never starts.
 func TestSessionWithoutAFirstMessageNeverStartsHC(t *testing.T) {
-	e := start(t, hcEcho, func(s *Server) { s.HandshakeTimeout = 300 * time.Millisecond })
+	// Pairing comes first and must finish within the limit too: a slow
+	// Windows runner, scanning each new devices.json, took over 300 ms.
+	e := start(t, hcEcho, func(s *Server) { s.HandshakeTimeout = 2 * time.Second })
 	s := e.open(e.pair("Pixel"))
 	if code := closeCode(t, s.Conn, 3*time.Second); code != wire.CloseProtocol {
 		t.Fatalf("close %d, want 4400", code)
@@ -371,7 +373,9 @@ func TestBadFirstTransportMessageGets4400(t *testing.T) {
 // IK cannot tell a replayed message 1 from a fresh one; the replayer gets
 // message 2 but has no keys, so it cannot start hc.
 func TestReplayedMessage1StartsNothing(t *testing.T) {
-	e := start(t, hcEcho, func(s *Server) { s.HandshakeTimeout = 300 * time.Millisecond })
+	// Pairing comes first and must finish within the limit too: a slow
+	// Windows runner, scanning each new devices.json, took over 300 ms.
+	e := start(t, hcEcho, func(s *Server) { s.HandshakeTimeout = 2 * time.Second })
 	d := e.pair("Pixel")
 	hs, _ := noise.NewHandshakeState(wire.IKConfig(true, d.key, e.static.Public))
 	payload, _ := json.Marshal(wire.Hello{Mode: wire.ModeSession})
