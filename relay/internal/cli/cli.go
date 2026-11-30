@@ -196,6 +196,10 @@ func serve(o out, args []string) int {
 		}
 		defer f.Close()
 		logTo = f
+		// A failure to start goes there too: under the Windows task nobody
+		// reads stderr (measured: a relay refused its squatted pipe name and
+		// the log said nothing).
+		o.env.Stderr = f
 	}
 	dir, cfg, rc := loadConfig(o)
 	if rc != 0 {
