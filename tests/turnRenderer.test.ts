@@ -17,6 +17,13 @@ import { nameTurnItems } from '../src/native/itemKeys';
 import { turnItems, type ToolGroupPresentation } from '../src/native/toolCalls';
 import type { ResumeEntry, ToolEntry, Turn, TurnEntry } from '../src/native/conversation';
 import { turnTime } from '../src/native/turnTime';
+import {
+	foldsPrompt,
+	PROMPT_FOLD_CHARS,
+	PROMPT_FOLD_LINES,
+	SHOW_FULL_PROMPT,
+	SHOW_LESS,
+} from '../src/native/promptFold';
 
 const VAULT = '/vault';
 
@@ -636,5 +643,79 @@ describe('TurnRenderer: a subagent at work (#147)', () => {
 		expect(el.findAll('herdr-native-subagent')).toHaveLength(0);
 		renderer.render(turn([agentCall({ running: false, latest: null, calls: 2 })]), 'working');
 		expect(el.findAll('herdr-native-subagent')).toHaveLength(0);
+	});
+});
+
+describe('TurnRenderer: a long prompt folds', () => {
+	const long = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n');
+
+	it('folds a prompt of many lines or many characters, and leaves a short one alone', () => {
+		expect(foldsPrompt('Go')).toBe(false);
+		expect(foldsPrompt(Array.from({ length: PROMPT_FOLD_LINES }, () => 'x').join('\n'))).toBe(false);
+		expect(foldsPrompt(Array.from({ length: PROMPT_FOLD_LINES + 1 }, () => 'x').join('\n'))).toBe(true);
+		expect(foldsPrompt('x'.repeat(PROMPT_FOLD_CHARS))).toBe(false);
+		expect(foldsPrompt('x'.repeat(PROMPT_FOLD_CHARS + 1))).toBe(true);
+		// Trailing blank lines are not lines of the prompt.
+		expect(foldsPrompt(`Go${'\n'.repeat(30)}`)).toBe(false);
+
+		const { el, renderer } = rendererOn();
+		renderer.render({ id: 'u1', prompt: 'Go', entries: [], headings: [] });
+		expect(el.findAll('herdr-native-prompt-fold')).toEqual([]);
+		expect(el.find('herdr-native-prompt').hasClass('is-folded')).toBe(false);
+	});
+
+	it('draws a long prompt folded, with its button under it, and unfolds it on a click', () => {
+		const { el, renderer } = rendererOn();
+		renderer.render({ id: 'u1', prompt: long, entries: [text('m1', 'Done.')], headings: [] });
+		const turnEl = el.find('herdr-native-turn');
+		const promptEl = el.find('herdr-native-prompt');
+		const button = el.find('herdr-native-prompt-fold');
+		expect(turnEl.children.indexOf(button)).toBe(turnEl.children.indexOf(promptEl) + 1);
+		expect(promptEl.hasClass('is-folded')).toBe(true);
+		expect(button.textContent).toBe(SHOW_FULL_PROMPT);
+		expect(button.attrs['aria-expanded']).toBe('false');
+		// The text is all there, only clipped: copy and find read it whole.
+		expect(promptEl.textContent).toContain('line 20');
+
+		button.dispatch('click');
+		expect(promptEl.hasClass('is-folded')).toBe(false);
+		expect(button.textContent).toBe(SHOW_LESS);
+		expect(button.attrs['aria-expanded']).toBe('true');
+
+		button.dispatch('click');
+		expect(promptEl.hasClass('is-folded')).toBe(true);
+	});
+
+	it("keeps the reader's unfold across a rebuilt renderer", () => {
+		const folds = new FoldMemory();
+		const first = rendererOn({ folds });
+		first.renderer.render({ id: 'u1', prompt: long, entries: [], headings: [] });
+		first.el.find('herdr-native-prompt-fold').dispatch('click');
+
+		// The renderer is rebuilt on every attach; the memory is the surface's.
+		const second = rendererOn({ folds });
+		second.renderer.render({ id: 'u1', prompt: long, entries: [], headings: [] });
+		expect(second.el.find('herdr-native-prompt').hasClass('is-folded')).toBe(false);
+		expect(second.el.find('herdr-native-prompt-fold').textContent).toBe(SHOW_LESS);
+	});
+
+	it('unfolds for a find, and does nothing for a prompt that does not fold', () => {
+		const { el, renderer } = rendererOn();
+		renderer.render({ id: 'u1', prompt: long, entries: [], headings: [] });
+		renderer.render({ id: 'u2', prompt: 'Short', entries: [], headings: [] });
+		renderer.unfoldPrompt('u1');
+		renderer.unfoldPrompt('u2');
+		renderer.unfoldPrompt('missing');
+		const [longEl, shortEl] = el.findAll('herdr-native-prompt');
+		expect(longEl?.hasClass('is-folded')).toBe(false);
+		expect(shortEl?.hasClass('is-folded')).toBe(false);
+	});
+
+	it('drops the fold when the prompt is no longer long', () => {
+		const { el, renderer } = rendererOn();
+		renderer.render({ id: 'u1', prompt: long, entries: [], headings: [] });
+		renderer.render({ id: 'u1', prompt: 'Go', entries: [], headings: [] });
+		expect(el.findAll('herdr-native-prompt-fold')).toEqual([]);
+		expect(el.find('herdr-native-prompt').hasClass('is-folded')).toBe(false);
 	});
 });

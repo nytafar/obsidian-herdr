@@ -192,7 +192,11 @@ export const Keymap = {
 	},
 };
 
-export class View extends Component {}
+export class View extends Component {
+	setState(_state: unknown, _result: unknown): Promise<void> {
+		return Promise.resolve();
+	}
+}
 
 export class ItemView extends View {
 	constructor(public leaf: unknown) {
@@ -382,6 +386,11 @@ export class MenuItemStub {
 		this.disabled = disabled;
 		return this;
 	}
+	/** Obsidian groups items by section; the stub keeps the order they were added in. */
+	setSection(_section: string): this {
+		return this;
+	}
+
 	setIsLabel(isLabel = true): this {
 		this.isLabel = isLabel;
 		return this;

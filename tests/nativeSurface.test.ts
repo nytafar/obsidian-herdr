@@ -947,7 +947,7 @@ describe('NativePaneSurface: one runtime’s pane, never another’s (ADR-0006)'
 		await surface.attach(host);
 		model.agentSession = 'session-1';
 		model.push([turn('u1', 'First')], { changedTurnIds: ['u1'], reset: false });
-		expect(lines.at(-1)).toMatchObject({ text: 'Native view of w4:p1.', warning: false });
+		expect(lines.at(-1)).toMatchObject({ text: 'Native view of w4:p1.', warning: false, quiet: true });
 
 		// Another runtime became the active one (one at a time, ADR-0004).
 		model.connected = false;
@@ -957,6 +957,7 @@ describe('NativePaneSurface: one runtime’s pane, never another’s (ADR-0006)'
 		expect(lines.at(-1)).toMatchObject({
 			text: 'Native view of w4:p1. Its runtime is not connected.',
 			warning: true,
+			quiet: false,
 		});
 		expect(el.findAll('herdr-native-turn')).toHaveLength(1);
 	});

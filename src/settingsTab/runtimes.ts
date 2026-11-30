@@ -41,6 +41,7 @@ import {
 	type HerdrSettings,
 } from '../settings';
 import {
+	offersPhoneAccess,
 	activeRuntimeOf,
 	CLAUDE_PERMISSION_MODE_LABELS,
 	DEFAULT_HERDR_SOCKET,
@@ -127,6 +128,8 @@ export interface RuntimesHost {
 	connection: ConnectionStatusSource;
 	/** Draws the runtime's default agent (issue #125, the catalog's setting) into the row. */
 	drawDefaultAgent(el: HTMLElement, runtime: RuntimeConfig): void;
+	/** Opens "Set up phone access" for a herdr-core runtime (spec-relay-daemon, section 5). */
+	openPhoneAccess?(id: string): void;
 }
 
 /**
@@ -352,6 +355,12 @@ export function runtimePage(
 				'binary',
 			),
 			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
+			text(
+				'Relay binary',
+				`Path to gjetr-relay, for phone access. ${searchSentence()}`,
+				'gjetr-relay',
+				'relayBinary',
+			),
 		]),
 		variant(coreOn('ssh'), [
 			text('SSH host', SSH_HOST_DESC, 'user@host', 'host'),
@@ -363,6 +372,12 @@ export function runtimePage(
 			),
 			text('Remote vault path', REMOTE_VAULT_DESC, '/home/user/vault', 'remoteVaultPath'),
 			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
+			text(
+				'Remote relay binary',
+				'Path to gjetr-relay on the remote host, for phone access. Leave empty to use gjetr-relay from the non-interactive SSH PATH, then ~/.local/bin.',
+				'gjetr-relay',
+				'relayBinary',
+			),
 		]),
 		variant(coreOn('wsl'), [
 			text(
@@ -412,6 +427,19 @@ export function runtimePage(
 			type: 'group',
 			items: [
 				sessionHookDefinition(id, runtime, isActive, host),
+				{
+					name: 'Phone access',
+					desc: 'Reach this runtime from Gjetr on your phone through gjetr-relay on its host, over your tailnet, with a key paired per device.',
+					visible: when((r) => offersPhoneAccess(r)),
+					render: (setting) => {
+						setting.addButton((button) =>
+							button
+								.setButtonText('Set up')
+								.setDisabled(!host.openPhoneAccess)
+								.onClick(() => host.openPhoneAccess?.(id)),
+						);
+					},
+				},
 				{
 					name: 'Default agent',
 					desc: 'What the + button in the agent list and the folder menus start on this runtime.',

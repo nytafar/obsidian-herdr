@@ -115,10 +115,12 @@ describe('the native view: earlier turns not loaded (#152)', () => {
 
 		expect(bar(el).hasClass('herdr-is-hidden')).toBe(false);
 		expect(bar(el).find('herdr-native-earlier-text').textContent).toBe('7 earlier turns are not loaded.');
-		// First in the sizer, before every turn, and still there after a full redraw.
-		expect(sizer(el).children[0]).toBe(bar(el));
+		// In the sizer under the session's header only, before every turn, and
+		// still there after a full redraw.
+		expect(sizer(el).children[0]?.hasClass('herdr-native-session-header')).toBe(true);
+		expect(sizer(el).children[1]).toBe(bar(el));
 		model.hold([turn('u9', 'Nine'), turn('u10', 'Ten')], 8);
-		expect(sizer(el).children[0]).toBe(bar(el));
+		expect(sizer(el).children[1]).toBe(bar(el));
 		expect(sizer(el).findAll('herdr-native-turn')).toHaveLength(2);
 
 		const button = bar(el).find('herdr-native-earlier-load');

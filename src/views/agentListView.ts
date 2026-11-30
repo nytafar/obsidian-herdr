@@ -52,7 +52,7 @@ import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf } from 
 import type HerdrPlugin from '../main';
 import type { ConnectionClient, ConnectionScope, EndpointSession } from '../connection';
 import type { TabLabels } from '../tabLabels';
-import { activeRuntimeOf, issueSentence, runtimeSwitcher } from '../runtimes';
+import { activeRuntimeOf, issueSentence, offersPhoneAccess, runtimeSwitcher } from '../runtimes';
 import { ConfirmModal, PromptModal } from './modals';
 import type { RowMenuItem } from './rowMenu';
 import { RowDispatcher, type PaneRef, type RowDispatchHost } from './rowDispatch';
@@ -69,6 +69,8 @@ export class AgentListView extends ItemView {
 	private readonly plugin: HerdrPlugin;
 	private listEl: HTMLElement | null = null;
 	/** The runtime switcher (issue #54, ADR-0004); null until the toolbar is built. */
+	/** "Phone access", shown while the active runtime is herdr-core. */
+	private phoneButtonEl: HTMLElement | null = null;
 	private endpointToggleEl: HTMLElement | null = null;
 	/** "Start agent in the vault", hidden for a kind that cannot start one. */
 	private startButtonEl: HTMLElement | null = null;
@@ -143,6 +145,11 @@ export class AgentListView extends ItemView {
 			this.switchRuntime(event);
 		});
 		this.endpointToggleEl.addClass('herdr-endpoint-toggle');
+		// Beside it: reaching these agents from a phone (spec-relay-daemon),
+		// where people find it rather than in the command palette.
+		this.phoneButtonEl = this.toolbarButton(bar, 'smartphone', 'Phone access', () => {
+			this.plugin.openRelaySetup(this.plugin.settings.activeRuntime);
+		});
 		this.updateEndpointToggle();
 		this.toolbarButton(bar, 'arrow-down-up', 'Sort and group', (event) =>
 			this.openListMenu(event),
@@ -258,6 +265,9 @@ export class AgentListView extends ItemView {
 			start.toggleClass('herdr-hidden', !this.plugin.capabilities().startAgent);
 			this.updateStartButtonLabel();
 		}
+		// Phone access is a herdr-core runtime's: the relay runs beside hc.
+		const active = this.plugin.settings.runtimes.find((runtime) => runtime.id === this.plugin.settings.activeRuntime);
+		this.phoneButtonEl?.toggleClass('herdr-hidden', !active || !offersPhoneAccess(active));
 		const el = this.endpointToggleEl;
 		if (!el) return;
 		const switcher = runtimeSwitcher(this.plugin.settings);

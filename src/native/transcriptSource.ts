@@ -49,16 +49,31 @@ export interface TranscriptSource {
 	 * a batch with no lines may come for the tail alone; '' or left out is the
 	 * file ending in a newline. A source that cannot see the partial line (one
 	 * that reads whole lines only) never says it.
+	 *
+	 * `skipped` is how many lines of the file before the batch's were not
+	 * delivered: with a tail opened with {@link TailOptions.startNearEnd},
+	 * its first batch (or the first after a restart) comes after the lines it
+	 * did not read; after that, a source may skip a line it cannot send or a
+	 * blank one. Lines delivered and skipped add up to the file's, so two
+	 * reads of one file count the same.
 	 */
 	open(path: string, onLines: TranscriptLines, options?: TailOptions): TranscriptStream;
 }
 
 /** What a tail delivers to; see {@link TranscriptSource.open}. */
-export type TranscriptLines = (lines: string[], restart?: boolean, tail?: string) => void;
+export type TranscriptLines = (lines: string[], restart?: boolean, tail?: string, skipped?: number) => void;
 
 /** A tail in progress. Closing is idempotent and delivers nothing afterwards. */
 export interface TranscriptStream {
 	close(): void;
+	/**
+	 * Stops looking at the file until {@link resume}: no polls and no reads,
+	 * for a tail nobody is looking at. Optional: a source whose looks cost
+	 * nothing worth saving (a local file) need not pause.
+	 */
+	pause?(): void;
+	/** Looks at the file at once, and follows it again as before {@link pause}. */
+	resume?(): void;
 }
 
 export interface TailOptions {
@@ -82,6 +97,15 @@ export interface TailOptions {
 	 * a file that is not there yet is not a problem.
 	 */
 	onProblem?: (problem: string | null) => void;
+	/**
+	 * Whether the tail may begin near the file's end rather than at its start,
+	 * leaving the first lines unread and saying how many (`skipped`, {@link
+	 * TranscriptLines}). For a source whose every byte crosses a connection
+	 * (herdr-core's `file.read`), so a long session shows its newest turns
+	 * without the whole file coming over first. A source that reads its own
+	 * disk ignores it and always starts at line 1.
+	 */
+	startNearEnd?: boolean;
 }
 
 /** A burst of writes inside this window is read once. */

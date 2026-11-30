@@ -48,6 +48,11 @@
 	color: var(--text-accent);
 }
 
+/* The file input "Scan with camera" opens the camera app through. */
+.herdr-qr-input {
+	display: none;
+}
+
 .herdr-endpoint-toggle.herdr-hidden {
 	display: none;
 }
@@ -460,6 +465,10 @@ svg.svg-icon[class*='herdr-kind-'] text {
 	border-top: 1px solid var(--background-modifier-border);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+}
+
+.herdr-terminal-status.is-quiet {
+	display: none;
 }
 
 .herdr-terminal-status.mod-warning .herdr-terminal-status-text {
@@ -1046,6 +1055,62 @@ button.herdr-native-session-context {
  * with the button that loads another page. Scoped to the view and the TOC to
  * outrank the readable-width sizer it sits in.
  */
+/*
+ * The session's header (Lasse, 2026-11-29), as Claude Code's TUI opens a
+ * session: the mascot in Claude's orange beside three lines, the agent and
+ * its version, the model and effort, the folder and its branch. The mascot's
+ * block characters join only at a line height of 1, in the monospace font.
+ */
+.herdr-native-session-header {
+	align-items: center;
+	display: flex;
+	gap: var(--size-4-3);
+	margin: var(--size-4-2) 0 var(--size-4-4);
+}
+
+.herdr-native-view .herdr-native-session-header.herdr-is-hidden,
+.herdr-native-view .herdr-native-session-header .herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-view .herdr-native-session-header-mascot {
+	overflow: visible;
+	background: none;
+	border: none;
+	color: #d77757;
+	flex: 0 0 auto;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-medium);
+	line-height: 1;
+	margin: 0;
+	padding: 0;
+	white-space: pre;
+}
+
+.herdr-native-session-header-lines {
+	display: flex;
+	flex-direction: column;
+	font-size: var(--font-ui-small);
+	gap: 1px;
+	line-height: var(--line-height-tight);
+	min-width: 0;
+}
+
+.herdr-native-session-header-line {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-native-session-header-title {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+
+.herdr-native-session-header-muted {
+	color: var(--text-muted);
+}
+
 .herdr-native-earlier {
 	align-items: center;
 	color: var(--text-muted);
@@ -1096,6 +1161,41 @@ button.herdr-native-session-context {
 	margin-bottom: var(--size-4-3);
 	padding-left: var(--size-4-3);
 	white-space: pre-wrap;
+}
+
+/*
+ * A long prompt, folded (`src/native/promptFold.ts`): its first twelve lines,
+ * the last of them fading where the fold cuts something, and a quiet button
+ * under it. The transcript stays the one thing that scrolls: the fold clips,
+ * it never scrolls inside.
+ */
+.herdr-native-prompt.is-folded {
+	max-height: calc(12 * var(--line-height-normal) * 1em);
+	overflow: hidden;
+}
+
+.herdr-native-prompt.is-cut {
+	mask-image: linear-gradient(to bottom, black calc(100% - var(--line-height-normal) * 1em), transparent);
+}
+
+.herdr-native-prompt-fold {
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	display: block;
+	font-size: var(--font-ui-smaller);
+	height: auto;
+	margin: calc(-1 * var(--size-4-2)) 0 var(--size-4-3) auto;
+	padding: var(--size-2-2) var(--size-4-2);
+}
+
+.herdr-native-prompt-fold:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.herdr-native-view .herdr-native-prompt-fold.herdr-is-hidden {
+	display: none;
 }
 
 /* A steer: a prompt taken mid-turn, shown where it entered the context. */
@@ -1414,7 +1514,8 @@ button.herdr-native-session-context {
 
 /*
  * Floating: raised over the transcript with the theme's shadow, a fade above
- * it, and Stop and Send as icon buttons with the theme's own button radius.
+ * it, and +, Stop and Send as square icon buttons with the theme's own
+ * button radius.
  */
 .herdr-prompt-style-floating::before {
 	background: linear-gradient(to bottom, transparent, var(--background-primary));
@@ -1440,6 +1541,7 @@ button.herdr-native-session-context {
 	padding: var(--size-2-2) var(--size-4-2) var(--size-4-2);
 }
 
+.herdr-prompt-style-floating .herdr-native-prompt-attach,
 .herdr-prompt-style-floating .herdr-native-prompt-send,
 .herdr-prompt-style-floating .herdr-native-prompt-stop {
 	border-radius: var(--button-radius);
@@ -1453,6 +1555,236 @@ button.herdr-native-session-context {
 }
 
 .herdr-prompt-style-floating .herdr-native-prompt-label {
+	display: none;
+}
+
+/*
+ * Rounded: one rounded card, as Claude's phone app draws its composer
+ * (Lasse, 2026-11-28): the round + at the left, the pickers as
+ * pills, Stop and Send round at the right, Send an arrow in the accent.
+ * The controls' own wrapper steps aside (`display: contents`) so attach can
+ * lead the row while Stop and Send end it, without a second structure.
+ */
+/*
+ * The round buttons follow the card's corners: one inset on every side of the
+ * strip, and the card's radius is the button's plus that inset (plus the
+ * border), so a button's curve and the corner's share a centre (Lasse,
+ * 2026-11-28: the + and Send should go with the box's radius). The mobile
+ * strip's lower padding is overridden below for the same reason.
+ */
+.herdr-prompt-style-rounded,
+.herdr-native-view.herdr-native-overlay {
+	--herdr-round-button: 34px;
+	--herdr-round-inset: 7px;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-card {
+	background-color: var(--background-secondary);
+	border-radius: calc(var(--herdr-round-button) / 2 + var(--herdr-round-inset) + var(--border-width));
+}
+
+/* The text starts a little inside the + (Claude's app: 12 pt in, more air above). */
+.herdr-prompt-style-rounded .herdr-native-prompt-input {
+	min-height: 2.4em;
+	resize: none;
+	padding: 14px 12px 18px;
+}
+
+/* Three classes deep, so the phone strip's `padding-block` does not undo the inset. */
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-toolbar {
+	gap: var(--size-4-2);
+	padding: 0 var(--herdr-round-inset) var(--herdr-round-inset);
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-controls {
+	display: contents;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-attach {
+	order: -1;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-stop,
+.herdr-prompt-style-rounded .herdr-native-prompt-send {
+	order: 1;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-attach,
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-stop,
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-send {
+	border-radius: 50%;
+	flex: 0 0 auto;
+	height: var(--herdr-round-button);
+	justify-content: center;
+	min-height: 0;
+	min-width: 0;
+	padding: 0;
+	width: var(--herdr-round-button);
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-attach {
+	background-color: var(--background-modifier-hover);
+	box-shadow: none;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-icon {
+	display: flex;
+}
+
+.herdr-prompt-style-rounded .herdr-native-prompt-label {
+	display: none;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker {
+	background-color: var(--background-modifier-hover);
+	border-radius: calc(var(--herdr-round-button) / 2);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	height: var(--herdr-round-button);
+	padding: 0 var(--size-4-3);
+}
+
+.herdr-prompt-style-rounded .herdr-native-session-chevron {
+	display: none;
+}
+
+/*
+ * The permission mode lives in the `+` menu (Lasse, 2026-11-28: "auto kan
+ * inn i pluss"; every style, 2026-11-30), so its pill steps out of the prompt
+ * box and the model pill has the room.
+ */
+.herdr-native-prompt-box .herdr-native-session-mode {
+	display: none;
+}
+
+/*
+ * The pills' words sit optically centred: the box is centred, but lower-case
+ * text ("medium", "Auto") rides below the middle of it, so the words are
+ * lifted a pixel and a half (Lasse: "litt lavt nede").
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker {
+	padding-bottom: 3px;
+}
+
+/*
+ * Collapsed (Lasse, 2026-11-28, from Claude's app): with nothing typed, no
+ * image and no focus inside it, the card is one round row: +, the
+ * placeholder, Stop and Send. The pickers and the readout step out. Focus
+ * anywhere in the card (the text, the +) brings the full box back, which
+ * grows upwards from the bottom, so + and Send stay where the finger is.
+ * Not while folded under the waiting card, which shows only the strip.
+ * Where `:has` is unsupported the rule drops out and the box stays full.
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) {
+	align-items: center;
+	flex-direction: row;
+	gap: var(--size-4-2);
+	padding: var(--herdr-round-inset);
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-toolbar {
+	display: contents;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) .herdr-native-prompt-bar-slot {
+	display: none;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-input {
+	flex: 1 1 auto;
+	height: var(--herdr-round-button);
+	line-height: var(--herdr-round-button);
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+	padding: 0 var(--size-4-1);
+	white-space: nowrap;
+}
+
+/*
+ * The overlay layout (rounded style): the transcript runs to the bottom of
+ * the view and scrolls on under the prompt box, with no strip of its own
+ * between them (Lasse, 2026-11-28). `--herdr-native-stack` is the height of
+ * everything laid out after the transcript (`src/native/bottomStack.ts`): a
+ * negative bottom margin of that height takes the scroll container under it,
+ * and the same bottom padding lets the last line scroll clear of it. The
+ * rows of that stack other than the card get the view's background, so text
+ * never reads through them; the gap above the card stays clear.
+ */
+.herdr-native-view.herdr-native-overlay > .herdr-native-turns {
+	margin-bottom: calc(-1 * var(--herdr-native-stack, 0px));
+	padding-bottom: var(--herdr-native-stack, 0px);
+	scroll-padding-bottom: var(--herdr-native-stack, 0px);
+}
+
+.herdr-native-view.herdr-native-overlay > :not(.herdr-native-turns):not(.herdr-native-jump-row) {
+	position: relative;
+	z-index: 1;
+}
+
+.herdr-native-view.herdr-native-overlay > :is(.herdr-native-status, .herdr-native-todo, .herdr-native-plan, .herdr-native-queue),
+.herdr-native-view.herdr-native-overlay > .herdr-native-prompt-box.herdr-is-standing-in {
+	background-color: var(--background-primary);
+}
+
+/*
+ * The band under the card, and behind its lower corners, is the view's
+ * background: the view ends there, so text showing through would be cut off
+ * in a hard line. Text shows above the card and past its upper corners only.
+ */
+.herdr-native-view.herdr-native-overlay > .herdr-native-prompt-box {
+	--herdr-band: calc(var(--size-4-2) + var(--herdr-round-button) / 2 + var(--herdr-round-inset) + var(--border-width));
+	background: linear-gradient(to top, var(--background-primary) var(--herdr-band), transparent var(--herdr-band));
+}
+
+/* The scrollbar's track ends where the stack begins, so it never draws over the card. */
+.herdr-native-view.herdr-native-overlay > .herdr-native-turns::-webkit-scrollbar-track {
+	margin-bottom: var(--herdr-native-stack, 0px);
+}
+
+/*
+ * The jump button sits just above the stack, over the transcript, and
+ * matches Send: the same round size, on the same vertical line (Lasse,
+ * 2026-11-29). Its row follows the box's readable width, so on a wide tab it
+ * stays over Send rather than at the tab's edge. With words ("New messages")
+ * it is a pill of the same height.
+ */
+.herdr-native-view.herdr-native-overlay > .herdr-native-jump-row {
+	z-index: 2;
+}
+
+.herdr-native-view.herdr-native-overlay.is-readable-line-width > .herdr-native-jump-row {
+	box-sizing: border-box;
+	margin-inline: auto;
+	max-width: var(--file-line-width);
+	width: 100%;
+}
+
+.herdr-native-view.herdr-native-overlay .herdr-native-jump {
+	background-color: var(--background-secondary);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: calc(var(--herdr-round-button) / 2);
+	bottom: var(--size-4-1);
+	height: var(--herdr-round-button);
+	inset-inline-end: calc(var(--herdr-round-inset) + var(--border-width));
+	justify-content: center;
+	min-height: 0;
+	min-width: var(--herdr-round-button);
+	padding: 0;
+}
+
+.herdr-native-view.herdr-native-overlay .herdr-native-jump.is-new {
+	background-color: var(--interactive-accent);
+	border-color: transparent;
+	padding: 0 var(--size-4-3);
+}
+
+/* The combined picker's effort, a muted word after the model ("Opus 5.5 high"). */
+.herdr-native-session-effort-word {
+	color: var(--text-muted);
+}
+
+.herdr-native-session-effort-word:empty {
 	display: none;
 }
 
@@ -1751,10 +2083,39 @@ button.herdr-native-session-context {
 
 /*
  * One row of the prompt box's autocomplete (#98). The popover around it is
- * Obsidian's own; these two lines are what the plugin puts inside a row.
+ * Obsidian's own; these lines are what the plugin puts inside a row: the
+ * name and the note in a column that truncates, and for a command a chip on
+ * the right saying what it is, which never shrinks, so a long name gives way
+ * on a phone-wide popover rather than pushing the chip out.
  */
+.herdr-prompt-suggestion {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.herdr-prompt-suggestion-body {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
 .herdr-prompt-suggestion-name {
 	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-prompt-suggestion-chip {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	padding: 0 var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	white-space: nowrap;
 }
 
 .herdr-prompt-suggestion-note {
@@ -2166,8 +2527,17 @@ button.herdr-native-session-context {
 		padding-block: var(--size-4-2);
 	}
 
-	.herdr-native-waiting-choice {
+	.herdr-native-waiting-choice,
+	.herdr-native-prompt-fold {
 		padding-block: var(--size-4-2);
+	}
+
+	/*
+	 * A third of the view, not half: with the soft keyboard up the view is
+	 * short, and a long draft must not push Send off what is left of it.
+	 */
+	.herdr-native-prompt-input {
+		max-height: 33cqh;
 	}
 }
 
@@ -2248,7 +2618,8 @@ button.herdr-native-session-context {
  *  - the viewport's hard-coded `#000` is Obsidian's `--background-primary`
  *    instead. It is only what shows before xterm applies the theme, which it
  *    does by setting the element's background from `ITheme.background`;
- *  - the canvas, decoration and overview-ruler rules are left out: they belong
+ *  - the canvas, decoration and overview-ruler rules are left out (but for
+ *    `.xterm-decoration-top`, which the DOM renderer uses itself): they belong
  *    to `@xterm/addon-canvas` / `addon-webgl` and the decorations API, none of
  *    which this plugin loads. Add them back if one is ever loaded.
  *
@@ -2316,6 +2687,17 @@ button.herdr-native-session-context {
 }
 
 .herdr-terminal-host .xterm .xterm-screen {
+	position: relative;
+}
+
+/*
+ * Not only the decorations API's: xterm.js 5.5's DOM renderer puts this class
+ * on the selected text, whose selection layer (`.xterm-selection`, z-index 1,
+ * opaque) is drawn over the rows. Without it a selection hides the very text
+ * it selects (seen with the mobile terminal's touch selection, 2026-11-28).
+ */
+.herdr-terminal-host .xterm .xterm-decoration-top {
+	z-index: 2;
 	position: relative;
 }
 
@@ -2451,4 +2833,920 @@ button.herdr-native-session-context {
 	font-size: var(--font-smaller);
 	white-space: pre;
 	user-select: text;
+}
+
+/* The agent sheet (ADR-0013): the agent list in mobile mode, pinned to the bottom edge. */
+.is-mobile .modal.herdr-agent-sheet {
+	position: absolute;
+	top: auto;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+	max-height: 78%;
+	margin: 0;
+	padding-bottom: max(var(--size-4-4), env(safe-area-inset-bottom));
+	border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+/* No title and no close button: the handle says it is a sheet, and swiping
+   down, back or a tap outside closes it. The header stays, holding only the
+   handle: Obsidian binds a phone modal's swipe-down to it. */
+.herdr-agent-sheet .modal-title,
+.herdr-agent-sheet .modal-close-button,
+.herdr-agent-sheet .modal-header-button {
+	display: none;
+}
+
+.herdr-agent-sheet .modal-header {
+	height: auto;
+	margin: 0;
+	padding: var(--size-4-1) 0 var(--size-4-3);
+}
+
+/* As Obsidian's own sheet menus draw theirs (`.menu-grabber`). */
+.herdr-agent-sheet-handle {
+	width: 15%;
+	height: var(--size-4-1);
+	margin: var(--size-4-2) auto var(--size-4-1);
+	border-radius: var(--radius-xl);
+	background-color: var(--text-faint);
+}
+
+.herdr-agent-sheet-empty {
+	padding: var(--size-4-4) 0;
+	color: var(--text-muted);
+}
+
+/* "New agent" at the top of the sheet: a wide button and its chevron, with
+   the reason under them when nothing can start. */
+.herdr-agent-sheet-new {
+	padding-bottom: var(--size-4-3);
+}
+
+.herdr-agent-sheet-new-bar {
+	display: flex;
+	gap: var(--size-2-2);
+}
+
+.herdr-agent-sheet-new-button {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-2);
+	min-height: 44px;
+	-webkit-touch-callout: none;
+	user-select: none;
+}
+
+.herdr-agent-sheet-new-more {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+}
+
+.herdr-agent-sheet-new-icon {
+	display: inline-flex;
+}
+
+.herdr-agent-sheet-new-why {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding-top: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-agent-sheet-new-set {
+	flex: none;
+}
+
+/* Sort and settings at the end of the "New agent" row. */
+.herdr-agent-sheet-order,
+.herdr-agent-sheet-settings {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+}
+
+/* The runtime and the connection, under "New agent". */
+.herdr-agent-sheet-head {
+	padding-bottom: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-agent-sheet-status-line {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	min-width: 0;
+}
+
+.herdr-agent-sheet-runtime {
+	flex: none;
+	color: var(--text-normal);
+}
+
+/* The runtime as a switch: text with a chevron, not a raised button. */
+button.herdr-agent-sheet-runtime {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	height: auto;
+	padding: var(--size-2-2) 0;
+	background: none;
+	box-shadow: none;
+	font-size: inherit;
+}
+
+.herdr-agent-sheet-runtime-chevron {
+	display: inline-flex;
+	--icon-size: var(--icon-xs);
+}
+
+.herdr-agent-sheet-status {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-agent-sheet-status::before {
+	content: "·";
+	margin-right: var(--size-4-1);
+}
+
+.herdr-agent-sheet-list {
+	overflow-y: auto;
+}
+
+/* A group heading, the desktop list's tab or folder label. */
+.herdr-agent-sheet-group {
+	padding: var(--size-4-3) 0 var(--size-2-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-medium);
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+
+/* One agent in two lines, readable at a glance on a screen about 400 px wide:
+   the mark, the countdown, the name and the pin over the title and the folder,
+   with the state at the right. A long press must not select the text. */
+.herdr-agent-sheet-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	min-height: 52px;
+	padding: var(--size-4-2) 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+	-webkit-touch-callout: none;
+	user-select: none;
+}
+
+.herdr-agent-sheet-row .herdr-agent-sheet-kind {
+	align-self: flex-start;
+	margin-top: var(--size-2-2);
+}
+
+.herdr-agent-sheet-row .herdr-agent-sheet-kind svg {
+	width: var(--icon-m);
+	height: var(--icon-m);
+}
+
+.herdr-agent-sheet-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.herdr-agent-sheet-line {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-1);
+	min-width: 0;
+}
+
+.herdr-agent-sheet-name,
+.herdr-agent-sheet-where {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-agent-sheet-name {
+	min-width: 0;
+	font-weight: var(--font-semibold);
+}
+
+.herdr-agent-sheet-row.is-stopped .herdr-agent-sheet-name {
+	color: var(--text-muted);
+}
+
+.herdr-agent-sheet-where,
+.herdr-agent-sheet-state {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+/* Title, then folder, with a dot between when there are both. */
+.herdr-agent-sheet-path {
+	color: var(--text-faint);
+}
+
+.herdr-agent-sheet-title + .herdr-agent-sheet-path::before {
+	content: ' · ';
+}
+
+.herdr-agent-sheet-state {
+	flex: none;
+}
+
+/* The word in the mark's colour, for the states that ask for attention. */
+.herdr-agent-sheet-state.herdr-status-blocked {
+	color: var(--color-orange);
+}
+
+.herdr-agent-sheet-state.herdr-status-done {
+	color: var(--color-green);
+}
+
+.herdr-agent-sheet-state.herdr-status-working {
+	color: var(--color-blue);
+}
+
+/*
+ * An agent's session in the main area on mobile: the surface fills the tab.
+ *
+ * On a phone Obsidian floats its navigation bar over the bottom of the view
+ * and leaves it to the view to keep clear of it: `--view-bottom-spacing` is
+ * the bar plus the safe area, and goes to nothing once the soft keyboard is
+ * up (it subtracts `--keyboard-height`, and `.app-container` already ends at
+ * the keyboard). A tablet has no such bar, only the safe area. The tab itself
+ * never scrolls: the turns and the terminal are the scrollers.
+ */
+.workspace-leaf-content .view-content.herdr-mobile-session {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	padding-bottom: max(
+		var(--view-bottom-spacing, 0px),
+		calc(var(--safe-area-inset-bottom, 0px) - var(--keyboard-height, 0px))
+	);
+	overflow: hidden;
+	overscroll-behavior: none;
+}
+
+/*
+ * While the soft keyboard is up Obsidian takes its navigation bar out of the
+ * page (`Platform.mobileSoftKeyboardVisible`), and the tab ends at the
+ * keyboard: no room is kept for the bar or the safe area. This does not wait
+ * for `--keyboard-height`, which the phone may not set when its window shrinks
+ * for the keyboard instead.
+ */
+.is-phone .app-container:not(:has(> .mobile-navbar)) .view-content.herdr-mobile-session {
+	padding-bottom: 0;
+}
+
+.herdr-mobile-surface {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.herdr-mobile-session-empty {
+	padding: var(--size-4-4);
+	color: var(--text-muted);
+}
+
+/* The terminal of an agent on mobile: the xterm host fills what the strip
+   and the key bar leave. */
+.herdr-mobile-terminal {
+	position: relative;
+	overflow: hidden;
+}
+
+/* Copy and Cancel for a touch selection, over the terminal's top right so
+   that showing them never changes the grid. Gone while nothing is selected. */
+.herdr-mobile-terminal-selection {
+	position: absolute;
+	top: var(--size-4-2);
+	right: var(--size-4-2);
+	z-index: 20;
+	display: flex;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+}
+
+.herdr-mobile-terminal-selection:empty {
+	display: none;
+}
+
+.herdr-mobile-terminal-selection > button {
+	min-height: 44px;
+	min-width: 64px;
+	touch-action: manipulation;
+}
+
+.herdr-mobile-terminal-host {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* Shown only while something is wrong; empty otherwise. */
+.herdr-mobile-terminal-status {
+	flex: 0 0 auto;
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: center;
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-warning);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-mobile-terminal-status:empty {
+	display: none;
+}
+
+.herdr-mobile-terminal-status-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.herdr-mobile-terminal-status-detail {
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
+
+/* Finger scrolling is the surface's own (`touchScroll.ts`): no browser pan
+   or zoom on the terminal, and no long-press menu. */
+.herdr-mobile-terminal-host {
+	touch-action: none;
+	-webkit-touch-callout: none;
+}
+
+/* The key bar under the terminal: above the soft keyboard once it is up. */
+.herdr-mobile-keybar {
+	flex: 0 0 auto;
+	display: flex;
+	gap: var(--size-2-2);
+	padding: var(--size-2-2) var(--size-4-1);
+	border-top: 1px solid var(--background-modifier-border);
+	background-color: var(--background-secondary);
+}
+
+/* A control that is not a key (the native/terminal switch), at the bar's
+   start; gone while nothing fills it. */
+.herdr-mobile-keybar-slot {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: var(--size-2-2);
+}
+
+.herdr-mobile-keybar-slot:empty {
+	display: none;
+}
+
+/* Two rows of eight keys, each key at least 44 px tall. */
+.herdr-mobile-keybar-rows {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+}
+
+.herdr-mobile-keybar-row {
+	display: flex;
+	gap: var(--size-2-2);
+}
+
+/* The second row, folded until "More" opens it (`KEY_BAR_ROWS`). */
+.herdr-mobile-keybar-rows:not(.is-expanded) > .herdr-mobile-keybar-row + .herdr-mobile-keybar-row {
+	display: none;
+}
+
+/* "More" sits at the first row's end, a little narrower than a key. */
+.herdr-mobile-key.herdr-mobile-key-more {
+	flex: 0.6 1 0;
+	color: var(--text-muted);
+}
+
+.herdr-mobile-key {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 44px;
+	padding: 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.herdr-mobile-key.is-armed {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.herdr-mobile-key.is-locked {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	box-shadow: inset 0 -3px 0 var(--text-on-accent);
+}
+
+/*
+ * The native view on mobile: it takes the surface's height rather than its
+ * own 100%, so its turns are the one scroller between the header and the
+ * prompt box, and the box stays above the keyboard.
+ */
+.herdr-mobile-surface > .herdr-native-view {
+	flex: 1;
+	height: auto;
+	min-height: 0;
+	padding: var(--size-4-2) var(--size-4-3) 0;
+}
+
+.herdr-mobile-native-unavailable {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-3);
+}
+
+/* The session tab's layout numbers (`layoutProbe.ts`), over the top of the tab. */
+.herdr-mobile-session {
+	position: relative;
+}
+
+.herdr-mobile-layout-probe {
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: 0;
+	z-index: var(--layer-popover);
+	padding: var(--size-4-1) var(--size-4-2);
+	background-color: var(--background-primary-alt);
+	color: var(--text-normal);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
+	opacity: 0.92;
+	pointer-events: none;
+}
+
+/* The agents button's count in the navigation bar (`navbarButton.ts`):
+   blocked and done agents, in the accent while one is blocked. */
+.herdr-navbar-agents .clickable-icon {
+	position: relative;
+}
+
+.herdr-navbar-agents-badge {
+	position: absolute;
+	top: 0;
+	right: 0;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 8px;
+	background-color: var(--background-modifier-border-hover);
+	color: var(--text-normal);
+	font-size: 10px;
+	font-weight: var(--font-semibold);
+	line-height: 16px;
+	text-align: center;
+	pointer-events: none;
+}
+
+.herdr-navbar-agents-badge.is-blocked {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+/*
+ * A finger on the native view (survey, touch pass): the copy and reply
+ * buttons measured 32 by 28 and get 44. The session strip's controls keep
+ * their drawn size (below): their touch area reaches past them instead.
+ */
+@media (pointer: coarse) {
+	.herdr-native-copy.clickable-icon {
+		min-width: 44px;
+		min-height: 44px;
+		justify-content: center;
+	}
+}
+
+/* The table of contents as a modal on mobile ------------------------------- */
+
+/*
+ * Desktop's list in a modal over the session tab: the rows a thumb's
+ * height, and a long prompt's first line wraps rather than being cut.
+ */
+.herdr-mobile-toc .herdr-toc-item {
+	font-size: var(--font-ui-medium);
+	white-space: normal;
+}
+
+@media (pointer: coarse) {
+	.herdr-mobile-toc .herdr-toc-item {
+		align-items: center;
+		display: flex;
+		min-height: 44px;
+	}
+}
+
+/* The prompt box's +, in every style on every device, and the file input it opens. */
+.herdr-native-prompt-attach {
+	height: var(--input-height);
+}
+
+/* An icon alone in every style: it has no words to show. */
+.herdr-native-prompt-attach .herdr-native-prompt-icon {
+	display: inline-flex;
+}
+
+/* Out of sight, not `display: none`, which some WebViews will not open a picker for. */
+.herdr-native-prompt-file {
+	height: 1px;
+	opacity: 0;
+	overflow: hidden;
+	pointer-events: none;
+	position: absolute;
+	width: 1px;
+}
+
+@media (pointer: coarse) {
+	.herdr-native-prompt-attach {
+		min-height: 44px;
+		min-width: 44px;
+	}
+}
+
+/*
+ * The prompt strip on a phone: one low line (Lasse: smaller, not larger).
+ * Attach, Stop and Send are 32 px icon buttons, Send the Enter key's icon,
+ * and every control in the strip takes touches a little past what it draws:
+ * the target is the strip's height, not the button's.
+ */
+.herdr-mobile-surface .herdr-native-prompt-toolbar {
+	padding-block: var(--size-2-2);
+}
+
+.herdr-mobile-surface .herdr-native-prompt-controls {
+	gap: var(--size-4-2);
+}
+
+.herdr-mobile-surface button.herdr-native-prompt-send,
+.herdr-mobile-surface button.herdr-native-prompt-stop,
+.herdr-mobile-surface button.herdr-native-prompt-attach {
+	height: 32px;
+	min-height: 0;
+	min-width: 32px;
+	padding: 0 var(--size-4-2);
+	justify-content: center;
+	border-radius: var(--radius-l);
+}
+
+.herdr-mobile-surface .herdr-native-prompt-send .herdr-native-prompt-icon,
+.herdr-mobile-surface .herdr-native-prompt-stop .herdr-native-prompt-icon {
+	display: flex;
+}
+
+.herdr-mobile-surface .herdr-native-prompt-send .herdr-native-prompt-label,
+.herdr-mobile-surface .herdr-native-prompt-stop .herdr-native-prompt-label {
+	display: none;
+}
+
+.herdr-mobile-surface button.herdr-native-prompt-send,
+.herdr-mobile-surface button.herdr-native-prompt-stop,
+.herdr-mobile-surface button.herdr-native-prompt-attach,
+.herdr-mobile-surface button.herdr-native-session-picker,
+.herdr-mobile-surface button.herdr-native-session-context {
+	position: relative;
+}
+
+.herdr-mobile-surface button.herdr-native-prompt-send::after,
+.herdr-mobile-surface button.herdr-native-prompt-stop::after,
+.herdr-mobile-surface button.herdr-native-prompt-attach::after,
+.herdr-mobile-surface button.herdr-native-session-picker::after,
+.herdr-mobile-surface button.herdr-native-session-context::after {
+	content: "";
+	position: absolute;
+	inset: -8px -4px;
+}
+
+/* Pairing on the phone (spec-relay-daemon, section 3): the question a
+   pairing link asks, the field for a link pasted by hand, and the sheet's
+   "Pair again" and "unpaired relay" lines. */
+.herdr-pair-facts {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	margin-bottom: var(--size-4-2);
+}
+
+.herdr-pair-url {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.herdr-pair-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin-bottom: var(--size-4-2);
+}
+
+.herdr-pair-error:empty {
+	display: none;
+}
+
+.herdr-pair-error {
+	color: var(--text-warning);
+	font-size: var(--font-ui-small);
+	margin-bottom: var(--size-4-2);
+}
+
+.herdr-pair-link-field {
+	width: 100%;
+	min-height: 6em;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-agent-sheet-pair-again {
+	margin-top: var(--size-4-1);
+}
+
+.herdr-agent-sheet-empty.mod-warning {
+	color: var(--text-warning);
+}
+
+/* "Set up phone access" (spec-relay-daemon, section 5): the checklist. */
+.herdr-relay-setup-intro,
+.herdr-relay-setup-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin-bottom: var(--size-4-3);
+}
+
+.herdr-relay-setup-note {
+	margin-top: var(--size-4-3);
+	margin-bottom: 0;
+}
+
+.herdr-relay-steps {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+}
+
+.herdr-relay-step-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	font-weight: var(--font-semibold);
+}
+
+.herdr-relay-step-mark {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.herdr-relay-step.mod-done .herdr-relay-step-mark {
+	color: var(--color-green);
+}
+
+.herdr-relay-step.mod-warning .herdr-relay-step-mark {
+	color: var(--color-orange);
+}
+
+.herdr-relay-step.mod-todo .herdr-relay-step-mark {
+	color: var(--interactive-accent);
+}
+
+.herdr-relay-step.mod-waiting {
+	opacity: 0.6;
+}
+
+.herdr-relay-step-body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-1);
+	margin-left: calc(var(--icon-size) + var(--size-4-2));
+	font-size: var(--font-ui-small);
+}
+
+.herdr-relay-step-warning {
+	color: var(--text-warning);
+}
+
+.herdr-relay-step-fix {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+}
+
+.herdr-relay-command {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	max-width: 100%;
+}
+
+.herdr-relay-command code {
+	background: var(--background-secondary);
+	border-radius: var(--radius-s);
+	padding: var(--size-4-1) var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	overflow-x: auto;
+	white-space: pre;
+	user-select: text;
+	min-width: 0;
+}
+
+.herdr-relay-command code.herdr-relay-link {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.herdr-relay-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.herdr-relay-reason,
+.herdr-relay-countdown {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-relay-pair {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+/* A QR code is black on white whatever the theme, or cameras miss it. */
+.herdr-relay-qr {
+	width: 240px;
+	height: 240px;
+	shape-rendering: crispEdges;
+}
+
+.herdr-relay-qr-light {
+	fill: #ffffff;
+}
+
+.herdr-relay-qr-dark {
+	fill: #000000;
+}
+
+.herdr-relay-paired {
+	color: var(--color-green);
+	font-weight: var(--font-semibold);
+}
+
+.herdr-relay-device {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	width: 100%;
+}
+
+.herdr-relay-device-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.herdr-relay-device-facts {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-relay-device.is-revoked {
+	opacity: 0.6;
+}
+
+.herdr-relay-setup-footer {
+	margin-top: var(--size-4-3);
+}
+
+/* The agent sheet's settings page: back to the agents. A link, not one of
+   the phone's full-width buttons. */
+.herdr-agent-sheet button.herdr-agent-sheet-back {
+	width: auto;
+	display: flex;
+	margin-left: 0;
+	margin-right: auto;
+	align-items: center;
+	gap: var(--size-2-1);
+	height: auto;
+	margin-bottom: var(--size-4-2);
+	padding: var(--size-2-2) 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+}
+
+.herdr-agent-sheet-back-icon {
+	display: inline-flex;
+}
+
+/* The connection form inside Obsidian's settings tab on mobile: rows of its own. */
+.herdr-phone-connection {
+	display: block;
+}
+
+/* A phone that is not paired: the first step, then the camera or the link. */
+.herdr-agent-sheet-pairing {
+	padding: var(--size-4-2) 0 var(--size-4-4);
+}
+
+.herdr-agent-sheet-pairing-title {
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
+	padding-bottom: var(--size-4-2);
+}
+
+.herdr-agent-sheet-pairing-steps {
+	margin: 0 0 var(--size-4-4);
+	padding-left: var(--size-4-6);
+	color: var(--text-muted);
+}
+
+.herdr-agent-sheet-pairing-steps li {
+	padding-bottom: var(--size-4-1);
+}
+
+.herdr-agent-sheet-pairing-buttons {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.herdr-agent-sheet-pairing-buttons button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-2);
+	min-height: 44px;
+}
+
+.herdr-agent-sheet-pairing-hint {
+	padding-top: var(--size-4-3);
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.herdr-agent-sheet button.herdr-agent-sheet-pairing-more {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	width: auto;
+	height: auto;
+	margin: var(--size-4-3) auto 0 0;
+	padding: var(--size-2-2) 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+/* The agent list in a tablet's left sidebar (agentListPane.ts): the sheet's rows, the list scrolling under its head. */
+.herdr-agent-pane {
+	display: flex;
+	flex-direction: column;
+}
+
+.herdr-agent-pane .herdr-agent-sheet-list {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* The settings page behind the list's gear, in a tablet's sidebar: stacked, the name and description over the control, as on a phone, since the sidebar is narrow and a tablet lays settings out in a row. */
+.is-tablet .herdr-agent-sheet .setting-item:not(.setting-item-heading) {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--size-4-2);
+}
+
+.is-tablet .herdr-agent-sheet .setting-item:not(.setting-item-heading) .setting-item-control {
+	justify-content: flex-start;
+	flex-wrap: wrap;
 }

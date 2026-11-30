@@ -13,8 +13,13 @@ import type { Component } from 'obsidian';
 export const LOAD_EARLIER = 'Load earlier turns';
 export const LOADING_EARLIER = 'Loading earlier turns…';
 
-/** "1 earlier turn is not loaded.", or as many as there are. */
-export function earlierLine(count: number): string {
+/**
+ * "1 earlier turn is not loaded.", or as many as there are. `unknown` is a
+ * session opened at its tail, whose earlier turns have not been read, so
+ * there is no count to give.
+ */
+export function earlierLine(count: number, unknown = false): string {
+	if (unknown) return 'Earlier turns are not loaded.';
 	return count === 1 ? '1 earlier turn is not loaded.' : `${count} earlier turns are not loaded.`;
 }
 
@@ -45,11 +50,16 @@ export class EarlierTurnsBar {
 		options.component.registerDomEvent(this.buttonEl, 'click', () => options.onLoad());
 	}
 
-	/** How many turns are not loaded, and whether a load is reading. None hides the bar. */
-	update(count: number, loading: boolean): void {
-		this.el.toggleClass('herdr-is-hidden', count === 0);
-		if (count === 0) return;
-		this.textEl.setText(earlierLine(count));
+	/**
+	 * How many turns are not loaded, whether a load is reading, and whether
+	 * there are earlier turns not read at all (`unknown`, a tail-first open).
+	 * None hides the bar.
+	 */
+	update(count: number, loading: boolean, unknown = false): void {
+		const none = count === 0 && !unknown;
+		this.el.toggleClass('herdr-is-hidden', none);
+		if (none) return;
+		this.textEl.setText(earlierLine(count, unknown));
 		this.buttonEl.setText(loading ? LOADING_EARLIER : LOAD_EARLIER);
 		this.buttonEl.disabled = loading;
 	}

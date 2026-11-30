@@ -34,6 +34,7 @@ import {
 	FakeClock,
 	planDialog,
 	questionDialog,
+	rendererChoice,
 	SIM_PLAN,
 	SIM_WRITE,
 	trustDialog,
@@ -120,7 +121,7 @@ function start(s: Setup, expectation: ScreenExpectation, given: ScreenAnswer, ex
  * by its id; for a question card with no id, the first answer to its
  * questions; a plan's `ExitPlanMode` result; the trust prompt's outcome.
  */
-function receiptOf(sim: FakeClaudeScreen, expectation: ScreenExpectation): SimReceipt {
+function receiptOf(sim: FakeClaudeScreen, expectation: ScreenExpectation): SimReceipt | undefined {
 	switch (expectation.kind) {
 		case 'question':
 			return expectation.toolUseId
@@ -132,6 +133,8 @@ function receiptOf(sim: FakeClaudeScreen, expectation: ScreenExpectation): SimRe
 			return sim.receiptForPlan(expectation.slug);
 		case 'trust':
 			return sim.receiptForTrust();
+		case 'choice':
+			return undefined;
 	}
 }
 
@@ -961,5 +964,49 @@ describe('answer driver: what the card read off the screen (#166)', () => {
 		expect(statusAgrees(wrapped, 'answer: Which drink do you want? (Tea · Coffee · Water)')).toBe(true);
 		expect(statusAgrees(bash('touch  one.txt'), 'approve Bash: touch one.txt')).toBe(true);
 		expect(statusAgrees(bash('touch two.txt'), 'approve Bash: touch one.txt')).toBe(false);
+	});
+});
+
+describe('answer driver: a numbered start-up choice', () => {
+	const CHOICE: ScreenExpectation = {
+		kind: 'choice',
+		title: ['Try the new fullscreen renderer?'],
+		body: [
+			'· Flicker-free output',
+			'· Mouse support: click to move your cursor or expand results',
+			'· Selected text auto-copies to your clipboard',
+		],
+		options: ['Yes, try it', 'Not now'],
+	};
+
+	it('moves to the row, reads it there, then presses enter once; the screen moving on is the answer', async () => {
+		const s = setup(rendererChoice());
+		const outcome = await answer(s, CHOICE, { kind: 'choose', number: 2, label: 'Not now' });
+		expect(outcome).toEqual({ kind: 'moved-on', final: true });
+		expect(s.sim.keys).toEqual(['down', 'enter']);
+	});
+
+	it('refuses a row the choice does not offer, or under another label, before any key', async () => {
+		expect(answerIssue(CHOICE, { kind: 'choose', number: 3, label: 'Later' })).toMatch(/no such row/);
+		expect(answerIssue(CHOICE, { kind: 'choose', number: 1, label: 'Not now' })).toMatch(/no such row/);
+		expect(answerIssue(CHOICE, { kind: 'choose', number: 1, label: 'Yes, try it' })).toBeNull();
+		expect(answerIssue(TRUST, { kind: 'choose', number: 1, label: 'Yes, try it' })).not.toBeNull();
+	});
+
+	it('presses nothing on a choice with another question or other rows', async () => {
+		const other: ScreenExpectation = { ...CHOICE, options: ['Yes, try it', 'Never'] };
+		const s = setup(rendererChoice());
+		const outcome = await answer(s, other, { kind: 'choose', number: 1, label: 'Yes, try it' });
+		expect(outcome.kind).toBe('refused');
+		expect(s.sim.keys).toEqual([]);
+		const parsed = parseClaudeScreen(await s.sim.read());
+		expect(matchScreen(parsed, { ...CHOICE, title: ['Try it?'] }).ok).toBe(false);
+		expect(matchScreen(parsed, CHOICE).ok).toBe(true);
+	});
+
+	it('takes no receipt for its own', () => {
+		expect(
+			receiptAgrees(CHOICE, { kind: 'choose', number: 1, label: 'Yes, try it' }, { kind: 'result', text: 'x', isError: false }),
+		).toBe(false);
 	});
 });

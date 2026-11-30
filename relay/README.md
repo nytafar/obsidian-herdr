@@ -1,0 +1,288 @@
+# gjetr-relay
+
+`gjetr-relay` lets Gjetr on a phone reach herdr-core (`hc`) on a host. It
+listens on loopback for WebSockets. For each one that completes a Noise
+handshake with a paired device key, it runs one `hc connect` and passes the
+bytes through unchanged, encrypted on the WebSocket. Tailscale publishes the
+loopback listener on your tailnet with `tailscale serve`.
+
+hc authenticates nobody: anyone who gets a session can run code on the host
+as you. So the relay is a security boundary, and it has two gates:
+
+- **Tailscale** (the outer gate). The listener binds `127.0.0.1` only and is
+  published with `tailscale serve`, so only your tailnet can reach it. Your
+  tailnet ACLs decide which nodes can. The relay never uses `tailscale funnel`.
+- **Noise keys** (the inner gate). A session needs a device key that was
+  paired with this relay and has not been revoked
+  (`Noise_IK_25519_ChaChaPoly_SHA256`). Pairing needs a one-time invite from
+  `gjetr-relay pair`, which lasts ten minutes and works once
+  (`Noise_IKpsk2_25519_ChaChaPoly_SHA256`, with the invite secret as the PSK).
+
+The relay checks no `Origin` header: the Noise handshake is the gate.
+
+A session starts `hc connect` only when the phone's first encrypted message
+arrives. That message must come within the same 10 s as the handshake. hc's
+protocol has the client speak first, so a real phone always sends one at
+once. IK cannot tell a replayed first handshake message from a fresh one, so
+someone who replays a captured one gets an answer but cannot start hc: they
+have no keys to write that first message with.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.ps1 | iex
+```
+
+The script finds the newest `relay-v*` release on GitHub, downloads the binary
+for your OS (Linux, macOS or Windows) and CPU (amd64 or arm64) together with
+`checksums.txt`, and checks the SHA-256. It installs to
+`~/.local/bin/gjetr-relay` (on Windows `%USERPROFILE%\.local\bin\gjetr-relay.exe`)
+and needs no sudo or administrator rights. Neither script changes your PATH;
+each says when that folder is not on it. `GJETR_RELAY_VERSION=1.0.0` (in PowerShell
+`$env:GJETR_RELAY_VERSION = '1.0.0'`) pins a version. Run the script again to
+upgrade, then run `gjetr-relay service install` to restart the service on
+the new binary. Windows will not overwrite a running program, but it lets one
+be renamed: `install.ps1` moves a running relay's binary aside to
+`gjetr-relay.exe.old`, and `service install` deletes that once the old relay
+has stopped.
+Until then `status` reports the running daemon's version as
+`daemon_version` beside the binary's `version`, and `doctor` fails its
+`daemon_version` check.
+
+Relay releases are pre-releases and are never marked "latest". The repository's
+latest release is the Obsidian plugin's, and Obsidian and BRAT read it. Each
+release carries build provenance:
+`gh attestation verify gjetr-relay-linux-amd64 -R nytafar/obsidian-herdr`.
+
+From source (Go 1.27): `cd relay && CGO_ENABLED=0 go build -o ~/.local/bin/gjetr-relay ./cmd/gjetr-relay`
+(on Windows, `-o $HOME\.local\bin\gjetr-relay.exe`). Windows binaries come
+with relay 1.0.0 and later.
+
+## Set up
+
+Gjetr's desktop setup flow runs these commands over SSH. Done by hand:
+
+```sh
+gjetr-relay service install     # systemd user unit (Linux), LaunchAgent (macOS) or logon task (Windows), enabled and started
+gjetr-relay tailscale setup     # tailscale serve --bg --https=<port> http://127.0.0.1:<port>
+gjetr-relay pair --name Pixel --wait
+gjetr-relay doctor              # every check, each failure with its fix
+```
+
+On Linux, without lingering the relay stops at logout and does not start at
+boot. `doctor` warns about this; the fix is `sudo loginctl enable-linger $USER`.
+`tailscale setup` needs HTTPS certificates enabled on the tailnet (once per
+tailnet, in the admin console). On Linux it also needs you to be the
+tailscale operator (`sudo tailscale set --operator=$USER`). It prints these
+fixes but never runs them. It never runs `tailscale serve reset`, which would
+remove every other service on the host. `tailscale remove` runs
+`tailscale serve --https=<port> off`, and only when that port serves this relay.
+
+What is published is the port the running daemon listens on (`serve --port`
+wins over the config), on `https_port`, or that same port when the config
+sets none. When that HTTPS port already serves something else, `tailscale
+setup` stops and suggests `--https <next port>`. A publication made that way
+is found afterwards: without `--https`, `status`, `pair`, `doctor` and
+`tailscale status|remove` take any HTTPS port that serves this relay's
+listener as its publication. To keep the choice in the config, set
+`https_port`.
+
+On macOS, `service install` writes the LaunchAgent
+`~/Library/LaunchAgents/com.github.nytafar.gjetr-relay.plist`. launchd starts
+it when you log in and restarts it if it fails. Its PATH has no `~/.local/bin`,
+but the relay looks for `hc` there by itself. The `tailscale` command does not
+have to be on your PATH: the relay uses the one inside
+`/Applications/Tailscale.app`. With the standalone Tailscale app from
+tailscale.com, `tailscale setup` needs no sudo and no operator setting. The
+Mac App Store build and the open-source `tailscaled` have not been tried.
+`install.sh` downloads with `curl`, which sets no quarantine flag, so
+Gatekeeper does not stop the binary.
+
+### On Windows
+
+Windows 10 and 11, with herdr-core installed natively (its `install.ps1`); no
+WSL is involved.
+
+- **The service** is a Task Scheduler task, `\gjetr-relay`, that starts at
+  your logon and runs as you, unelevated, for as long as you are logged on:
+  the counterpart of macOS's LaunchAgent. `service install` registers it for
+  your account (no administrator rights), starts it at once, and restarts it
+  after an update, stopping the running relay over its control socket first
+  (`schtasks /End` would end only the task's own process and leave the relay
+  running). A relay that is killed is not started again until your next logon
+  or `service install`: Task Scheduler sees the task end cleanly. It runs the
+  relay through `conhost.exe --headless`, the mode Windows' own
+  pseudo-consoles use, so no console window opens. Its log
+  is `%LOCALAPPDATA%\gjetr-relay\gjetr-relay.log` (moved to `.1` past 10 MB). Without a logon, as after a reboot before you
+  sign in, the relay is not running.
+- **Over SSH**, Windows' OpenSSH gives you an elevated session if you are an
+  administrator. The task still runs unelevated, and `service install` from
+  that session registers and starts it the same way; the task gives you full
+  control of it, so a later `service install` from Obsidian, unelevated, can
+  still replace it. Run the relay by hand
+  with `gjetr-relay serve` only for a test: a relay started elevated starts
+  hc elevated too.
+- **hc** is found on the PATH, then in herdr-core's install folder
+  `%LOCALAPPDATA%\Programs\herdr-core`, then in `~\.local\bin`, as
+  `hc.exe` or `herdr-core.exe`. When no core runs, the first phone session's
+  `hc connect` starts one; hc starts it to leave the session's job (below),
+  so it keeps running after the session, as on Linux and macOS.
+- **Tailscale**: the relay uses `tailscale` from the PATH, or
+  `C:\Program Files\Tailscale\tailscale.exe`. Windows has no operator
+  setting, so the relay checks none; if `serve` is refused, it says so.
+- **Gjetr's checklist** runs on a Windows host from Obsidian on that machine,
+  with the host as a local herdr-core runtime: it offers `install.ps1` in a
+  PowerShell window. Over SSH the checklist expects a Linux or macOS host,
+  as the plugin's other remote scripts do; for a Windows host reached over
+  SSH, run the commands above there.
+
+## CLI
+
+Every command takes `--json`. With it, the command prints one JSON object on
+stdout and exits 0. On failure it exits non-zero and prints
+`{"error":{"code","message"}}`. `pair --wait` prints NDJSON, one line per event.
+
+| Command | What it does |
+|---|---|
+| `serve [--port N] [--home <dir>] [--log <file>]` | Runs the daemon (the service runs this). `--home` is `$GJETR_RELAY_HOME` as a flag and `--log` appends the log to a file, both for the Windows task, which sets no environment and has no console |
+| `status` | Whether the daemon runs, its version and port, hc, Tailscale, device and session counts |
+| `pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>] [--vault-path <dir>] [--space <name>] [--wait [--watch-stdin]]` | Makes an invite and prints the `obsidian://gjetr-pair?…` link. `--vault-path` and `--space` go into the link, so a phone without the vault's synced settings knows where the vault is on this host and which space is its own. `--wait` blocks until a device pairs or the invite expires; stopping it (Ctrl-C) cancels the invite. `--watch-stdin` also stops it, with the `cancelled` error, when stdin closes: Gjetr passes it over `ssh -T`, where cancelling on the desktop reaches the command only as the end of its stdin. New in 1.0.0-beta.3 |
+| `devices` | Lists devices, revoked ones included |
+| `revoke <id>` | Revokes a device; its live sessions close with 4002 at once |
+| `service install\|uninstall\|status` | The per-user service |
+| `tailscale status\|setup\|remove [--https N]` | The Tailscale route |
+| `doctor` | All of the above as one checklist |
+| `version` | Version and protocols |
+
+`GET /status` on the listener returns
+`{"relay":"gjetr-relay","version":…,"protocols":[1]}` and no device or host
+names, because anyone on the tailnet can read it.
+
+## Files
+
+Everything lives in `~/.config/gjetr-relay/`, on macOS too, and on Windows
+in `%USERPROFILE%\.config\gjetr-relay\`, or in `$GJETR_RELAY_HOME` when that
+is set:
+
+- `relay.key` holds the relay's X25519 private key (32 bytes, mode 0600),
+  made on the first `serve`. On Windows, where mode bits mean nothing, the
+  key file and the folder the relay makes get a DACL of their own instead:
+  you and SYSTEM, nothing inherited. `serve` makes a key that others can read
+  private again, or refuses to start; `doctor` checks it. On Windows "others"
+  is anyone but you, SYSTEM and the Administrators group, as root is not kept
+  out by 0600 either. **If you lose it, you have to pair every device
+  again**: phones know the relay by its public key, and the relay never
+  replaces a key file it cannot read.
+- `devices.json` lists each device's id, name, public key, paired-at,
+  last-seen and revoked-at. Revoked devices stay on the list, so you can see
+  why a phone was refused. The daemon reads the file before every handshake.
+- `config.toml` is optional:
+
+  ```toml
+  port = 18765                 # loopback listener
+  https_port = 18765           # tailscale serve port; defaults to port
+  hc_path = "/path/to/hc"      # otherwise PATH, ~/.local/bin/hc, ~/.local/bin/herdr-core
+  max_sessions = 8
+  max_sessions_per_device = 4
+  ```
+
+Invites live only in the running daemon's memory, so restarting the daemon
+drops them. The CLI reaches the daemon over a control socket, mode 0600, that
+answers only your own uid. On Linux the socket is
+`$XDG_RUNTIME_DIR/gjetr-relay.sock`; on macOS, or with `GJETR_RELAY_HOME`, it
+is `control.sock` in the config directory.
+
+On Windows the control socket is the named pipe
+`\\.\pipe\gjetr-relay-<your SID>` (with a suffix for a `GJETR_RELAY_HOME`).
+Pipe names are one namespace for every user of the machine, so both ends
+check each other:
+
+- the pipe is yours: you own it and its DACL lets only you open it, nothing
+  inherited; remote clients are refused;
+- the daemon creates it as the name's first instance, so if anyone made a
+  pipe of that name first, the daemon refuses to start;
+- the daemon reads the client's request, then identifies the client (it
+  impersonates it at identification level, which lets it read who the client
+  is and nothing more) and refuses another user;
+- the CLI refuses a pipe that another user owns before it sends anything.
+
+On Windows, `service install` stops a running daemon with the control
+socket's `stop`, which closes its sessions with 4020 as SIGTERM does on
+Linux and macOS.
+
+Logs go to stderr (journald, or `~/Library/Logs/gjetr-relay.log` on macOS;
+on Windows the service's `--log`, `%LOCALAPPDATA%\gjetr-relay\gjetr-relay.log`).
+They record connects, handshake results by device id, session start and end,
+and revokes. They never record what passes through a session.
+
+## Close codes
+
+| Code | Meaning |
+|---|---|
+| 1000 | Normal end; also after a successful pairing |
+| 4001 | Unknown device, or the handshake failed |
+| 4002 | Device revoked |
+| 4003 | Invite expired, used or unknown |
+| 4010 | `hc connect` exited |
+| 4011 | hc not found or failed to start |
+| 4020 | Relay shutting down |
+| 4029 | Too many sessions (8 in all, 4 per device) |
+| 4400 | Protocol error (an empty or text message, a message that does not decrypt, a handshake that did not finish within 10 s) |
+| 1011 | The relay could not read its device list |
+
+A wrong subprotocol (anything but `gjetr-relay.1`) fails the WebSocket upgrade
+with HTTP 400.
+
+## Residual risk
+
+On the phone, Gjetr keeps the relay's address and public key, the device's
+key pair and its device id in Obsidian's local storage. Any plugin in that
+vault on that phone can read that storage, so any plugin there could copy the
+device key and open sessions as that phone. WebCrypto's non-extractable keys
+would prevent this, but X25519 support in WebCrypto varies across the Android
+and iOS WebViews, so v1 accepts the risk. If you suspect a phone's key has
+leaked, revoke the device (`gjetr-relay revoke <id>`) and pair again.
+
+When a session ends, its `hc connect` ends too: on Linux and macOS its stdin
+closes, then its process group gets SIGTERM after 2 s and SIGKILL after 5 s.
+On Windows hc starts in a job object of its own, so whatever it starts is in
+the job: stdin closes, and after 5 s the whole job is ended; when hc exits,
+anything it left in the job is ended with it. A process that leaves the job
+on purpose, as hc's core does when hc starts one, keeps running. Windows has
+no SIGTERM to send a program without a console of the relay's.
+
+Revoking cuts the device's connections, not what it started. Terminals and
+agents a device ran through hc keep running in the hc server; end them with
+`hc` if the device is lost.
+
+Handshakes in flight are capped per source (8) and in all (64), and failed
+handshakes slow down only the source that failed. Behind `tailscale serve`
+the source is the tailnet node, from the `X-Forwarded-For` header serve
+sets. A local user connecting straight to the loopback listener can name any
+source, but is on the host already.
+
+## Development
+
+```sh
+cd relay
+go vet ./... && go test ./...
+```
+
+The tests run the daemon on ephemeral loopback ports with a temporary config
+directory, and use a fake `hc` (`internal/fakehc`, the test binary run under
+another name, on every OS: one that echoes, one that exits, one that prints a
+69 KB reply, one that ignores SIGTERM, one that leaves a child behind). Fakes
+also stand in for `tailscale`, `systemctl`, `loginctl`, `launchctl` and
+`schtasks`: the tests check the generated unit, plist and task text and the
+exact command lines without running any of these. CI runs them on Linux,
+macOS and Windows; on Windows, `GJETR_RELAY_TASK_TEST=1` also registers the
+real `gjetr-relay` task, so set it only on a machine you can spare.
+`install.ps1`'s tests run under Windows PowerShell, or `pwsh` elsewhere. `internal/client` is a Go client that runs both handshakes as the
+phone does. `TestLiveHC` in `cmd/gjetr-relay` runs against a live relay and
+the real `hc` only when its environment variables are set.

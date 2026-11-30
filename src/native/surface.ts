@@ -26,13 +26,15 @@ import type { PaneIdentity, StatusLine } from '../views/paneTerminal';
 import type { PaneSurface } from './paneSurface';
 import { subagentLabel, TodoIndex, turnActivity, type LatestTodo, type ToolGroupPresentation } from './toolCalls';
 import { TodoChip } from './todoList';
-import { earlierTurnCount, type ToolEntry, type Turn } from './conversation';
-import { PromptBox, type PromptInputAttachment } from './promptBox';
+import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './conversation';
+import { PromptBox, type PromptBoxOptions, type PromptDraft, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
 import type { KeySender, PromptSender } from './promptSender';
 import { SessionBar } from './sessionBar';
 import type { ComposerLook } from './composerLook';
+import { watchBottomStack } from './bottomStack';
+import { SessionHeader } from './sessionHeader';
 import { onPaneGateChange } from './paneGate';
 import type { SessionSettingsSender, SettingQuestion } from './sessionSettings';
 import { ConfirmModal } from '../views/modals';
@@ -56,11 +58,22 @@ import { SubagentModal } from './subagentModal';
 import type { SubagentTranscript } from './subagents';
 import { WaitingCardView } from './waitingCardView';
 import { SessionLines } from './sessionLines';
+import { SessionStartReads, withStartInfo } from './sessionStart';
 import { registerViewLinks } from './viewLinks';
 import { ConversationFindModal, highlightMatch, locateMatch, type FindHit } from './conversationFind';
 import { EarlierTurnsBar } from './earlierTurns';
 
 /** What {@link NativePaneSurface} needs from the view around it. */
+/**
+ * Where a reader is in a session they have scrolled away from the end of:
+ * the turn at the top of the view, and how far below the top it sits
+ * (negative once its start is above it). Following the end is no position.
+ */
+export interface ReadingPosition {
+	turnId: string;
+	offset: number;
+}
+
 export interface NativePaneSurfaceOptions {
 	/** The view's own app, never the global one (Obsidian guidelines). */
 	app: App;
@@ -110,6 +123,12 @@ export interface NativePaneSurfaceOptions {
 	 * agent is asked through the prompt (the format's `contextCommand`).
 	 */
 	contextUsage?: () => ContextUsageReader | null;
+	/** One picker for the model and the effort (`SessionBarOptions.combineModelEffort`), for a narrow screen. */
+	combineModelEffort?: boolean;
+	/** The Send button's icon (`PromptBoxOptions.sendIcon`). */
+	sendIcon?: string;
+	/** Stop and Send show icons alone in every style (`PromptBoxOptions.iconsOnly`). */
+	iconsOnly?: boolean;
 	/** How a failure reaches the user. Defaults to an Obsidian notice. */
 	notify?: (message: string) => void;
 	/**
@@ -177,6 +196,14 @@ export interface NativePaneSurfaceOptions {
 	 * Defaults to a modal; a test passes its own.
 	 */
 	openSubagent?: (title: string, transcript: SubagentTranscript) => void;
+	/**
+	 * The prompt box's attach button and what makes an image fit to send
+	 * (`./promptBox.ts`, `imagePicker` and `prepareImage`): mobile's. Left
+	 * out, images are pasted and dropped only, as they are.
+	 */
+	images?: Pick<PromptBoxOptions, 'imagePicker' | 'prepareImage'>;
+	/** What a plain Return does on a touch screen (`PromptBoxOptions.returnKey`): a phone's setting. */
+	returnKey?: PromptBoxOptions['returnKey'];
 }
 
 /**
@@ -215,6 +242,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private readonly waiting: WaitingCardView;
 	/** The prompt box under the transcript (#97); null while detached. */
 	private promptBox: PromptBox | null = null;
+	/** A draft handed over before the prompt box was built, put in it once it is. */
+	private pendingDraft: PromptDraft | null = null;
 	/** The queued prompts above the prompt box (#159); null while detached. */
 	private queueRows: QueueRows | null = null;
 	/** The pane's queue while bound, and how to stop listening to it. */
@@ -226,6 +255,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private gateOff: (() => void) | null = null;
 	/** What the model does not hold, above the first turn (#152); null while detached. */
 	private earlierBar: EarlierTurnsBar | null = null;
+	/** The TUI-like header at the top of the transcript; null until attached. */
+	private header: SessionHeader | null = null;
 	/** The surface's own listeners: the scroll, the links, the line width. */
 	private readonly component = new Component();
 	/**
@@ -243,10 +274,23 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private latestTodo: LatestTodo | null = null;
 	/** Takes the last find's highlight off (#145); null when nothing is marked. */
 	private clearFindMark: (() => void) | null = null;
+	/** A reading position to go back to once its turn is drawn (ovis item 8); null for none. */
+	private pendingPosition: ReadingPosition | null = null;
+	/** The reading position as last measured, for when the view has no layout to measure. */
+	private lastPosition: ReadingPosition | null = null;
 	/** Whether the tab is shown; a hidden one follows no subagent (#147). */
 	private visible = true;
 	/** Lets go of the session's subagents, while this shows them (#147). */
 	private subagentHold: (() => void) | null = null;
+	/** What the session runs with before its transcript says, read through the tab's settings sender. */
+	private readonly startReads = new SessionStartReads({
+		reader: () => {
+			const sender = this.options.sessionSettings?.() ?? null;
+			const read = sender?.readStart?.bind(sender);
+			return read ?? null;
+		},
+		onChange: () => this.updateSessionBar(),
+	});
 
 	constructor(options: NativePaneSurfaceOptions) {
 		this.options = options;
@@ -327,6 +371,9 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		});
 		this.rootEl = root;
 		this.component.load();
+		// The session's header goes first of all, then the earlier-turns bar;
+		// neither is cleared with the turns.
+		this.header = new SessionHeader(sizerEl);
 		// First in the sizer, before any turn is drawn, and never cleared with them.
 		this.earlierBar = new EarlierTurnsBar(sizerEl, {
 			component: this.component,
@@ -356,12 +403,20 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		});
 		this.promptBox = new PromptBox({
 			paneId: () => this.identity.paneId,
+			...(this.options.sendIcon ? { sendIcon: this.options.sendIcon } : {}),
+			...(this.options.iconsOnly ? { iconsOnly: true } : {}),
 			sender: this.options.sender,
 			queue: () => this.queue,
 			onInput: this.options.onPromptInput,
 			notify: (message) => this.notify(message),
+			// The `+` holds the permission mode in every style, which has no pill of its own.
+			plusItems: () => this.sessionBar?.modeMenuSection() ?? Promise.resolve(null),
+			...this.options.images,
+			...(this.options.returnKey ? { returnKey: this.options.returnKey } : {}),
 		});
 		this.promptBox.mount(root);
+		if (this.pendingDraft) this.promptBox.restore(this.pendingDraft.text, this.pendingDraft.images, false);
+		this.pendingDraft = null;
 		// In the box's toolbar strip (#173), which stays under the waiting card
 		// while that stands in for the box, so the bar stays, disabled (#161).
 		this.sessionBar = new SessionBar({
@@ -373,6 +428,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			sendCommand: (paneId, text) => this.options.sender.send(paneId, text),
 			sendBlocked: (paneId) => this.options.sender.blocked?.(paneId) ?? null,
 			notify: (message) => this.notify(message),
+			combineModelEffort: this.options.combineModelEffort === true,
 			// Claude's own words on both buttons (#169).
 			confirm: (question) =>
 				this.options.confirmSetting
@@ -385,6 +441,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 						}).ask(),
 		});
 		this.sessionBar.mount(this.promptBox.barSlot ?? root);
+		// The height of what sits under the transcript, for the overlay layout.
+		this.component.register(watchBottomStack(root, turnsEl));
 		this.applyComposer();
 		// The pane gate opened or shut (review of #169): what may be sent, and
 		// whether the waiting card may read the screen, follow it.
@@ -394,6 +452,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	}
 
 	async detach(): Promise<void> {
+		this.startReads.stop();
 		this.gateOff?.();
 		this.gateOff = null;
 		this.unbind();
@@ -413,6 +472,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.lines = null;
 		this.todo = null;
 		this.earlierBar = null;
+		this.header = null;
 	}
 
 	/**
@@ -505,6 +565,9 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		const look = this.options.composer?.();
 		if (!look) return;
 		this.promptBox?.setStyle(look.boxStyle);
+		// Rounded floats over the transcript, which scrolls on under it (Lasse,
+		// 2026-11-28); the other styles keep the box below it.
+		this.rootEl?.toggleClass('herdr-native-overlay', look.boxStyle === 'rounded');
 		this.sessionBar?.setReadoutStyle(look.readout);
 	}
 
@@ -547,6 +610,17 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		return this.promptBox?.focus() ?? false;
 	}
 
+	/** The prompt being written, for a surface built again to carry over. */
+	draft(): PromptDraft | null {
+		return this.promptBox ? this.promptBox.draft() : this.pendingDraft;
+	}
+
+	/** Puts a carried-over draft in the prompt box, now or once it is built; never focuses. */
+	restoreDraft(draft: PromptDraft): void {
+		if (this.promptBox) this.promptBox.restore(draft.text, draft.images, false);
+		else this.pendingDraft = draft;
+	}
+
 	/** Whether {@link focusPrompt} would take, for the command's check. */
 	canFocusPrompt(): boolean {
 		return this.promptBox?.canFocus() ?? false;
@@ -578,6 +652,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			(hit, query) => this.revealMatch(hit, query),
 			// What it cannot search, and where its turns count from (#152).
 			state ? earlierTurnCount(state) : 0,
+			state ? earlierUnread(state) : false,
 		).open();
 	}
 
@@ -586,6 +661,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.clearFind();
 		const turnEl = this.turns?.turnEl(hit.turnId);
 		if (!turnEl || !this.follower) return;
+		// A match in a long prompt is in its folded part as often as not.
+		if (hit.part === 'prompt') this.turns?.unfoldPrompt(hit.turnId);
 		const match = locateMatch(turnEl, query, hit.occurrence);
 		if (!match) {
 			this.follower.scrollTo(turnEl);
@@ -593,6 +670,53 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		}
 		this.clearFindMark = highlightMatch(match);
 		this.follower.scrollTo(match.node.parentElement ?? turnEl, 'center');
+	}
+
+	/**
+	 * Where the reader is, or null while the view follows the end: the last
+	 * turn whose top is at or above the top of the view (within a pixel),
+	 * else the first.
+	 */
+	readingPosition(): ReadingPosition | null {
+		const follower = this.follower;
+		const turns = this.turns;
+		if (!follower || !turns) return this.pendingPosition;
+		// Hidden or taken out of the page (a note opened over it), the turns
+		// measure nothing: what was last measured is where the reader was.
+		if (!follower.measurable) return this.pendingPosition ?? this.lastPosition;
+		if (follower.isFollowing) {
+			this.lastPosition = this.pendingPosition;
+			return this.lastPosition;
+		}
+		let position: ReadingPosition | null = null;
+		for (const turn of this.model?.state.turns ?? []) {
+			const el = turns.turnEl(turn.id);
+			if (!el) continue;
+			const offset = follower.offsetOf(el);
+			// A pixel of slack: a turn scrolled to the top sits a fraction below it.
+			if (position && offset > 1) break;
+			position = { turnId: turn.id, offset };
+		}
+		this.lastPosition = position;
+		return position;
+	}
+
+	/**
+	 * Goes back to a reading position: now when its turn is drawn, else at
+	 * the first draw that has turns. A session without that turn (another
+	 * one since, or the turn outside what is loaded) follows the end as usual.
+	 */
+	restoreReadingPosition(position: ReadingPosition): void {
+		this.pendingPosition = position;
+		if (this.model?.state.turns.length) this.applyPendingPosition();
+	}
+
+	private applyPendingPosition(): void {
+		const position = this.pendingPosition;
+		if (!position || !this.model?.state.turns.length) return;
+		this.pendingPosition = null;
+		const el = this.turns?.turnEl(position.turnId);
+		if (el) this.follower?.holdAt(el, position.offset);
 	}
 
 	/** Takes the last find's mark off, if there is one. */
@@ -648,13 +772,20 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		if (!this.rootEl) return;
 		if (change.reset && change.earlier) {
 			// The same session with earlier turns loaded (#152): drawn above the
-			// turn the reader had first, which stays where they saw it.
-			const anchorId = this.turns?.firstTurnId() ?? null;
-			const anchorEl = anchorId ? this.turns?.turnEl(anchorId) : undefined;
-			const offset = anchorEl ? (this.follower?.offsetOf(anchorEl) ?? 0) : 0;
+			// turn the reader had first, which stays where they saw it. A session
+			// opened at its tail began mid-turn, and that turn comes back whole
+			// under another id, so the one after it is the anchor then.
+			const anchors = (this.turns?.firstTurnIds(2) ?? []).map((id) => {
+				const el = this.turns?.turnEl(id);
+				return { id, offset: el ? (this.follower?.offsetOf(el) ?? 0) : 0 };
+			});
 			this.renderAll();
-			const nowEl = anchorId ? this.turns?.turnEl(anchorId) : undefined;
-			if (nowEl) this.follower?.keepAt(nowEl, offset);
+			for (const anchor of anchors) {
+				const nowEl = this.turns?.turnEl(anchor.id);
+				if (!nowEl) continue;
+				this.follower?.keepAt(nowEl, anchor.offset);
+				break;
+			}
 		} else if (change.reset) {
 			// Another session (`/clear`, `--resume`): its latest turn is what to
 			// show, whatever the reader was reading in the one that is gone.
@@ -694,6 +825,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			// Written while the reader is away from the end: the jump button
 			// says so (#149). A status change alone writes nothing.
 			if (change.changedTurnIds.length > 0) this.follower?.arrived();
+			this.applyPendingPosition();
 			this.follower?.settle();
 		}
 		this.updateStatus();
@@ -715,13 +847,18 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.updateEmpty();
 		this.updateEarlier();
 		this.updateStatus();
+		this.applyPendingPosition();
 		this.follower?.settle();
 	}
 
 	/** How many earlier turns the model does not hold, and whether they are loading (#152). */
 	private updateEarlier(): void {
 		const model = this.model;
-		this.earlierBar?.update(model ? earlierTurnCount(model.state) : 0, model?.loadingEarlier ?? false);
+		this.earlierBar?.update(
+			model ? earlierTurnCount(model.state) : 0,
+			model?.loadingEarlier ?? false,
+			model ? earlierUnread(model.state) : false,
+		);
 	}
 
 	/**
@@ -844,8 +981,17 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	 */
 	private updateSessionBar(status = this.model?.agentStatus ?? 'unknown'): void {
 		const model = this.model;
+		const info = model?.sessionInfo ?? {};
+		// What the session runs with before its transcript says (`./sessionStart.ts`),
+		// under whatever the session states itself.
+		const paneId = this.identity.paneId;
+		const session = model?.agentSession ?? '';
+		if (this.rootEl && model) this.startReads.update({ paneId, session, status, info });
+		const start = this.startReads.current(paneId, session);
+		this.header?.update(withStartInfo(info, start), model?.format?.agent, model?.format?.name);
 		this.sessionBar?.update({
-			info: model?.sessionInfo ?? {},
+			info,
+			start,
 			status,
 			connected: model?.connected ?? false,
 			format: model?.format,
@@ -876,6 +1022,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			text: paneId ? `Native view of ${paneId}.${tail}` : 'Native view. No pane.',
 			warning: disconnected,
 			detail: null,
+			// Connected and following a session is the steady state.
+			quiet: paneId !== '' && !disconnected && session !== '',
 		});
 	}
 }

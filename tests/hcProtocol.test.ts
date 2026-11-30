@@ -21,14 +21,14 @@ import { FakeCore, fakeSpawner, HELLO_RESULT, manualTimers, RpcError, settle } f
 
 function collect(decoder?: (d: FrameDecoder) => void) {
 	const lines: string[] = [];
-	const frames: Frame[] = [];
+	const frames: (Frame & { payload: Buffer })[] = [];
 	const errors: Error[] = [];
 	const d: FrameDecoder = new FrameDecoder({
 		line: (text) => {
 			lines.push(text);
 			decoder?.(d);
 		},
-		frame: (frame) => frames.push(frame),
+		frame: (frame) => frames.push({ ...frame, payload: Buffer.from(frame.payload) }),
 		error: (error) => errors.push(error),
 	});
 	return { d, lines, frames, errors };
@@ -36,7 +36,7 @@ function collect(decoder?: (d: FrameDecoder) => void) {
 
 describe('frame codec', () => {
 	it('round-trips a frame header and payload', () => {
-		const bytes = encodeFrame(7, FrameKind.Data, 'hello');
+		const bytes = Buffer.from(encodeFrame(7, FrameKind.Data, 'hello'));
 		expect(bytes.length).toBe(9 + 5);
 		expect(bytes.readUInt32LE(0)).toBe(7);
 		expect(bytes[4]).toBe(FrameKind.Data);
@@ -50,9 +50,9 @@ describe('frame codec', () => {
 
 	it('matches the bytes captured from hc 0.1.18', () => {
 		// [[herdr-core-api]] §3: RESIZE ch2 120x40, CREDIT ch1 262144, CLOSE ch2.
-		expect(encodeResize(2, 120, 40).toString('hex')).toBe('02000000030400000078002800');
-		expect(encodeCredit(1, 262144).toString('hex')).toBe('01000000010400000000000400');
-		expect(encodeFrame(2, FrameKind.Close).toString('hex')).toBe('020000000200000000');
+		expect(Buffer.from(encodeResize(2, 120, 40)).toString('hex')).toBe('02000000030400000078002800');
+		expect(Buffer.from(encodeCredit(1, 262144)).toString('hex')).toBe('01000000010400000000000400');
+		expect(Buffer.from(encodeFrame(2, FrameKind.Close)).toString('hex')).toBe('020000000200000000');
 		expect(decodeResize(encodeResize(0, 90, 25).subarray(9))).toEqual({ cols: 90, rows: 25 });
 		expect(decodeCredit(encodeCredit(0, 42).subarray(9))).toBe(42);
 	});
@@ -327,7 +327,7 @@ describe('terminal attach (for the terminal-tab batch)', () => {
 		});
 		const data: Buffer[] = [];
 		const stream = await attachTerminal(connection, { terminal: 't2', cols: 80, rows: 24, observe: false }, {
-			data: (bytes) => data.push(bytes),
+			data: (bytes) => data.push(Buffer.from(bytes)),
 			closed: () => undefined,
 		});
 		await settle();

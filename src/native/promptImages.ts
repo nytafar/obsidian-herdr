@@ -23,11 +23,8 @@
  * Nothing here imports `obsidian`: the senders run in the runtime kinds.
  */
 
-import { randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { setTimer } from '../timers';
+import { setTimer } from '../hostTimers';
+import { nodeCrypto, nodeFsPromises, nodeOs, nodePath } from '../nodeOnDemand';
 
 /** One image the human attached, as the prompt box read it. */
 export interface PromptImage {
@@ -135,22 +132,26 @@ export const IMAGE_FILE_GRACE_MS = 60_000;
  * removed a minute after their prompt went: Claude read them when the paste
  * landed, and a screenshot should not outlive its prompt in `/tmp`.
  */
-export function localImageFiles(dir: string = join(tmpdir(), 'gjetr-images')): ImageFiles {
+export function localImageFiles(dir: string = nodePath().join(nodeOs().tmpdir(), 'gjetr-images')): ImageFiles {
+	// Node's, required here: only the desktop half writes image files.
+	const files = nodeFsPromises();
+	const path = nodePath();
+	const crypto = nodeCrypto();
 	return {
 		async write(images) {
-			await mkdir(dir, { recursive: true, mode: 0o700 });
+			await files.mkdir(dir, { recursive: true, mode: 0o700 });
 			const paths: string[] = [];
 			for (const image of images) {
-				const path = join(dir, `image-${randomUUID()}.${imageExtension(image.mediaType)}`);
-				await writeFile(path, Buffer.from(image.data, 'base64'), { mode: 0o600 });
-				paths.push(path);
+				const file = path.join(dir, `image-${crypto.randomUUID()}.${imageExtension(image.mediaType)}`);
+				await files.writeFile(file, Buffer.from(image.data, 'base64'), { mode: 0o600 });
+				paths.push(file);
 			}
 			return paths;
 		},
 		release(paths) {
 			if (!paths.length) return;
 			const timer = setTimer(() => {
-				for (const path of paths) void unlink(path).catch(() => undefined);
+				for (const each of paths) void files.unlink(each).catch(() => undefined);
 			}, IMAGE_FILE_GRACE_MS);
 			// Never what keeps a process alive (the unit tests run under node).
 			(timer as { unref?: () => void }).unref?.();

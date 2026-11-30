@@ -43,6 +43,14 @@ export function isAtBottom(geometry: {
 const TURN_SLACK_PX = 4;
 
 /**
+ * How long a restored reading position is held against the layout settling
+ * under it ({@link ScrollFollower.holdAt}): the turns are first drawn at
+ * estimated heights, and the view can be short enough then that the position
+ * reads as the end.
+ */
+export const HOLD_MS = 2000;
+
+/**
  * Which turn "next" or "previous" goes to (#145), from each turn's top minus
  * the view's top, in session order: the first turn starting below the top of
  * the view, or the last one starting above it. Inside a long turn "previous"
@@ -85,6 +93,8 @@ export class ScrollFollower {
 	private renders: Promise<void>[] = [];
 	/** Set on dispose: a render or a resize that lands later pins nothing. */
 	private disposed = false;
+	/** A reading position being held while the layout settles; null for none. */
+	private held: { el: HTMLElement; offset: number; until: number } | null = null;
 
 	/**
 	 * @param jumpHost where the jump button goes (#149): the view's root, so the
@@ -106,13 +116,32 @@ export class ScrollFollower {
 		const scrollEl = this.scrollEl;
 		this.mountJump(component);
 		component.registerDomEvent(scrollEl, 'scroll', () => {
+			// Moved by the layout under a held position, not by the reader.
+			if (this.holding()) return;
 			const following = isAtBottom(scrollEl);
 			if (following === this.following) return;
 			this.following = following;
 			if (following) this.unseen = false;
 			this.showJump();
 		});
+		// The reader's own hand ends a hold at once.
+		for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const) {
+			component.registerDomEvent(scrollEl, type, () => {
+				this.held = null;
+			});
+		}
 		this.watchForGrowth(scrollEl);
+	}
+
+	/** Whether a held position is still in force; lets it go once its time is up. */
+	private holding(): boolean {
+		if (this.held && Date.now() >= this.held.until) this.held = null;
+		return this.held !== null;
+	}
+
+	/** Whether the view has a layout to measure: a hidden or detached one has no height. */
+	get measurable(): boolean {
+		return this.scrollEl.clientHeight > 0;
 	}
 
 	/** Whether the view is following the end of the session. */
@@ -178,6 +207,7 @@ export class ScrollFollower {
 
 	/** Follows the end again: on open, on another pane, after a rotation. */
 	follow(): void {
+		this.held = null;
 		this.following = true;
 		this.unseen = false;
 		this.showJump();
@@ -188,6 +218,7 @@ export class ScrollFollower {
 	 * the table of contents does (#100, #118).
 	 */
 	scrollTo(el: HTMLElement, block: ScrollLogicalPosition = 'start'): void {
+		this.held = null;
 		this.following = false;
 		this.showJump();
 		el.scrollIntoView({ block });
@@ -206,6 +237,29 @@ export class ScrollFollower {
 	keepAt(el: HTMLElement, offset: number): void {
 		if (this.disposed || this.following) return;
 		this.scrollEl.scrollTop += this.offsetOf(el) - offset;
+	}
+
+	/**
+	 * Stops following and puts `el` `offset` below the top of the view, now
+	 * and again whenever the layout moves under it for {@link HOLD_MS} (the
+	 * Markdown of this draw rendering, the turns growing to their real
+	 * heights), unless the reader scrolls first: where a reader who left the
+	 * session was when they come back to it (ovis item 8). Meanwhile a scroll
+	 * the layout causes does not make the view follow the end.
+	 */
+	holdAt(el: HTMLElement, offset: number): void {
+		this.following = false;
+		this.showJump();
+		this.held = { el, offset, until: Date.now() + HOLD_MS };
+		this.keepAt(el, offset);
+		const renders = [...this.renders];
+		if (renders.length > 0) void Promise.allSettled(renders).then(() => this.keepHeld());
+	}
+
+	/** Puts a held position back where the layout moved it from. */
+	private keepHeld(): void {
+		const held = this.held;
+		if (held && this.holding()) this.keepAt(held.el, held.offset);
 	}
 
 	/**
@@ -284,7 +338,10 @@ export class ScrollFollower {
 	private watchForGrowth(el: HTMLElement, instead?: HTMLElement | null): void {
 		if (typeof ResizeObserver === 'undefined') return;
 		if (!this.resizeObserver) {
-			this.resizeObserver = new ResizeObserver(() => this.pin());
+			this.resizeObserver = new ResizeObserver(() => {
+				if (this.holding()) this.keepHeld();
+				else this.pin();
+			});
 		}
 		if (instead) this.resizeObserver.unobserve(instead);
 		if (el !== this.scrollEl) this.observedTurnEl = el;

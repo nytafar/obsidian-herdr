@@ -140,6 +140,59 @@ describe('HcClient', () => {
 		client.dispose();
 	});
 
+	it('redials at once when told to, instead of waiting out the backoff', async () => {
+		const { spawn, cores } = fakeSpawner(coreWith([]));
+		const { timers, pending } = manualTimers();
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers });
+		await client.ping();
+		client.subscribe();
+		await settle();
+		// Nothing is waiting while connected: the call is a no-op.
+		client.retryNow();
+		expect(cores).toHaveLength(1);
+
+		cores[0]?.exit(1);
+		await settle();
+		expect(client.state).toBe('reconnecting');
+		expect([...pending.values()].map((entry) => entry.ms)).toContain(1000);
+		client.retryNow();
+		await settle();
+		await settle();
+		expect(cores).toHaveLength(2);
+		expect(client.state).toBe('connected');
+		expect([...pending.values()].map((entry) => entry.ms)).not.toContain(1000);
+		client.dispose();
+	});
+
+	it('drops a connection that does not answer a liveness check, and keeps one that does', async () => {
+		const { spawn, cores } = fakeSpawner((core) => {
+			coreWith([])(core);
+			core.handlers.set('server.status', () => ({ ok: true }));
+		});
+		const { timers, fire } = manualTimers();
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers });
+		const seen: string[] = [];
+		client.on('disconnected', (error) => seen.push(error?.message ?? ''));
+		await client.ping();
+		client.subscribe();
+		await settle();
+
+		await client.checkAlive(3000);
+		expect(seen).toEqual([]);
+		expect(client.state).toBe('connected');
+
+		// The line is dead but nothing has said so: requests get no answer.
+		const core = cores[0];
+		if (core) core.manual = true;
+		const check = client.checkAlive(3000);
+		await settle();
+		expect(fire(3000)).toBe(1);
+		await check;
+		expect(seen).toEqual(['herdr-core did not answer']);
+		expect(client.state).toBe('reconnecting');
+		client.dispose();
+	});
+
 	it('hands `missed` on as a snapshot that replaces state', async () => {
 		const { spawn, cores } = fakeSpawner(coreWith([terminal('t1')]));
 		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers: manualTimers().timers });

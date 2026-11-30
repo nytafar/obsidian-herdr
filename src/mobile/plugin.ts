@@ -1,0 +1,648 @@
+/**
+ * The mobile half of the plugin (ADR-0012): what runs in Obsidian on a phone
+ * or tablet, where nothing can start a process or open a Unix socket.
+ *
+ * Nothing under `src/mobile/` may import `node:*`, `electron` or the desktop
+ * plugin, and nothing it imports may need them at load: the lint rule for this
+ * folder and the bundle test hold that line.
+ *
+ * It reaches the same herdr-core runtime entries desktop wrote (kind
+ * herdr-core, target ssh), through a relay on the host: a `gjetr-relay` this
+ * device paired with (its keys kept on this device, `./relayStore.ts`, the
+ * session under Noise). Only a paired relay is reached: unpaired, the phone
+ * shows how to pair and dials nothing (spec-relay-daemon, section 6).
+ * `data.json` is read and never written here, so a synced file is left
+ * exactly as desktop wrote it.
+ */
+import { appStore, resolvePhoneSettings, type PhoneSettings } from './phoneSettings';
+import { Notice, Platform, Plugin, type Modal, type WorkspaceLeaf } from 'obsidian';
+import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
+import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
+import { PhoneSettingTab } from './settingsPage';
+import { AgentListPane, MOBILE_AGENTS_VIEW_TYPE } from './agentListPane';
+import { MobileConnection } from './connection';
+import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
+import {
+	hostVaultFolder,
+	saveHostVaultFolder,
+	hostSpace,
+	saveHostSpace,
+	withHostSpace,
+	withHostVaultFolder,
+} from './device';
+import { addNavbarAgentsButton, type NavbarAgentsButton } from './navbarButton';
+import { AgentAlerts, agentBadge } from './agentAlerts';
+import { addNewTabAgentAction } from './newTabAction';
+import { createNativeSurface } from './nativeSurface';
+import {
+	MOBILE_SESSION_VIEW_TYPE,
+	MobileSessionView,
+	SESSION_COMMANDS,
+	sameHost,
+	type SessionSurfaceKind,
+	type SessionViewState,
+} from './sessionView';
+import { createTerminalSurface } from './lazyTerminal';
+import { sessionTitle } from './sessionTitle';
+import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
+import { MobileAgents, mobileSettings } from './agentMenus';
+import {
+	base64urlEncode,
+	PAIR_ACTION,
+	parsePairLink,
+	parsePairLinkText,
+	type PairLink,
+	type RelayCloseKind,
+} from '../relay/protocol';
+import { scanWithCamera } from './qrScan';
+import { PairError } from '../relay/pairing';
+import { forgetRelay, markRelayRevoked, noteRelayVersion, pairedRelay, sheetRelay, storedRelay } from './relayStore';
+import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from './relayPairing';
+import { PairConfirmModal, PastePairLinkModal } from './pairModal';
+
+/**
+ * The runtimes mobile can reach: a core on a host, where a relay can run, and
+ * a desktop's own core (target local) once this device paired with the relay
+ * beside it, since the setup flow pairs those too.
+ */
+function reachable(settings: RuntimeSettings, paired: (id: string) => boolean): RuntimeConfig[] {
+	return settings.runtimes.filter(
+		(runtime) => runtime.kind === 'herdr-core' && (runtime.target === 'ssh' || paired(runtime.id)),
+	);
+}
+
+/**
+ * The runtime of a device whose `data.json` holds none mobile can reach: a
+ * vault sync does not have to carry plugin settings, and then the phone has
+ * only the relay it paired with. The relay names the host; with no vault
+ * path on that host, the scope is the space named like the vault.
+ */
+export const DEVICE_RUNTIME: RuntimeConfig = {
+	id: 'device-relay',
+	name: 'herdr-core',
+	kind: 'herdr-core',
+	target: 'ssh',
+	host: '',
+	binary: '',
+	socketPath: '',
+	remoteVaultPath: '',
+	workspace: '',
+};
+
+/** Set once the agent list was shown on this tablet's first load. */
+const AGENT_PANE_SHOWN_KEY = 'gjetr-agent-pane-shown';
+
+export default class GjetrMobilePlugin extends Plugin {
+	/** Which half this class is; the bundle test reads it, since minifying renames the class. */
+	static readonly half = 'mobile';
+
+	private runtime: RuntimeConfig = DEVICE_RUNTIME;
+	/** The synced registry's runtimes this device can reach. */
+	private candidates: RuntimeConfig[] = [];
+	/** Every herdr-core runtime of the synced registry, which a pairing link may name. */
+	private cores: RuntimeConfig[] = [];
+	private connection: MobileConnection | null = null;
+	private readonly listeners = new Set<() => void>();
+	/** The synced settings as read at load; the mobile half never writes them. */
+	private synced: HerdrSettings = DEFAULT_SETTINGS;
+	/** Whether a `data.json` was found: the vault syncs plugin settings to this phone. */
+	private hasSynced = false;
+	/**
+	 * Obsidian's settings tab for Gjetr here. Its "Same as desktop" choices
+	 * depend on `hasSynced`, so it is drawn again once the settings are read.
+	 */
+	private settingTab: PhoneSettingTab | null = null;
+	/** Ends a "Scan with camera" still under way: its input, and the photo being read. */
+	private cancelScan: (() => void) | null = null;
+	/**
+	 * The agent sheet while it is open. A modal is not a view: it outlives the
+	 * plugin unless it is closed, and one left open by an update would be
+	 * bound to the instance that is gone.
+	 */
+	private sheet: AgentSheet | null = null;
+	/** The pairing modals open now, closed on unload like the sheet. */
+	private readonly modals = new Set<Modal>();
+	/**
+	 * Set by {@link onunload}: work that was waiting then (the settings read
+	 * at start, a pairing) must not connect for a plugin that is gone.
+	 */
+	private unloaded = false;
+	/** The navigation bar's agents button, for its count; null before load. */
+	private navbar: NavbarAgentsButton | null = null;
+	/** Notices on blocked and done (`./agentAlerts.ts`), over the connection's scope. */
+	private readonly alerts = new AgentAlerts({
+		// The notices as this phone has them (ADR-0015); a phone has no OS notification.
+		settings: () => {
+			const phone = this.phone();
+			const { notifications } = this.synced;
+			return {
+				...notifications,
+				blocked: { ...notifications.blocked, notice: phone.notifyBlocked },
+				done: { ...notifications.done, notice: phone.notifyDone },
+			};
+		},
+		inFront: (paneId) => this.inFront(paneId),
+		showNotice: (message, onTap) => {
+			const notice = new Notice(message);
+			// Obsidian hides a notice on a tap; this one opens its agent too.
+			notice.containerEl.addEventListener('click', onTap);
+		},
+		openAgent: (paneId) => void this.openAgent(paneId),
+		now: () => Date.now(),
+	});
+	/** The sheet's row menu and the file menu's entries (`./agentMenus.ts`). */
+	private readonly agents = new MobileAgents({
+		app: this.app,
+		connection: () => this.connection,
+		settings: () => this.synced,
+		openAgent: (paneId, surface, into) => this.openAgent(paneId, surface, into),
+		changed: () => this.changed(),
+	});
+
+	/**
+	 * Starts the runtime's default agent at the vault root on the host, as the
+	 * desktop list's + does, and opens it in `leaf` when given (the empty tab
+	 * the tap came from), else in the session tab.
+	 */
+	async startDefaultAgent(leaf?: WorkspaceLeaf): Promise<void> {
+		await this.agents.startAtRoot(undefined, leaf);
+	}
+
+	onload(): void {
+		// On a phone the ribbon is the menu behind the last button of the
+		// navigation bar; the user can make this item its quick access.
+		this.addRibbonIcon('bot', 'Show agents', () => this.showAgents());
+		// The same id as the desktop command, so a hotkey or a mobile quick
+		// action chosen on one device means the same thing on the other.
+		// The phone's settings in Obsidian's own settings too (ADR-0015).
+		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
+		this.addSettingTab(this.settingTab);
+		this.addCommand({
+			id: 'show-agents',
+			name: 'Show agents',
+			callback: () => this.showAgents(),
+		});
+		// A pairing link, pasted by hand where the camera does not open it.
+		this.addCommand({
+			id: 'pair-with-relay',
+			name: 'Pair with a relay',
+			callback: () => this.openPastePairLink(),
+		});
+		this.registerObsidianProtocolHandler(PAIR_ACTION, (params) => {
+			const link = parsePairLink(params);
+			if (!link) {
+				new Notice('Gjetr: that pairing link cannot be read. Show a new pairing code on the desktop.');
+				return;
+			}
+			this.askToPair(link);
+		});
+		this.addCommand({
+			id: 'new-agent',
+			name: 'New agent',
+			callback: () => void this.startDefaultAgent(),
+		});
+		// Desktop's ids, offered while a session tab is in front.
+		for (const { id, name } of SESSION_COMMANDS) {
+			this.addCommand({
+				id,
+				name,
+				checkCallback: (checking) =>
+					this.app.workspace.getActiveViewOfType(MobileSessionView)?.command(id, checking) ?? false,
+			});
+		}
+		this.navbar = addNavbarAgentsButton(this, () => this.showAgents());
+		// The + in the navigation bar opens an empty tab; New agent starts in it.
+		addNewTabAgentAction(this, (leaf) => void this.startDefaultAgent(leaf));
+		this.registerView(
+			MOBILE_SESSION_VIEW_TYPE,
+			(leaf) =>
+				new MobileSessionView(leaf, {
+					connection: () => this.connection,
+					onChange: (listener) => this.onChange(listener),
+					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
+					showAgents: () => this.showAgents(),
+					notConnected: () => this.notConnected(),
+					elsewhere: (host) => this.elsewhere(host),
+					phone: () => this.phone(),
+					agentName: (paneId) => {
+						const scope = this.connection?.scope;
+						return sessionTitle(paneId, scope?.get(paneId), scope?.terminal(paneId));
+					},
+				}),
+		);
+		// A tablet keeps the list in the left sidebar, as the desktop does (ADR-0013).
+		this.registerView(MOBILE_AGENTS_VIEW_TYPE, (leaf) => new AgentListPane(leaf, () => this.sheetHost()));
+		// Obsidian is frozen in the background on mobile and the socket goes
+		// with it; coming back in front, or back online, is when to look.
+		this.registerDomEvent(document, 'visibilitychange', () => {
+			if (document.visibilityState === 'visible') this.connection?.resumed();
+		});
+		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
+		this.app.workspace.onLayoutReady(() => {
+			this.agents.register(this);
+			if (Platform.isTablet) {
+				// Shown once, the first time Gjetr loads on this tablet, as the
+				// desktop list opens when the plugin is turned on; unpaired, it is
+				// the pairing steps.
+				const first = this.app.loadLocalStorage(AGENT_PANE_SHOWN_KEY) === null;
+				if (first) this.app.saveLocalStorage(AGENT_PANE_SHOWN_KEY, '1');
+				void this.openAgentPane(first);
+			}
+			void this.start();
+		});
+	}
+
+	onunload(): void {
+		this.unloaded = true;
+		// A camera still open, or a photo still being read, must not reach a plugin that is gone.
+		this.cancelScan?.();
+		this.cancelScan = null;
+		this.sheet?.close();
+		this.sheet = null;
+		for (const modal of [...this.modals]) modal.close();
+		this.modals.clear();
+		this.alerts.stop();
+		this.connection?.dispose();
+		this.connection = null;
+	}
+
+	/** This phone's settings as they are now (ADR-0015). */
+	phone(): PhoneSettings {
+		return resolvePhoneSettings(appStore(this.app), this.synced);
+	}
+
+	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
+	phoneSettingsChanged(): void {
+		// The agent list's side may have changed.
+		if (Platform.isTablet) void this.openAgentPane(false);
+		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
+			if (leaf.view instanceof MobileSessionView) leaf.view.settingsChanged();
+		}
+		this.changed();
+	}
+
+	/**
+	 * A vault sync wrote `data.json` from another device (ADR-0015): read it
+	 * again. Reconnects only when the runtime this phone stands on changed.
+	 */
+	override async onExternalSettingsChange(): Promise<void> {
+		const before = JSON.stringify(this.runtime);
+		await this.readSettings();
+		if (this.unloaded) return;
+		if (JSON.stringify(this.runtime) !== before) this.connect();
+		else this.phoneSettingsChanged();
+	}
+
+	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
+	private async start(): Promise<void> {
+		await this.readSettings();
+		if (this.unloaded) return;
+		this.connect();
+	}
+
+	/** Reads `data.json` and picks this device's runtime; connects nothing. */
+	private async readSettings(): Promise<void> {
+		const stored = (await this.loadData()) as unknown;
+		// Whether this vault's settings reach the phone at all: they name what "same as desktop" is.
+		this.hasSynced = typeof stored === 'object' && stored !== null;
+		this.synced = mobileSettings(stored);
+		const settings = migrateRuntimes(stored);
+		this.cores = settings.runtimes.filter((runtime) => runtime.kind === 'herdr-core');
+		const candidates = reachable(settings, (id) => storedRelay(this.app, id) !== null);
+		// This device's own runtime joins them once it paired with a relay of its own.
+		const own = this.deviceRuntime();
+		if (storedRelay(this.app, own.id) && !candidates.some((runtime) => runtime.id === own.id)) candidates.push(own);
+		this.candidates = candidates;
+		// This device's own choice, else the vault's, else the first that fits.
+		const wanted = [deviceActiveRuntime(this.app), settings.activeRuntime];
+		this.runtime =
+			wanted.map((id) => candidates.find((runtime) => runtime.id === id)).find((runtime) => runtime) ??
+			candidates.at(0) ??
+			own;
+		// A tab opened in the first moments after load was drawn with "Default (…)"
+		// where a synced vault has "Same as desktop (…)": draw it again.
+		this.settingTab?.update();
+	}
+
+	/** This device's own runtime, named after the host it paired with. */
+	private deviceRuntime(): RuntimeConfig {
+		const host = storedRelay(this.app, DEVICE_RUNTIME.id)?.relay.hostLabel ?? '';
+		return host ? { ...DEVICE_RUNTIME, name: `herdr-core on ${host}` } : DEVICE_RUNTIME;
+	}
+
+	/** "Pair this phone with <host>?" for a link, from the camera or pasted. */
+	private askToPair(link: PairLink): void {
+		const replaces = pairingReplaces(link, this.app, pairingRuntimeId(link, this.cores, DEVICE_RUNTIME.id));
+		this.openOwned(new PairConfirmModal(this.app, link, (chosen) => this.pair(chosen), replaces));
+	}
+
+	/** "Scan with camera": the phone's camera app, then the code read from its photo. */
+	private scanPairingCode(): void {
+		this.cancelScan?.();
+		this.cancelScan = scanWithCamera(document, (text) => {
+			this.cancelScan = null;
+			if (text === null) {
+				new Notice('Gjetr: no code found in the photo. Try again closer to the screen, or paste the link.');
+				return;
+			}
+			const link = parsePairLinkText(text);
+			if (!link) {
+				new Notice('Gjetr: that code is not a Gjetr pairing code.');
+				return;
+			}
+			this.sheet?.close();
+			this.askToPair(link);
+		});
+	}
+
+	/** The field for a pairing link, with why it is asked for when there is a reason. */
+	private openPastePairLink(why: string | null = null): void {
+		this.openOwned(new PastePairLinkModal(this.app, (link) => this.askToPair(link), why));
+	}
+
+	/** Opens `modal` and closes it on unload, should it still be open then. */
+	private openOwned(modal: Modal): void {
+		if (this.unloaded) return;
+		this.modals.add(modal);
+		const onClose = modal.onClose.bind(modal);
+		modal.onClose = () => {
+			this.modals.delete(modal);
+			onClose();
+		};
+		modal.open();
+	}
+
+	/** Pairs, stores the keys, makes the runtime active here and connects; null when it worked, else what to say. */
+	private async pair(link: PairLink): Promise<string | null> {
+		const runtimeId = pairingRuntimeId(link, this.cores, DEVICE_RUNTIME.id);
+		const sameRelay = pairsSameRelay(link, this.app, runtimeId);
+		try {
+			await pairDevice(link, { store: this.app, runtimeId, client: `gjetr ${this.manifest.version}` });
+		} catch (error) {
+			if (error instanceof PairError) return error.message;
+			return `The pairing failed: ${error instanceof Error ? error.message : String(error)}`;
+		}
+		// What the desktop said about the host; a runtime from the synced settings keeps its own.
+		// Another relay's facts go when its link leaves them out: they name another host.
+		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
+		if (link.space || !sameRelay) saveHostSpace(this.app, runtimeId, link.space ?? '');
+		saveDeviceActiveRuntime(this.app, runtimeId);
+		// Unloaded while the handshake ran: what was paired is stored, and the
+		// next load picks it up; nothing connects for this instance.
+		if (this.unloaded) return null;
+		if (runtimeId === DEVICE_RUNTIME.id) {
+			const own = this.deviceRuntime();
+			this.candidates = [...this.candidates.filter((c) => c.id !== own.id), own];
+			this.runtime = own;
+		} else {
+			const named = this.cores.find((c) => c.id === runtimeId);
+			if (named && !this.candidates.some((c) => c.id === runtimeId)) this.candidates = [...this.candidates, named];
+			this.runtime = named ?? this.runtime;
+		}
+		new Notice(`Gjetr: paired with ${link.hostLabel}.`);
+		this.connect();
+		return null;
+	}
+
+	/** "Forget this relay": the keys go, and the runtime has no relay on this device. */
+	private forgetRelay(): void {
+		forgetRelay(this.app, this.runtime.id);
+		this.connect();
+	}
+
+	/** A key the relay refused: 4002 deletes it, as the spec says; 4001 keeps it for a new pairing to reuse. */
+	private pairingLost(runtimeId: string, kind: RelayCloseKind): void {
+		if (kind !== 'revoked') return;
+		markRelayRevoked(this.app, runtimeId);
+		// After the socket's own close has run its course.
+		void Promise.resolve().then(() => {
+			if (this.runtime.id === runtimeId) this.connect();
+		});
+	}
+
+	/** Why a session tab has no connection, when it is more than "not connected". */
+	private notConnected(): { text: string; pairAgain: (() => void) | null } | null {
+		const stored = storedRelay(this.app, this.runtime.id);
+		if (stored?.state !== 'revoked') return null;
+		const text = `This phone was revoked on ${stored.relay.hostLabel || 'the host'}.`;
+		return { text, pairAgain: () => this.openPastePairLink(text) };
+	}
+
+	private connect(): void {
+		if (this.unloaded) return;
+		this.alerts.stop();
+		this.connection?.dispose();
+		this.connection = null;
+		// A runtime that names no vault path on the host takes the one this device was given.
+		const runtime = withHostSpace(
+			withHostVaultFolder(this.runtime, hostVaultFolder(this.app, this.runtime.id)),
+			hostSpace(this.app, this.runtime.id),
+		);
+		// Paired: the relay's URL and keys. Revoked or never paired: nothing until a pairing.
+		const paired = pairedRelay(this.app, runtime.id);
+		if (paired) {
+			this.connection = new MobileConnection({
+				runtime,
+				url: paired.url,
+				vaultName: this.app.vault.getName(),
+				onChange: () => this.changed(),
+				relay: {
+					keys: {
+						relayKey: paired.relayKey,
+						device: paired.device,
+						deviceName: paired.deviceName,
+						client: `gjetr ${this.manifest.version}`,
+					},
+					hostLabel: paired.hostLabel,
+				},
+				onPairingLost: (kind) => this.pairingLost(runtime.id, kind),
+				onRelayHello: (hello) => noteRelayVersion(this.app, runtime.id, hello.relay),
+				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
+				// Warn, never refuse (ADR-0005), as the desktop does.
+				onMismatch: (mismatch) => {
+					new Notice(
+						`Gjetr: ${runtimeDisplayName(runtime)} speaks herdr-core generation ${mismatch.server ?? 'unknown'}, this plugin speaks ${mismatch.expected}. Connecting anyway.`,
+					);
+				},
+			});
+			this.alerts.watch(this.connection.scope, runtime.id);
+			this.connection.start();
+		}
+		this.changed();
+	}
+
+	private changed(): void {
+		this.navbar?.setBadge(agentBadge(this.connection?.agents() ?? []));
+		for (const listener of this.listeners) listener();
+	}
+
+	/** Whether the agent's session tab is the one in front, with the app in front: no notice then. */
+	private inFront(paneId: string): boolean {
+		if (document.visibilityState !== 'visible') return false;
+		const view = this.app.workspace.getActiveViewOfType(MobileSessionView);
+		return view?.paneId === paneId && sameHost(view.hostId, this.connection?.hostId);
+	}
+
+	/**
+	 * What a tab for an agent on another host says: that host's runtime by
+	 * name, with the switch to it while this phone still reaches it there.
+	 */
+	private elsewhere(host: string): { text: string; switchTo: (() => void) | null } {
+		const at = host.lastIndexOf('#');
+		const runtimeId = host.slice(0, at);
+		const relayKey = host.slice(at + 1);
+		const runtime = this.candidates.find((candidate) => candidate.id === runtimeId);
+		const paired = runtime ? pairedRelay(this.app, runtime.id) : null;
+		if (runtime && paired && base64urlEncode(paired.relayKey) === relayKey) {
+			return {
+				text: `This agent is on ${runtimeDisplayName(runtime)}, not on the runtime this phone is on now.`,
+				switchTo: () => this.sheetHost().setRuntime(runtime.id),
+			};
+		}
+		return { text: 'This agent is on a host this phone no longer connects to.', switchTo: null };
+	}
+
+	private onChange(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	/**
+	 * Shows an agent in the main area: the tab that already shows it, else the
+	 * current tab. A phone shows one tab at a time, so reusing the current one
+	 * keeps the tab count from growing with every agent looked at.
+	 */
+	private async openAgent(
+		paneId: string,
+		surface: SessionSurfaceKind = this.phone().openIn,
+		into?: WorkspaceLeaf,
+	): Promise<void> {
+		const { workspace } = this.app;
+		const host = this.connection?.hostId ?? '';
+		const open = into
+			? undefined
+			: workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE).find((leaf) => {
+					const state = leaf.getViewState().state as Partial<SessionViewState> | undefined;
+					return state?.paneId === paneId && sameHost(state.host, host);
+				});
+		const leaf = into ?? open ?? workspace.getLeaf(false);
+		if (!open) {
+			const state: SessionViewState = { paneId, surface, host };
+			await leaf.setViewState({ type: MOBILE_SESSION_VIEW_TYPE, active: true, state: { ...state } });
+		}
+		await workspace.revealLeaf(leaf);
+	}
+
+	private model(): AgentSheetModel {
+		const runtime = this.runtime;
+		const connection = this.connection;
+		const relay = sheetRelay(this.app, runtime.id, connection?.relayHello?.relay ?? '');
+		const issue = connection?.relayIssue ?? null;
+		let status = 'Not connected';
+		if (relay.mode === 'revoked') {
+			status = `This phone was revoked on ${relay.hostLabel || 'the host'}.`;
+		} else if (issue && connection?.state !== 'connected') {
+			status = issue.text;
+		} else if (connection) {
+			if (connection.state === 'connected') status = connection.scopeLabel ?? 'Connected';
+			// A drop with agents still listed is usually seconds long: say so
+			// quietly and keep the rows, instead of an error over a full list.
+			else if (connection.agents().length > 0) status = 'Reconnecting…';
+			else if (connection.error) status = `Not connected: ${connection.error.message}`;
+			else status = 'Connecting…';
+		}
+		return {
+			runtimeName: runtimeDisplayName(runtime),
+			runtimes: this.candidates.map((candidate) => ({ id: candidate.id, name: runtimeDisplayName(candidate) })),
+			activeRuntime: runtime.id,
+			relay,
+			pairAgain: relay.mode === 'revoked' || issue?.pairAgain === true,
+			status,
+			connected: connection?.state === 'connected',
+			agents: connection?.agents() ?? [],
+			tabLabels: this.agents.tabLabels(),
+			vaultPath: this.agents.vaultPath(),
+			listOptions: this.agents.listOptions(),
+			statusMs: (paneId) => this.agents.statusMs(paneId),
+			// Asked for only where the synced runtime names no vault path on the host.
+			vaultFolder: runtime.remoteVaultPath.trim() ? null : hostVaultFolder(this.app, runtime.id),
+			vaultGuess: this.agents.vaultGuess(),
+			startIssue: this.agents.startIssue(),
+		};
+	}
+
+	/**
+	 * The agent list in a tablet's sidebar, the one this device chose (right
+	 * by default): made the first time, moved when the choice changed, shown
+	 * when `reveal`. Never held: `getLeavesOfType` finds it.
+	 */
+	private async openAgentPane(reveal: boolean): Promise<void> {
+		const workspace = this.app.workspace;
+		const right = this.phone().agentListSide === 'right';
+		const side = right ? workspace.rightSplit : workspace.leftSplit;
+		let leaf = workspace.getLeavesOfType(MOBILE_AGENTS_VIEW_TYPE).at(0) ?? null;
+		// On the other side: a sidebar's view cannot move, so it is made again where it belongs.
+		if (leaf && leaf.getRoot() !== side) {
+			leaf.detach();
+			leaf = null;
+		}
+		if (!leaf) {
+			leaf = right ? workspace.getRightLeaf(false) : workspace.getLeftLeaf(false);
+			if (!leaf) return;
+			await leaf.setViewState({ type: MOBILE_AGENTS_VIEW_TYPE, active: reveal });
+		}
+		if (reveal) await workspace.revealLeaf(leaf);
+	}
+
+	private showAgents(): void {
+		// A tablet has the list in its left sidebar, and no navigation bar for the sheet's button.
+		if (Platform.isTablet) {
+			void this.openAgentPane(true);
+			return;
+		}
+		// One sheet at a time: a second tap shows the same agents again.
+		this.sheet?.close();
+		const sheet = new AgentSheet(this.app, {
+			...this.sheetHost(),
+			onClosed: () => {
+				if (this.sheet === sheet) this.sheet = null;
+			},
+		});
+		this.sheet = sheet;
+		sheet.open();
+	}
+
+	/** What the sheet and the settings tab act through. */
+	sheetHost(): AgentSheetHost {
+		return {
+			model: () => this.model(),
+			pastePairLink: () => this.openPastePairLink(),
+			scanPairingCode: () => this.scanPairingCode(),
+			pairAgain: () => this.openPastePairLink(this.model().status),
+			forgetRelay: () => this.forgetRelay(),
+			setVaultFolder: (folder) => {
+				saveHostVaultFolder(this.app, this.runtime.id, folder);
+				this.connect();
+			},
+			setRuntime: (id) => {
+				const chosen = this.candidates.find((candidate) => candidate.id === id);
+				if (!chosen) return;
+				this.runtime = chosen;
+				saveDeviceActiveRuntime(this.app, id);
+				this.connect();
+			},
+			openAgent: (paneId) => void this.openAgent(paneId),
+			showRowMenu: (paneId, at, closeSheet) => this.agents.showRowMenu(paneId, at, closeSheet),
+			setListOptions: (options) => this.agents.setListOptions(options),
+			startAgent: () => void this.startDefaultAgent(),
+			showStartMenu: (at, closeSheet) => void this.agents.showStartMenu(at, closeSheet),
+			onChange: (listener) => this.onChange(listener),
+			phoneSettings: {
+				shared: () => this.synced,
+				synced: () => this.hasSynced,
+				store: appStore(this.app),
+				changed: () => this.phoneSettingsChanged(),
+			},
+		};
+	}
+}

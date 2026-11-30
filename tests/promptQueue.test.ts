@@ -321,6 +321,31 @@ describe('PromptQueues', () => {
 		queues.dispose();
 	});
 
+	it('keeps a restored row as on its way before it goes, so a kill before the answer never sends it again', async () => {
+		const model = new FakeModel();
+		model.agentStatus = 'idle';
+		const saved: { sending: boolean }[][] = [];
+		const atSend: { sending: boolean }[][] = [];
+		const sender: PromptSender = {
+			send: async () => {
+				atSend.push(saved.at(-1) ?? []);
+			},
+		};
+		const queues = new PromptQueues({
+			models: new FakeModels(model),
+			sender: () => sender,
+			timers: manualTimers(),
+			store: {
+				load: () => [{ text: 'kept', images: [], error: null }],
+				save: (_endpointId, _paneId, rows) => saved.push(rows.map((row) => ({ sending: row.sending }))),
+			},
+		});
+		queues.queue('device-relay', 't1');
+		await settle();
+		expect(atSend).toEqual([[{ sending: true }]]);
+		queues.dispose();
+	});
+
 	it('keeps a row with an error when the runtime has no sender', async () => {
 		const model = new FakeModel();
 		const queues = new PromptQueues({ models: new FakeModels(model), sender: () => null, timers: manualTimers() });
@@ -503,6 +528,24 @@ describe('PromptBox with a queue', () => {
 		box.restore('queued words', [IMAGE]);
 		expect(box.text).toBe('queued words\nmy draft');
 		expect(box.attachedImages).toEqual([IMAGE]);
+	});
+
+	it('hands its draft over to a box built again, text and images, and an empty one as null', () => {
+		const first = hostEl();
+		const box = new PromptBox({ paneId: () => 'w1:p1', sender: recordingSender(), notify: () => {} });
+		box.mount(first.host);
+		expect(box.draft()).toBeNull();
+		input(first.el).value = 'half a thought';
+		box.restore('', [IMAGE]);
+		const draft = box.draft();
+		expect(draft).toEqual({ text: 'half a thought', images: [IMAGE] });
+		box.destroy();
+		const second = hostEl();
+		const again = new PromptBox({ paneId: () => 'w1:p1', sender: recordingSender(), notify: () => {} });
+		again.mount(second.host);
+		if (draft) again.restore(draft.text, draft.images, false);
+		expect(again.text).toBe('half a thought');
+		expect(again.attachedImages).toEqual([IMAGE]);
 	});
 });
 

@@ -20,6 +20,8 @@
  *      set to, so the Bash call arrives as a permission card that shows the
  *      command and the user's Allow is the consent.
  * 3. **herdr instead**: a link to herdr's install docs.
+ * 4. **Phone access**, once the registry holds a herdr-core runtime: a line
+ *    and a button to "Set up phone access" (spec-relay-daemon, section 5).
  *
  * After an install the flow rescans the binaries ("Check again"); once `hc`
  * is found it offers "herdr-core on this machine" in one click, which adds
@@ -34,6 +36,7 @@
  */
 
 import {
+	offersPhoneAccess,
 	newRuntime,
 	type ClaudePermissionMode,
 	type RuntimeConfig,
@@ -156,6 +159,8 @@ export interface GetStartedModel {
 		askClaude: Offer;
 	};
 	herdrDocsUrl: string;
+	/** A herdr-core runtime exists, so phone access can be set up for it. */
+	phoneAccess: boolean;
 	/** After the install: what the rescan found. */
 	after:
 		| { found: false }
@@ -224,6 +229,7 @@ export function getStartedModel(input: {
 			askClaude,
 		},
 		herdrDocsUrl: HERDR_INSTALL_DOCS_URL,
+		phoneAccess: settings.runtimes.some((runtime) => offersPhoneAccess(runtime)),
 		after: hcPath ? { found: true, hcPath, existingId: localHcRuntimeOf(settings)?.id ?? null } : { found: false },
 	};
 }
@@ -272,6 +278,8 @@ export interface GetStartedHost {
 	copy(text: string): Promise<void>;
 	/** Opens the Claude session hook's consent modal on the active runtime. */
 	openSessionHook(): void;
+	/** Opens "Set up phone access" for a herdr-core runtime. */
+	openPhoneAccess?(): void;
 	notice(message: string): void;
 	/** The scan or the registry changed: redraw the cards. */
 	changed(): void;
@@ -395,7 +403,16 @@ export class GetStartedFlow {
 	 * `claude` runtime the tab belongs to when there is none, without
 	 * switching to it. On Windows, a PowerShell window of its own instead.
 	 */
-	async runInTerminal(): Promise<string | null> {
+	runInTerminal(): Promise<string | null> {
+		return this.runCommandInTerminal(hcInstallCommand(this.host.platform));
+	}
+
+	/**
+	 * Any installer the same way (the relay's, from "Set up phone access"): a
+	 * shell tab in the vault with `command` typed for it, or on Windows a
+	 * PowerShell window running `command`.
+	 */
+	async runCommandInTerminal(command: string): Promise<string | null> {
 		const offer = this.model().install.terminal;
 		if (!offer.available) {
 			this.host.notice(`Gjetr: ${offer.reason}`);
@@ -403,7 +420,7 @@ export class GetStartedFlow {
 		}
 		if (isWindows(this.host.platform) && this.host.openConsoleWindow) {
 			try {
-				await this.host.openConsoleWindow(hcInstallCommand(this.host.platform), this.host.vaultPath());
+				await this.host.openConsoleWindow(command, this.host.vaultPath());
 				this.host.notice('Gjetr: the installer runs in its own PowerShell window. Check again when it has finished.');
 			} catch (error) {
 				this.host.notice(`Gjetr: could not open PowerShell. ${describe(error)}`);
@@ -411,10 +428,7 @@ export class GetStartedFlow {
 			return null;
 		}
 		const runtime = await this.ensureClaudeRuntime();
-		return this.host.openShellHere(this.host.vaultPath(), {
-			command: hcInstallCommand(this.host.platform),
-			runtimeId: runtime.id,
-		});
+		return this.host.openShellHere(this.host.vaultPath(), { command, runtimeId: runtime.id });
 	}
 
 	/**
@@ -423,7 +437,15 @@ export class GetStartedFlow {
 	 * to run the installer. Started in {@link ASK_CLAUDE_PERMISSION_MODE},
 	 * never in the runtime's own mode.
 	 */
-	async askClaude(): Promise<string | null> {
+	askClaude(): Promise<string | null> {
+		return this.askClaudeToRun(askClaudePrompt(this.host.platform), ASK_CLAUDE_AGENT_NAME);
+	}
+
+	/**
+	 * Any installer prompt the same way (the relay's, from "Set up phone
+	 * access"): always in {@link ASK_CLAUDE_PERMISSION_MODE}, Allow once only.
+	 */
+	async askClaudeToRun(prompt: string, name: string): Promise<string | null> {
 		return this.once<string | null>(null, async () => {
 			if (!this.scan?.claude) {
 				this.host.notice('Gjetr: "Ask Claude" needs Claude Code on this machine.');
@@ -434,8 +456,8 @@ export class GetStartedFlow {
 			return this.host.startClaudeAgent({
 				runtimeId: runtime.id,
 				cwd: this.host.vaultPath(),
-				name: ASK_CLAUDE_AGENT_NAME,
-				prompt: askClaudePrompt(this.host.platform),
+				name,
+				prompt,
 				permissionMode: ASK_CLAUDE_PERMISSION_MODE,
 				// Allow once and Deny only: a session or project grant would
 				// leave a Bash rule for `curl` and `sh` behind.
@@ -469,6 +491,11 @@ export class GetStartedFlow {
 			this.host.openSessionHook();
 			return true;
 		});
+	}
+
+	/** "Set up phone access" (spec-relay-daemon, section 5). */
+	openPhoneAccess(): void {
+		this.host.openPhoneAccess?.();
 	}
 
 	/** Switches to a runtime and waits for it; says so when it does not come up. */

@@ -96,9 +96,9 @@ export function findInTurns(turns: readonly Turn[], query: string, limit = FIND_
  * session model holds only its newest turns (#152), that the earlier ones
  * were not searched.
  */
-export function findEmptyText(earlier: number): string {
-	if (earlier === 0) return 'No matches.';
-	return `No matches. ${earlierLine(earlier)} Load them to search them.`;
+export function findEmptyText(earlier: number, unknown = false): string {
+	if (earlier === 0 && !unknown) return 'No matches.';
+	return `No matches. ${earlierLine(earlier, unknown)} Load them to search them.`;
 }
 
 /** The classes of the drawn parts that {@link findInTurns} searches. */
@@ -208,17 +208,20 @@ export class ConversationFindModal extends SuggestModal<FindHit> {
 	/**
 	 * `earlier` is how many turns before `turns` the session model does not
 	 * hold (#152): they are not searched, the picker says so, and a match's
-	 * turn is counted from the session's first.
+	 * turn is counted from the session's first. `unknown` is a session opened
+	 * at its tail, whose earlier turns were never read: a match's turn is then
+	 * counted from the first one loaded.
 	 */
 	constructor(
 		app: App,
 		private readonly turns: () => readonly Turn[],
 		private readonly onPick: (hit: FindHit, query: string) => void,
 		private readonly earlier = 0,
+		private readonly unknown = false,
 	) {
 		super(app);
 		this.setPlaceholder('Find in conversation…');
-		this.emptyStateText = findEmptyText(earlier);
+		this.emptyStateText = findEmptyText(earlier, unknown);
 	}
 
 	getSuggestions(query: string): FindHit[] {
@@ -233,7 +236,9 @@ export class ConversationFindModal extends SuggestModal<FindHit> {
 		line.appendText(hit.after);
 		el.createDiv({
 			cls: 'herdr-native-find-where',
-			text: `Turn ${this.earlier + hit.turnIndex + 1}, ${partLabel(hit.part)}`,
+			text: this.unknown
+				? `Loaded turn ${hit.turnIndex + 1}, ${partLabel(hit.part)}`
+				: `Turn ${this.earlier + hit.turnIndex + 1}, ${partLabel(hit.part)}`,
 		});
 	}
 

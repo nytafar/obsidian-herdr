@@ -62,6 +62,7 @@ import { LocalTranscriptSource } from '../native/transcriptSource';
 import { findOnPath, spawnCommand, type ShimFs } from '../platform';
 import { CLAUDE_PERMISSION_MODE_LABELS, normalizePermissionMode } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
+import { localClaudeDefaults, type StartDefaults } from './claudeDefaults';
 import { CLAUDE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
 
 /** Why a `claude` tab has no terminal view on Windows: no `script(1)`, and ConPTY needs native code. */
@@ -180,6 +181,8 @@ export interface ClaudeKindHost {
 	timers?: ClaudeTimers;
 	exists?: (path: string) => boolean;
 	extraArgs?: () => readonly string[];
+	/** Claude's user settings for a session's start values; this machine's file otherwise. */
+	startDefaults?: StartDefaults;
 	home?: string;
 	/** Where Claude writes a project rule for a cwd; the real resolution (`../claude/projectRoot.ts`) otherwise. */
 	localSettings?: (cwd: string) => LocalSettingsTarget | null;
@@ -231,6 +234,7 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 	const platform = host.ptyPlatform === undefined ? ptyPlatformOf(os) : host.ptyPlatform;
 	const terminalUnavailable = platform ? null : claudeTerminalUnavailable(os);
 	const timers = host.timers ?? DEFAULT_TIMERS;
+	const startDefaults = host.startDefaults ?? localClaudeDefaults();
 	const pty = platform
 		? {
 				platform,
@@ -426,6 +430,21 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 					await request('agent.set_effort', { target: paneId, effort });
 				},
 				setMode: (paneId, mode) => request('agent.set_permission_mode', { target: paneId, mode }),
+				// Before the first `system:init`: the mode the plugin starts the
+				// process with, and the model and effort Claude's user settings give
+				// a new session. `manual` is what `--permission-mode` takes for the
+				// mode Claude writes as `default`.
+				async readStart(paneId) {
+					const connected = client();
+					if (!connected) return null;
+					const start = await connected
+						.request<{ permissionMode?: unknown }>('agent.start_info', { target: paneId })
+						.catch(() => null);
+					const info = { ...((await startDefaults(null).catch(() => null)) ?? {}) };
+					const mode = typeof start?.permissionMode === 'string' ? start.permissionMode : '';
+					if (mode) info.permissionMode = mode === 'manual' ? 'default' : mode;
+					return Object.keys(info).length > 0 ? info : null;
+				},
 			};
 		},
 		// The readout's breakdown (#171): `get_context_usage`, which writes

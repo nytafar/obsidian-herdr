@@ -39,7 +39,7 @@ import type { PaneGlance, PaneSnapshot } from './sessionWatcher';
 import type { ScreenAnswering } from './screenAnswerers';
 import { outcomeView } from './screenCard';
 import type { AnswerOutcome, AnswerReceipt, ScreenExpectation } from './screenAnswer';
-import { setTimer } from '../timers';
+import { setTimer } from '../hostTimers';
 
 /** How many reads one pane start gets before the watch gives up on it: a minute at one a second. */
 const MAX_READS = 60;

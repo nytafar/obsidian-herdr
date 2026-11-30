@@ -360,6 +360,18 @@ describe('the flow', () => {
 			expect(bare.install.terminal.available).toBe(false);
 		});
 
+		it("on Windows another installer (the relay's on an SSH host) runs in the window as given, not hc's", async () => {
+			const host = fakeHost({ platform: 'win32' });
+			const opened: string[] = [];
+			host.openConsoleWindow = (command) => {
+				opened.push(command);
+			};
+			const flow = await scanned(host);
+			const relay = "ssh -t oma 'curl -fsSL https://example.invalid/install.sh | sh'";
+			expect(await flow.runCommandInTerminal(relay)).toBeNull();
+			expect(opened).toEqual([relay]);
+		});
+
 		it('says so when the clipboard refuses', async () => {
 			const host = fakeHost();
 			host.copy = () => Promise.reject(new Error('denied'));

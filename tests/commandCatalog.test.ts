@@ -13,6 +13,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, realpathSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+	entryBadge,
 	matchCommands,
 	normalizeCommandUsage,
 	withCommandUsed,
@@ -279,5 +280,69 @@ describe('matchCommands', () => {
 
 	it('offers nothing that does not contain the query', () => {
 		expect(matchCommands(catalog(), 'zzz')).toEqual([]);
+	});
+
+	describe('aliases', () => {
+		const aliased = (name: string, aliases: string[]): CatalogEntry => ({
+			...entry(name, 'builtin'),
+			kind: 'builtin',
+			aliases,
+		});
+
+		it('offers a built-in by an alias typed in full, as if it were called by it', () => {
+			const entries = [aliased('remote-control', ['rc']), entry('rclone'), entry('rcx', 'project')];
+
+			expect(matchCommands(entries, 'rc').map((e) => e.name)).toEqual(['remote-control', 'rclone', 'rcx']);
+			expect(matchCommands(entries, 'RC')[0]?.name).toBe('remote-control');
+		});
+
+		it('puts a command really called that ahead of an alias that reads the same', () => {
+			const entries = [aliased('remote-control', ['rc']), entry('rc')];
+			expect(matchCommands(entries, 'rc').map((e) => e.name)).toEqual(['rc', 'remote-control']);
+		});
+
+		it('lets an alias the query only starts with match in the substring tier', () => {
+			const entries = [aliased('rewind', ['checkpoint']), entry('check-all'), entry('recheck')];
+			expect(matchCommands(entries, 'chec').map((e) => e.name)).toEqual(['check-all', 'recheck', 'rewind']);
+		});
+
+		it('ignores an alias that only contains the query', () => {
+			expect(matchCommands([aliased('rewind', ['checkpoint'])], 'point')).toEqual([]);
+		});
+
+		it('leaves names without aliases ranked as before', () => {
+			const entries = [entry('review'), aliased('clear', ['reset', 'new']), entry('release')];
+			expect(matchCommands(entries, 're').map((e) => e.name)).toEqual(['release', 'review', 'clear']);
+			expect(matchCommands(entries, '').map((e) => e.name)).toEqual(['release', 'review', 'clear']);
+		});
+
+		it('gives the shipped built-ins Claude’s aliases', () => {
+			const builtin = (name: string) => BUILTIN_COMMANDS.find((e) => e.name === name);
+			expect(builtin('remote-control')?.aliases).toEqual(['rc']);
+			expect(builtin('background')?.aliases).toEqual(['bg']);
+			expect(builtin('permissions')?.aliases).toEqual(['allowed-tools']);
+			expect(builtin('code-review')).toMatchObject({ kind: 'skill', scope: 'builtin', aliases: ['review'] });
+			expect(matchCommands(BUILTIN_COMMANDS, 'rc')[0]?.name).toBe('remote-control');
+			expect(matchCommands(BUILTIN_COMMANDS, 'bg')[0]?.name).toBe('background');
+		});
+
+		it('ships no built-in name twice, nor an alias that is another built-in’s name', () => {
+			const names = BUILTIN_COMMANDS.map((e) => e.name);
+			expect(new Set(names).size).toBe(names.length);
+			const aliases = BUILTIN_COMMANDS.flatMap((e) => e.aliases ?? []);
+			expect(aliases.filter((alias) => names.includes(alias))).toEqual([]);
+		});
+	});
+});
+
+describe('entryBadge', () => {
+	const of = (scope: CatalogEntry['scope'], kind: CatalogEntry['kind']) => entryBadge({ scope, kind });
+
+	it('names what an entry is, in sentence case', () => {
+		expect(of('builtin', 'builtin')).toBe('Built-in');
+		expect(of('builtin', 'skill')).toBe('Bundled skill');
+		expect(of('user', 'skill')).toBe('User skill');
+		expect(of('project', 'command')).toBe('Project command');
+		expect(of('plugin', 'skill')).toBe('Plugin skill');
 	});
 });

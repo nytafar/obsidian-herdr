@@ -8,7 +8,8 @@ plugin) holds general plugin conventions.
 
 ## Hard rules
 
-- Plugin id `gjetr`, name `Gjetr`, `isDesktopOnly: true`; `herdr` was the id
+- Plugin id `gjetr`, name `Gjetr`, `isDesktopOnly: false` since mobile mode
+  (ADR-0012, see "Two halves" below); `herdr` was the id
   through 0.5, so `src/legacyData.ts` adopts our old `plugins/herdr/data.json` once. Protocol
   names (view types, CSS classes, `obsidian-herdr.*` labels, the hook file)
   keep their herdr prefix. Ship only `main.js`,
@@ -30,6 +31,19 @@ plugin) holds general plugin conventions.
   sh fd-3 watchdog that ends `script` when the plugin dies. An agent runs one
   process at a time, headless or its TUI. If a seam proves insufficient, write
   it up as a finding in the docs root before changing it.
+- **Two halves, one `main.js`** (ADR-0012). `src/entry.ts` is the bundle's entry
+  and the only top-level code that runs on both platforms: it `require`s
+  `src/mobile/plugin.ts` on mobile and `src/main.ts` (the desktop plugin) on
+  desktop, and esbuild keeps each half unevaluated until then. The entry
+  imports nothing but `obsidian`. Nothing under `src/mobile/` imports `node:*`,
+  `electron` or the desktop plugin, and nothing it imports may need Node at
+  load: a lint rule covers the folder and `tests/bundle.test.ts` loads the
+  built bundle as mobile under a `require` that throws. No regex lookbehind
+  anywhere: it is a syntax error on older iOS and would stop the bundle loading.
+  Code both halves share takes its timers from `src/hostTimers.ts` (the
+  desktop-only `src/timers.ts` points them at Node's when it loads) and reaches
+  Node-only calls on first use through `src/nodeOnDemand.ts`, never with a
+  top-level `node:*` import.
 - No code from Whip (KaminariOS/whip, AGPL). Read it for behaviour only.
 - Obsidian guidelines are rules: `this.app` never global `app`; `registerEvent`,
   `registerDomEvent`, `registerInterval` for everything that must be torn down;
@@ -63,10 +77,14 @@ plugin) holds general plugin conventions.
   observe --help` between the two binaries. Do not run `herdr update` from an
   agent session, and do not stop or restart the server: sessions run inside
   it.
-- herdr-core: `hc` 0.1.18 (generation 1) at `~/.local/bin/hc`, a symlink to
+- herdr-core: `hc` 0.1.21 (generation 1, as of 2026-11-28) at `~/.local/bin/hc`, a symlink to
   `herdr-core`; `asher` has 0.1.17 in `/root/.local/bin`, not on its
   non-interactive SSH PATH. Live checks may start terminals named `oh-test-*`
-  here and remove only those; never `hc update` or `hc server stop|restart`,
+  here and remove only those. One exception (Lasse, 2026-11-29): `npm run
+  screenshots` starts the named agents in `scripts/screenshots/scenario.mjs`
+  in a `tindved` space of its own, refuses if a name is live already, and
+  removes only the terminals it started, by address, and its own space.
+  Never `hc update` or `hc server stop|restart`,
   and nothing is started on `asher`.
 - Remote test host: `lasse@xl`, herdr at `/home/lasse/.local/bin/herdr` (not on
   the non-interactive PATH), vault at `/home/lasse/hvelv`.

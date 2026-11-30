@@ -38,10 +38,21 @@
  *   after reporting), a new snapshot reads every open file, and a slow poll
  *   runs while that agent is working, or never reported its status at all.
  *   A slower one runs otherwise, as a safety net.
+ * - **The newest lines first**, for a tail opened with `startNearEnd` (the
+ *   session model's own): every byte of a transcript crosses the connection,
+ *   on a phone over mobile data, and a session runs to megabytes. The first
+ *   look reads line 1 (the head, and the file's line count), then pages
+ *   backwards from the end, a few lines at a time, until it holds
+ *   {@link DEFAULT_TAIL_BYTES} or reaches line 2, and delivers that with the
+ *   number of lines it skipped. From there it follows as any tail does. A
+ *   file with few lines, or one that will not be read this way, is read from
+ *   line 1 as before.
+ * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
+ *   one read at once on `resume`.
  */
 
 import { sessionLabelOf } from '../sessionHook/label';
-import { clearTimer, setTimer } from '../timers';
+import { clearTimer, setTimer } from '../hostTimers';
 import type { HcTimers } from './client';
 import { HcError } from './connection';
 import type { HcTerminal } from './model';
@@ -92,6 +103,10 @@ export interface HcTranscriptOptions {
 	idlePollMs?: number;
 	/** The most lines one `file.read` asks for; hc's 8 MB cap may stop it sooner. */
 	pageLines?: number;
+	/** How much of a file's end a `startNearEnd` tail reads first, in characters. */
+	tailBytes?: number;
+	/** The lines of each page a `startNearEnd` tail reads back from the end. */
+	tailPageLines?: number;
 }
 
 const DEFAULT_DEBOUNCE_MS = 50;
@@ -99,6 +114,21 @@ const DEFAULT_SETTLE_MS = 1000;
 const DEFAULT_WORKING_POLL_MS = 2000;
 const DEFAULT_IDLE_POLL_MS = 15_000;
 export const DEFAULT_PAGE_LINES = 4000;
+/**
+ * What a session opened at its tail reads first: 256 KB of its newest lines.
+ * Measured on 300 recent Claude sessions, that is a turn or two of agentic
+ * work (median 1, often the current turn alone), which is what a phone wants
+ * on screen first; the rest comes on "Load earlier turns".
+ */
+export const DEFAULT_TAIL_BYTES = 256 * 1024;
+/**
+ * Each page back from the end, in lines. Small and constant rather than
+ * doubling: one line of a real session can be over a megabyte (an image, a
+ * long tool result), and a page that doubled past one read it for nothing.
+ * Measured on a 7.4 MB session whose last 64 lines are 1.4 MB: pages of 32
+ * stop at 1.4 MB, where doubling from 16 read 2.5 MB.
+ */
+export const DEFAULT_TAIL_PAGE_LINES = 32;
 
 const defaultTimers: HcTimers = {
 	set: (callback, ms) => setTimer(callback, ms),
@@ -133,6 +163,8 @@ export class HcTranscriptSource implements TranscriptSource {
 	readonly workingPollMs: number;
 	readonly idlePollMs: number;
 	readonly pageLines: number;
+	readonly tailBytes: number;
+	readonly tailPageLines: number;
 
 	constructor(
 		private readonly reader: HcFileReader,
@@ -145,6 +177,8 @@ export class HcTranscriptSource implements TranscriptSource {
 		this.workingPollMs = options.workingPollMs ?? DEFAULT_WORKING_POLL_MS;
 		this.idlePollMs = options.idlePollMs ?? DEFAULT_IDLE_POLL_MS;
 		this.pageLines = Math.max(1, options.pageLines ?? DEFAULT_PAGE_LINES);
+		this.tailBytes = Math.max(1, options.tailBytes ?? DEFAULT_TAIL_BYTES);
+		this.tailPageLines = Math.max(1, options.tailPageLines ?? DEFAULT_TAIL_PAGE_LINES);
 	}
 
 	/** Lines `offset..` of a file on the runtime's machine. */
@@ -222,6 +256,12 @@ class HcTranscriptTail implements TranscriptStream {
 	/** Line 1 as delivered. */
 	private head: string | null = null;
 	private restartPending = false;
+	/** Whether the first look is still to read the file's end first (`startNearEnd`). */
+	private nearEnd: boolean;
+	/** The lines the next delivery comes after, said once with it. */
+	private skippedPending = 0;
+	/** While paused: no polls, and a kick is only noted, for {@link resume}. */
+	private paused = false;
 	private closedFlag = false;
 	private reading = false;
 	private again = false;
@@ -235,7 +275,9 @@ class HcTranscriptTail implements TranscriptStream {
 		private readonly onLines: TranscriptLines,
 		private readonly onClose: () => void,
 		private readonly options: TailOptions = {},
-	) {}
+	) {
+		this.nearEnd = options.startNearEnd === true;
+	}
 
 	private onProblem(problem: string | null): void {
 		this.options.onProblem?.(problem);
@@ -264,9 +306,27 @@ class HcTranscriptTail implements TranscriptStream {
 		this.onClose();
 	}
 
+	/** Stops polling and reading until {@link resume}; a read in flight finishes. */
+	pause(): void {
+		if (this.closedFlag || this.paused) return;
+		this.paused = true;
+		const timers = this.source.timers;
+		for (const handle of [this.debounce, this.settle, this.poll]) if (handle !== null) timers.clear(handle);
+		this.debounce = this.settle = this.poll = null;
+	}
+
+	/** Reads at once, then polls as before. */
+	resume(): void {
+		if (this.closedFlag || !this.paused) return;
+		this.paused = false;
+		void this.pump();
+		this.schedulePoll();
+	}
+
 	/** Something may have been written: read soon, and once more a moment later. */
 	kick(): void {
-		if (this.closedFlag) return;
+		// Paused, there is nothing to note: resuming reads anyway.
+		if (this.closedFlag || this.paused) return;
 		const timers = this.source.timers;
 		if (this.debounce === null) {
 			this.debounce = timers.set(() => {
@@ -289,12 +349,13 @@ class HcTranscriptTail implements TranscriptStream {
 	}
 
 	private schedulePoll(): void {
-		if (this.closedFlag) return;
+		if (this.closedFlag || this.paused) return;
 		// A file followed on the side (#147) names its own pace: no terminal's
 		// label names a subagent's transcript, so no status says it is written.
 		const ms = this.options.pollMs ?? (this.working() ? this.source.workingPollMs : this.source.idlePollMs);
 		this.poll = this.source.timers.set(() => {
 			this.poll = null;
+			if (this.paused) return;
 			void this.pump();
 			this.schedulePoll();
 		}, ms);
@@ -322,6 +383,10 @@ class HcTranscriptTail implements TranscriptStream {
 	}
 
 	private async readNew(): Promise<void> {
+		if (this.nearEnd && this.complete === 0 && this.anchor === null && !this.restartPending) {
+			if ((await this.readNearEnd()) === 'later') return;
+			if (this.closedFlag) return;
+		}
 		// Only this pump's first read checks the anchor; the pages after it
 		// continue from what it verified.
 		let verified = false;
@@ -351,8 +416,13 @@ class HcTranscriptTail implements TranscriptStream {
 					continue;
 				}
 				if (verdict === 'skip') {
-					// Line `offset` cannot be sent: past it, without it.
-					if (offset > this.complete) this.complete = offset;
+					// Line `offset` cannot be sent: past it, without it, and
+					// counted, so the lines delivered and skipped add up to the
+					// file's as for a tail opened near the end.
+					if (offset > this.complete) {
+						this.skippedPending += offset - this.complete;
+						this.complete = offset;
+					}
 					this.anchor = null;
 					continue;
 				}
@@ -399,11 +469,84 @@ class HcTranscriptTail implements TranscriptStream {
 			if (this.complete === 0) this.head = whole[0] ?? null;
 			this.complete += whole.length;
 			this.anchor = whole[whole.length - 1] ?? null;
-			this.deliver(whole.map((line) => line.slice(0, -1)).filter((line) => line !== ''));
+			const kept = whole.map((line) => line.slice(0, -1)).filter((line) => line !== '');
+			// A blank line is not delivered, and counted as skipped.
+			this.skippedPending += whole.length - kept.length;
+			this.deliver(kept);
 			for (const line of whole) budget -= line.length;
 			if (page.last >= page.lines) break;
 		}
 		if (this.restartPending && !this.closedFlag) this.deliver([]);
+	}
+
+	/**
+	 * The first look of a `startNearEnd` tail: line 1 for the head and the
+	 * line count, then pages back from the end until they hold the source's
+	 * `tailBytes` or reach line 2, delivered with the lines before them as
+	 * skipped. `done` leaves the rest to the ordinary read, which follows on
+	 * from what this delivered, or reads from line 1 when this delivered
+	 * nothing (a short file, or one that would not be read this way);
+	 * `later` is no answer at all (no connection), to try again on the next
+	 * kick or poll.
+	 */
+	private async readNearEnd(): Promise<'done' | 'later'> {
+		const path = this.path;
+		let probe: HcFileLines;
+		try {
+			probe = await this.source.readLines(path, 1, 1);
+		} catch (error) {
+			// The core answered: no file yet, or one the ordinary read diagnoses.
+			if (error instanceof HcError) this.nearEnd = false;
+			return error instanceof HcError ? 'done' : 'later';
+		}
+		if (this.closedFlag) return 'later';
+		this.nearEnd = false;
+		const total = probe.lines;
+		const head = splitLines(probe.text)[0] ?? '';
+		// A file this short costs no more read whole.
+		if (!head.endsWith('\n') || total <= this.source.tailPageLines) return 'done';
+		let start = total + 1;
+		let text = '';
+		const size = this.source.tailPageLines;
+		while (start > 2 && text.length < this.source.tailBytes) {
+			const from = Math.max(2, start - size);
+			let page: HcFileLines;
+			try {
+				page = await this.source.readLines(path, from, start - from);
+			} catch (error) {
+				if (error instanceof HcError) break;
+				// No answer: start over on the next look.
+				this.nearEnd = true;
+				return 'later';
+			}
+			if (this.closedFlag) return 'later';
+			// Shorter than it said a moment ago: replaced or truncated, so from line 1.
+			if (page.lines < total) return 'done';
+			if (page.last < start - 1) {
+				// hc's 8 MB cap cut the page short: more than enough already,
+				// and the lines after it are the ordinary read's.
+				if (text === '') {
+					text = page.text;
+					start = from;
+				}
+				break;
+			}
+			text = page.text + text;
+			start = from;
+		}
+		// Nothing read past line 1 (refused at once): the ordinary read, from line 1.
+		if (start > total) return 'done';
+		if (start <= 2) {
+			text = head + text;
+			start = 1;
+		}
+		const whole = splitLines(text).filter((line) => line.endsWith('\n'));
+		this.head = head;
+		this.complete = start - 1 + whole.length;
+		this.anchor = whole[whole.length - 1] ?? null;
+		this.skippedPending = start - 1;
+		this.deliver(whole.map((line) => line.slice(0, -1)).filter((line) => line !== ''));
+		return 'done';
 	}
 
 	/**
@@ -428,6 +571,7 @@ class HcTranscriptTail implements TranscriptStream {
 
 	/** Starts over at line 1; the next delivery says so. */
 	private restart(): void {
+		this.skippedPending = 0;
 		this.complete = 0;
 		this.anchor = null;
 		this.head = null;
@@ -435,9 +579,12 @@ class HcTranscriptTail implements TranscriptStream {
 	}
 
 	private deliver(lines: string[]): void {
-		if (this.closedFlag || (!lines.length && !this.restartPending)) return;
+		if (this.closedFlag || (!lines.length && !this.restartPending && !this.skippedPending)) return;
 		const restart = this.restartPending;
+		const skipped = this.skippedPending;
 		this.restartPending = false;
-		this.onLines(lines, restart);
+		this.skippedPending = 0;
+		if (skipped > 0) this.onLines(lines, restart, undefined, skipped);
+		else this.onLines(lines, restart);
 	}
 }

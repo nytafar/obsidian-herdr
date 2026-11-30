@@ -40,7 +40,7 @@ import type { SessionModels } from '../native/sessionModel';
 import type { PromptQueueSource } from '../native/promptQueue';
 import { normalizeCommandUsage, withCommandUsed, type CommandCatalogSource } from '../native/commandCatalog';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
-import { normalizeContextReadoutStyle, normalizePromptBoxStyle } from '../native/composerLook';
+import { composerLook } from '../native/composerLook';
 import { linkSourcePath } from '../native/noteLinks';
 
 /** Why a tab whose runtime was removed from the registry offers no native view. */
@@ -341,10 +341,7 @@ export class PaneContext {
 			// Read fresh on every draw, so a setting change and a vault the user
 			// moved reach a view that is already open (#95).
 			presentation: () => normalizeToolGroupPresentation(settings().nativeToolGroups),
-			composer: () => ({
-				boxStyle: normalizePromptBoxStyle(settings().nativePromptBoxStyle),
-				readout: normalizeContextReadoutStyle(settings().nativeContextReadout),
-			}),
+			composer: () => composerLook(settings().nativePromptBoxStyle, settings().nativeContextReadout),
 			vaultPath: () => host.vaultPath(),
 			// Links open beside the tab, on the side opposite the one a terminal
 			// is placed on beside its note (#114).

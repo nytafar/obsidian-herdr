@@ -2,9 +2,9 @@
  * Shared NDJSON line framing (issue #60), used by both the API client
  * (`src/herdr/client.ts`) and the terminal bridge (`src/bridge/terminalSession.ts`).
  *
- * Pure and transport-agnostic: no Obsidian or Node imports beyond the ambient
- * `Buffer` type, so it stays importable from plain Node for tests and from
- * either transport without pulling in sockets or child processes.
+ * Pure and transport-agnostic: plain `Uint8Array`s, no Obsidian, no Node and
+ * no `Buffer`, so it stays importable from plain Node for tests, from either
+ * transport, and from code that runs on mobile (ADR-0012).
  *
  * Framing rule: validate the aggregate byte length — buffered pending bytes
  * plus the incoming bytes up to the newline — before concatenating or
@@ -17,8 +17,10 @@
  * re-concatenation: pending fragments are buffered until a line completes,
  * then joined once.
  */
+import { concatBytes, utf8Text } from '../bytes';
+
 export class LineSplitter {
-	private pending: Buffer[] = [];
+	private pending: Uint8Array[] = [];
 	private pendingBytes = 0;
 	private discarding = false;
 
@@ -31,7 +33,7 @@ export class LineSplitter {
 	 *   newline. Optional; if omitted, oversized records are silently dropped.
 	 * @returns complete lines (without the newline), trailing `\r` stripped.
 	 */
-	push(chunk: Buffer, onOversized?: (byteLength: number) => void): string[] {
+	push(chunk: Uint8Array, onOversized?: (byteLength: number) => void): string[] {
 		const lines: string[] = [];
 		let offset = 0;
 		for (;;) {
@@ -83,7 +85,7 @@ export class LineSplitter {
 	 */
 	flush(): string | null {
 		if (this.discarding || this.pendingBytes === 0) return null;
-		const line = this.take(Buffer.alloc(0));
+		const line = this.take(new Uint8Array(0));
 		return line.length > 0 ? line : null;
 	}
 
@@ -94,13 +96,13 @@ export class LineSplitter {
 		this.discarding = false;
 	}
 
-	private take(tail: Buffer): string {
+	private take(tail: Uint8Array): string {
 		let line: string;
 		if (this.pendingBytes === 0) {
-			line = tail.toString('utf8');
+			line = utf8Text(tail);
 		} else {
 			this.pending.push(tail);
-			line = Buffer.concat(this.pending, this.pendingBytes + tail.length).toString('utf8');
+			line = utf8Text(concatBytes(this.pending));
 		}
 		this.pending = [];
 		this.pendingBytes = 0;

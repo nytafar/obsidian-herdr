@@ -258,7 +258,9 @@ describe('a runtime’s page', () => {
 			'Remote hc binary',
 			'Remote vault path',
 			'Space',
+			'Remote relay binary',
 			'Claude session hook',
+			'Phone access',
 			'Default agent',
 			'Problems',
 			'Use this runtime',
@@ -266,7 +268,13 @@ describe('a runtime’s page', () => {
 			'Remove runtime',
 		]);
 		core.target = 'local';
-		expect(shownNames(settings, core.id).slice(3, 6)).toEqual(['Hc binary', 'Space', 'Claude session hook']);
+		expect(shownNames(settings, core.id).slice(3, 8)).toEqual([
+			'Hc binary',
+			'Space',
+			'Relay binary',
+			'Claude session hook',
+			'Phone access',
+		]);
 	});
 
 	it('gives Claude run by Obsidian its binary and permission mode, and no target', () => {

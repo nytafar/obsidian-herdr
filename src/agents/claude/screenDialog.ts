@@ -1,7 +1,9 @@
 /**
  * Claude Code's dialogs, read off a pane's visible screen (issue #163,
  * ADR-0009 §1): a question, its review, a tool permission, plan approval and
- * the workspace trust prompt, as Claude Code 2.1.318 draws them. The screen
+ * the workspace trust prompt, as Claude Code 2.1.318 draws them, and a
+ * numbered choice that is none of these ("Try the new fullscreen renderer?"
+ * at start-up, 2.1.332). The screen
  * is herdr's `pane.read {source: visible, format: text}` or hc's
  * `terminal.read {lines: 0}`; the recorded screens, wide and at 60 and 90
  * columns, are `tests/fixtures/screens/claude-2.1.318/`, and the facts are in
@@ -34,6 +36,7 @@
 import {
 	joinWrapped,
 	UNKNOWN_DIALOG,
+	type ChoiceDialog,
 	type PermissionDialog,
 	type PlanDialog,
 	type QuestionDialog,
@@ -53,7 +56,9 @@ import {
 	type SettingsScreen,
 	type SwitchModelScreen,
 } from '../settingsScreen';
+import type { SessionInfo } from '../../native/conversation';
 import { isSafeSlug } from './planFile';
+import { parseClaudeBanner } from './startInfo';
 
 const CURSOR = '❯';
 
@@ -76,7 +81,7 @@ export function parseClaudeScreen(screen: string): ScreenDialog {
 		const dialog = parseRegion(lines.slice(i + 1));
 		if (dialog) return dialog;
 	}
-	return UNKNOWN_DIALOG;
+	return parseChoice(screen) ?? UNKNOWN_DIALOG;
 }
 
 function parseRegion(region: string[]): ScreenDialog | null {
@@ -457,6 +462,114 @@ function parseTrust(region: string[]): TrustDialog | null {
 	return { kind: 'trust', folder, cursor: onNo ? 'no' : 'yes' };
 }
 
+// -------------------------------------------------------------------- choice
+
+/** The hint under a numbered start-up choice, as under the trust prompt. */
+const CHOICE_HINT = 'Enter to confirm · Esc to cancel';
+/** A choice's row: its indent, the cursor column, the number and the label. */
+const CHOICE_ROW = /^( *)([❯ ]) (\d+)\. (\S.*)$/;
+/** The rule a settings picker sits under (`/model`, "Switch model?"): the settings driver's screens. */
+const SETTINGS_RULE = /^ *▔{10,}/;
+/** The most text lines a choice's question and body may take. */
+const MAX_CHOICE_TEXT = 12;
+
+/**
+ * A numbered choice Claude asks with when nothing else is up, like "Try the
+ * new fullscreen renderer?" at start-up (Lasse's Windows screen, 2.1.332):
+ *
+ * ```
+ * Try the new fullscreen renderer?
+ * · Flicker-free output
+ * ❯ 1. Yes, try it
+ *   2. Not now
+ * Enter to confirm · Esc to cancel
+ * ```
+ *
+ * From the bottom up: the hint as the last line, the rows over it (one line
+ * each, one indent, numbered 1, 2, … with exactly one cursor, at least two),
+ * then the question and its body ({@link choiceText}); any indent is the
+ * screen's. A list under a settings picker's `▔` rule is
+ * the settings driver's ("Switch model?"), never this. Anything that does not
+ * fit (a wrapped row, a description under one, more text than a dialog has)
+ * is no choice.
+ */
+function parseChoice(screen: string): ChoiceDialog | null {
+	const lines = screen.split('\n').map((line) => line.replace(/\s+$/, ''));
+	while (lines.length && lines[lines.length - 1] === '') lines.pop();
+	if (TITLED_RULE.test(lines[lines.length - 1] ?? '')) lines.pop();
+	while (lines.length && lines[lines.length - 1] === '') lines.pop();
+	if ((lines.pop() ?? '').trim() !== CHOICE_HINT) return null;
+	let at = lines.length - 1;
+	while (at >= 0 && lines[at] === '') at--;
+
+	const rows: { number: number; cursor: boolean; label: string; indent: string }[] = [];
+	for (; at >= 0; at--) {
+		const row = CHOICE_ROW.exec(lines[at] ?? '');
+		if (!row) break;
+		rows.unshift({ number: Number(row[3]), cursor: row[2] === CURSOR, label: row[4] ?? '', indent: row[1] ?? '' });
+	}
+	if (rows.length < 2 || !rows.every((row, i) => row.number === i + 1)) return null;
+	if (rows.some((row) => row.indent !== rows[0]?.indent)) return null;
+	const under = rows.filter((row) => row.cursor);
+	if (under.length !== 1) return null;
+
+	const text = choiceText(lines, at);
+	if (!text) return null;
+	const [title, ...body] = text;
+	if (!title) return null;
+	return {
+		kind: 'choice',
+		title: [title],
+		body,
+		options: rows.map((row) => ({ number: row.number, lines: [row.label], ticked: null })),
+		cursor: under[0]?.number ?? 0,
+	};
+}
+
+/**
+ * The question and body over a choice's rows, which end at `at`: every
+ * line from a rule of `─` above them, empty rows dropped, when the rule
+ * comes before two empty rows in a row; else only the lines directly over
+ * the rows, up to the first empty row, so nothing of the screen above (a
+ * shell's prompt, the banner) is taken for the question. Null when a line
+ * there cannot be a dialog's or there are too many.
+ */
+function choiceText(lines: readonly string[], at: number): string[] | null {
+	let top = at;
+	while (top >= 0 && lines[top] === '') top--;
+	const end = top;
+	let rule = -1;
+	let blanks = 0;
+	for (let i = top; i >= 0 && end - i <= MAX_CHOICE_TEXT * 2; i--) {
+		const line = lines[i] ?? '';
+		if (line === '') {
+			if (++blanks >= 2) break;
+			continue;
+		}
+		blanks = 0;
+		if (SETTINGS_RULE.test(line)) return null;
+		if (RULE.test(line)) {
+			rule = i;
+			break;
+		}
+	}
+	let start = rule + 1;
+	if (rule < 0) {
+		start = end;
+		while (start > 0 && (lines[start - 1] ?? '') !== '' && !RULE.test(lines[start - 1] ?? '')) start--;
+		if (SETTINGS_RULE.test(lines[start - 1] ?? '')) return null;
+	}
+	const text: string[] = [];
+	for (let i = start; i <= end; i++) {
+		const line = lines[i] ?? '';
+		if (line === '') continue;
+		// A row out of place, the prompt or a settings picker: not one dialog.
+		if (CHOICE_ROW.test(line) || line.trimStart().startsWith(CURSOR) || SETTINGS_RULE.test(line)) return null;
+		text.push(line.trim());
+	}
+	return text.length > 0 && text.length <= MAX_CHOICE_TEXT ? text : null;
+}
+
 // ------------------------------------------------------------------- helpers
 
 /** A wrapped line of the row whose text starts at `indent`'s width. */
@@ -491,7 +604,7 @@ function sameLines(a: readonly string[], b: readonly string[]): boolean {
 /*
  * Claude Code's own settings screens (issues #169, #170): the `/model` and
  * `/effort` pickers, the "Switch model?" confirm, and the prompt with its
- * footer, as 2.1.318 draws them (fixtures `*-model-picker*`,
+ * footer, as 2.1.318 and 2.1.332 draw them (fixtures `*-model-picker*`,
  * `*-effort-picker*`, `*-switch-model`, `*-footer-*`). A picker sits under a
  * rule of `▔` (which may carry `◐ medium · /effort` near its end) and runs to
  * the last line; the prompt sits between two rules of `─`, with the user's
@@ -501,22 +614,88 @@ function sameLines(a: readonly string[], b: readonly string[]): boolean {
 
 /** The rule over a picker: `▔` across, maybe with the effort indicator near its end. */
 const PICKER_RULE = /^▔{10,}(?: .* ▔)?$/;
-const MODEL_HINT = 'Enter to set as default · s to use this session only · Esc to cancel';
-const EFFORT_HINT = '←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel';
-/** A model row: cursor or scroll mark, number, then the name and, two spaces on, a description. */
-const MODEL_ROW = /^ {3}([❯↑↓ ]) (\d+)\.\s+(\S.*)$/;
 /** The tick on the model the session runs now. */
 const CURRENT_TICK = ' ✔';
 /** The `… +3 models` line under a scrolled list. */
 const MORE_MODELS = /^ +… \+\d+ models?$/;
-/**
- * The effort row inside the model picker (`◐ Medium effort (default) ←/→ to
- * adjust`), or, with the cursor on a model that takes none, `○ Effort not
- * supported for Haiku 4.5` (fixture `herdr-model-picker-no-effort`).
- */
-const EFFORT_ROW = /^ {3}\S+ (?:.*effort.* ←\/→ to adjust|Effort not supported for .+)$/;
-const SWITCH_ROW = /^ {3}([❯ ]) ([12])\. (\S.*)$/;
 const SWITCH_YES = /^Yes, switch to (.+)$/;
+
+/**
+ * How one Claude release draws its pickers: the indent every line of a
+ * picker has, and the words of its key hints. A screen is read by one
+ * release's layout throughout, never a mix.
+ */
+interface PickerLayout {
+	/** Which release this is, for the reader of this file. */
+	release: string;
+	/** The title (`Select model`), the rows' marks and the hints start after it. */
+	pad: string;
+	modelHint: string;
+	effortHint: string;
+	/** The hint under "Switch model?"'s two rows; null where there is none. */
+	switchHint: string | null;
+	/** A model row: cursor or scroll mark, number, then the name and, two spaces on, a description. */
+	modelRow: RegExp;
+	/**
+	 * The effort row inside the model picker (`◐ Medium effort (default) ←/→
+	 * to adjust`), or, with the cursor on a model that takes none, `○ Effort
+	 * not supported for Haiku 4.5` (fixture `herdr-model-picker-no-effort`).
+	 */
+	effortRow: RegExp;
+	switchRow: RegExp;
+	/**
+	 * 2.1.332's `▸   More models` under the rows, which opens the rest as a
+	 * menu of its own; not a model, and nothing the driver moves to. Null
+	 * where the list scrolls instead.
+	 */
+	moreMenu: RegExp | null;
+}
+
+function pickerLayout(
+	release: string,
+	pad: string,
+	hints: Pick<PickerLayout, 'modelHint' | 'effortHint' | 'switchHint'>,
+	moreMenu: boolean,
+): PickerLayout {
+	const p = ` {${pad.length}}`;
+	return {
+		release,
+		pad,
+		...hints,
+		modelRow: new RegExp(`^${p}([❯↑↓ ]) (\\d+)\\.\\s+(\\S.*)$`),
+		effortRow: new RegExp(`^${p}\\S+ (?:.*effort.* ←\\/→ to adjust|Effort not supported for .+)$`),
+		switchRow: new RegExp(`^${p}([❯ ]) ([12])\\. (\\S.*)$`),
+		moreMenu: moreMenu ? new RegExp(`^${p}  ▸ +More models$`) : null,
+	};
+}
+
+const PICKER_LAYOUTS: readonly PickerLayout[] = [
+	pickerLayout(
+		'2.1.318',
+		'   ',
+		{
+			modelHint: 'Enter to set as default · s to use this session only · Esc to cancel',
+			effortHint: '←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel',
+			switchHint: null,
+		},
+		false,
+	),
+	pickerLayout(
+		'2.1.332',
+		'  ',
+		{
+			modelHint: 's to use this session only · Enter to save · Esc to cancel',
+			effortHint: '←/→ to adjust · s to use this session only · Enter to save · Esc to cancel',
+			switchHint: 'Enter to confirm · Esc to cancel',
+		},
+		true,
+	),
+];
+
+/** Whether `line` is one of the layout's: its indent, then a word. */
+function padded(layout: PickerLayout, line: string): boolean {
+	return line.startsWith(layout.pad) && /\S/.test(line.charAt(layout.pad.length));
+}
 const SWITCH_NO = 'No, go back';
 
 /**
@@ -546,18 +725,23 @@ export function parseClaudeSettingsScreen(screen: string): SettingsScreen {
 	for (let i = lines.length - 1; i >= 0; i--) {
 		if (!PICKER_RULE.test(lines[i] ?? '')) continue;
 		const region = lines.slice(i + 1);
-		return parseModelPicker(region) ?? parseEffortPicker(region) ?? parseSwitchModel(region) ?? UNKNOWN_SETTINGS_SCREEN;
+		for (const layout of PICKER_LAYOUTS) {
+			const read = parseModelPicker(region, layout) ?? parseEffortPicker(region, layout) ?? parseSwitchModel(region, layout);
+			if (read) return read;
+		}
+		return UNKNOWN_SETTINGS_SCREEN;
 	}
 	// A dialog Claude asks with (a question, a permission, …) is never the prompt.
 	if (parseClaudeScreen(screen).kind !== 'unknown') return UNKNOWN_SETTINGS_SCREEN;
 	return parsePrompt(lines) ?? UNKNOWN_SETTINGS_SCREEN;
 }
 
-function parseModelPicker(region: string[]): ModelPickerScreen | null {
-	if (region[0] !== '   Select model') return null;
+function parseModelPicker(region: string[], layout: PickerLayout): ModelPickerScreen | null {
+	if (region[0] !== `${layout.pad}Select model`) return null;
+	const MODEL_ROW = layout.modelRow;
 	let at = 1;
 	while (at < region.length && !MODEL_ROW.test(region[at] ?? '')) {
-		if (!/^ {3}\S/.test(region[at] ?? '')) return null;
+		if (!padded(layout, region[at] ?? '')) return null;
 		at++;
 	}
 	const rows: PickerRow[] = [];
@@ -583,13 +767,17 @@ function parseModelPicker(region: string[]): ModelPickerScreen | null {
 		marks.push(row[1] ?? ' ');
 		// A description wraps under its own column, past the name's.
 		const column = line.length - text.length + named.length;
-		while (at + 1 < region.length && describes(region[at + 1] ?? '', column)) at++;
+		while (at + 1 < region.length && describes(region[at + 1] ?? '', column, layout)) at++;
 	}
 	const more = MORE_MODELS.test(region[at] ?? '');
 	if (more) at++;
-	if (EFFORT_ROW.test(region[at] ?? '')) at++;
+	// Not a model and not a scroll: the rows above are the whole list a pick is made from.
+	else if (layout.moreMenu?.test(region[at] ?? '')) at++;
+	if (layout.effortRow.test(region[at] ?? '')) at++;
 	const hint = region.slice(at);
-	if (hint.length === 0 || !hint.every((line) => /^ {3}\S/.test(line)) || joinWrapped(hint) !== MODEL_HINT) return null;
+	if (hint.length === 0 || !hint.every((line) => padded(layout, line)) || joinWrapped(hint) !== layout.modelHint) {
+		return null;
+	}
 	if (rows.length < 2 || cursors !== 1 || cursor === null) return null;
 	if (rows.filter((row) => row.current).length > 1) return null;
 	// A scrolled list marks the first row shown `↑` and the last `↓`, with
@@ -600,13 +788,19 @@ function parseModelPicker(region: string[]): ModelPickerScreen | null {
 }
 
 /** A line of a description wrapped under a model row: indented past the row's name. */
-function describes(line: string, column: number): boolean {
+function describes(line: string, column: number, layout: PickerLayout): boolean {
 	const indent = line.length - line.trimStart().length;
-	return indent > column && !MODEL_ROW.test(line) && !MORE_MODELS.test(line) && !EFFORT_ROW.test(line);
+	return (
+		indent > column &&
+		!layout.modelRow.test(line) &&
+		!MORE_MODELS.test(line) &&
+		!(layout.moreMenu?.test(line) ?? false) &&
+		!layout.effortRow.test(line)
+	);
 }
 
-function parseEffortPicker(region: string[]): EffortPickerScreen | null {
-	if (region[0] !== '   Effort') return null;
+function parseEffortPicker(region: string[], layout: PickerLayout): EffortPickerScreen | null {
+	if (region[0] !== `${layout.pad}Effort`) return null;
 	if (!/^ +Faster +Smarter$/.test(region[1] ?? '')) return null;
 	const slider = region[2] ?? '';
 	if (!/^ +─*▲─*$/.test(slider)) return null;
@@ -620,9 +814,14 @@ function parseEffortPicker(region: string[]): EffortPickerScreen | null {
 	if (levels.length < 2) return null;
 	// At most one line saying what the level costs, then the hint.
 	let at = 4;
-	while (at < region.length && !(region[at] ?? '').startsWith('   ←/→')) at++;
+	while (at < region.length && !(region[at] ?? '').startsWith(`${layout.pad}←/→`)) at++;
 	const hint = region.slice(at);
-	if (at > 5 || hint.length === 0 || !hint.every((line) => /^ {3}\S/.test(line)) || joinWrapped(hint) !== EFFORT_HINT) {
+	if (
+		at > 5 ||
+		hint.length === 0 ||
+		!hint.every((line) => padded(layout, line)) ||
+		joinWrapped(hint) !== layout.effortHint
+	) {
 		return null;
 	}
 	return { kind: 'effort-picker', levels: levels.map((level) => level.word), selected: levelUnder(levels, mark) };
@@ -643,18 +842,24 @@ function levelUnder(levels: readonly Level[], mark: number): string | null {
 	return near.length === 1 ? (near[0]?.word ?? null) : null;
 }
 
-function parseSwitchModel(region: string[]): SwitchModelScreen | null {
-	if (region[0] !== '   Switch model?') return null;
+function parseSwitchModel(region: string[], layout: PickerLayout): SwitchModelScreen | null {
+	if (region[0] !== `${layout.pad}Switch model?`) return null;
+	const SWITCH_ROW = layout.switchRow;
 	const body: string[] = [];
 	let at = 1;
 	while (at < region.length && !SWITCH_ROW.test(region[at] ?? '')) {
 		const line = region[at++] ?? '';
-		if (!/^ {3}\S/.test(line)) return null;
+		if (!padded(layout, line)) return null;
 		body.push(line.trim());
 	}
 	const one = SWITCH_ROW.exec(region[at] ?? '');
 	const two = SWITCH_ROW.exec(region[at + 1] ?? '');
-	if (!one || !two || one[2] !== '1' || two[2] !== '2' || region.length !== at + 2) return null;
+	if (!one || !two || one[2] !== '1' || two[2] !== '2') return null;
+	// The rows end the screen, or the release's hint does.
+	const hint = region.slice(at + 2);
+	if (layout.switchHint === null ? hint.length !== 0 : !hint.every((line) => padded(layout, line)) || joinWrapped(hint) !== layout.switchHint) {
+		return null;
+	}
 	const yes = one[3] ?? '';
 	const no = two[3] ?? '';
 	const target = SWITCH_YES.exec(yes)?.[1] ?? '';
@@ -756,7 +961,8 @@ function lastEcho(history: string[]): PromptScreen['last'] {
 		if (!line.startsWith(`${CURSOR} `)) continue;
 		const out: string[] = [];
 		let at = i + 1;
-		const first = /^ {2}⎿ {2}(\S.*)$/.exec(history[at] ?? '');
+		// 2.1.318 draws two spaces after the `⎿`, 2.1.332 a space and a no-break space.
+		const first = /^ {2}⎿ [ \u00a0](\S.*)$/.exec(history[at] ?? '');
 		if (first) {
 			out.push(first[1] ?? '');
 			at++;
@@ -800,6 +1006,22 @@ function newer(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
+ * What a fresh session's screen says it runs with: the banner's version,
+ * model and effort, and the footer's mode (the default mode when the prompt
+ * shows none). Null when the screen shows neither the banner nor the prompt.
+ */
+export function claudeScreenStart(screen: string): SessionInfo | null {
+	const banner = parseClaudeBanner(screen);
+	const shown = parseClaudeSettingsScreen(screen);
+	const info: SessionInfo = {};
+	if (banner?.version) info.agentVersion = banner.version;
+	if (banner?.model) info.model = banner.model;
+	if (banner?.effort) info.effort = banner.effort;
+	if (shown.kind === 'prompt') info.permissionMode = shown.mode ?? 'default';
+	return Object.keys(info).length > 0 ? info : null;
+}
+
+/**
  * Claude's settings screens, for the settings driver
  * (`../../native/screenSettings.ts`). A model choice is a family alias
  * (`sonnet`), which Claude takes as that family's newest model, so its row is
@@ -828,4 +1050,5 @@ export const CLAUDE_SCREEN_SETTINGS: ScreenSettingsReader = {
 	// Measured on 2.1.318: manual, accept edits, plan, auto, and round again.
 	// `dontAsk` is not on it; `bypassPermissions` only for a session started to allow it.
 	cycleModes: ['default', 'acceptEdits', 'plan', 'auto'],
+	startInfo: claudeScreenStart,
 };

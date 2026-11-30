@@ -57,6 +57,17 @@ export function kindTargets(kind: RuntimeKind): readonly RuntimeTarget[] {
 }
 
 /** Whether a target's files and paths are another machine's: SSH, or a WSL distribution. */
+/**
+ * Whether phone access can be set up for a runtime: herdr-core on this
+ * machine or over SSH, where `gjetr-relay` runs beside hc. Not through WSL
+ * (ADR-0016): the relay setup does not reach into a distribution.
+ */
+export function offersPhoneAccess(
+	runtime: Pick<RuntimeConfig, 'kind' | 'target'>,
+): runtime is Pick<RuntimeConfig, 'kind'> & { target: 'local' | 'ssh' } {
+	return runtime.kind === 'herdr-core' && runtime.target !== 'wsl';
+}
+
 export function isRemoteTarget(target: RuntimeTarget): boolean {
 	return target !== 'local';
 }
@@ -156,6 +167,13 @@ export interface RuntimeConfig {
 	 * for every other kind, and read through {@link normalizePermissionMode}.
 	 */
 	permissionMode?: ClaudePermissionMode;
+	/**
+	 * Where `gjetr-relay` is on a herdr-core runtime's host (spec-relay-daemon,
+	 * section 5): a path, a leading `~/` the remote home on `ssh`. Absent or
+	 * empty searches `gjetr-relay` on the PATH, then `~/.local/bin`. Stored
+	 * only when set, so a runtime without it reads as before.
+	 */
+	relayBinary?: string;
 }
 
 /** The two keys of the settings this module owns. */
@@ -279,6 +297,9 @@ export function normalizeRuntime(value: unknown): RuntimeConfig | null {
 		workspace: stringOr(record.workspace, ''),
 	};
 	if (kind === 'claude') runtime.permissionMode = normalizePermissionMode(record.permissionMode);
+	if (kind === 'herdr-core' && typeof record.relayBinary === 'string' && record.relayBinary.trim()) {
+		runtime.relayBinary = record.relayBinary;
+	}
 	return runtime;
 }
 

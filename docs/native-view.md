@@ -14,7 +14,10 @@ read those. Coding work keeps the terminal; it is one click away on every tab.
   length apply. Relative links resolve from the agent's folder when it is
   inside the vault.
 - **Your prompts** as plain text with wikilinks made clickable, so pasted
-  snippets and `@` paths are not mangled.
+  snippets and `@` paths are not mangled. A long prompt (more than 12 lines
+  or 900 characters) shows its first lines and **Show full prompt**; the tab
+  remembers what you unfolded, and a find that lands in the prompt unfolds
+  it. Copy prompt always copies the whole text.
 - **Links open beside the view.** Clicking a wikilink opens the note next to
   the transcript, in the split beside it or in a leaf already showing that
   note, and never in place of the view. Ctrl-click (Cmd-click on macOS) opens
@@ -44,11 +47,24 @@ read those. Coding work keeps the terminal; it is one click away on every tab.
 A multi-line chat input sits under the transcript. The button reads **Send**
 while the agent is idle and **Queue** while it is working; a queued prompt is
 picked up mid-turn and shown inline once the agent takes it. Shift+Enter
-inserts a line break. The box is disabled with a reason when the pane has no
+inserts a line break. On a touch screen Return is the line break and the
+Send button sends (a hardware keyboard's Ctrl+Enter or Cmd+Enter still
+does), until a hardware keyboard is used, as on an iPad: from then on
+Return sends. A press on Send, Stop, **+** or the box's pickers leaves the keyboard
+up. The box is disabled with a reason when the pane has no
 agent, and while the agent is blocked on a question the card handles. On
 Claude run by Obsidian a **Stop** button sits beside it while a turn runs:
 it interrupts the turn, keeps what Claude had written so far, and leaves the
 agent ready for the next prompt.
+
+Under the text sit the model and effort pickers and the context readout, and
+a **+** whose menu has **Attach images** and the permission mode, so the mode
+has no pill of its own. Images can also be pasted or dropped on the box. The
+**+** is the same in every style the setting **Prompt box style** offers
+(rounded, divided, joined, floating), on desktop and phone; rounded alone
+folds to one row while empty and lets the conversation scroll on under it.
+The **Context readout** is by style unless set: a ring with the share in the
+rounded and floating boxes, the token counts in divided and joined.
 
 Typing `/` completes slash commands and skills from the user, project and
 plugin scopes, with their descriptions; project scope wins, and discovery stops
@@ -86,6 +102,16 @@ On herdr-core Claude shows the trust prompt before its `SessionStart` hook
 runs, so the terminal has no session label yet and the tab shows the terminal,
 where you answer it. Nothing else is answered on your behalf. Tool
 permissions are Claude's own to ask; questions and plan approvals are yours.
+
+### Cards that answer, on herdr and herdr-core
+
+On a herdr or herdr-core pane a press on the card is your answer, sent as
+keys (ADR-0009): questions with their options or a typed answer,
+permissions, plans and a numbered start-up choice. Before any key the view
+reads the terminal screen and checks that it shows the very dialog the card
+describes; after the keys it reads again until the dialog has moved on, and
+never presses twice. When the screen does not match, the card says so and
+**Open in terminal** takes you there.
 
 ### Cards that answer, on Claude run by Obsidian
 
@@ -191,6 +217,67 @@ runtime's connection and kept for a few seconds. A remote that
 does not answer within 3 seconds, or cannot be read, offers only Claude's
 built-in commands until it does; it never offers this machine's commands.
 
+## On mobile
+
+On a phone or tablet, tapping an agent in the agent sheet opens its session
+in the native view, the same renderer as on desktop, over the relay
+(ADR-0012; [mobile.md](mobile.md) has the setup). As on an SSH herdr-core runtime, the session comes from the
+Claude session hook's label and the transcript is read on the host with
+`file.read`; `/clear` and `--resume` are followed, and a reconnect after the
+app was in the background reads the session again. An agent whose terminal
+carries no session label, or that runs no Claude, shows why, with **Show
+terminal**.
+
+The prompt box sends with `terminal.send`, as on desktop, and a prompt typed
+while the agent works is queued as on desktop, a row above the box with
+Send now, Edit and Discard, sent once the turn ends. The rows are kept on
+the device (Obsidian's local storage, never `data.json`), so they survive
+Obsidian being ended in the background; they come back when the agent's
+tab is next opened. A row that was going out when Obsidian ended, or when
+the connection dropped under it, comes back failed and waits for you to
+check the conversation: it is never sent twice by itself. While the
+connection is down a row waits, and goes once it is back. Images are kept
+with their rows up to about 2 MB per agent; a row whose images did not fit
+comes back without them, failed, to be edited. The queue is kept per host:
+rows queued for a relay the phone has since replaced come back held, and are
+never sent to the new host by themselves. A prompt being written, images
+included, is kept through a switch to the terminal and back. On a touch
+screen Return is a line break and **Send** sends, until a hardware keyboard
+is used: from its first key, Return sends and Shift+Return is a line break.
+The phone setting **Return key** fixes it either way.
+
+The box's **+** has **Attach images**, which opens the device's image picker (one or
+several images), and the permission mode. A photo is drawn again at most 2048 px a side and sent as
+JPEG, which also drops its location, device and date; a screenshot (a PNG
+within that size and 5 MB) goes as it is, and a GIF is never redrawn. The
+same applies to an image pasted on the phone. Images go as pasted ones do on
+herdr-core, with `terminal.put`. When the connection drops while a prompt is going out, the core may
+have typed it or not, so the box keeps it and the notice says it may have
+arrived; sending the same text again to the same agent first looks in the
+conversation, and if the prompt is there it is not typed twice.
+
+The waiting card answers questions, permissions, plans and the trust prompt
+from the screen, as on desktop (ADR-0009), with the same checks before any
+key. **Stop**, shown while a turn runs, presses Esc, Claude's own interrupt
+key, and only after the core says the agent is working: on a dialog Esc
+would be an answer. "Trust new folders automatically" is always off on
+mobile.
+
+The `/` and `@` suggestions work as on desktop, from the host's commands and
+skills and this vault's files.
+
+**Table of contents**, in the session tab's menu, lists the turns and their
+headings as the desktop sidebar does, in a modal over the tab; tapping one
+closes it and brings that turn or heading into view.
+
+A long session opens at its newest turns: only the end of the transcript is
+read over the connection at first (about 256 KB), the first turn shown may
+have begun earlier, and **Load earlier turns** reads the rest. A tab
+switched to the terminal and back, or closed and opened again within 30
+seconds, reads nothing again. A tab nobody looks at (behind another tab, or
+the app in the background) stops reading its transcript after 30 seconds,
+and catches up the moment it is shown.
+
 ## On Claude run by Obsidian
 
 Agents of this runtime are Claude processes the plugin runs itself
@@ -235,15 +322,18 @@ A native tab belongs to the runtime it was opened on. When you switch the
 active runtime, a tab on the other one keeps what it shows, its status line
 says the runtime is not connected, and its prompt box is disabled; it never
 shows a pane of the newly active runtime that happens to have the same id. It
-picks up again when its runtime is active once more.
+picks up again when its runtime is active once more. On a phone a session
+tab keeps to the host it was opened on in the same way, and offers **Switch
+to it** ([mobile.md](mobile.md#limits-to-know-about)).
 
 ## Limits
 
 - **Local panes only, on herdr.** A remote herdr keeps the terminal view; the
   setting says so. herdr-core reads its transcripts over its connection, so
   its SSH runtimes have the view.
-- **herdr-core over SSH:** a transcript over 64 MB cannot be read (hc's
-  `file.read` limit), and a single transcript line over 8 MB is skipped. When
+- **herdr-core over SSH, and on a phone:** a transcript over 64 MB cannot be
+  read (hc's `file.read` limit), and a single transcript line over 8 MB is
+  skipped, also by **Load earlier turns**. When
   the file is over 64 MB, or its first line is over 8 MB, nothing can be read
   and the view says so where it would say "No turns in this session yet."; the
   terminal view still follows the agent. The remote needs `sh`, `awk` and `tr`
@@ -252,9 +342,10 @@ picks up again when its runtime is active once more.
   refused while its screen is still settling; send it again.
 - **Claude Code only** for now. Other agent kinds show a terminal. The
   normalized event model is what a second backend would map into.
-- Questions and plan approvals are answered in the terminal on herdr and
-  herdr-core; the card takes you there. Only Claude run by Obsidian answers
-  them on the card.
+- On herdr and herdr-core the card answers by reading the terminal screen
+  and pressing keys (ADR-0009), and refuses when the screen is not the
+  dialog the card shows: **Open in terminal** is then the way. Claude run by
+  Obsidian answers on the card directly.
 - **Claude run by Obsidian has no terminal view** yet, and its live text is
   not drawn as it streams: turns appear block by block, as everywhere else.
 - Content blocks appear when complete, not streamed token by token.

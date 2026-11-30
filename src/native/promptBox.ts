@@ -42,6 +42,24 @@
  * (#98), which uses the enter to pick a suggestion. Neither is a plugin hotkey:
  * everything is a listener on this element (Obsidian guidelines).
  *
+ * **On a touch screen Return is a newline** (as in the phone apps of the chat
+ * services): a soft keyboard has no shift+enter, so with Enter-sends there
+ * would be no way to write a second line. The primary pointer decides it, read
+ * at the keystroke (`(pointer: coarse)`), so a desktop with a mouse is as
+ * above; there, Send sends, and a hardware keyboard's mod+enter still does.
+ * **Until a hardware keyboard is seen**: an iPad's attached keyboard sends
+ * keys a soft keyboard never does (Shift, Tab, the arrows, Escape, the
+ * modifiers), and from the first of them Return sends again and shift+Return
+ * is the newline, as on a desktop. A phone setting (`returnKey`) can fix it
+ * either way instead.
+ * A keystroke with key code 229 is an input method's too: WebKit and Android
+ * keyboards can send the committing enter after `compositionend`.
+ *
+ * **A tap on Send or Stop keeps the text area's focus**: a touch press that
+ * moved the focus to the button would put the soft keyboard away, the view
+ * would grow under the finger and the button move before the click lands.
+ * Only a touch or pen press is held back; a mouse behaves as it always did.
+ *
  * The box grows with what is typed through CSS alone (`field-sizing: content`
  * between a min and a max height in `styles.css`): no height is ever measured
  * or written here. A drag on the text area's own resizer is the browser
@@ -55,11 +73,16 @@
  * or a document (which also puts a picture of the selection there) still
  * pastes the text. Whether images can go at all is the sender's to say
  * (`imagesUnavailable`): where they cannot, a paste or drop of one says why
- * in a notice and attaches nothing.
+ * in a notice and attaches nothing. A `+` in every style (Lasse, 2026-11-30)
+ * opens a menu whose "Attach images" opens the device's picker, beside the
+ * permission mode (`plusItems`); on a phone (`imagePicker`) every image is
+ * first made fit to send
+ * (`prepareImage`: scaled to 2048 px a side and encoded again, which drops a
+ * photo's location, `./imageScale.ts`).
  *
  * **One box** (#173): the text area, then a toolbar strip in the same box
  * with the session bar (mounted by the surface into {@link PromptBox.barSlot}),
- * Stop and Send. The box style setting is a class on the root
+ * the `+`, Stop and Send. The box style setting is a class on the root
  * (`./composerLook.ts`); the markup is the same in every style. While the
  * waiting card stands in for the box ({@link PromptBox.setHidden}) the box
  * folds to that strip, under the card, so the pickers and the readout stay
@@ -69,15 +92,17 @@
  * every listener goes through a `Component` that is unloaded on `destroy`.
  */
 
-import { Component, Notice, setIcon } from 'obsidian';
+import { Component, Menu, Notice, setIcon } from 'obsidian';
 import {
 	DEFAULT_PROMPT_BOX_STYLE,
+	iconsOnly,
 	PROMPT_BOX_STYLE_CLASSES,
 	promptBoxStyleClass,
 	type PromptBoxStyle,
 } from './composerLook';
 import { imagesUnavailable, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
 import type { AgentStatus } from '../herdr/types.gen';
 
@@ -112,6 +137,10 @@ export function promptBoxState(status: AgentStatus): PromptBoxState {
 export interface PromptBoxOptions {
 	/** The pane to prompt, read per send: a tab can be pointed at another. */
 	paneId: () => string;
+	/** The Send button's icon, where a style shows it; `arrow-up` when left out. The rounded style always shows `arrow-up`. */
+	sendIcon?: string;
+	/** Stop and Send show their icons alone in every style (a phone's narrow strip), so their words are the aria label. */
+	iconsOnly?: boolean;
 	sender: PromptSender;
 	/**
 	 * The pane's queue (#159), read per send: a prompt it holds becomes a row
@@ -132,6 +161,93 @@ export interface PromptBoxOptions {
 	 * bytes; a test passes a fake.
 	 */
 	readFile?: (file: ImageFile) => Promise<string>;
+	/**
+	 * Whether the primary pointer is a finger (`(pointer: coarse)`), read at
+	 * each keystroke: there Return is a newline. Defaults to asking the text
+	 * area's window; a test passes its answer.
+	 */
+	coarsePointer?: () => boolean;
+	/**
+	 * What a plain Return does where the pointer is a finger: `auto` is a
+	 * newline until a hardware keyboard is seen, then a send. Left out, `auto`.
+	 */
+	returnKey?: () => ReturnKeyMode;
+	/**
+	 * The `+` and the file input its "Attach images" opens, without
+	 * {@link plusItems} too (a phone has no other way to attach a photo).
+	 * With neither, no button.
+	 */
+	imagePicker?: boolean;
+	/**
+	 * What else the `+` offers besides attaching images: the session bar's
+	 * permission mode, which has no pill of its own in any style (Lasse,
+	 * 2026-11-30). Its presence puts the `+` in the box. Asked per click, since a kind may read the agent first; it
+	 * resolves to what adds its items to the menu, or null for nothing.
+	 */
+	plusItems?: () => Promise<((menu: Menu) => void) | null>;
+	/**
+	 * Makes a pasted, dropped or picked file fit to send before the box's own
+	 * checks: a phone photo scaled down and encoded again
+	 * (`./imageScale.ts`). Left out, a file is taken as it is.
+	 */
+	prepareImage?: (file: ImageFile) => Promise<ImageFile>;
+}
+
+/**
+ * How long the card stays open after a press in its toolbar ends: the click
+ * comes after the pointerup, and a menu it opens is placed by then.
+ */
+const HELD_AFTER_PRESS_MS = 500;
+
+/** What a plain Return does on a touch screen (a phone setting). */
+export type ReturnKeyMode = 'auto' | 'send' | 'newline';
+
+/**
+ * Keys only a hardware keyboard sends: a soft keyboard's shift changes the
+ * letters without a keystroke of its own, and it has no Tab, arrows or Escape.
+ */
+const HARDWARE_ONLY_KEYS: ReadonlySet<string> = new Set([
+	'Shift',
+	'Control',
+	'Alt',
+	'Meta',
+	'CapsLock',
+	'Tab',
+	'Escape',
+	'ArrowUp',
+	'ArrowDown',
+	'ArrowLeft',
+	'ArrowRight',
+]);
+
+let hardwareKeyboardSeen = false;
+
+/** Notes a keystroke; true once one has come from a hardware keyboard, for as long as the app runs. */
+export function noteKeyboardKey(event: { key: string; shiftKey?: boolean; isComposing?: boolean; keyCode?: number }): boolean {
+	if (event.isComposing || event.keyCode === 229) return hardwareKeyboardSeen;
+	if (HARDWARE_ONLY_KEYS.has(event.key) || (event.key === 'Enter' && event.shiftKey)) hardwareKeyboardSeen = true;
+	return hardwareKeyboardSeen;
+}
+
+/** For tests: forget the keyboard. */
+export function resetKeyboardSeen(): void {
+	hardwareKeyboardSeen = false;
+}
+
+/**
+ * Whether a plain Return is a newline here: with `newline` always; with
+ * `auto` on a touch screen until a hardware keyboard is seen; never with `send`.
+ */
+export function returnIsNewline(mode: ReturnKeyMode, touch: boolean, keyboardSeen: boolean): boolean {
+	if (mode === 'newline') return true;
+	if (mode === 'send') return false;
+	return touch && !keyboardSeen;
+}
+
+/** Whether the window `el` is in has a coarse primary pointer: a finger. */
+function coarsePointerAt(el: HTMLElement): boolean {
+	const win = el.ownerDocument?.defaultView;
+	return win?.matchMedia?.('(pointer: coarse)').matches ?? false;
 }
 
 /** What the box reads of a pasted or dropped file: a browser `File`, narrowed. */
@@ -142,9 +258,18 @@ export interface ImageFile {
 	arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-/** The bytes of a file, base64. */
-async function fileBase64(file: ImageFile): Promise<string> {
-	return Buffer.from(await file.arrayBuffer()).toString('base64');
+/**
+ * The bytes of a file, base64. Through `btoa`, which desktop and mobile both
+ * have, and not `Buffer`, which mobile does not (ADR-0012); a chunk at a
+ * time, since a spread of megabytes overflows the call stack.
+ */
+export async function fileBase64(file: Pick<ImageFile, 'arrayBuffer'>): Promise<string> {
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	let binary = '';
+	for (let at = 0; at < bytes.length; at += 0x8000) {
+		binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+	}
+	return btoa(binary);
 }
 
 /** What a paste or drop event carries, narrowed to what the box reads. */
@@ -202,17 +327,44 @@ export type PromptInputAttachment = PromptInputHandle | (() => void) | void;
  * Enter sends (#103). Shift+enter is the text area's newline, and an enter that
  * an input method is composing with belongs to the input method (#49) — neither
  * reaches this box at all. Mod+enter stays a send, whatever else is held.
+ *
+ * With a coarse pointer (`touch`) a plain enter is the newline: only mod+enter
+ * sends, and the Send button does. Key code 229 is an input method's enter.
  */
-export function isSendKey(event: {
-	key: string;
-	shiftKey?: boolean;
-	ctrlKey?: boolean;
-	metaKey?: boolean;
-	isComposing?: boolean;
-}): boolean {
-	if (event.key !== 'Enter' || event.isComposing) return false;
+export function isSendKey(
+	event: {
+		key: string;
+		shiftKey?: boolean;
+		ctrlKey?: boolean;
+		metaKey?: boolean;
+		isComposing?: boolean;
+		keyCode?: number;
+	},
+	touch = false,
+): boolean {
+	if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return false;
 	if (event.ctrlKey || event.metaKey) return true;
-	return !event.shiftKey;
+	return !touch && !event.shiftKey;
+}
+
+/**
+ * Whether a press on one of the box's controls (Send, Stop, the pickers, the
+ * `+`) should leave the focus where it is: a touch or pen press while the
+ * text area has it, so the soft keyboard (or an iPad's hardware keyboard
+ * bar) stays, the empty rounded box does not fold under the finger, and the
+ * control is still there when the click lands. On a touch screen a
+ * trackpad's press too (`coarse`): iOS gives a pressed button no focus, so
+ * the box would fold as well. A desktop mouse is left as it always was.
+ */
+export function keepsTypingFocus(pointerType: string | undefined, inputFocused: boolean, coarse = false): boolean {
+	if (!inputFocused || pointerType === undefined || pointerType === '') return false;
+	return pointerType !== 'mouse' || coarse;
+}
+
+/** A prompt being written: its text and the images waiting to go with it. */
+export interface PromptDraft {
+	text: string;
+	images: readonly PromptImage[];
 }
 
 /**
@@ -233,9 +385,14 @@ export function remainingDraft(current: string, sent: string): string {
  * floating style shows the icon alone. Null for none, where the button's
  * own words say it.
  */
-export function sendButtonLabel(words: string, blocked: string | null, style: PromptBoxStyle): string | null {
+export function sendButtonLabel(
+	words: string,
+	blocked: string | null,
+	style: PromptBoxStyle,
+	alwaysIcons = false,
+): string | null {
 	if (blocked) return blocked;
-	return style === 'floating' ? words : null;
+	return alwaysIcons || iconsOnly(style) ? words : null;
 }
 
 /** What a failed send says, with herdr's own message in the tail. */
@@ -253,11 +410,19 @@ export class PromptBox {
 	private buttonEl: HTMLButtonElement | null = null;
 	/** The send button's words, beside its icon (#173). */
 	private buttonLabelEl: HTMLElement | null = null;
+	/** Send's icon, which the style picks (`drawIcons`). */
+	private sendIconEl: HTMLElement | null = null;
+	private readonly drawnIcons: { send?: string } = {};
 	/** Stop, for a sender that can interrupt (ADR-0007); null otherwise. */
 	private stopEl: HTMLButtonElement | null = null;
 	private hintEl: HTMLElement | null = null;
+	/** The `+` and its hidden file input, with {@link PromptBoxOptions.plusItems} or `imagePicker`. */
+	private attachEl: HTMLButtonElement | null = null;
+	private fileEl: HTMLInputElement | null = null;
 	/** The toolbar strip under the text area (#173); the hint goes above it. */
 	private toolbarEl: HTMLElement | null = null;
+	/** Lets the card fold again after a press in the toolbar ({@link HELD_AFTER_PRESS_MS}). */
+	private releaseTimer: HostTimer | null = null;
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
 	private barSlotEl: HTMLElement | null = null;
 	/** True while the waiting card stands in for the box. */
@@ -274,6 +439,8 @@ export class PromptBox {
 	private status: AgentStatus = 'unknown';
 	/** True from the moment a send starts until herdr has answered it. */
 	private sending = false;
+	/** Whether the text area has the focus, from its own focus and blur. */
+	private inputFocused = false;
 
 	constructor(options: PromptBoxOptions) {
 		this.options = options;
@@ -303,6 +470,9 @@ export class PromptBox {
 		this.barSlotEl = toolbar.createDiv({ cls: 'herdr-native-prompt-bar-slot' });
 		const controls = toolbar.createDiv({ cls: 'herdr-native-prompt-controls' });
 		this.hintEl = null;
+		// The `+` in every style, on desktop as on a phone (Lasse, 2026-11-30):
+		// its menu attaches images and holds the permission mode.
+		if (this.options.imagePicker || this.options.plusItems) this.mountPicker(controls);
 		// An icon and words: the floating style shows the icon alone, and the
 		// aria label says what it does.
 		if (this.options.sender.interrupt) {
@@ -315,19 +485,56 @@ export class PromptBox {
 			});
 		}
 		const buttonEl = controls.createEl('button', { cls: ['herdr-native-prompt-send', 'mod-cta'] });
-		setIcon(buttonEl.createSpan({ cls: 'herdr-native-prompt-icon' }), 'arrow-up');
+		this.sendIconEl = buttonEl.createSpan({ cls: 'herdr-native-prompt-icon' });
 		this.buttonLabelEl = buttonEl.createSpan({ cls: 'herdr-native-prompt-label', text: 'Send' });
 		this.rootEl = root;
 		this.inputEl = inputEl;
 		this.buttonEl = buttonEl;
+		this.drawIcons();
 		this.component.registerDomEvent(buttonEl, 'click', () => {
 			void this.send();
 		});
+		// A touch press on any of the box's controls leaves the focus in the
+		// text area (`keepsTypingFocus`): the keyboard stays up, the box stays
+		// open, and the control stays under the finger.
+		this.component.registerDomEvent(inputEl, 'focus', () => {
+			this.inputFocused = true;
+		});
+		this.component.registerDomEvent(inputEl, 'blur', () => {
+			this.inputFocused = false;
+		});
+		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
+		// The whole toolbar: Send and Stop, the session bar's pickers in its
+		// slot, the `+` and the attach button.
+		this.component.registerDomEvent(toolbar, 'pointerdown', (event: PointerEvent) => {
+			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
+			// iOS moves the focus out on a tap all the same, and the empty rounded
+			// card folds on that (styles.css), taking the pill away before its
+			// click: the card is held open until the press is over.
+			clearTimer(this.releaseTimer);
+			this.releaseTimer = null;
+			card.addClass('herdr-is-held');
+		});
+		const release = (): void => {
+			clearTimer(this.releaseTimer);
+			this.releaseTimer = setTimer(() => {
+				this.releaseTimer = null;
+				card.removeClass('herdr-is-held');
+			}, HELD_AFTER_PRESS_MS);
+		};
+		this.component.registerDomEvent(toolbar, 'pointerup', release);
+		this.component.registerDomEvent(toolbar, 'pointercancel', release);
+		// Anywhere in the window: a shortcut before the box is focused tells too.
+		const doc = inputEl.ownerDocument as Document | undefined;
+		if (doc) this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
 		this.component.registerDomEvent(inputEl, 'keydown', (event: KeyboardEvent) => {
+			const keyboardSeen = noteKeyboardKey(event);
 			// The popover owns the enter while it is open: it picks a suggestion
 			// with it (#98), and the prompt is not finished yet.
 			if (this.attachment?.isShowing?.()) return;
-			if (!isSendKey(event)) return;
+			if (event.key !== 'Enter') return;
+			const newline = returnIsNewline(this.options.returnKey?.() ?? 'auto', coarse(), keyboardSeen);
+			if (!isSendKey(event, newline)) return;
 			event.preventDefault();
 			void this.send();
 		});
@@ -373,8 +580,73 @@ export class PromptBox {
 			typeof attachment === 'function' ? { close: attachment } : (attachment ?? null);
 	}
 
+	/**
+	 * The attach button (an icon, with its words for a screen reader) and the
+	 * file input it opens, which takes images only and several at once. The
+	 * input is hidden by its class, never `display: none`, which some
+	 * WebViews will not open a picker for.
+	 */
+	private mountPicker(controls: HTMLElement): void {
+		const fileEl = controls.createEl('input', {
+			cls: 'herdr-native-prompt-file',
+			attr: { type: 'file', accept: 'image/*', multiple: '', tabindex: '-1', 'aria-hidden': 'true' },
+		});
+		// A menu in every style (Lasse, 2026-11-30): images and the permission mode.
+		const attachEl = controls.createEl('button', {
+			cls: 'herdr-native-prompt-attach',
+			attr: { 'aria-label': 'Attach images or change the permission mode', 'aria-haspopup': 'menu' },
+		});
+		setIcon(attachEl.createSpan({ cls: 'herdr-native-prompt-icon' }), 'plus');
+		this.fileEl = fileEl;
+		this.attachEl = attachEl;
+		this.component.registerDomEvent(attachEl, 'click', (event: MouseEvent) => {
+			if (this.standingIn) return;
+			void this.openPlusMenu(event);
+		});
+		this.component.registerDomEvent(fileEl, 'change', () => {
+			const files = Array.from(fileEl.files ?? []) as ImageFile[];
+			// The same photo picked again is a change too.
+			fileEl.value = '';
+			if (files.length) void this.attachImages(files);
+		});
+	}
+
+	/** Opens the device's image picker, or says why no image may be attached now. */
+	private pickImages(): void {
+		const reason = this.imagesRefused();
+		if (reason) {
+			this.notify(imagesRefusedMessage(reason));
+			return;
+		}
+		this.fileEl?.click();
+	}
+
+	/**
+	 * The `+`, in every style: attaching images, then what
+	 * {@link PromptBoxOptions.plusItems} adds (the permission mode).
+	 */
+	private async openPlusMenu(event: MouseEvent): Promise<void> {
+		const at = { x: event.clientX, y: event.clientY };
+		const more = (await this.options.plusItems?.()) ?? null;
+		if (!this.rootEl) return;
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setSection('herdr-attach')
+				.setTitle('Attach images')
+				.setIcon('image-plus')
+				.onClick(() => this.pickImages()),
+		);
+		more?.(menu);
+		menu.showAtPosition(at);
+	}
+
 	/** Drops the box and every listener on it. Idempotent. */
 	destroy(): void {
+		clearTimer(this.releaseTimer);
+		this.releaseTimer = null;
+		this.attachEl = null;
+		this.fileEl = null;
 		this.attachment?.close();
 		this.attachment = null;
 		this.imagesComponent?.unload();
@@ -401,12 +673,28 @@ export class PromptBox {
 		return this.barSlotEl;
 	}
 
+	/**
+	 * Send's icon for the style: the rounded style is Claude's phone app's
+	 * arrow, the others the icon the surface asked for. Attach is that app's
+	 * `+` in every style, drawn once with the button.
+	 */
+	private drawIcons(): void {
+		const rounded = this.boxStyle === 'rounded';
+		const send = rounded ? 'arrow-up' : (this.options.sendIcon ?? 'arrow-up');
+		if (this.sendIconEl && this.drawnIcons.send !== send) {
+			this.sendIconEl.empty();
+			setIcon(this.sendIconEl, send);
+			this.drawnIcons.send = send;
+		}
+	}
+
 	/** The box style setting changed (#173): one class swapped, nothing drawn again. */
 	setStyle(style: PromptBoxStyle): void {
 		this.boxStyle = style;
 		const root = this.rootEl;
 		if (!root) return;
 		for (const cls of PROMPT_BOX_STYLE_CLASSES) root.toggleClass(cls, cls === promptBoxStyleClass(style));
+		this.drawIcons();
 		// The floating style shows icons alone, which then need their words.
 		this.render();
 	}
@@ -470,6 +758,13 @@ export class PromptBox {
 		return this.inputEl?.value ?? '';
 	}
 
+	/** What is written and attached and not sent yet; null when the box is empty. */
+	draft(): PromptDraft | null {
+		const text = this.text;
+		if (text === '' && this.images.length === 0) return null;
+		return { text, images: [...this.images] };
+	}
+
 	/** The images waiting to go with the next prompt, for tests. */
 	get attachedImages(): readonly PromptImage[] {
 		return this.images;
@@ -493,7 +788,11 @@ export class PromptBox {
 	 */
 	async attachImages(files: readonly ImageFile[]): Promise<void> {
 		const read = this.options.readFile ?? fileBase64;
-		for (const file of files) {
+		const prepare = this.options.prepareImage;
+		for (const picked of files) {
+			// A photo made fit first: scaled down under the cap, its metadata gone.
+			const file = prepare ? await prepare(picked).catch(() => picked) : picked;
+			if (!this.imagesEl) return;
 			const problem = imageFileProblem(file);
 			if (problem) {
 				this.notify(`Gjetr: ${problem}.`);
@@ -616,7 +915,7 @@ export class PromptBox {
 	 * in the box already, which is never thrown away, and its images with the
 	 * ones waiting, up to the most a prompt takes.
 	 */
-	restore(text: string, images: readonly PromptImage[] = []): void {
+	restore(text: string, images: readonly PromptImage[] = [], focus = true): void {
 		const inputEl = this.inputEl;
 		if (!inputEl) return;
 		const draft = inputEl.value;
@@ -627,7 +926,7 @@ export class PromptBox {
 			this.images = [...images.slice(0, room), ...this.images];
 			this.renderImages();
 		}
-		if (this.canFocus()) inputEl.focus();
+		if (focus && this.canFocus()) inputEl.focus();
 	}
 
 	/** Draws the button again: the pane gate opened or shut (review of #169). */
@@ -672,7 +971,7 @@ export class PromptBox {
 		const stopEl = this.stopEl;
 		if (stopEl) {
 			stopEl.toggleClass('herdr-is-hidden', this.status !== 'working');
-			const label = sendButtonLabel('Stop the running turn', null, this.boxStyle);
+			const label = sendButtonLabel('Stop the running turn', null, this.boxStyle, this.options.iconsOnly === true);
 			if (label) stopEl.setAttr('aria-label', label);
 			else stopEl.removeAttribute('aria-label');
 		}
@@ -682,7 +981,7 @@ export class PromptBox {
 			this.buttonEl.disabled = !state.enabled || this.sending || blocked !== null;
 			// A label only where the button does not show its words already:
 			// the floating style's icon alone (#173), or a reason it is shut.
-			const label = sendButtonLabel(state.label, blocked, this.boxStyle);
+			const label = sendButtonLabel(state.label, blocked, this.boxStyle, this.options.iconsOnly === true);
 			if (label) this.buttonEl.setAttr('aria-label', label);
 			else this.buttonEl.removeAttribute('aria-label');
 		}

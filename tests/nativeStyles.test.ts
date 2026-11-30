@@ -51,6 +51,19 @@ describe('styles.css: the native view', () => {
 		expect(reduced).toMatch(/scroll-behavior: auto/);
 	});
 
+	it('gives every prompt box style the + and none the mode pill (Lasse, 2026-11-30)', () => {
+		// The mode is in the + menu in every style, so its pill steps out of any box.
+		expect(css).toMatch(/\n\.herdr-native-prompt-box \.herdr-native-session-mode \{\s*display: none;/);
+		expect(css).not.toMatch(/\.herdr-prompt-style-\w+ \.herdr-native-session-mode \{/);
+		// And no style or device hides the +.
+		for (const match of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+			const [, selector = '', body = ''] = match;
+			if (/herdr-native-prompt-attach\s*$/.test(selector.trim()) && /display: none/.test(body)) {
+				throw new Error(`the + is hidden by ${selector.trim()}`);
+			}
+		}
+	});
+
 	it('keeps the session pickers and readout flat over Obsidian\'s button fill', () => {
 		// Obsidian styles `button:not(.clickable-icon)` (one element, one class);
 		// a lone class loses to it, and the pickers gained a fill and a shadow.

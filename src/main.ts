@@ -14,6 +14,7 @@ import {
 import {
 	DEFAULT_SETTINGS,
 	migrateRenderMode,
+	normalizeNotifications,
 	normalizePinnedPanes,
 	normalizeTerminalPlacement,
 	normalizeTerminalTab,
@@ -25,6 +26,7 @@ import {
 	type HerdrSettings,
 } from './settings';
 import { HerdrSettingTab } from './settingsTab/tab';
+import { applyExternalChange } from './settingsTab/effects';
 import {
 	ConnectionCoordinator,
 	endpointOf,
@@ -54,8 +56,18 @@ import { EndpointResolver } from './runtime/endpoints';
 import { createHerdrKind } from './runtime/herdrKind';
 import { createHerdrCoreKind } from './runtime/herdrCoreKind';
 import { createClaudeKind } from './runtime/claudeKind';
+import { activeRuntimeHere, saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
 import { normalizeClaudeSessions } from './claude/agents';
+import { normalizeCommandUsage } from './native/commandCatalog';
+import {
+	machineValuesOf,
+	readMachineValues,
+	saveMachineValues,
+	settingsForFile,
+	withMachineValues,
+	type MachineValues,
+} from './machineSettings';
 import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
 import { TransitionNotifier, sendOsNotification, unsupportedMethodMessage } from './notify';
 import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
@@ -98,10 +110,13 @@ import {
 	type GetStartedHost,
 } from './getStarted/flow';
 import { GetStartedModal } from './getStarted/card';
+import { openRelaySetup } from './relaySetup/open';
+import { RELAY_SETUP_COMMAND_NAME } from './relaySetup/flow';
 import { AgentCatalogs } from './agents/catalogs';
 import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { migrateDefaultAgents, normalizeIdList, normalizeUserProfiles } from './agents/catalog';
+import { storedContextReadout } from './native/composerLook';
 
 /** Delay after a connection setting changes before reconnecting (typing). */
 const RECONNECT_DEBOUNCE_MS = 800;
@@ -467,7 +482,11 @@ export default class HerdrPlugin extends Plugin {
 		});
 	}
 
+	/** Set by {@link onunload}: a settings reload still reading then applies nothing. */
+	private unloaded = false;
+
 	onunload() {
+		this.unloaded = true;
 		// Leaves are never detached here: Obsidian restores them and the user
 		// decides where the view lives (PRD M10, N1).
 
@@ -497,13 +516,42 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	private foreignRuntimes: unknown[] = [];
 
+	/**
+	 * The machine fields as `data.json` held them when it was last read
+	 * (ADR-0015): a save writes them back unchanged, and this device's own go
+	 * to local storage (`machineSettings.ts`).
+	 */
+	private fileMachine: MachineValues | null = null;
+
 	async loadSettings() {
+		const read = await this.readSettingsFile(true);
+		if (!read) return;
+		this.settings = read.settings;
+		// This machine's values as resolved now, kept before any sync can
+		// read in another machine's: an upgraded install that saves nothing
+		// at start would otherwise have none stored until its first save.
+		saveMachineValues(this.app, machineValuesOf(this.settings));
+		if (read.migrated) await this.saveSettings();
+		if (read.adopted) new Notice('Gjetr: settings from the plugin\'s old "herdr" folder were carried over.');
+	}
+
+	/**
+	 * Reads `data.json` into settings, with this device's machine values and
+	 * active runtime over the file's, and says whether the file is in an old
+	 * shape a save would bring up to date. Writes nothing. With no file, the
+	 * first load adopts the old `herdr` folder's settings or starts from the
+	 * defaults; a reload (`adoptLegacy` false) returns null and keeps what it has.
+	 */
+	private async readSettingsFile(
+		adoptLegacy: boolean,
+	): Promise<{ settings: HerdrSettings; migrated: boolean; adopted: boolean } | null> {
 		let stored = (await this.loadData()) as Partial<HerdrSettings> | null;
 		// The plugin was id `herdr` through 0.5 (see `legacyData.ts`): a first load
 		// as `gjetr` adopts that folder's settings when they are this plugin's,
-		// copied, and saved once below so it never happens again.
+		// copied, and saved once so it never happens again.
 		let adopted = false;
 		if (stored === null || stored === undefined) {
+			if (!adoptLegacy) return null;
 			const legacy = await readLegacyData(this.app.vault.adapter, this.app.vault.configDir);
 			if (legacy) {
 				stored = legacy;
@@ -511,7 +559,7 @@ export default class HerdrPlugin extends Plugin {
 			}
 		}
 		// The v1 render mode setting split into a view and an engine (#104); a
-		// file that still holds the old `native` is written back once, below.
+		// file that still holds the old `native` is written back once.
 		const renderMode = migrateRenderMode(stored);
 		// "Local, or the one remote" became a runtime registry (ADR-0004); a file
 		// in the old shape is migrated, ids and all, and written back once.
@@ -519,7 +567,9 @@ export default class HerdrPlugin extends Plugin {
 		this.foreignRuntimes = runtimes.foreign;
 		// One `defaultAgentKind` became a default per runtime (#125).
 		const agents = migrateDefaultAgents(stored, [...runtimes.runtimes, ...foreignRuntimeRefs(runtimes.foreign)]);
-		this.settings = {
+		// A `detail` saved before "By style" existed was the old default (0.9.0).
+		const readout = storedContextReadout(stored);
+		const fromFile: HerdrSettings = {
 			...DEFAULT_SETTINGS,
 			// Minus the keys this build has no setting for, so nothing a past
 			// version wrote survives in the object or in the next save (#99).
@@ -527,41 +577,63 @@ export default class HerdrPlugin extends Plugin {
 			defaultView: renderMode.defaultView,
 			terminalEngine: renderMode.terminalEngine,
 			runtimes: runtimes.runtimes,
-			activeRuntime: runtimes.activeRuntime,
-			notifications: {
-				...DEFAULT_SETTINGS.notifications,
-				...stored?.notifications,
-				blocked: {
-					...DEFAULT_SETTINGS.notifications.blocked,
-					...stored?.notifications?.blocked,
-				},
-				done: {
-					...DEFAULT_SETTINGS.notifications.done,
-					...stored?.notifications?.done,
-				},
-			},
+			// This device's own choice wins over the synced one (ADR-0012).
+			activeRuntime: activeRuntimeHere(this.app, runtimes.activeRuntime, runtimes.runtimes),
+			notifications: normalizeNotifications(stored?.notifications),
 			// A hand-edited or older `data.json` must not put a non-list in a row's
 			// sort (issue #35).
 			pinnedPanes: normalizePinnedPanes(stored?.pinnedPanes),
 			// A file from before ADR-0007 has none, which is an empty map.
 			claudeSessions: normalizeClaudeSessions(stored?.claudeSessions),
+			commandUsage: normalizeCommandUsage(stored?.commandUsage),
 			agentProfiles: normalizeUserProfiles(stored?.agentProfiles),
 			hiddenAgents: normalizeIdList(stored?.hiddenAgents),
 			defaultAgents: agents.defaultAgents,
+			nativeContextReadout: readout.setting,
+			nativeContextReadoutByStyle: true,
 		};
-		if (adopted || renderMode.migrated || runtimes.migrated || agents.migrated) await this.saveSettings();
-		if (adopted) new Notice('Gjetr: settings from the plugin\'s old "herdr" folder were carried over.');
+		// This machine's own values over the file's (ADR-0015); the file's are
+		// the starting values for a device that has saved none yet.
+		const fileMachine = machineValuesOf(fromFile);
+		this.fileMachine = fileMachine;
+		const here = readMachineValues(
+			this.app,
+			{ claudeSessions: (value) => normalizeClaudeSessions(value), commandUsage: normalizeCommandUsage },
+			fileMachine,
+		);
+		return {
+			settings: here ? withMachineValues(fromFile, here) : fromFile,
+			migrated: adopted || renderMode.migrated || runtimes.migrated || agents.migrated || readout.migrated,
+			adopted,
+		};
+	}
+
+	/**
+	 * A vault sync wrote `data.json` from another device (ADR-0015). Read it
+	 * again without writing (a file in an old shape is brought up to date by
+	 * the next save of this device's own), keep this device's own values (its
+	 * active runtime and machine values come from local storage), and run what
+	 * each changed setting needs. The object stays the same one, since views
+	 * hold it. A file that is gone changes nothing.
+	 */
+	override async onExternalSettingsChange(): Promise<void> {
+		const read = await this.readSettingsFile(false);
+		if (!read || this.unloaded) return;
+		const live = this.settings;
+		const before = structuredClone(live);
+		this.settings = Object.assign(live, read.settings);
+		applyExternalChange(before, this.settings, this);
+		this.settingTab?.update();
 	}
 
 	async saveSettings() {
+		// This machine's values to local storage; the file keeps the ones it had.
+		saveMachineValues(this.app, machineValuesOf(this.settings));
+		const forFile = this.fileMachine ? settingsForFile(this.settings, this.fileMachine) : this.settings;
 		// Runtimes of a kind or target this build does not know go back where
 		// they were read from, after the known ones, so nothing is erased.
 		const foreign = this.foreignRuntimes;
-		await this.saveData(
-			foreign.length > 0
-				? { ...this.settings, runtimes: [...this.settings.runtimes, ...foreign] }
-				: this.settings,
-		);
+		await this.saveData(foreign.length > 0 ? { ...forFile, runtimes: [...forFile.runtimes, ...foreign] } : forFile);
 	}
 
 	/** Absolute path of the vault, or empty for a non-filesystem adapter. */
@@ -601,6 +673,9 @@ export default class HerdrPlugin extends Plugin {
 	async switchRuntime(id: string): Promise<void> {
 		if (!runtimeById(this.settings, id)) return;
 		this.settings.activeRuntime = id;
+		// The choice is this device's; `data.json` keeps it only as the starting
+		// point for a device that has not chosen yet (ADR-0012).
+		saveDeviceActiveRuntime(this.app, id);
 		await this.saveSettings();
 		this.refreshRuntimes();
 		// The tab's runtime list is read when its definitions are (the Active mark).
@@ -706,6 +781,7 @@ export default class HerdrPlugin extends Plugin {
 			...(process.platform === 'win32' ? { openConsoleWindow: (command: string, folder: string) => openPowerShellWindow(command, folder) } : {}),
 			copy: (text) => navigator.clipboard.writeText(text),
 			openSessionHook: () => this.openSessionHook(),
+			openPhoneAccess: () => this.openRelaySetup(),
 			notice: (message) => {
 				new Notice(message);
 			},
@@ -716,6 +792,20 @@ export default class HerdrPlugin extends Plugin {
 	/** The `Get started` command's modal. */
 	openGetStarted(): void {
 		new GetStartedModal(this.app, this.getStarted).open();
+	}
+
+	/** "Set up phone access" for a herdr-core runtime (spec-relay-daemon, section 5). */
+	openRelaySetup(runtimeId?: string): void {
+		openRelaySetup(
+			{
+				app: this.app,
+				settings: this.settings,
+				getStarted: this.getStarted,
+				openGetStarted: () => this.openGetStarted(),
+				register: (teardown) => this.register(teardown),
+			},
+			runtimeId,
+		);
 	}
 
 	/** Opens the runtime picker over every runtime, the active one marked. */
@@ -1122,6 +1212,12 @@ export default class HerdrPlugin extends Plugin {
 			id: 'get-started',
 			name: GET_STARTED_COMMAND_NAME,
 			callback: () => this.openGetStarted(),
+		});
+		// Phone access through gjetr-relay; it says so when there is no herdr-core runtime.
+		this.addCommand({
+			id: 'set-up-phone-access',
+			name: RELAY_SETUP_COMMAND_NAME,
+			callback: () => this.openRelaySetup(),
 		});
 		// ADR-0006: offered while the active runtime is herdr-core.
 		this.addCommand({

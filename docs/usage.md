@@ -2,7 +2,8 @@
 
 The day-to-day: the agent list, terminals, the native view, starting agents
 and notifications. Where something works on one runtime only, it says so;
-[runtimes.md](runtimes.md) has the full picture per runtime.
+[runtimes.md](runtimes.md) has the full picture per runtime. This page is
+about the desktop; [mobile.md](mobile.md) covers Obsidian on a phone.
 
 ## The agent list
 
@@ -15,7 +16,10 @@ terminal title, a prompt-cache countdown while one is running, and its folder.
 
 The toolbar at the top of the list switches runtime, sets sort (herdr's own
 priority order, or alphabetical) and grouping (herdr tab, working directory,
-or none), opens quick settings, and ends with the **+**.
+or none), opens quick settings, and ends with the **+**. While a herdr-core
+runtime on this machine or over SSH is active, a phone icon beside the
+runtime switch opens **Phone access**, the checklist that sets up the relay
+and pairs a phone ([mobile.md](mobile.md#setting-it-up)).
 
 Clicking a row opens the agent. On herdr, the button that appears on hover
 jumps to the pane in the herdr TUI, and a setting swaps the two.

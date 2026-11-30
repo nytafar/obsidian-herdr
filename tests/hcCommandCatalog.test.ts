@@ -10,7 +10,7 @@
  * built-ins, never this machine's commands.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -196,6 +196,14 @@ describe('parseCatalogSnapshot', () => {
 		expect(parseCatalogSnapshot(Buffer.from(whole + record('E')))).not.toBeNull();
 	});
 
+	it('reads a plain Uint8Array as a Buffer, multi-byte names included (mobile has no Buffer)', () => {
+		const text = record('H', '/h', '/h/.claude') + record('d', '/h/.claude/commands', '') + record('c', '/h/.claude/commands', 'blåbær.md', 'f') + record('E');
+		const plain = parseCatalogSnapshot(new TextEncoder().encode(text));
+		expect(plain?.fs.readdir('/h/.claude/commands')).toEqual(['blåbær.md']);
+		expect(plain?.fs.exists('/h/.claude/commands/blåbær.md')).toBe(true);
+		expect(plain?.configDir).toBe('/h/.claude');
+	});
+
 	it('refuses a record it does not know, and a text of no batch', () => {
 		expect(parseCatalogSnapshot(Buffer.from(record('H', '/h', '') + record('Q', 'x') + record('E')))).toBeNull();
 		expect(parseCatalogSnapshot(Buffer.from(record('H', '/h', '') + record('T', '1', 'x') + record('E')))).toBeNull();
@@ -266,6 +274,17 @@ describe('HcCommandCatalog: cache and fallback', () => {
 		await settle();
 		expect(cores[0]?.calls.filter((call) => call.method === 'machine.exec')).toHaveLength(1);
 		client.dispose();
+	});
+
+	it('reads an answer where there is no Buffer, as on a phone', async () => {
+		const answer = snapshotWith('phone');
+		vi.stubGlobal('Buffer', undefined);
+		try {
+			const entries = await readRemoteCatalog({ request: <T>() => Promise.resolve(answer as T) }, '/repo');
+			expect(entries.find((entry) => entry.name === 'phone')).toMatchObject({ scope: 'user', description: 'remote' });
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('falls back to the built-ins on an answer that was cut short', async () => {

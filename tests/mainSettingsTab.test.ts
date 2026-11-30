@@ -9,14 +9,17 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { fakeLocalStorage } from './fixtures/localStorage';
 import HerdrPlugin from '../src/main';
 import { defaultLocalRuntime, newRuntime } from '../src/runtimes';
 
-function plugin(): { plugin: HerdrPlugin; calls: string[] } {
+function plugin(): { plugin: HerdrPlugin; calls: string[]; device: ReturnType<typeof fakeLocalStorage> } {
 	const calls: string[] = [];
+	const device = fakeLocalStorage();
 	const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin;
 	const loose = plugin as unknown as Record<string, unknown>;
 	const other = newRuntime('herdr', 'ssh', ['local']);
+	loose.app = device;
 	loose.settings = { runtimes: [defaultLocalRuntime(), other], activeRuntime: 'local' };
 	loose.saveSettings = async () => {
 		calls.push('save');
@@ -26,15 +29,17 @@ function plugin(): { plugin: HerdrPlugin; calls: string[] } {
 		calls.push('reconnect');
 	};
 	loose.settingTab = { update: () => calls.push('update') };
-	return { plugin, calls };
+	return { plugin, calls, device };
 }
 
 describe('the settings tab follows runtime changes made outside it', () => {
 	it('is updated when the active runtime changes, before the reconnect', async () => {
-		const { plugin: p, calls } = plugin();
+		const { plugin: p, calls, device } = plugin();
 		const id = p.settings.runtimes[1]!.id;
 		await p.switchRuntime(id);
 		expect(p.settings.activeRuntime).toBe(id);
+		// The choice is this device's own (ADR-0012), kept outside `data.json`.
+		expect(device.store.get('gjetr-active-runtime')).toBe(id);
 		expect(calls).toEqual(['save', 'refreshRuntimes', 'update', 'reconnect']);
 	});
 
