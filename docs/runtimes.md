@@ -377,16 +377,19 @@ relay listens on loopback, Tailscale publishes it on your tailnet with
 The phone icon at the top of the agent list, **Set up** on the runtime's
 page, the command **Gjetr: Set up phone access**, or the line in Get started
 opens a checklist. It is offered for herdr-core on this machine or over SSH,
-not through WSL. Each step runs the
+not through WSL. Over SSH the host must be Linux or macOS; a Windows host is
+set up from Obsidian on that machine. Each step runs the
 installed `gjetr-relay` CLI on the runtime's host (directly, or over SSH
 with the same options as the hc connection) and only the first unfinished
 step can be acted on:
 
 1. **Relay installed.** If not, its official install command, with Copy,
    Run in a terminal tab (`ssh -t <host> '…'` for an SSH runtime) and Ask
-   Claude. The plugin never downloads or runs the installer itself.
+   Claude. For a local runtime on Windows it is `install.ps1`, run in a
+   PowerShell window. The plugin never downloads or runs the installer itself.
 2. **Service running.** **Start the relay** runs `gjetr-relay service
-   install`. On Linux without lingering the relay stops at logout; the
+   install`: a systemd user unit, a LaunchAgent, or on Windows a Task
+   Scheduler task at logon. On Linux without lingering the relay stops at logout; the
    checklist shows `sudo loginctl enable-linger $USER` to copy. A service
    still on the old binary after an update (its `status` reports a
    `daemon_version` other than the installed binary's) gets **Restart the

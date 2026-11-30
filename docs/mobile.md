@@ -67,8 +67,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
 
 ## What it needs
 
-- **A host**: a Linux or macOS computer that stays on, with herdr-core (`hc`)
-  installed. Agents run there. For the native view, the Claude session hook
+- **A host**: a Linux, macOS or Windows computer that stays on, with
+  herdr-core (`hc`) installed. Agents run there. For the native view, the Claude session hook
   is installed on it ([runtimes.md](runtimes.md#the-claude-session-hook)).
 - **Tailscale** on the host and on the phone, both in the same tailnet, with
   [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) turned
@@ -84,7 +84,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
 
 Mobile mode is for herdr-core. A herdr runtime and Claude run by Obsidian
 both need processes on the device, so the phone lists them as unavailable.
-Windows hosts are not supported.
+A Windows host is set up from Obsidian on that machine; over SSH the
+checklist expects a Linux or macOS host ([windows.md](windows.md#phone-access)).
 
 Built and tested on an Android phone, pairing from its camera app included,
 and on an iPad, with the agent list in its sidebar and a hardware keyboard.
@@ -145,12 +146,20 @@ it and open it again at any point.
    curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh
    ```
 
-   It puts one binary in `~/.local/bin/gjetr-relay`, without sudo, after
-   checking its checksum. The relay is released on its own, apart from the
+   On Windows it is the PowerShell installer, run in a PowerShell window:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.ps1 | iex
+   ```
+
+   It puts one binary in `~/.local/bin/gjetr-relay` (`gjetr-relay.exe` on
+   Windows), without sudo or administrator rights, after checking its
+   checksum. The relay is released on its own, apart from the
    plugin, as `relay-v*` pre-releases on GitHub, and the command takes the
    newest; running it again updates the relay.
 2. **Service running.** **Start the relay** installs it as a user service
-   (systemd on Linux, a LaunchAgent on macOS) and starts it. On Linux, a user
+   (systemd on Linux, a LaunchAgent on macOS, a Task Scheduler task at logon
+   on Windows) and starts it. On Linux, a user
    service stops when you log out unless lingering is on; the checklist shows
    `sudo loginctl enable-linger $USER` for you to run if the host is a server.
    After an update the service keeps running the old binary; the step says
@@ -230,6 +239,11 @@ gjetr-relay pair --name Phone --vault-path ~/vault --space myvault
                                 # prints the pairing link, good for ten minutes
 gjetr-relay doctor              # every check in one list, each with its fix
 ```
+
+On Windows the first line is
+`irm https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.ps1 | iex`
+in PowerShell; the rest is the same, as `gjetr-relay.exe` from
+`%USERPROFILE%\.local\bin` when that folder is not on your PATH.
 
 `gjetr-relay devices` lists the paired devices, `gjetr-relay revoke <id>`
 removes one, and `gjetr-relay tailscale remove` takes the relay off the
