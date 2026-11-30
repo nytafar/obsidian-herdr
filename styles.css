@@ -710,6 +710,7 @@ svg.svg-icon[class*='herdr-kind-'] text {
 .herdr-native-prompt-box.herdr-is-standing-in .herdr-native-prompt-images,
 .herdr-native-prompt-box.herdr-is-standing-in .herdr-native-prompt-input,
 .herdr-native-prompt-box.herdr-is-standing-in .herdr-native-prompt-hint,
+.herdr-native-prompt-box.herdr-is-standing-in .herdr-native-prompt-attach,
 .herdr-native-prompt-box.herdr-is-standing-in .herdr-native-prompt-controls {
 	display: none;
 }
@@ -1562,8 +1563,9 @@ button.herdr-native-session-context {
  * Rounded: one rounded card, as Claude's phone app draws its composer
  * (Lasse, 2026-11-28): the round + at the left, the pickers as
  * pills, Stop and Send round at the right, Send an arrow in the accent.
- * The controls' own wrapper steps aside (`display: contents`) so attach can
- * lead the row while Stop and Send end it, without a second structure.
+ * The strip is one wrapping row (`placeForStyle` in `src/native/promptBox.ts`
+ * puts the text area, the hint and the + in it): the text on a line of its
+ * own, across the whole card, then the +, the pickers, Stop and Send.
  */
 /*
  * The round buttons follow the card's corners: one inset on every side of the
@@ -1592,21 +1594,29 @@ button.herdr-native-session-context {
 
 /* Three classes deep, so the phone strip's `padding-block` does not undo the inset. */
 .herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-toolbar {
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 	padding: 0 var(--herdr-round-inset) var(--herdr-round-inset);
 }
 
-.herdr-prompt-style-rounded .herdr-native-prompt-controls {
-	display: contents;
+/*
+ * The text and the hint span the card, out over the strip's inset, as when
+ * they sat above it, and the strip's row gap under them is taken back.
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-toolbar > .herdr-native-prompt-input,
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-toolbar > .herdr-native-prompt-hint {
+	flex: 0 0 auto;
+	margin: 0 calc(-1 * var(--herdr-round-inset)) calc(-1 * var(--size-4-2));
+	width: calc(100% + 2 * var(--herdr-round-inset));
 }
 
-.herdr-prompt-style-rounded .herdr-native-prompt-attach {
-	order: -1;
-}
-
-.herdr-prompt-style-rounded .herdr-native-prompt-stop,
-.herdr-prompt-style-rounded .herdr-native-prompt-send {
-	order: 1;
+/*
+ * The controls' row wraps only where the narrow strip lets it (the container
+ * query below), as when the text sat outside the strip: from no width of its
+ * own, the session bar never pushes Stop and Send to a line of their own.
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-bar-slot {
+	flex-basis: 0;
 }
 
 .herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-prompt-attach,
@@ -1673,32 +1683,44 @@ button.herdr-native-session-context {
  * anywhere in the card (the text, the +) brings the full box back, which
  * grows upwards from the bottom, so + and Send stay where the finger is.
  * Not while folded under the waiting card, which shows only the strip.
- * Where `:has` is unsupported the rule drops out and the box stays full.
+ * `herdr-is-empty` is the box's own word for nothing typed and no image
+ * (`markEmpty`); the strip stops wrapping, so the text joins the row.
  */
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) {
-	align-items: center;
-	flex-direction: row;
-	gap: var(--size-4-2);
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) {
 	padding: var(--herdr-round-inset);
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-toolbar {
-	display: contents;
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) > .herdr-native-prompt-toolbar {
+	flex-wrap: nowrap;
+	padding: 0;
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) .herdr-native-prompt-bar-slot {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-bar-slot {
 	display: none;
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card:not(:focus-within):not(.herdr-is-held):has(> .herdr-native-prompt-input:placeholder-shown):has(> .herdr-native-prompt-images.herdr-is-hidden) > .herdr-native-prompt-input {
+/* The + leads the row, before the text, as it leads the strip when open. */
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-attach {
+	order: -1;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-toolbar > .herdr-native-prompt-input {
 	flex: 1 1 auto;
 	height: var(--herdr-round-button);
 	line-height: var(--herdr-round-button);
+	margin: 0;
 	min-height: 0;
 	min-width: 0;
 	overflow: hidden;
 	padding: 0 var(--size-4-1);
 	white-space: nowrap;
+	width: 100%;
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-toolbar > .herdr-native-prompt-hint {
+	flex: 0 1 auto;
+	margin: 0;
+	width: auto;
 }
 
 /*
@@ -2491,6 +2513,10 @@ button.herdr-native-session-context {
 		justify-content: flex-end;
 	}
 
+	.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-bar-slot {
+		flex-basis: auto;
+	}
+
 	/* The session bar collapses to `Opus`, `◐`, the mode's short word, and `2%`. */
 	.herdr-native-session-value {
 		display: none;
@@ -3106,9 +3132,10 @@ button.herdr-agent-sheet-runtime {
  * page (`Platform.mobileSoftKeyboardVisible`), and the tab ends at the
  * keyboard: no room is kept for the bar or the safe area. This does not wait
  * for `--keyboard-height`, which the phone may not set when its window shrinks
- * for the keyboard instead.
+ * for the keyboard instead. The class follows the keyboard's own events
+ * (`src/mobile/softKeyboard.ts`).
  */
-.is-phone .app-container:not(:has(> .mobile-navbar)) .view-content.herdr-mobile-session {
+.is-phone .view-content.herdr-mobile-session.herdr-is-keyboard-up {
 	padding-bottom: 0;
 }
 
