@@ -58,7 +58,7 @@ export class RelaySetupModal extends Modal {
 	constructor(
 		app: App,
 		private readonly flow: RelaySetupFlow,
-		private readonly offers: () => { terminal: string | null; askClaude: string | null },
+		private readonly offers: () => { terminal: string | null; askClaude: string | null; terminalLabel?: string },
 	) {
 		super(app);
 	}
@@ -180,7 +180,7 @@ export class RelaySetupModal extends Modal {
 		const copy = actions.createEl('button', { text: 'Copy' });
 		copy.addEventListener('click', () => void this.flow.copy(offer.command));
 		const offers = this.offers();
-		const terminal = actions.createEl('button', { text: 'Run in a terminal tab' });
+		const terminal = actions.createEl('button', { text: offers.terminalLabel ?? 'Run in a terminal tab' });
 		terminal.disabled = offers.terminal !== null;
 		terminal.addEventListener('click', () => {
 			this.close();

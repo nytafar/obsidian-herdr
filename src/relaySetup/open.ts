@@ -30,12 +30,13 @@ export interface RelaySetupDeps {
 /**
  * Where the CLI runs for `runtime`. A local "Relay binary" of `~/…` is this
  * machine's home, expanded here since the CLI is spawned without a shell;
- * over SSH the remote command expands it to the host's.
+ * over SSH the remote command expands it to the host's. A local target on
+ * Windows says so, for the PowerShell installer.
  */
-export function relayCliTarget(runtime: RuntimeConfig, home?: string): RelayCliTarget {
+export function relayCliTarget(runtime: RuntimeConfig, home?: string, platform: string = process.platform): RelayCliTarget {
 	const binary = runtime.relayBinary ?? '';
 	if (runtime.target === 'ssh') return { target: 'ssh', host: runtime.host, binary };
-	return { target: 'local', host: runtime.host, binary: expandHome(binary.trim(), home) };
+	return { target: 'local', host: runtime.host, binary: expandHome(binary.trim(), home), windows: platform === 'win32' };
 }
 
 /** The herdr-core runtime the checklist is for, or null when the registry has none. */
@@ -70,11 +71,12 @@ export function openRelaySetup(deps: RelaySetupDeps, runtimeId?: string): void {
 			(await resolveHerdrBinary({ binaryName: RELAY_BINARY_NAME, extraPath: deps.settings.extraPath }))?.path ?? null,
 		timers: { set: (callback, ms) => setTimer(callback, ms), clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>) },
 	});
-	const offers = (): { terminal: string | null; askClaude: string | null } => {
+	const offers = (): { terminal: string | null; askClaude: string | null; terminalLabel: string } => {
 		const install = deps.getStarted.model().install;
 		return {
 			terminal: install.terminal.available ? null : install.terminal.reason,
 			askClaude: install.askClaude.available ? null : install.askClaude.reason,
+			terminalLabel: install.terminalLabel,
 		};
 	};
 	// Ask Claude's offer needs to know whether claude was found.

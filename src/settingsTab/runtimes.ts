@@ -357,7 +357,7 @@ export function runtimePage(
 			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
 			text(
 				'Relay binary',
-				'Path to gjetr-relay, for phone access. Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin and a login-shell PATH.',
+				`Path to gjetr-relay, for phone access. ${searchSentence()}`,
 				'gjetr-relay',
 				'relayBinary',
 			),

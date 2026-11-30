@@ -7,11 +7,13 @@
  * things stand:
  *
  * 1. **Relay installed**: `version`. Missing, the official install command
- *    with Copy, Run in a terminal tab and Ask Claude, as Get started offers
+ *    (`install.ps1` in PowerShell for a local runtime on Windows) with Copy,
+ *    Run in a terminal tab (a PowerShell window there) and Ask Claude, as Get started offers
  *    hc's (ADR-0008: shown, never run by the plugin). Older than
  *    {@link MIN_RELAY_VERSION}: the same command as "Update", a warning only.
  * 2. **Service running**: `service status`. Else "Start the relay", which
- *    runs `service install`. Running an older version than the installed
+ *    runs `service install` (a systemd user unit, a LaunchAgent, or on
+ *    Windows a Task Scheduler task at logon). Running an older version than the installed
  *    binary (after "Update"): a warning with "Restart the relay", the same
  *    `service install`. On Linux without linger, a warning with the
  *    `loginctl` command to copy; never run, never a blocker.
@@ -42,6 +44,14 @@ import { RelayCliError, type RelayCli, type RelayCliStream } from './cli';
 /** The relay's official installer (relay/install.sh on the default branch). */
 export const RELAY_INSTALL_COMMAND =
 	'curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh';
+/** The same on Windows, in PowerShell (relay/install.ps1). */
+export const RELAY_INSTALL_WINDOWS =
+	'irm https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.ps1 | iex';
+
+/** The installer for the CLI's host. */
+export function relayInstallCommand(windows: boolean): string {
+	return windows ? RELAY_INSTALL_WINDOWS : RELAY_INSTALL_COMMAND;
+}
 /** Linger, so a Linux user service runs without a login; copied, never run. */
 export const LINGER_COMMAND = 'sudo loginctl enable-linger $USER';
 /** The name a pairing starts from. */
@@ -280,7 +290,19 @@ export function terminalCommandFor(target: 'local' | 'ssh', host: string, comman
 }
 
 /** The prompt "Ask Claude" starts its agent with, for the relay's installer. */
-export function askClaudeRelayPrompt(target: 'local' | 'ssh', host: string): string {
+export function askClaudeRelayPrompt(target: 'local' | 'ssh', host: string, windows = false): string {
+	if (target !== 'ssh' && windows) {
+		return [
+			'Install gjetr-relay, the relay that lets Gjetr on a phone reach herdr-core, on this machine, with its official installer.',
+			'',
+			'Run exactly this command in PowerShell, unchanged, as one tool call:',
+			'',
+			RELAY_INSTALL_WINDOWS,
+			'',
+			'Do not download or run anything else, and do not edit any files.',
+			'When it has finished, verify the install by running `& "$env:USERPROFILE\\.local\\bin\\gjetr-relay.exe" version`, and tell me the version it reports.',
+		].join('\n');
+	}
 	const command = target === 'ssh' ? `ssh -T ${host.trim()} '${RELAY_INSTALL_COMMAND}'` : RELAY_INSTALL_COMMAND;
 	const verify =
 		target === 'ssh'
@@ -296,6 +318,12 @@ export function askClaudeRelayPrompt(target: 'local' | 'ssh', host: string): str
 		'Do not use sudo, do not download or run anything else, and do not edit any files.',
 		`When it has finished, verify the install by running \`${verify}\`, and tell me the version it reports.`,
 	].join('\n');
+}
+
+/** How the service step names what runs the relay. */
+function serviceKind(manager: string): { running: string; starts: string } {
+	if (manager === 'taskscheduler') return { running: 'Running as a Task Scheduler task, started at logon.', starts: 'does not start at logon' };
+	return { running: `Running as a ${manager || 'user'} service.`, starts: 'does not start at boot' };
 }
 
 /** "Last seen 3 h ago"-style text is the modal's; here only whether a device counts. */
@@ -315,14 +343,17 @@ export function relaySetupModel(input: {
 	facts: RelayFacts;
 	pair: PairState;
 	busy: boolean;
+	/** The CLI's host runs Windows (a local runtime on Windows). */
+	windows?: boolean;
 }): RelaySetupModel {
 	const { facts, target, host } = input;
 	const where = target === 'ssh' ? host.trim() : 'this machine';
 	const steps: SetupStep[] = [];
+	const install = relayInstallCommand(target !== 'ssh' && input.windows === true);
 	const installOffer = (label: 'Install' | 'Update'): InstallOffer => ({
-		command: RELAY_INSTALL_COMMAND,
+		command: install,
 		label,
-		terminalCommand: terminalCommandFor(target, host, RELAY_INSTALL_COMMAND),
+		terminalCommand: terminalCommandFor(target, host, install),
 	});
 
 	// 1. Relay installed.
@@ -361,9 +392,10 @@ export function relaySetupModel(input: {
 	const service: SetupStep = { id: 'service', title: 'Service running', state: 'checking', lines: [] };
 	if (facts.service?.ok) {
 		const info = facts.service.value;
+		const kind = serviceKind(info.manager);
 		if (info.installed && info.running) {
 			service.state = 'done';
-			service.lines.push(`Running as a ${info.manager || 'user'} service.`);
+			service.lines.push(kind.running);
 		} else {
 			service.state = 'todo';
 			const runningByHand = !info.installed && facts.status?.ok === true && facts.status.value.running;
@@ -371,7 +403,7 @@ export function relaySetupModel(input: {
 				info.installed
 					? 'The relay service is installed but not running.'
 					: runningByHand
-						? 'A relay is running, but not as a service: it stops with the terminal that started it, and does not start at boot.'
+						? `A relay is running, but not as a service: it stops with the terminal that started it, and ${kind.starts}.`
 						: 'The relay does not run as a service yet.',
 			);
 			service.button = { label: 'Start the relay', action: 'start-service' };
@@ -513,7 +545,7 @@ export interface RelaySetupHost {
 	/** An agent prompted to run the installer, in the asking permission mode (Get started's way). */
 	askClaude(prompt: string, name: string): Promise<unknown>;
 	/** Whether the terminal tab and Ask Claude can run here, with why not. */
-	offers(): { terminal: string | null; askClaude: string | null };
+	offers(): { terminal: string | null; askClaude: string | null; terminalLabel?: string };
 	openGetStarted(): void;
 	notice(message: string): void;
 	now(): number;
@@ -578,6 +610,7 @@ export class RelaySetupFlow {
 			facts: this.facts,
 			pair: this.pairState,
 			busy: this.busy,
+			windows: target.windows === true,
 		});
 	}
 
@@ -680,12 +713,13 @@ export class RelaySetupFlow {
 
 	runInstallerInTerminal(): Promise<unknown> {
 		const target = this.host.cli.target;
-		return this.host.runInTerminal(terminalCommandFor(target.target, target.host, RELAY_INSTALL_COMMAND));
+		const install = relayInstallCommand(target.target !== 'ssh' && target.windows === true);
+		return this.host.runInTerminal(terminalCommandFor(target.target, target.host, install));
 	}
 
 	askClaudeToInstall(): Promise<unknown> {
 		const target = this.host.cli.target;
-		return this.host.askClaude(askClaudeRelayPrompt(target.target, target.host), ASK_CLAUDE_RELAY_AGENT_NAME);
+		return this.host.askClaude(askClaudeRelayPrompt(target.target, target.host, target.windows === true), ASK_CLAUDE_RELAY_AGENT_NAME);
 	}
 
 	openGetStarted(): void {
