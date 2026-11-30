@@ -240,6 +240,11 @@ describe('discovery on Windows', () => {
 		expect(calls.every((file) => file.endsWith('reg.exe') || file.endsWith('powershell.exe'))).toBe(true);
 	});
 
+	it('finds gjetr-relay.exe where install.ps1 puts it, ~\\.local\\bin, off the PATH', async () => {
+		const relay = 'C:\\Users\\marti\\.local\\bin\\gjetr-relay.exe';
+		expect(await resolveHerdrBinary({ binaryName: 'gjetr-relay' }, winDeps([relay]))).toMatchObject({ path: relay });
+	});
+
 	it('finds an npm .cmd shim as installed, after an .exe elsewhere', async () => {
 		const probe = await probeLocal(
 			['codex', 'claude'],
