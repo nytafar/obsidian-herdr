@@ -62,7 +62,7 @@ Tailscale network only and paired with each phone. See
   connection proves a paired key (Noise), inside Tailscale's own encryption;
   the relay passes the bytes through without reading them. It is a separate
   download, released on its own `relay-v*` tags as pre-releases:
-  `relay-v1.0.0-beta.4` at this release. Install it with
+  `relay-v1.0.0` at this release. Install it with
   `curl -fsSL https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.sh | sh`,
   which checks the checksum and needs no sudo. `doctor`, `devices`,
   `revoke` and `tailscale remove` work by hand too; see
@@ -73,8 +73,8 @@ Tailscale network only and paired with each phone. See
   logon with no window, and the control socket is a named pipe only your
   account can open, checked from both ends; the key and device list are
   kept to your account by their DACL. The checklist offers the PowerShell
-  installer for herdr-core on this machine. Windows binaries come with the
-  relay's first release after 1.0.0-beta.4. See
+  installer for herdr-core on this machine. Windows binaries come with
+  relay 1.0.0 and later. See
   [docs/windows.md](docs/windows.md#phone-access).
 - **Phone access on the desktop**: a checklist that installs, starts,
   publishes and pairs the relay on a herdr-core runtime's host, on this

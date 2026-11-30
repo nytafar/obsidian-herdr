@@ -62,7 +62,7 @@ release carries build provenance:
 
 From source (Go 1.27): `cd relay && CGO_ENABLED=0 go build -o ~/.local/bin/gjetr-relay ./cmd/gjetr-relay`
 (on Windows, `-o $HOME\.local\bin\gjetr-relay.exe`). Windows binaries come
-with the first relay release after 1.0.0-beta.4.
+with relay 1.0.0 and later.
 
 ## Set up
 

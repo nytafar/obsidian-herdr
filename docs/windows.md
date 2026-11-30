@@ -94,8 +94,7 @@ that machine, with herdr-core on this machine as the runtime:
    you, with HTTPS certificates on for the tailnet. See
    [mobile.md](mobile.md#setting-it-up).
 
-Windows binaries of the relay come with its first release after
-1.0.0-beta.4.
+Windows binaries of the relay come with relay 1.0.0 and later.
 
 ## Over SSH
 
