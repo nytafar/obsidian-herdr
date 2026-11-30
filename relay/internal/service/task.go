@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -151,13 +152,21 @@ var (
 )
 
 // stopTask stops the daemon the task runs, if one answers: over its control
-// socket, so it closes its sessions with 4020 as on SIGTERM, then the task
-// itself in case anything is left.
-func (s *Service) stopTask(ctx context.Context) {
+// socket, so it closes its sessions with 4020 as on SIGTERM. That is the only
+// way: `schtasks /End` ends the task's own process, conhost, and leaves the
+// relay under it running (measured on Windows 11), so it is run only to
+// settle the task's state. A daemon that answers and does not stop is an
+// error, rather than a second relay started beside it.
+func (s *Service) stopTask(ctx context.Context) error {
+	var err error
 	if s.StopDaemon != nil {
-		s.StopDaemon(ctx, taskStopWait) //nolint:errcheck // a daemon that is not running is fine
+		err = s.StopDaemon(ctx, taskStopWait)
 	}
 	s.R.Run(ctx, "schtasks", "/End", "/TN", TaskName)
+	if err != nil {
+		return fmt.Errorf("the running relay did not stop (%v); end gjetr-relay.exe in Task Manager, then run this again", err)
+	}
+	return nil
 }
 
 func (s *Service) installTask(ctx context.Context) (Status, error) {
@@ -176,7 +185,9 @@ func (s *Service) installTask(ctx context.Context) (Status, error) {
 	if err := f.Close(); err != nil {
 		return Status{}, err
 	}
-	s.stopTask(ctx)
+	if err := s.stopTask(ctx); err != nil {
+		return s.Status(ctx), err
+	}
 	// install.ps1 moves a running binary aside to gjetr-relay.exe.old so
 	// the new one can take its name; now that it has stopped, it can go.
 	os.Remove(s.Exe + ".old") //nolint:errcheck
@@ -190,7 +201,9 @@ func (s *Service) installTask(ctx context.Context) (Status, error) {
 }
 
 func (s *Service) uninstallTask(ctx context.Context) (Status, error) {
-	s.stopTask(ctx)
+	if err := s.stopTask(ctx); err != nil {
+		return s.Status(ctx), err
+	}
 	if s.R.Run(ctx, "schtasks", "/Query", "/TN", TaskName).Err == nil {
 		if err := s.run(ctx, "schtasks", "/Delete", "/TN", TaskName, "/F"); err != nil {
 			return s.Status(ctx), err
