@@ -185,18 +185,6 @@ export default defineConfig(
 		},
 	},
 	{
-		// src/timers.ts: process-side modules also run under plain node in the
-		// unit tests, where there is no window; see the comment in that file.
-		files: ['src/timers.ts'],
-		rules: { 'obsidianmd/no-global-this': 'off' },
-	},
-	{
-		// src/hc/portableTimers.ts: the hc protocol code runs under plain node in
-		// the tests and in a mobile WebView, so it takes the host's global timers.
-		files: ['src/hc/portableTimers.ts'],
-		rules: { 'obsidianmd/prefer-window-timers': 'off' },
-	},
-	{
 		// Tests run in node under vitest, not in an Obsidian window, and the
 		// community plugin scanner skips them. Popout-window rules do not apply.
 		files: ['tests/**'],
