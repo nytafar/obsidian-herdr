@@ -42,8 +42,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   turns** reads the rest. [native-view.md](native-view.md#on-mobile) has the
   details.
 - **Prompts and answers**: the prompt box sends to the agent, with `/` and
-  `@` completion, images from the phone's picker, and the model, effort and
-  permission mode pickers. A prompt typed while the agent works is queued,
+  `@` completion, and a **+** for images from the phone's picker and the
+  permission mode, beside the model and effort picker. A prompt typed while the agent works is queued,
   and the queue is kept on the phone. The waiting card answers Claude's
   questions, permissions and plans, and **Stop** interrupts a running turn.
 - **Terminal tabs**: the header button switches the tab to the agent's live
@@ -275,7 +275,8 @@ the value it would have anyway:
 | Notify when an agent is done | A notice when an agent finished its turn. |
 | Open agents in | What a tapped agent shows first: the native view or the terminal. |
 | Tool groups | How a turn's tool calls look in the native view. |
-| Prompt box | Rounded, or a low strip that leaves more room. |
+| Prompt box | Rounded, divided, joined or floating, as on the desktop. Divided and joined are a low strip that leaves more room. Each has the **+** for images and the permission mode. |
+| Context readout | By style (a ring in the rounded and floating boxes, the token counts in the others), or detail or gauge in every style. Follows the desktop unless set here. |
 | Return key | Automatic: a new line on the on-screen keyboard; with a hardware keyboard (an iPad's), Return sends and Shift+Return is a new line. Or always Sends, or always New line. |
 | Terminal font size | 11 to 18 px. Larger gives fewer columns. |
 | Terminal theme | The terminal tab's colours. |

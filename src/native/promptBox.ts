@@ -73,14 +73,16 @@
  * or a document (which also puts a picture of the selection there) still
  * pastes the text. Whether images can go at all is the sender's to say
  * (`imagesUnavailable`): where they cannot, a paste or drop of one says why
- * in a notice and attaches nothing. On a phone an attach button opens the
- * device's picker (`imagePicker`), and every image is first made fit to send
+ * in a notice and attaches nothing. A `+` in every style (Lasse, 2026-11-30)
+ * opens a menu whose "Attach images" opens the device's picker, beside the
+ * permission mode (`plusItems`); on a phone (`imagePicker`) every image is
+ * first made fit to send
  * (`prepareImage`: scaled to 2048 px a side and encoded again, which drops a
  * photo's location, `./imageScale.ts`).
  *
  * **One box** (#173): the text area, then a toolbar strip in the same box
  * with the session bar (mounted by the surface into {@link PromptBox.barSlot}),
- * Stop and Send. The box style setting is a class on the root
+ * the `+`, Stop and Send. The box style setting is a class on the root
  * (`./composerLook.ts`); the markup is the same in every style. While the
  * waiting card stands in for the box ({@link PromptBox.setHidden}) the box
  * folds to that strip, under the card, so the pickers and the readout stay
@@ -171,15 +173,15 @@ export interface PromptBoxOptions {
 	 */
 	returnKey?: () => ReturnKeyMode;
 	/**
-	 * An attach button that opens the device's image picker (a phone has no
-	 * other way to attach a photo; desktop pastes and drops). Left out, no
-	 * button.
+	 * The `+` and the file input its "Attach images" opens, without
+	 * {@link plusItems} too (a phone has no other way to attach a photo).
+	 * With neither, no button.
 	 */
 	imagePicker?: boolean;
 	/**
-	 * What else the rounded style's `+` offers besides attaching images: the
-	 * session bar's permission mode, which has no pill of its own in that
-	 * style. Asked per click, since a kind may read the agent first; it
+	 * What else the `+` offers besides attaching images: the session bar's
+	 * permission mode, which has no pill of its own in any style (Lasse,
+	 * 2026-11-30). Its presence puts the `+` in the box. Asked per click, since a kind may read the agent first; it
 	 * resolves to what adds its items to the menu, or null for nothing.
 	 */
 	plusItems?: () => Promise<((menu: Menu) => void) | null>;
@@ -408,14 +410,13 @@ export class PromptBox {
 	private buttonEl: HTMLButtonElement | null = null;
 	/** The send button's words, beside its icon (#173). */
 	private buttonLabelEl: HTMLElement | null = null;
-	/** Send's and attach's icons, which the style picks (`drawIcons`). */
+	/** Send's icon, which the style picks (`drawIcons`). */
 	private sendIconEl: HTMLElement | null = null;
-	private attachIconEl: HTMLElement | null = null;
-	private readonly drawnIcons: { send?: string; attach?: string } = {};
+	private readonly drawnIcons: { send?: string } = {};
 	/** Stop, for a sender that can interrupt (ADR-0007); null otherwise. */
 	private stopEl: HTMLButtonElement | null = null;
 	private hintEl: HTMLElement | null = null;
-	/** The attach button and its hidden file input, with {@link PromptBoxOptions.imagePicker}. */
+	/** The `+` and its hidden file input, with {@link PromptBoxOptions.plusItems} or `imagePicker`. */
 	private attachEl: HTMLButtonElement | null = null;
 	private fileEl: HTMLInputElement | null = null;
 	/** The toolbar strip under the text area (#173); the hint goes above it. */
@@ -469,10 +470,9 @@ export class PromptBox {
 		this.barSlotEl = toolbar.createDiv({ cls: 'herdr-native-prompt-bar-slot' });
 		const controls = toolbar.createDiv({ cls: 'herdr-native-prompt-controls' });
 		this.hintEl = null;
-		// The rounded style always has its `+` (its menu holds the mode too);
-		// the other styles show attach only where the device needs a picker.
+		// The `+` in every style, on desktop as on a phone (Lasse, 2026-11-30):
+		// its menu attaches images and holds the permission mode.
 		if (this.options.imagePicker || this.options.plusItems) this.mountPicker(controls);
-		root.toggleClass('herdr-has-image-picker', this.options.imagePicker === true);
 		// An icon and words: the floating style shows the icon alone, and the
 		// aria label says what it does.
 		if (this.options.sender.interrupt) {
@@ -591,20 +591,17 @@ export class PromptBox {
 			cls: 'herdr-native-prompt-file',
 			attr: { type: 'file', accept: 'image/*', multiple: '', tabindex: '-1', 'aria-hidden': 'true' },
 		});
+		// A menu in every style (Lasse, 2026-11-30): images and the permission mode.
 		const attachEl = controls.createEl('button', {
 			cls: 'herdr-native-prompt-attach',
-			attr: { 'aria-label': 'Attach images' },
+			attr: { 'aria-label': 'Attach images or change the permission mode', 'aria-haspopup': 'menu' },
 		});
-		this.attachIconEl = attachEl.createSpan({ cls: 'herdr-native-prompt-icon' });
+		setIcon(attachEl.createSpan({ cls: 'herdr-native-prompt-icon' }), 'plus');
 		this.fileEl = fileEl;
 		this.attachEl = attachEl;
 		this.component.registerDomEvent(attachEl, 'click', (event: MouseEvent) => {
 			if (this.standingIn) return;
-			if (this.boxStyle === 'rounded') {
-				void this.openPlusMenu(event);
-				return;
-			}
-			this.pickImages();
+			void this.openPlusMenu(event);
 		});
 		this.component.registerDomEvent(fileEl, 'change', () => {
 			const files = Array.from(fileEl.files ?? []) as ImageFile[];
@@ -625,7 +622,7 @@ export class PromptBox {
 	}
 
 	/**
-	 * The rounded style's `+`: attaching images, then what
+	 * The `+`, in every style: attaching images, then what
 	 * {@link PromptBoxOptions.plusItems} adds (the permission mode).
 	 */
 	private async openPlusMenu(event: MouseEvent): Promise<void> {
@@ -677,26 +674,17 @@ export class PromptBox {
 	}
 
 	/**
-	 * Send's and attach's icons for the style: the rounded style is Claude's
-	 * phone app's, an arrow to send and a plus to attach.
+	 * Send's icon for the style: the rounded style is Claude's phone app's
+	 * arrow, the others the icon the surface asked for. Attach is that app's
+	 * `+` in every style, drawn once with the button.
 	 */
 	private drawIcons(): void {
 		const rounded = this.boxStyle === 'rounded';
 		const send = rounded ? 'arrow-up' : (this.options.sendIcon ?? 'arrow-up');
-		const attach = rounded ? 'plus' : 'image-plus';
 		if (this.sendIconEl && this.drawnIcons.send !== send) {
 			this.sendIconEl.empty();
 			setIcon(this.sendIconEl, send);
 			this.drawnIcons.send = send;
-		}
-		if (this.attachIconEl && this.drawnIcons.attach !== attach) {
-			this.attachIconEl.empty();
-			setIcon(this.attachIconEl, attach);
-			this.drawnIcons.attach = attach;
-			// The rounded `+` opens a menu (images and the permission mode); elsewhere it opens the picker.
-			this.attachEl?.setAttr('aria-label', rounded ? 'Attach images or change the permission mode' : 'Attach images');
-			if (rounded) this.attachEl?.setAttr('aria-haspopup', 'menu');
-			else this.attachEl?.removeAttribute('aria-haspopup');
 		}
 	}
 

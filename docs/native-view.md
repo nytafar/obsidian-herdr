@@ -50,12 +50,21 @@ picked up mid-turn and shown inline once the agent takes it. Shift+Enter
 inserts a line break. On a touch screen Return is the line break and the
 Send button sends (a hardware keyboard's Ctrl+Enter or Cmd+Enter still
 does), until a hardware keyboard is used, as on an iPad: from then on
-Return sends. A press on Send, Stop or the box's pickers leaves the keyboard
+Return sends. A press on Send, Stop, **+** or the box's pickers leaves the keyboard
 up. The box is disabled with a reason when the pane has no
 agent, and while the agent is blocked on a question the card handles. On
 Claude run by Obsidian a **Stop** button sits beside it while a turn runs:
 it interrupts the turn, keeps what Claude had written so far, and leaves the
 agent ready for the next prompt.
+
+Under the text sit the model and effort pickers and the context readout, and
+a **+** whose menu has **Attach images** and the permission mode, so the mode
+has no pill of its own. Images can also be pasted or dropped on the box. The
+**+** is the same in every style the setting **Prompt box style** offers
+(rounded, divided, joined, floating), on desktop and phone; rounded alone
+folds to one row while empty and lets the conversation scroll on under it.
+The **Context readout** is by style unless set: a ring with the share in the
+rounded and floating boxes, the token counts in divided and joined.
 
 Typing `/` completes slash commands and skills from the user, project and
 plugin scopes, with their descriptions; project scope wins, and discovery stops
@@ -237,8 +246,8 @@ screen Return is a line break and **Send** sends, until a hardware keyboard
 is used: from its first key, Return sends and Shift+Return is a line break.
 The phone setting **Return key** fixes it either way.
 
-The box has an attach button that opens the device's image picker (one or
-several images). A photo is drawn again at most 2048 px a side and sent as
+The box's **+** has **Attach images**, which opens the device's image picker (one or
+several images), and the permission mode. A photo is drawn again at most 2048 px a side and sent as
 JPEG, which also drops its location, device and date; a screenshot (a PNG
 within that size and 5 MB) goes as it is, and a GIF is never redrawn. The
 same applies to an image pasted on the phone. Images go as pasted ones do on
