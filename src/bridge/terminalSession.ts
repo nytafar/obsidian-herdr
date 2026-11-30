@@ -17,10 +17,12 @@
  * `['ssh', '-T', 'host', '/home/lasse/.local/bin/herdr']`.
  */
 
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
 import { LineSplitter as SharedLineSplitter } from '../herdr/lineSplitter';
 import { clearTimer, setTimer } from '../timers';
+import { nodeChildProcess } from '../nodeOnDemand';
+
+type ChildProcessWithoutNullStreams = import('node:child_process').ChildProcessWithoutNullStreams;
 
 /** herdr caps a frame payload at 32 MiB; base64 inflates that by 4/3. */
 export const MAX_FRAME_BYTES = 32 * 1024 * 1024;
@@ -304,7 +306,7 @@ export class TerminalSession {
 		try {
 			const [file, ...rest] = this.argv;
 			if (file === undefined) throw new Error('terminal bridge has no command to spawn');
-			child = spawn(file, rest, {
+			child = nodeChildProcess().spawn(file, rest, {
 				cwd: this.options.cwd,
 				env: this.options.env,
 				stdio: ['pipe', 'pipe', 'pipe'],

@@ -38,7 +38,6 @@
  * namespaces, precedence and frontmatter rules are this module's either way.
  */
 
-import type * as nodePath from 'node:path';
 import { nodeFs, nodeOs, nodePath as localPath } from '../../nodeOnDemand';
 import {
 	byPrecedence,
@@ -55,7 +54,7 @@ import {
  */
 export interface CatalogFs {
 	/** The path rules of that filesystem's machine. */
-	readonly path: Pick<typeof nodePath.posix, 'join' | 'dirname' | 'sep'>;
+	readonly path: Pick<typeof import('node:path').posix, 'join' | 'dirname' | 'sep'>;
 	/** The names in a directory, unsorted; empty when it cannot be listed. */
 	readdir(dir: string): string[];
 	/** True for anything at `path`, symlinks followed. */

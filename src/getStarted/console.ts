@@ -15,8 +15,7 @@
  * opened the window and non-zero when it could not.
  */
 
-import { spawn } from 'node:child_process';
-import { win32 } from 'node:path';
+import { nodeChildProcess, nodePath } from '../nodeOnDemand';
 
 /** The window's title. */
 const WINDOW_TITLE = 'Gjetr';
@@ -24,13 +23,13 @@ const WINDOW_TITLE = 'Gjetr';
 /** Windows PowerShell's fixed place, which every Windows has. */
 export function powershellPath(env: NodeJS.ProcessEnv): string {
 	const root = env.SystemRoot?.trim() || env.SYSTEMROOT?.trim() || 'C:\\Windows';
-	return win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+	return nodePath().win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 }
 
 /** `cmd.exe` in the same fixed place. */
 function cmdPath(env: NodeJS.ProcessEnv): string {
 	const root = env.SystemRoot?.trim() || env.SYSTEMROOT?.trim() || 'C:\\Windows';
-	return win32.join(root, 'System32', 'cmd.exe');
+	return nodePath().win32.join(root, 'System32', 'cmd.exe');
 }
 
 /**
@@ -68,7 +67,7 @@ export function openPowerShellWindow(
 	env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
 	return new Promise<void>((resolve, reject) => {
-		const child = spawn(cmdPath(env), [powershellWindowCommandLine(command, env)], {
+		const child = nodeChildProcess().spawn(cmdPath(env), [powershellWindowCommandLine(command, env)], {
 			cwd: folder || undefined,
 			env,
 			stdio: 'ignore',

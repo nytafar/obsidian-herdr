@@ -18,9 +18,6 @@
  * never touch the real filesystem or spawn anything.
  */
 
-import { execFile } from 'node:child_process';
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import {
 	binaryDirectories,
 	executableNames,
@@ -35,6 +32,7 @@ import {
 	windowsRegistryPath,
 	type HostOs,
 } from '../platform';
+import { nodeChildProcess, nodeFs, nodeOs } from '../nodeOnDemand';
 
 /**
  * The first folders herdr is looked for in on macOS and Linux, in order,
@@ -63,7 +61,7 @@ export function binaryNotFound(name: string, os: HostOs): string {
  * (review of the platforms branch). Duplicated from client.ts to keep the
  * modules apart.
  */
-export function expandHome(path: string, home: string = homedir(), os: HostOs = process.platform): string {
+export function expandHome(path: string, home: string = nodeOs().homedir(), os: HostOs = process.platform): string {
 	if (path === '~') return home;
 	if (path.startsWith('~/')) return `${home}/${path.slice(2)}`;
 	if (isWindows(os) && path.startsWith('~\\')) return expandHomeFor(os, path, home);
@@ -121,7 +119,7 @@ export function depsOs(deps: Pick<DiscoveryDeps, 'os'>): HostOs {
 
 export const defaultRunner: Runner = (file, args, options) =>
 	new Promise<RunResult>((resolve) => {
-		execFile(
+		nodeChildProcess().execFile(
 			file,
 			args,
 			{
@@ -155,20 +153,20 @@ export function defaultDeps(): DiscoveryDeps {
 	return {
 		isExecutable: (path: string) => {
 			try {
-				accessSync(path, constants.X_OK);
+				nodeFs().accessSync(path, nodeFs().constants.X_OK);
 				// Windows has no execute bit: X_OK only says the path exists.
-				return process.platform !== 'win32' || statSync(path).isFile();
+				return process.platform !== 'win32' || nodeFs().statSync(path).isFile();
 			} catch {
 				return false;
 			}
 		},
 		run: defaultRunner,
 		env: process.env,
-		home: homedir(),
+		home: nodeOs().homedir(),
 		os: process.platform,
 		realPath: (path: string) => {
 			try {
-				return realpathSync(path);
+				return nodeFs().realpathSync(path);
 			} catch {
 				return null;
 			}
@@ -553,7 +551,7 @@ export function binaryMatchesServer(
  */
 export function resolveSocketPath(
 	options: { override?: string; status?: ServerStatus | null },
-	deps: Pick<DiscoveryDeps, 'env' | 'home' | 'os'> = { env: process.env, home: homedir(), os: process.platform },
+	deps: Pick<DiscoveryDeps, 'env' | 'home' | 'os'> = { env: process.env, home: nodeOs().homedir(), os: process.platform },
 ): string {
 	const os = depsOs(deps);
 	const expand = (path: string): string => expandHomeFor(os, path, deps.home);

@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import {
 	addIcon,
 	FileSystemAdapter,
@@ -117,6 +116,7 @@ import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { migrateDefaultAgents, normalizeIdList, normalizeUserProfiles } from './agents/catalog';
 import { storedContextReadout } from './native/composerLook';
+import { nodeOs } from './nodeOnDemand';
 
 /** Delay after a connection setting changes before reconnecting (typing). */
 const RECONNECT_DEBOUNCE_MS = 800;
@@ -660,7 +660,7 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	herdrHomePath(): string {
 		if (isRemoteEndpoint(this.endpoint)) return this.connection.current?.tunnel?.remoteHome ?? '';
-		return homedir();
+		return nodeOs().homedir();
 	}
 
 	/**

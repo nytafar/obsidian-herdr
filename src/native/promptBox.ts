@@ -419,8 +419,14 @@ export class PromptBox {
 	/** The `+` and its hidden file input, with {@link PromptBoxOptions.plusItems} or `imagePicker`. */
 	private attachEl: HTMLButtonElement | null = null;
 	private fileEl: HTMLInputElement | null = null;
-	/** The toolbar strip under the text area (#173); the hint goes above it. */
+	/** The toolbar strip under the text area (#173), and in the rounded style around it too ({@link placeForStyle}). */
 	private toolbarEl: HTMLElement | null = null;
+	/** The one border round the text and the strip. */
+	private cardEl: HTMLElement | null = null;
+	/** Stop and Send, and in every style but the rounded one the `+` before them. */
+	private controlsEl: HTMLElement | null = null;
+	/** Whether the text area and the `+` sit as the rounded style has them; null before the first placing. */
+	private placedRounded: boolean | null = null;
 	/** Lets the card fold again after a press in the toolbar ({@link HELD_AFTER_PRESS_MS}). */
 	private releaseTimer: HostTimer | null = null;
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
@@ -469,6 +475,8 @@ export class PromptBox {
 		this.toolbarEl = toolbar;
 		this.barSlotEl = toolbar.createDiv({ cls: 'herdr-native-prompt-bar-slot' });
 		const controls = toolbar.createDiv({ cls: 'herdr-native-prompt-controls' });
+		this.cardEl = card;
+		this.controlsEl = controls;
 		this.hintEl = null;
 		// The `+` in every style, on desktop as on a phone (Lasse, 2026-11-30):
 		// its menu attaches images and holds the permission mode.
@@ -499,14 +507,20 @@ export class PromptBox {
 		// open, and the control stays under the finger.
 		this.component.registerDomEvent(inputEl, 'focus', () => {
 			this.inputFocused = true;
+			this.markEmpty();
 		});
 		this.component.registerDomEvent(inputEl, 'blur', () => {
 			this.inputFocused = false;
+			// What a suggestion wrote while the box had the focus counts now.
+			this.markEmpty();
 		});
 		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
 		// The whole toolbar: Send and Stop, the session bar's pickers in its
 		// slot, the `+` and the attach button.
 		this.component.registerDomEvent(toolbar, 'pointerdown', (event: PointerEvent) => {
+			// The rounded style lays the text area and the hint out in the strip
+			// (`placeForStyle`); a press on them is not a press on a control.
+			if (event.target === inputEl || (this.hintEl !== null && event.target === this.hintEl)) return;
 			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
 			// iOS moves the focus out on a tap all the same, and the empty rounded
 			// card folds on that (styles.css), taking the pill away before its
@@ -538,7 +552,10 @@ export class PromptBox {
 			event.preventDefault();
 			void this.send();
 		});
-		this.component.registerDomEvent(inputEl, 'input', () => this.dropManualHeight());
+		this.component.registerDomEvent(inputEl, 'input', () => {
+			this.dropManualHeight();
+			this.markEmpty();
+		});
 		this.component.registerDomEvent(inputEl, 'paste', (event: ClipboardEvent) => {
 			const files = pastedImages(event.clipboardData);
 			if (!files.length) return;
@@ -574,6 +591,8 @@ export class PromptBox {
 			}
 			void this.attachImages(files);
 		});
+		this.placeForStyle();
+		this.markEmpty();
 		this.render();
 		const attachment = this.options.onInput?.(inputEl);
 		this.attachment =
@@ -663,6 +682,9 @@ export class PromptBox {
 		this.hintEl = null;
 		this.toolbarEl = null;
 		this.barSlotEl = null;
+		this.cardEl = null;
+		this.controlsEl = null;
+		this.placedRounded = null;
 	}
 
 	/**
@@ -688,12 +710,64 @@ export class PromptBox {
 		}
 	}
 
+	/**
+	 * Where the text area, the hint and the `+` sit for the style.
+	 *
+	 * The rounded style is one wrapping row (styles.css): the text area, the
+	 * hint, the `+`, the session bar's slot, then Stop and Send, all in the
+	 * strip, the text on a line of its own while the box is open. So the
+	 * empty box folds to one line of `+`, text, Stop and Send by its own
+	 * classes alone, without `display: contents`, which Obsidian's community
+	 * review flags. The other styles keep the text area above the strip and
+	 * the `+` with Stop and Send.
+	 *
+	 * Moved only when the style changes between the two: a move takes the
+	 * focus out of the text area.
+	 */
+	private placeForStyle(): void {
+		const rounded = this.boxStyle === 'rounded';
+		if (this.placedRounded === rounded) return;
+		const { cardEl: card, toolbarEl: toolbar, barSlotEl: barSlot, controlsEl: controls, inputEl } = this;
+		if (!card || !toolbar || !barSlot || !controls || !inputEl) return;
+		this.placedRounded = rounded;
+		const attachEl = this.attachEl;
+		if (rounded) {
+			toolbar.insertBefore(inputEl, barSlot);
+			if (this.hintEl) toolbar.insertBefore(this.hintEl, barSlot);
+			if (attachEl) toolbar.insertBefore(attachEl, barSlot);
+		} else {
+			card.insertBefore(inputEl, toolbar);
+			if (this.hintEl) card.insertBefore(this.hintEl, toolbar);
+			if (attachEl) controls.insertBefore(attachEl, this.stopEl ?? this.buttonEl);
+		}
+	}
+
+	/** Where the hint goes: after the text area, wherever the style has put that. */
+	private placeHint(hintEl: HTMLElement): void {
+		const { cardEl: card, toolbarEl: toolbar, barSlotEl: barSlot } = this;
+		if (this.placedRounded && toolbar && barSlot) toolbar.insertBefore(hintEl, this.attachEl ?? barSlot);
+		else if (card && toolbar) card.insertBefore(hintEl, toolbar);
+	}
+
+	/**
+	 * `herdr-is-empty` on the card while nothing is typed and no image waits:
+	 * the rounded box folds on it while nothing in it has the focus or is held
+	 * (styles.css). A class the box sets, not `:has`, which Obsidian's
+	 * community review flags.
+	 */
+	private markEmpty(): void {
+		const inputEl = this.inputEl;
+		if (!inputEl) return;
+		this.cardEl?.toggleClass('herdr-is-empty', inputEl.value === '' && this.images.length === 0);
+	}
+
 	/** The box style setting changed (#173): one class swapped, nothing drawn again. */
 	setStyle(style: PromptBoxStyle): void {
 		this.boxStyle = style;
 		const root = this.rootEl;
 		if (!root) return;
 		for (const cls of PROMPT_BOX_STYLE_CLASSES) root.toggleClass(cls, cls === promptBoxStyleClass(style));
+		this.placeForStyle();
 		this.drawIcons();
 		// The floating style shows icons alone, which then need their words.
 		this.render();
@@ -833,6 +907,7 @@ export class PromptBox {
 		this.imagesComponent = null;
 		stripEl.empty();
 		stripEl.toggleClass('herdr-is-hidden', this.images.length === 0);
+		this.markEmpty();
 		if (!this.images.length) return;
 		const component = new Component();
 		component.load();
@@ -896,6 +971,7 @@ export class PromptBox {
 			if (this.inputEl) {
 				this.inputEl.value = remainingDraft(this.inputEl.value, text);
 				this.dropManualHeight();
+				this.markEmpty();
 			}
 			// The same for images: one added while this went out stays.
 			if (images.length) {
@@ -920,6 +996,7 @@ export class PromptBox {
 		if (!inputEl) return;
 		const draft = inputEl.value;
 		inputEl.value = draft.trim() === '' ? text : text === '' ? draft : `${text}\n${draft}`;
+		this.markEmpty();
 		const room = MAX_PROMPT_IMAGES - this.images.length;
 		if (room < images.length) this.notify(`Gjetr: a prompt takes at most ${MAX_PROMPT_IMAGES} images.`);
 		if (images.length && room > 0) {
@@ -996,7 +1073,7 @@ export class PromptBox {
 		if (!this.hintEl) {
 			// In the box, between the text area and the strip.
 			const hintEl = root.createDiv({ cls: 'herdr-native-prompt-hint' });
-			this.toolbarEl?.parentElement?.insertBefore(hintEl, this.toolbarEl);
+			this.placeHint(hintEl);
 			this.hintEl = hintEl;
 		}
 		this.hintEl.setText(state.hint);

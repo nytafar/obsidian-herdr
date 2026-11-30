@@ -213,7 +213,7 @@ describe('the loading split in the production bundle', () => {
 		const required: string[] = [];
 		const exported = pluginClass((id) => {
 			required.push(id);
-			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true } };
+			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true, isDesktop: false } };
 			throw new Error(`the mobile half required "${id}", which Obsidian mobile does not have`);
 		});
 		expect(exported.half).toBe('mobile');
@@ -229,7 +229,7 @@ describe('the loading split in the production bundle', () => {
 			module,
 			exports: module.exports,
 			require: (id: string): unknown => {
-				if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true } };
+				if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: true, isDesktop: false } };
 				throw new Error(`the mobile half required "${id}"`);
 			},
 			console,
@@ -252,7 +252,7 @@ describe('the loading split in the production bundle', () => {
 		const required: string[] = [];
 		const exported = pluginClass((id) => {
 			required.push(id);
-			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: false } };
+			if (id === 'obsidian') return { ...obsidianStub, Platform: { isMobile: false, isDesktop: true } };
 			if (id === 'electron') return {};
 			return nodeRequire(id) as unknown;
 		});

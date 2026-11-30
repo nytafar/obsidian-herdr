@@ -42,9 +42,8 @@
  * the resize and the whole stop order against fakes.
  */
 
-import { execFile, spawn as nodeSpawn } from 'node:child_process';
-import { readFileSync, readlinkSync } from 'node:fs';
 import type { ClaudeTimers } from './process';
+import { nodeChildProcess, nodeFs } from '../nodeOnDemand';
 
 /** The two platforms with a `script(1)` the plugin can drive. */
 export type PtyPlatform = 'linux' | 'darwin';
@@ -446,7 +445,7 @@ export class PtyProcess {
 
 /** The children of a pid, from `/proc` (Linux). */
 function procChildren(pid: number): number[] {
-	return readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8')
+	return nodeFs().readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8')
 		.trim()
 		.split(/\s+/)
 		.filter(Boolean)
@@ -457,10 +456,10 @@ function procChildren(pid: number): number[] {
 export function linuxFindSlave(watchdogPid: number): Promise<PtySlave | null> {
 	try {
 		for (const pid of procChildren(watchdogPid)) {
-			if (readFileSync(`/proc/${pid}/comm`, 'utf8').trim() !== 'script') continue;
+			if (nodeFs().readFileSync(`/proc/${pid}/comm`, 'utf8').trim() !== 'script') continue;
 			const program = procChildren(pid)[0];
 			if (!program) return Promise.resolve(null);
-			const tty = readlinkSync(`/proc/${program}/fd/0`);
+			const tty = nodeFs().readlinkSync(`/proc/${program}/fd/0`);
 			return Promise.resolve(tty.startsWith('/dev/') ? { pid: program, tty } : null);
 		}
 	} catch {
@@ -499,7 +498,7 @@ function execText(argv: readonly string[]): Promise<string> {
 			reject(new Error('no command'));
 			return;
 		}
-		execFile(command, args, { timeout: 5000 }, (error: Error | null, stdout) => {
+		nodeChildProcess().execFile(command, args, { timeout: 5000 }, (error: Error | null, stdout) => {
 			if (error) reject(error);
 			else resolve(String(stdout));
 		});
@@ -526,7 +525,7 @@ export function defaultPtyTools(platform: PtyPlatform): PtyTools {
 export const defaultPtySpawn: PtySpawn = (argv, options) => {
 	const [command, ...args] = argv;
 	if (!command) throw new Error('no pty command');
-	const child = nodeSpawn(command, args, {
+	const child = nodeChildProcess().spawn(command, args, {
 		cwd: options.cwd,
 		env: options.env,
 		stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
