@@ -84,7 +84,7 @@ func (s *Service) TaskXML() string {
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Description>Gjetr relay (herdr-core for Gjetr on a phone)</Description>
-    <URI>` + taskPath + `</URI>
+    <URI>` + taskPath + `</URI>` + s.taskSecurity() + `
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -130,6 +130,19 @@ func (s *Service) TaskXML() string {
   </Actions>
 </Task>
 `
+}
+
+// taskSecurity is the task's own security descriptor: full control for the
+// user as well as Administrators and SYSTEM. Registered from an elevated
+// session (SSH as an administrator) a task is otherwise owned by
+// Administrators with read only for the user, and the user's next, unelevated
+// service install (Gjetr's checklist) is refused (measured on Windows 11).
+// The user owns the binary the task runs anyway, so this grants nothing new.
+func (s *Service) taskSecurity() string {
+	if s.SID == "" {
+		return ""
+	}
+	return "\n    <SecurityDescriptor>D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;" + xmlEscape(s.SID) + ")</SecurityDescriptor>"
 }
 
 // utf16File is text as schtasks /XML wants it: UTF-16LE with a BOM, CRLF.
@@ -185,15 +198,17 @@ func (s *Service) installTask(ctx context.Context) (Status, error) {
 	if err := f.Close(); err != nil {
 		return Status{}, err
 	}
+	// Register first: replacing the definition leaves a running relay
+	// running, so a refusal here leaves things as they were.
+	if err := s.run(ctx, "schtasks", "/Create", "/TN", TaskName, "/XML", f.Name(), "/F"); err != nil {
+		return s.Status(ctx), err
+	}
 	if err := s.stopTask(ctx); err != nil {
 		return s.Status(ctx), err
 	}
 	// install.ps1 moves a running binary aside to gjetr-relay.exe.old so
 	// the new one can take its name; now that it has stopped, it can go.
 	os.Remove(s.Exe + ".old") //nolint:errcheck
-	if err := s.run(ctx, "schtasks", "/Create", "/TN", TaskName, "/XML", f.Name(), "/F"); err != nil {
-		return s.Status(ctx), err
-	}
 	if err := s.run(ctx, "schtasks", "/Run", "/TN", TaskName); err != nil {
 		return s.Status(ctx), err
 	}
