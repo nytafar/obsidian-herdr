@@ -26,7 +26,8 @@ os_part() {
 	case "$1" in
 	Linux) echo linux ;;
 	Darwin) echo darwin ;;
-	*) die "unsupported OS: $1 (Linux and macOS only)" ;;
+	MINGW* | MSYS* | CYGWIN*) die "on Windows, run install.ps1 in PowerShell: irm https://raw.githubusercontent.com/$REPO/main/relay/install.ps1 | iex" ;;
+	*) die "unsupported OS: $1 (Linux and macOS; Windows has install.ps1)" ;;
 	esac
 }
 
