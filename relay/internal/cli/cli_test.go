@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,7 +148,8 @@ func TestServiceStatusJSON(t *testing.T) {
 	if rc := run(env, "service", "status", "--json"); rc != 0 {
 		t.Fatal(out)
 	}
-	want := `{"manager":"systemd","installed":false,"enabled":false,"running":false,"unit_path":"` + env.Home + `/.config/systemd/user/gjetr-relay.service","linger":true}`
+	unit, _ := json.Marshal(filepath.Join(env.Home, ".config", "systemd", "user", "gjetr-relay.service"))
+	want := `{"manager":"systemd","installed":false,"enabled":false,"running":false,"unit_path":` + string(unit) + `,"linger":true}`
 	if strings.TrimSpace(out.String()) != want {
 		t.Fatal(out)
 	}
@@ -166,7 +168,8 @@ func TestServiceInstallCarriesTheConfigDir(t *testing.T) {
 	if !strings.Contains(stdout.String(), `"installed":true`) {
 		t.Fatal(stdout)
 	}
-	if unit := (out{env: env}).svc(dir).UnitText(); !strings.Contains(unit, `Environment="GJETR_RELAY_HOME=`+dir+`"`) {
+	// systemd's quoting doubles a backslash (a Windows test machine's dir).
+	if unit := (out{env: env}).svc(dir).UnitText(); !strings.Contains(unit, `Environment="GJETR_RELAY_HOME=`+strings.ReplaceAll(dir, `\`, `\\`)+`"`) {
 		t.Fatal(unit)
 	}
 }

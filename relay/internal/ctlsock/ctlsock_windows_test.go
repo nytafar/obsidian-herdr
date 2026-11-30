@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
@@ -98,8 +99,19 @@ func TestPipeDACLIsThisUserOnly(t *testing.T) {
 	if !windows.EqualSid(owner, me) {
 		t.Fatalf("owner %v", owner)
 	}
-	if s := sd.String(); strings.Count(s, "(A;") != 1 || !strings.Contains(s, me.String()) || !strings.Contains(s, "D:P") {
-		t.Fatalf("DACL %s", s)
+	// One allow entry, for this user; SDDL may print the SID as an alias
+	// (LA for the built-in Administrator), so the entry's SID is compared.
+	ctl, _, _ := sd.Control()
+	dacl, _, err := sd.DACL()
+	if err != nil || ctl&windows.SE_DACL_PROTECTED == 0 || dacl.AceCount != 1 {
+		t.Fatalf("DACL %s (%v)", sd.String(), err)
+	}
+	var ace *windows.ACCESS_ALLOWED_ACE
+	if err := windows.GetAce(dacl, 0, &ace); err != nil {
+		t.Fatal(err)
+	}
+	if !windows.EqualSid((*windows.SID)(unsafe.Pointer(&ace.SidStart)), me) {
+		t.Fatalf("DACL %s", sd.String())
 	}
 }
 

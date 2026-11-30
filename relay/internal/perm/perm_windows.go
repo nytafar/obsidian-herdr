@@ -151,7 +151,8 @@ const exposingRights = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | window
 	windows.GENERIC_ALL | windows.MAXIMUM_ALLOWED
 
 // Exposed reports whether anyone but this user, SYSTEM and the
-// Administrators group may read or change path, or owns it: an allow entry
+// Administrators group (and OWNER RIGHTS, the owner) may read or change
+// path, or owns it: an allow entry
 // of the DACL that applies to the file itself grants another SID data or
 // DACL rights, or there is no DACL at all (which allows everyone). A missing
 // or unreadable file is not exposed. Administrators are allowed as root is
@@ -216,7 +217,12 @@ func trustedSIDs() ([]*windows.SID, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []*windows.SID{u, sys, admins}, nil
+	// OWNER RIGHTS stands for whoever owns the file, which is checked apart.
+	owner, err := windows.StringToSid("S-1-3-4")
+	if err != nil {
+		return nil, err
+	}
+	return []*windows.SID{u, sys, admins, owner}, nil
 }
 
 func anyEqual(s *windows.SID, list []*windows.SID) bool {
