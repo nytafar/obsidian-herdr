@@ -30,11 +30,6 @@
  *   come back live.
  */
 
-import { spawn as nodeSpawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import * as nodePath from 'node:path';
-import type { PlatformPath } from 'node:path';
 import type { ConnectionTunnel } from '../connection';
 import { binaryNotFound, expandHome, resolveHerdrBinary, type DiscoveryResult } from '../herdr/binary';
 import { ClaudeActions } from '../claude/actions';
@@ -64,6 +59,9 @@ import { CLAUDE_PERMISSION_MODE_LABELS, normalizePermissionMode } from '../runti
 import { clearTimer, setTimer } from '../timers';
 import { localClaudeDefaults, type StartDefaults } from './claudeDefaults';
 import { CLAUDE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
+import { nodeChildProcess, nodeCrypto, nodeFs, nodePath } from '../nodeOnDemand';
+
+type PlatformPath = import('node:path').PlatformPath;
 
 /** Why a `claude` tab has no terminal view on Windows: no `script(1)`, and ConPTY needs native code. */
 export const CLAUDE_TERMINAL_UNAVAILABLE = 'not available on Windows, which has no script(1)';
@@ -114,7 +112,7 @@ export const INHERITED_SESSION_VARIABLES: readonly string[] = [
 export function claudeEnv(
 	base: NodeJS.ProcessEnv,
 	binary: string,
-	paths: Pick<PlatformPath, 'isAbsolute' | 'dirname' | 'delimiter'> = nodePath,
+	paths: Pick<PlatformPath, 'isAbsolute' | 'dirname' | 'delimiter'> = nodePath(),
 ): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...base };
 	for (const name of INHERITED_SESSION_VARIABLES) delete env[name];
@@ -138,9 +136,9 @@ export const defaultClaudeSpawn: ClaudeSpawn = (argv, options) => {
 	if (!command) throw new Error('no claude binary');
 	const os = process.platform;
 	const resolved = spawnCommand(command, os, NODE_SHIM_FS, () =>
-		findOnPath('node', options.env, os, (path) => existsSync(path)),
+		findOnPath('node', options.env, os, (path) => nodeFs().existsSync(path)),
 	);
-	return nodeSpawn(resolved.file, [...resolved.args, ...args], {
+	return nodeChildProcess().spawn(resolved.file, [...resolved.args, ...args], {
 		cwd: options.cwd,
 		env: options.env,
 		stdio: ['pipe', 'pipe', 'pipe'],
@@ -152,12 +150,12 @@ export const defaultClaudeSpawn: ClaudeSpawn = (argv, options) => {
 const NODE_SHIM_FS: ShimFs = {
 	readFile: (path) => {
 		try {
-			return readFileSync(path, 'utf8');
+			return nodeFs().readFileSync(path, 'utf8');
 		} catch {
 			return null;
 		}
 	},
-	exists: (path) => existsSync(path),
+	exists: (path) => nodeFs().existsSync(path),
 };
 
 const DEFAULT_TIMERS: ClaudeTimers = {
@@ -247,16 +245,16 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 		load: (runtimeId) => host.loadSessions(runtimeId),
 		save: (runtimeId, sessions) => host.saveSessions(runtimeId, sessions),
 		env: (binary) => claudeEnv(host.spawnEnv(), binary),
-		exists: host.exists ?? ((path) => existsSync(path)),
+		exists: host.exists ?? ((path) => nodeFs().existsSync(path)),
 		realpath: (path) => {
 			try {
-				return realpathSync(path);
+				return nodeFs().realpathSync(path);
 			} catch {
 				return path;
 			}
 		},
 		notice: (message) => host.notice(message),
-		newSessionId: () => randomUUID(),
+		newSessionId: () => nodeCrypto().randomUUID(),
 		newAgentId: (taken) => newClaudeAgentId(taken),
 		spawn: host.spawn ?? defaultClaudeSpawn,
 		timers,
@@ -364,7 +362,7 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 			agents.get(endpoint.runtime.id, paneId)?.allowOnceOnly ? ALLOW_ONCE_NO_TERMINAL : null,
 		paneTitle: (paneId) => {
 			const cwd = isShellId(paneId) ? shells?.cwd(paneId) : null;
-			return cwd ? `Shell: ${nodePath.basename(cwd) || cwd}` : null;
+			return cwd ? `Shell: ${nodePath().basename(cwd) || cwd}` : null;
 		},
 		terminalReleased: (_endpoint, paneId) => {
 			// An agent's TUI stays for the next tab; a shell has no other way back.

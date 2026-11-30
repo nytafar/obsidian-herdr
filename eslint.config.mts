@@ -119,14 +119,20 @@ export default defineConfig(
 		rules: { 'obsidianmd/validate-manifest': 'warn' },
 	},
 	{
-		// With `isDesktopOnly` false the recommended config warns on every Node
-		// import and drops the Node globals. The desktop half is all of `src/`
-		// outside `src/mobile/`, and it is only ever loaded behind the platform
-		// check in `src/entry.ts`; the tests run under node.
+		// With `isDesktopOnly` false the recommended config drops the Node
+		// globals. The desktop half is all of `src/` outside `src/mobile/`, and
+		// it is only ever loaded behind the platform check in `src/entry.ts`;
+		// the tests run under node. Node's modules stay under the recommended
+		// `obsidianmd/no-nodejs-modules`, as in the community directory's review:
+		// `src/` reaches them only through `src/nodeOnDemand.ts`.
 		files: ['src/**/*.ts', 'tests/**'],
 		ignores: ['src/mobile/**', 'src/entry.ts'],
 		// `NodeJS` is the type namespace (`NodeJS.ProcessEnv`), which `no-undef` reads as a global.
 		languageOptions: { globals: { ...globals.node, NodeJS: 'readonly' } },
+	},
+	{
+		// The tests run under node and import its modules directly.
+		files: ['tests/**'],
 		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
 	},
 	{
@@ -177,18 +183,6 @@ export default defineConfig(
 				})),
 			],
 		},
-	},
-	{
-		// src/timers.ts: process-side modules also run under plain node in the
-		// unit tests, where there is no window; see the comment in that file.
-		files: ['src/timers.ts'],
-		rules: { 'obsidianmd/no-global-this': 'off' },
-	},
-	{
-		// src/hc/portableTimers.ts: the hc protocol code runs under plain node in
-		// the tests and in a mobile WebView, so it takes the host's global timers.
-		files: ['src/hc/portableTimers.ts'],
-		rules: { 'obsidianmd/prefer-window-timers': 'off' },
 	},
 	{
 		// Tests run in node under vitest, not in an Obsidian window, and the

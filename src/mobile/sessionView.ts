@@ -14,6 +14,7 @@ import { PANE_VIEW_NAMES } from '../native/renderMode';
 import type { ReadingPosition } from '../native/surface';
 import type { MobileConnection } from './connection';
 import { layoutLines } from './layoutProbe';
+import { followSoftKeyboard } from './softKeyboard';
 import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
@@ -248,6 +249,8 @@ export class MobileSessionView extends ItemView {
 
 	onOpen(): Promise<void> {
 		this.contentEl.addClass('herdr-mobile-session');
+		// No room for Obsidian's navigation bar while the keyboard has it out of the page.
+		this.register(followSoftKeyboard(this.contentEl, this.contentEl.win));
 		// Actions are added right to left: the sheet's button ends up outermost.
 		this.addAction('bot', 'Show agents', () => this.host.showAgents());
 		this.switchButton = this.addAction(SURFACE_ICON.terminal, 'Show terminal', () => this.switchTo());
