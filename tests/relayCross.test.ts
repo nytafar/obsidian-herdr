@@ -8,7 +8,9 @@
  * bytes echoed intact, and a revoke from the CLI arriving as 4002.
  *
  * Needs `go`. Skipped without it, unless `GJETR_RELAY_CROSS=1`, which makes
- * it mandatory (CI). Never touches the live relay: its own port, home and
+ * it mandatory (CI). On a machine without Go, `GJETR_RELAY_CROSS_BIN` and
+ * `GJETR_RELAY_CROSS_HC` name a prebuilt relay and fake hc (cross-compiled
+ * for a Windows test machine, say) and nothing is built. Never touches the live relay: its own port, home and
  * control socket, all removed after.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -25,7 +27,10 @@ import { pairWithRelay, type PairResult } from '../src/relay/pairing';
 import { parsePairLinkText, type PairLink } from '../src/relay/protocol';
 
 const REQUIRED = process.env.GJETR_RELAY_CROSS === '1';
-const HAVE_GO = spawnSync('go', ['version'], { stdio: 'ignore' }).status === 0;
+const PREBUILT = process.env.GJETR_RELAY_CROSS_BIN && process.env.GJETR_RELAY_CROSS_HC
+	? { bin: process.env.GJETR_RELAY_CROSS_BIN, hc: process.env.GJETR_RELAY_CROSS_HC }
+	: null;
+const HAVE_GO = PREBUILT !== null || spawnSync('go', ['version'], { stdio: 'ignore' }).status === 0;
 if (REQUIRED && !HAVE_GO) throw new Error('GJETR_RELAY_CROSS=1, but go is not on the PATH');
 
 const RELAY_DIR = resolve(fileURLToPath(new URL('../relay', import.meta.url)));
@@ -78,12 +83,14 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 	beforeAll(async () => {
 		if (!NodeWebSocket) throw new Error('this Node has no global WebSocket');
 		tmp = mkdtempSync(join(tmpdir(), 'gjetr-cross-'));
-		bin = join(tmp, `gjetr-relay${EXE}`);
-		const hc = join(tmp, `hc${EXE}`);
-		for (const [out, pkg] of [
-			[bin, './cmd/gjetr-relay'],
-			[hc, './internal/fakehc/echo'],
-		] as const) {
+		bin = PREBUILT?.bin ?? join(tmp, `gjetr-relay${EXE}`);
+		const hc = PREBUILT?.hc ?? join(tmp, `hc${EXE}`);
+		for (const [out, pkg] of PREBUILT
+			? []
+			: ([
+					[bin, './cmd/gjetr-relay'],
+					[hc, './internal/fakehc/echo'],
+				] as const)) {
 			const build = spawnSync('go', ['build', '-ldflags', '-X main.version=9.9.9-cross', '-o', out, pkg], {
 				cwd: RELAY_DIR,
 				env: { ...process.env, CGO_ENABLED: '0' },
@@ -141,7 +148,7 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 
 		paired = await pairWithRelay(link!, { client: 'gjetr cross-test', WebSocketImpl: NodeWebSocket });
 		expect(paired.deviceId).toMatch(/^d_[0-9a-f]{12}$/);
-		expect(paired.relayVersion).toBe('9.9.9-cross');
+		if (!PREBUILT) expect(paired.relayVersion).toBe('9.9.9-cross');
 
 		const second = JSON.parse(String((await lines.next()).value)) as { event: string; device: { id: string; name: string } };
 		expect(second.event).toBe('paired');
