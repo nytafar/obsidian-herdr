@@ -9,14 +9,20 @@
  * guideline about popout windows asks for.
  */
 
-import { clearTimeout as nodeClearTimeout, setTimeout as nodeSetTimeout } from 'node:timers';
 import { useHostTimers } from './hostTimers';
+import { nodeTimers } from './nodeOnDemand';
 
-export function setTimer(handler: () => void, ms?: number): ReturnType<typeof nodeSetTimeout> {
+type NodeTimer = ReturnType<typeof import('node:timers').setTimeout>;
+
+// Node's own timers, taken once when this desktop-only module loads, so a
+// later stand-in for the global `setTimeout` (a test's fake clock) leaves them be.
+const { clearTimeout: nodeClearTimeout, setTimeout: nodeSetTimeout } = nodeTimers();
+
+export function setTimer(handler: () => void, ms?: number): NodeTimer {
 	return nodeSetTimeout(handler, ms);
 }
 
-export function clearTimer(timer: ReturnType<typeof nodeSetTimeout> | null | undefined): void {
+export function clearTimer(timer: NodeTimer | null | undefined): void {
 	nodeClearTimeout(timer ?? undefined);
 }
 
@@ -24,5 +30,5 @@ export function clearTimer(timer: ReturnType<typeof nodeSetTimeout> | null | und
 // only the desktop half does, puts them on these same Node timers.
 useHostTimers({
 	set: (handler, ms) => setTimer(handler, ms),
-	clear: (timer) => clearTimer(timer as ReturnType<typeof nodeSetTimeout>),
+	clear: (timer) => clearTimer(timer as NodeTimer),
 });

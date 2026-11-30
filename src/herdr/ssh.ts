@@ -34,14 +34,11 @@
  * injectable, so the unit tests never invoke `ssh`.
  */
 
-import { spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { rm } from 'node:fs/promises';
-import { connect } from 'node:net';
 import { shellQuote } from '../hc/client';
 import type { RuntimeConfig } from '../runtimes';
 
 import { clearTimer, setTimer } from '../timers';
+import { nodeChildProcess, nodeCrypto, nodeFsPromises, nodeNet } from '../nodeOnDemand';
 
 /** macOS caps `sun_path` around 104 bytes; stay clear of it. */
 export const MAX_LOCAL_SOCKET_PATH = 100;
@@ -161,7 +158,7 @@ export function localSocketPathFor(
 	dir = '/tmp',
 	instance = '',
 ): string {
-	const digest = createHash('sha256')
+	const digest = nodeCrypto().createHash('sha256')
 		.update(`${host}\0${remoteSocketPath}\0${instance}`)
 		.digest('hex')
 		.slice(0, 8);
@@ -170,7 +167,7 @@ export function localSocketPathFor(
 
 /** Nonce that makes this tunnel's local socket path its own. */
 function instanceToken(): string {
-	return randomBytes(8).toString('hex');
+	return nodeCrypto().randomBytes(8).toString('hex');
 }
 
 /** Default probe: open a connection, then drop it. Nothing is written. */
@@ -183,7 +180,7 @@ export const defaultProbe: ProbeSocket = (path, timeoutMs) =>
 			socket.destroy();
 			resolve(ok);
 		};
-		const socket = connect(path);
+		const socket = nodeNet().connect(path);
 		socket.setTimeout(timeoutMs);
 		socket.once('connect', () => {
 			done(true);
@@ -199,10 +196,10 @@ export const defaultProbe: ProbeSocket = (path, timeoutMs) =>
 export function defaultDeps(): SshTunnelDeps {
 	return {
 		spawn: (file, args, options) =>
-			spawn(file, args, { env: options.env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }),
+			nodeChildProcess().spawn(file, args, { env: options.env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }),
 		probe: defaultProbe,
 		removeFile: async (path) => {
-			await rm(path, { force: true });
+			await nodeFsPromises().rm(path, { force: true });
 		},
 		// `signal` and `timeout` both make Node kill the child (SIGTERM), which
 		// surfaces as `error` followed by `close`; either way this resolves
@@ -213,7 +210,7 @@ export function defaultDeps(): SshTunnelDeps {
 					resolve('');
 					return;
 				}
-				const child = spawn(file, args, {
+				const child = nodeChildProcess().spawn(file, args, {
 					stdio: ['ignore', 'pipe', 'ignore'],
 					signal,
 					timeout: timeoutMs,

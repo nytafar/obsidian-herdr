@@ -20,8 +20,6 @@
  * node so the tests can drive it against a fake NDJSON server on a temp socket.
  */
 
-import { connect, type Socket } from 'node:net';
-import { homedir } from 'node:os';
 
 import { HerdrError } from './error';
 import { ipcPath } from '../platform';
@@ -39,6 +37,9 @@ import {
 } from './types.gen';
 
 import { clearTimer, setTimer } from '../timers';
+import { nodeNet, nodeOs } from '../nodeOnDemand';
+
+type Socket = import('node:net').Socket;
 
 /** Request line cap on the server side; keep well under it. */
 export const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -161,8 +162,8 @@ export type Unsubscribe = () => void;
 
 /** Expands a leading `~` and nothing else; herdr paths are otherwise absolute. */
 export function expandHome(path: string): string {
-	if (path === '~') return homedir();
-	if (path.startsWith('~/')) return `${homedir()}/${path.slice(2)}`;
+	if (path === '~') return nodeOs().homedir();
+	if (path.startsWith('~/')) return `${nodeOs().homedir()}/${path.slice(2)}`;
 	return path;
 }
 
@@ -350,7 +351,7 @@ export class HerdrClient {
 		}
 
 		return new Promise<T>((resolve, reject) => {
-			const socket = connect(ipcPath(this.socketPath, process.platform));
+			const socket = nodeNet().connect(ipcPath(this.socketPath, process.platform));
 			const splitter = new LineSplitter(MAX_LINE_BYTES);
 			let settled = false;
 
@@ -609,7 +610,7 @@ export class HerdrClient {
 		if (this.disposed || this.stream || this.subscriptions.length === 0) return;
 		this.streamState = this.streamState === 'reconnecting' ? 'reconnecting' : 'connecting';
 
-		const socket = connect(ipcPath(this.socketPath, process.platform));
+		const socket = nodeNet().connect(ipcPath(this.socketPath, process.platform));
 		this.stream = socket;
 		const splitter = new LineSplitter(MAX_LINE_BYTES);
 		let acked = false;

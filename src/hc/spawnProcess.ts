@@ -5,14 +5,14 @@
  * the protocol itself runs where there is no Node (ADR-0012).
  */
 
-import { spawn as nodeSpawn } from 'node:child_process';
+import { nodeChildProcess } from '../nodeOnDemand';
 import type { HcSpawn } from './connection';
 
 /** `child_process.spawn` with plain pipes, no PTY and no shell. */
 export const spawnHcProcess: HcSpawn = (argv, env) => {
 	const [file, ...args] = argv;
 	if (!file) throw new Error('no herdr-core command to run');
-	const child = nodeSpawn(file, args, {
+	const child = nodeChildProcess().spawn(file, args, {
 		stdio: ['pipe', 'pipe', 'pipe'],
 		env: env ?? process.env,
 		windowsHide: true,

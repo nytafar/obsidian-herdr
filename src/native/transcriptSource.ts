@@ -10,9 +10,12 @@
  * (herdr-core's `file.read` over its connection, ADR-0006).
  */
 
-import { watch, type FSWatcher, type Stats } from 'node:fs';
-import { open, readdir, readFile, type FileHandle } from 'node:fs/promises';
 import { clearTimer, setTimer } from '../timers';
+import { nodeFs, nodeFsPromises } from '../nodeOnDemand';
+
+type FSWatcher = import('node:fs').FSWatcher;
+type Stats = import('node:fs').Stats;
+type FileHandle = import('node:fs/promises').FileHandle;
 
 /**
  * Reading a transcript, on whatever host it lives. Two calls: `read` for a file
@@ -134,7 +137,7 @@ const HEAD_BYTES = 1024;
 export class LocalTranscriptSource implements TranscriptSource {
 	async read(path: string): Promise<string | null> {
 		try {
-			return await readFile(path, 'utf8');
+			return await nodeFsPromises().readFile(path, 'utf8');
 		} catch {
 			// A transcript that is not there yet is not an error: the session may
 			// not have taken its first prompt (ADR-0003).
@@ -144,7 +147,7 @@ export class LocalTranscriptSource implements TranscriptSource {
 
 	async list(folder: string): Promise<string[] | null> {
 		try {
-			return await readdir(folder);
+			return await nodeFsPromises().readdir(folder);
 		} catch {
 			// Not there yet: Claude makes the folder with its first subagent.
 			return null;
@@ -235,7 +238,7 @@ class LocalTranscriptTail implements TranscriptStream {
 	private watch(): void {
 		if (this.closed || this.watcher) return;
 		try {
-			this.watcher = watch(this.path, (event) => {
+			this.watcher = nodeFs().watch(this.path, (event) => {
 				// A rename is the path moving off the inode being watched — a
 				// replace, or a delete — and on Linux the watch stays on the old
 				// inode without a word, deaf to the file the path names now. Watch
@@ -300,7 +303,7 @@ class LocalTranscriptTail implements TranscriptStream {
 	private async readFrom(): Promise<void> {
 		let handle: FileHandle | null = null;
 		try {
-			handle = await open(this.path, 'r');
+			handle = await nodeFsPromises().open(this.path, 'r');
 			const stats = await handle.stat();
 			if (await this.replaced(handle, stats)) this.restart();
 			// What this look may still read: the rest waits for the next one.

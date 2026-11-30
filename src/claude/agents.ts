@@ -78,10 +78,6 @@ import type { BlockKind } from '../native/sessionWatcher';
 import type { SessionInfo } from '../native/conversation';
 import { foldContextWindow, foldRuntimeInfo } from './sessionInfo';
 import type { PendingRequest, WaitingAnswer } from '../native/pendingRequest';
-import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
-import * as nodePath from 'node:path';
-import { isAbsolute, resolve, type PlatformPath } from 'node:path';
 import { claudeTranscriptFile } from '../agents/claude/paths';
 import { CLAUDE_EFFORTS } from '../agents/claude/transcript';
 import { CLAUDE_PERMISSION_MODES, type ClaudePermissionMode } from '../runtimes';
@@ -106,6 +102,9 @@ import type { LocalSettingsTarget } from './projectRoot';
 import type { PtyPlatform, PtySpawn, PtyTools } from './pty';
 import { SharedPty, type PtyAttachment, type PtyOpenHow, type PtyViewer } from './sharedPty';
 import { planViewSwitch, TUI_BUSY, type ClaudeProcessMode } from './viewSwitch';
+import { nodeCrypto, nodeOs, nodePath } from '../nodeOnDemand';
+
+type PlatformPath = import('node:path').PlatformPath;
 
 /** One stored row, as `data.json` keeps it under `claudeSessions[runtimeId]`. */
 export interface StoredClaudeSession {
@@ -149,8 +148,8 @@ export interface StoredClaudeSession {
  */
 export function claudeConfigDir(env: NodeJS.ProcessEnv, home: string, cwd: string): string {
 	const configured = env.CLAUDE_CONFIG_DIR;
-	if (!configured) return resolve(home, '.claude');
-	return isAbsolute(configured) ? configured : resolve(cwd, configured);
+	if (!configured) return nodePath().resolve(home, '.claude');
+	return nodePath().isAbsolute(configured) ? configured : nodePath().resolve(cwd, configured);
 }
 
 /**
@@ -160,7 +159,7 @@ export function claudeConfigDir(env: NodeJS.ProcessEnv, home: string, cwd: strin
  */
 export function normalizeClaudeSessions(
 	value: unknown,
-	paths: Pick<PlatformPath, 'isAbsolute'> = nodePath,
+	paths: Pick<PlatformPath, 'isAbsolute'> = nodePath(),
 ): Record<string, StoredClaudeSession[]> {
 	const result: Record<string, StoredClaudeSession[]> = {};
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
@@ -468,7 +467,7 @@ type Listener = (runtimeId: string, agentId: string, change: ClaudeAgentChange) 
  * cancelled never gets a result). Throws when the line could not be written.
  */
 function writePrompt(record: AgentRecord, process: ClaudeProcess, prompt: ClaudePrompt): void {
-	const uuid = randomUUID();
+	const uuid = nodeCrypto().randomUUID();
 	process.send(userMessage(prompt.text, prompt.images, uuid));
 	record.open.add(uuid);
 }
@@ -1089,7 +1088,7 @@ export class ClaudeAgents {
 			const { cwd } = record.stored;
 			const realCwd = record.reportedCwd || this.host.realpath?.(cwd) || cwd;
 			const env = this.host.env(this.setups.get(runtimeId)?.binary ?? '');
-			record.where = { configDir: claudeConfigDir(env, this.host.home ?? homedir(), realCwd), realCwd };
+			record.where = { configDir: claudeConfigDir(env, this.host.home ?? nodeOs().homedir(), realCwd), realCwd };
 		}
 		return claudeTranscriptFile(record.where.configDir, record.where.realCwd, record.stored.sessionId);
 	}
