@@ -49,6 +49,7 @@ type Service struct {
 	// whether the daemon answers on its control socket; StopDaemon asks it
 	// to stop there and waits up to wait for it to go.
 	SID           string
+	LogPath       string // where the task's daemon logs (serve --log)
 	DaemonRunning func() bool
 	StopDaemon    func(ctx context.Context, wait time.Duration) error
 }

@@ -52,7 +52,7 @@ type Env struct {
 const usage = `gjetr-relay: lets Gjetr on a phone reach herdr-core on this host.
 
 Usage:
-  gjetr-relay serve [--port N] [--home <dir>]
+  gjetr-relay serve [--port N] [--home <dir>] [--log <file>]
   gjetr-relay status
   gjetr-relay pair --name <device> [--runtime <id>] [--host-label <l>] [--url <wss url>]
                    [--vault-path <dir>] [--space <name>] [--wait [--watch-stdin]]
@@ -179,11 +179,23 @@ func serve(o out, args []string) int {
 	// --home is $GJETR_RELAY_HOME as a flag, for the Windows task, which
 	// cannot set an environment.
 	home := fs.String("home", "", "")
+	// --log appends the log to a file instead of stderr: the Windows task
+	// runs with no console to read, as launchd's StandardErrorPath on macOS.
+	logPath := fs.String("log", "", "")
 	if _, err := parse(fs, args); err != nil {
 		return o.fail("bad_usage", err.Error())
 	}
 	if *home != "" {
 		os.Setenv(config.EnvHome, *home) //nolint:errcheck
+	}
+	logTo := o.env.Stderr
+	if *logPath != "" {
+		f, err := openLog(*logPath)
+		if err != nil {
+			return o.fail("log", err.Error())
+		}
+		defer f.Close()
+		logTo = f
 	}
 	dir, cfg, rc := loadConfig(o)
 	if rc != 0 {
@@ -195,7 +207,7 @@ func serve(o out, args []string) int {
 		}
 		cfg.Port = *port
 	}
-	log := slog.New(slog.NewTextHandler(o.env.Stderr, nil))
+	log := slog.New(slog.NewTextHandler(logTo, nil))
 	static, err := keys.LoadOrCreate(dir)
 	if err != nil {
 		return o.fail("key", err.Error())
@@ -244,6 +256,22 @@ func serve(o out, args []string) int {
 	}
 	log.Info("stopped")
 	return 0
+}
+
+// logKeep is how large a log file grows before serve moves it to .1 at its
+// next start, so a relay that runs for months keeps two files at most.
+const logKeep = 10 << 20
+
+// openLog opens path for appending, making its folder; a file past logKeep
+// is moved to path.1 first.
+func openLog(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if st, err := os.Stat(path); err == nil && st.Size() > logKeep {
+		os.Rename(path, path+".1") //nolint:errcheck
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 }
 
 // isNotRunning reports the control client's "nobody there".

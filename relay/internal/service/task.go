@@ -63,6 +63,9 @@ func (s *Service) TaskArgs() string {
 	if home := s.Env["GJETR_RELAY_HOME"]; home != "" {
 		args = append(args, "--home", windowsArg(home))
 	}
+	if s.LogPath != "" {
+		args = append(args, "--log", windowsArg(s.LogPath))
+	}
 	return strings.Join(args, " ")
 }
 
