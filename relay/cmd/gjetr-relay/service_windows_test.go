@@ -62,10 +62,16 @@ func TestWindowsServiceLive(t *testing.T) {
 		t.Fatalf("the task is not registered: %v\n%s", err, def)
 	}
 	text := strings.ReplaceAll(string(def), "\x00", "")
-	for _, want := range []string{"<LogonTrigger>", "<LogonType>InteractiveToken</LogonType>", "<RunLevel>LeastPrivilege</RunLevel>", "conhost.exe", "--headless", bin, "--home", home} {
+	// Task Scheduler stores the definition without its defaults:
+	// LeastPrivilege and Enabled are left out, so the run level is checked
+	// as "not highest".
+	for _, want := range []string{"<LogonTrigger>", "<LogonType>InteractiveToken</LogonType>", "conhost.exe", "--headless", bin, "--home", home, "--log"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("task definition lacks %q:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "HighestAvailable") || strings.Contains(text, "<Enabled>false</Enabled>") {
+		t.Fatalf("task elevated or disabled:\n%s", text)
 	}
 	if st["error"] != nil || st["running"] != true {
 		t.Skipf("the task is registered but did not start here (no interactive logon?): %s", out)
