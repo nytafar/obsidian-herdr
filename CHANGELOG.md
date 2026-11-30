@@ -56,7 +56,7 @@ Tailscale network only and paired with each phone. See
     agent** too.
   - **Notices** while Obsidian is in front, when an agent becomes blocked or
     done; tap one to open the agent.
-- **`gjetr-relay`**, the phone's way in: a single binary for Linux and macOS
+- **`gjetr-relay`**, the phone's way in: a single binary for Linux, macOS and Windows
   that listens on the host's loopback, is published with `tailscale serve`
   (never funnel), and runs one `hc connect` per phone connection. Every
   connection proves a paired key (Noise), inside Tailscale's own encryption;
@@ -67,6 +67,15 @@ Tailscale network only and paired with each phone. See
   which checks the checksum and needs no sudo. `doctor`, `devices`,
   `revoke` and `tailscale remove` work by hand too; see
   [relay/README.md](relay/README.md).
+- **Windows hosts for phones**: `gjetr-relay` runs on Windows with herdr-core
+  installed natively, no WSL. `install.ps1` installs it from PowerShell
+  without administrator rights, the service is a Task Scheduler task at
+  logon with no window, and the control socket is a named pipe only your
+  account can open, checked from both ends; the key and device list are
+  kept to your account by their DACL. The checklist offers the PowerShell
+  installer for herdr-core on this machine. Windows binaries come with the
+  relay's first release after 1.0.0-beta.4. See
+  [docs/windows.md](docs/windows.md#phone-access).
 - **Phone access on the desktop**: a checklist that installs, starts,
   publishes and pairs the relay on a herdr-core runtime's host, on this
   machine or over SSH. It opens from a phone icon at the top of the agent
@@ -204,12 +213,13 @@ Tailscale network only and paired with each phone. See
 
 ### Notes
 
-- **Requirements for phones**: Obsidian mobile 1.14.4 or newer; a Linux or
-  macOS host with herdr-core and `gjetr-relay`; Tailscale on the host and
+- **Requirements for phones**: Obsidian mobile 1.14.4 or newer; a Linux,
+  macOS or Windows host with herdr-core and `gjetr-relay`; Tailscale on the host and
   the phone, with HTTPS certificates on for the tailnet; and Gjetr 0.9 on a
   desktop with the host as a herdr-core runtime, for the setup and pairing.
   herdr and Claude run by Obsidian need processes on the device, so a phone
-  lists them as unavailable. Windows hosts are not supported.
+  lists them as unavailable. A Windows host is set up from Obsidian on that
+  machine; over SSH the checklist expects Linux or macOS.
 - **Tested** on an Android phone and an iPad.
 - **Phone foreground only**: Android and iOS stop Obsidian in the background;
   the connection comes back when you return, and the agents keep working.

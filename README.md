@@ -113,14 +113,14 @@ login that does not prompt.
 | macOS | this machine or over SSH | this machine or over SSH | native view |
 | Linux | this machine or over SSH | this machine or over SSH | native view and terminal |
 | Windows | this machine, over SSH, or in WSL | this machine | native view |
-| iOS and Android | through `gjetr-relay` on a macOS or Linux herdr-core machine, over Tailscale | no | no |
+| iOS and Android | through `gjetr-relay` on a macOS, Linux or Windows herdr-core machine, over Tailscale | no | no |
 
 Windows is new in 0.8.0. Its setup differs in a few places: ordinary rather
 than elevated windows, PowerShell, WSL. See the
 [Windows guide](docs/windows.md).
 
 Phones and tablets are new in 0.9.0. They need Obsidian mobile 1.14.4 or
-newer; a macOS or Linux machine with herdr-core and `gjetr-relay`, the
+newer; a macOS, Linux or Windows machine with herdr-core and `gjetr-relay`, the
 relay's own download; Tailscale on that machine and the phone, with HTTPS
 certificates on for the tailnet; and Gjetr on a desktop that has the machine
 as a herdr-core runtime, for the setup and the pairing. Tested on an Android

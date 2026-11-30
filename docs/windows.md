@@ -75,6 +75,28 @@ Add a herdr-core runtime with the target **WSL on this machine**:
 - For a vault inside a distribution (`\\wsl.localhost\Ubuntu\…`), name that
   distribution, or set **Vault path in WSL**.
 
+## Phone access
+
+A Windows machine can be the host Gjetr on a phone reaches, with herdr-core
+installed natively; no WSL is needed. Open the checklist (the phone icon at
+the top of the agent list, or **Gjetr: Set up phone access**) in Obsidian on
+that machine, with herdr-core on this machine as the runtime:
+
+1. **Relay installed**: **Run in a PowerShell window** runs the relay's
+   installer,
+   `irm https://raw.githubusercontent.com/nytafar/obsidian-herdr/main/relay/install.ps1 | iex`,
+   which puts `gjetr-relay.exe` in `%USERPROFILE%\.local\bin`. No
+   administrator rights.
+2. **Service running**: **Start the relay** registers a Task Scheduler task
+   that starts the relay when you log on, without a window, and starts it
+   now. It runs while you are logged on, as a LaunchAgent does on a Mac.
+3. The rest is as on any host: Tailscale must be installed and signed in, as
+   you, with HTTPS certificates on for the tailnet. See
+   [mobile.md](mobile.md#setting-it-up).
+
+Windows binaries of the relay come with its first release after
+1.0.0-beta.4.
+
 ## Over SSH
 
 - **From Windows to a macOS or Linux machine:** use herdr-core over SSH.
@@ -106,5 +128,7 @@ Add a herdr-core runtime with the target **WSL on this machine**:
   and the `/` command list don't work: they need `sh`. Agents are listed as
   unverified and still start.
 - "Always allow in this project" stays in the agent's own folder.
+- Setting up phone access over SSH to a Windows machine: open the checklist
+  in Obsidian on that machine instead, or run the relay's commands there.
 
 More detail: [runtimes.md, Windows and WSL](runtimes.md#windows-and-wsl).
