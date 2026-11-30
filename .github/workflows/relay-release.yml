@@ -7,10 +7,11 @@ name: Release gjetr-relay
 # Built with a plain `go build` matrix, not GoReleaser: GoReleaser OSS needs
 # the tag itself to parse as semver, and stripping a `relay-v` prefix is its
 # monorepo `tag_prefix`, a Pro feature. The build below does the same job:
-# static binaries with no cgo for linux and darwin on amd64 and arm64,
-# checksums.txt, build provenance, and a release that is a pre-release and
-# never "latest" (the repo's latest release stays the plugin's, which
-# Obsidian and BRAT read). install.sh expects exactly these asset names.
+# static binaries with no cgo for linux, darwin and windows on amd64 and
+# arm64 (the Windows ones as .exe), checksums.txt, build provenance, and a
+# release that is a pre-release and never "latest" (the repo's latest release
+# stays the plugin's, which Obsidian and BRAT read). install.sh and
+# install.ps1 expect exactly these asset names.
 on:
     push:
         tags:
@@ -56,12 +57,14 @@ jobs:
                   CGO_ENABLED: '0'
               run: |
                   mkdir -p dist
-                  for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+                  for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
                     os="${target%/*}"
                     arch="${target#*/}"
+                    ext=""
+                    if [ "$os" = windows ]; then ext=".exe"; fi
                     GOOS="$os" GOARCH="$arch" go build -trimpath \
                       -ldflags "-s -w -X main.version=$VERSION" \
-                      -o "dist/gjetr-relay-$os-$arch" ./cmd/gjetr-relay
+                      -o "dist/gjetr-relay-$os-$arch$ext" ./cmd/gjetr-relay
                   done
                   cd dist
                   sha256sum gjetr-relay-* > checksums.txt

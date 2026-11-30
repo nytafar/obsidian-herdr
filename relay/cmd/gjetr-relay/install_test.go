@@ -1,3 +1,8 @@
+//go:build !windows
+
+// install.sh is the Linux and macOS installer; Windows has install.ps1
+// (install_ps1_test.go).
+
 package main
 
 import (
