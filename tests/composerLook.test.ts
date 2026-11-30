@@ -16,6 +16,7 @@ import {
 	promptBoxStyleClass,
 	resolveContextReadout,
 	styleReadout,
+	storedContextReadout,
 } from '../src/native/composerLook';
 import { contextReadout } from '../src/native/sessionSettings';
 
@@ -86,5 +87,25 @@ describe('composer look: the readout', () => {
 		expect(gaugeDash(1.4)).toBe('100 100');
 		expect(gaugeDash(-1)).toBe('0 100');
 		expect(gaugeDash(0.12345)).toBe('12.3 100');
+	});
+});
+
+describe('storedContextReadout: a detail saved before "By style" was the old default', () => {
+	it('reads a pre-0.9.0 file holding detail as by style, and asks for one write back', () => {
+		expect(storedContextReadout({ nativeContextReadout: 'detail' })).toEqual({ setting: 'auto', migrated: true });
+	});
+
+	it('keeps a detail saved since, which carries the marker', () => {
+		expect(storedContextReadout({ nativeContextReadout: 'detail', nativeContextReadoutByStyle: true })).toEqual({
+			setting: 'detail',
+			migrated: false,
+		});
+	});
+
+	it('keeps gauge and by style either way, and reads no file as by style', () => {
+		expect(storedContextReadout({ nativeContextReadout: 'gauge' })).toEqual({ setting: 'gauge', migrated: false });
+		expect(storedContextReadout({ nativeContextReadout: 'auto' })).toEqual({ setting: 'auto', migrated: false });
+		expect(storedContextReadout({})).toEqual({ setting: 'auto', migrated: false });
+		expect(storedContextReadout(null)).toEqual({ setting: 'auto', migrated: false });
 	});
 });
