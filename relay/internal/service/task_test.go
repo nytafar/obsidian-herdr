@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -215,5 +216,25 @@ func TestWindowsUninstall(t *testing.T) {
 		if strings.Contains(c, "/Delete") {
 			t.Fatal(c)
 		}
+	}
+}
+
+// schtasks /End leaves the relay running, so a daemon that will not stop
+// stops the install instead of a second relay being started beside it.
+func TestWindowsInstallStopsWhenTheDaemonWillNot(t *testing.T) {
+	f := &runner.Fake{Func: func(argv []string) (runner.Result, bool) { return runner.OK(""), true }}
+	s := winSvc(t, f)
+	s.StopDaemon = func(context.Context, time.Duration) error { return errors.New("the daemon did not stop within 10s") }
+	_, err := s.Install(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "did not stop") {
+		t.Fatal(err)
+	}
+	for _, c := range f.Joined() {
+		if strings.Contains(c, "/Create") || strings.Contains(c, "/Run") {
+			t.Fatalf("went on to %s", c)
+		}
+	}
+	if _, err := s.Uninstall(context.Background()); err == nil {
+		t.Fatal("uninstall went on")
 	}
 }

@@ -113,9 +113,12 @@ WSL is involved.
   your logon and runs as you, unelevated, for as long as you are logged on:
   the counterpart of macOS's LaunchAgent. `service install` registers it for
   your account (no administrator rights), starts it at once, and restarts it
-  after an update; the task is set to restart it on failure every minute, up
-  to ten times. It runs the relay through `conhost.exe --headless`, the mode
-  Windows' own pseudo-consoles use, so it needs no console window. Its log
+  after an update, stopping the running relay over its control socket first
+  (`schtasks /End` would end only the task's own process and leave the relay
+  running). A relay that is killed is not started again until your next logon
+  or `service install`: Task Scheduler sees the task end cleanly. It runs the
+  relay through `conhost.exe --headless`, the mode Windows' own
+  pseudo-consoles use, so no console window opens. Its log
   is `%LOCALAPPDATA%\gjetr-relay\gjetr-relay.log` (moved to `.1` past 10 MB). Without a logon, as after a reboot before you
   sign in, the relay is not running.
 - **Over SSH**, Windows' OpenSSH gives you an elevated session if you are an
