@@ -236,6 +236,12 @@ export interface HerdrSettings extends RuntimeSettings {
 	 */
 	nativeContextReadout: ContextReadoutSetting;
 	/**
+	 * Written with every save from 0.9.0 on, never shown: a file without it was
+	 * saved before "By style" existed, so its `detail` is the old default, not a
+	 * choice (`storedContextReadout`).
+	 */
+	nativeContextReadoutByStyle?: boolean;
+	/**
 	 * How often each `/` command was picked in the native prompt box, by name
 	 * (issue #149), so the popover offers the most used first. Read through
 	 * `normalizeCommandUsage` (`native/commandCatalog.ts`), since a hand-edited
@@ -432,6 +438,7 @@ export const DEFAULT_SETTINGS: HerdrSettings = {
 	nativeAutoTrustFolders: false,
 	nativePromptBoxStyle: DEFAULT_PROMPT_BOX_STYLE,
 	nativeContextReadout: DEFAULT_CONTEXT_READOUT,
+	nativeContextReadoutByStyle: true,
 	commandUsage: {},
 	openTerminalAfterStart: true,
 	splitIntoFolderTab: true,

@@ -116,6 +116,7 @@ import { AgentCatalogs } from './agents/catalogs';
 import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { migrateDefaultAgents, normalizeIdList, normalizeUserProfiles } from './agents/catalog';
+import { storedContextReadout } from './native/composerLook';
 
 /** Delay after a connection setting changes before reconnecting (typing). */
 const RECONNECT_DEBOUNCE_MS = 800;
@@ -566,6 +567,8 @@ export default class HerdrPlugin extends Plugin {
 		this.foreignRuntimes = runtimes.foreign;
 		// One `defaultAgentKind` became a default per runtime (#125).
 		const agents = migrateDefaultAgents(stored, [...runtimes.runtimes, ...foreignRuntimeRefs(runtimes.foreign)]);
+		// A `detail` saved before "By style" existed was the old default (0.9.0).
+		const readout = storedContextReadout(stored);
 		const fromFile: HerdrSettings = {
 			...DEFAULT_SETTINGS,
 			// Minus the keys this build has no setting for, so nothing a past
@@ -586,6 +589,8 @@ export default class HerdrPlugin extends Plugin {
 			agentProfiles: normalizeUserProfiles(stored?.agentProfiles),
 			hiddenAgents: normalizeIdList(stored?.hiddenAgents),
 			defaultAgents: agents.defaultAgents,
+			nativeContextReadout: readout.setting,
+			nativeContextReadoutByStyle: true,
 		};
 		// This machine's own values over the file's (ADR-0015); the file's are
 		// the starting values for a device that has saved none yet.
@@ -598,7 +603,7 @@ export default class HerdrPlugin extends Plugin {
 		);
 		return {
 			settings: here ? withMachineValues(fromFile, here) : fromFile,
-			migrated: adopted || renderMode.migrated || runtimes.migrated || agents.migrated,
+			migrated: adopted || renderMode.migrated || runtimes.migrated || agents.migrated || readout.migrated,
 			adopted,
 		};
 	}

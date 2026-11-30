@@ -89,6 +89,22 @@ export function normalizeContextReadout(value: unknown): ContextReadoutSetting {
 	return CONTEXT_READOUT_SETTINGS.find((setting) => setting === value) ?? DEFAULT_CONTEXT_READOUT;
 }
 
+/**
+ * The stored readout from a settings file. Before 0.9.0 the setting had no
+ * "By style" and the desktop saved every setting, so a file without
+ * `nativeContextReadoutByStyle` holds `detail` as the old default, not as a
+ * choice: it reads as `auto`. Every save from 0.9.0 on writes the marker, so a
+ * `detail` chosen after that holds. `migrated` is true when the file said
+ * `detail` and reads as `auto`, so the desktop writes it back once.
+ */
+export function storedContextReadout(stored: unknown): { setting: ContextReadoutSetting; migrated: boolean } {
+	if (typeof stored !== 'object' || stored === null) return { setting: DEFAULT_CONTEXT_READOUT, migrated: false };
+	const file = stored as { nativeContextReadout?: unknown; nativeContextReadoutByStyle?: unknown };
+	const setting = normalizeContextReadout(file.nativeContextReadout);
+	if (file.nativeContextReadoutByStyle !== true && setting === 'detail') return { setting: 'auto', migrated: true };
+	return { setting, migrated: false };
+}
+
 /** The class a box style puts on the prompt box. */
 export function promptBoxStyleClass(style: PromptBoxStyle): string {
 	return `herdr-prompt-style-${style}`;

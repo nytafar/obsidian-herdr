@@ -16,6 +16,7 @@ import { probeOverHc, readHcTemplates } from '../agents/hcProbe';
 import { HcActions } from '../hc/actions';
 import { startMenuItems } from '../views/startMenu';
 import { DEFAULT_SETTINGS, normalizeNotifications, withoutRemovedSettings, type HerdrSettings } from '../settings';
+import { storedContextReadout } from '../native/composerLook';
 import { closeConfirmation } from '../views/rowMenu';
 import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
 import { ConfirmModal } from '../views/modals';
@@ -40,7 +41,13 @@ import {
 export function mobileSettings(stored: unknown): HerdrSettings {
 	const settings = withoutRemovedSettings(stored);
 	// Nested, so a partial or broken one is filled in, not taken whole.
-	return { ...DEFAULT_SETTINGS, ...settings, notifications: normalizeNotifications(settings.notifications) };
+	return {
+		...DEFAULT_SETTINGS,
+		...settings,
+		notifications: normalizeNotifications(settings.notifications),
+		// A `detail` saved before "By style" existed was the old default (0.9.0).
+		nativeContextReadout: storedContextReadout(stored).setting,
+	};
 }
 
 /**

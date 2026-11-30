@@ -137,8 +137,9 @@ Tailscale network only and paired with each phone. See
   and the desktop's missing attach button are gone from divided, joined and
   floating. The context readout's new default, **By style**, is the gauge in
   the rounded and floating boxes and the detail in the others; Detail or
-  Gauge, stored or chosen, holds in every style, and the phone follows it
-  unless it sets its own.
+  Gauge, once chosen, holds in every style, and the phone follows it
+  unless it sets its own. A Detail saved before 0.9.0 was the old default,
+  not a choice, so it becomes By style once.
 - **The pane strip hides when all is well**: a native view following its
   session, or a terminal in control with nothing to report. Warnings,
   waiting and read-only still show.

@@ -136,3 +136,11 @@ describe('synced notifications that are partial or broken (review F4)', () => {
 		);
 	});
 });
+
+describe('the synced readout a phone reads', () => {
+	it('a detail from a desktop that saved before "By style" existed is by style; one saved since holds', () => {
+		expect(mobileSettings({ nativeContextReadout: 'detail' }).nativeContextReadout).toBe('auto');
+		expect(mobileSettings({ nativeContextReadout: 'detail', nativeContextReadoutByStyle: true }).nativeContextReadout).toBe('detail');
+		expect(mobileSettings({ nativeContextReadout: 'gauge' }).nativeContextReadout).toBe('gauge');
+	});
+});
