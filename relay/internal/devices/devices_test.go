@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"testing"
+
+	"github.com/nytafar/obsidian-herdr/relay/internal/perm"
 )
 
 func key(b byte) []byte {
@@ -44,8 +47,11 @@ func TestPairAuthorizeRevoke(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	st, _ := os.Stat(filepath.Join(dir, FileName))
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", st.Mode())
+	}
+	if perm.Exposed(filepath.Join(dir, FileName)) {
+		t.Fatal("devices.json is readable by others")
 	}
 	r, err := s.Revoke(id)
 	if err != nil || r.RevokedAt == nil {

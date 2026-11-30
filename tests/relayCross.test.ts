@@ -111,10 +111,17 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 		await waitFor(() => statusOk(port), 15_000, 'the relay to listen');
 	}, 300_000);
 
-	afterAll(() => {
-		daemon?.kill('SIGTERM');
-		if (tmp) rmSync(tmp, { recursive: true, force: true });
-		if (sockDir) rmSync(sockDir, { recursive: true, force: true });
+	afterAll(async () => {
+		// Wait for it to go: on Windows a running program's file, and its
+		// fake hc's, cannot be removed.
+		if (daemon && daemon.exitCode === null && daemon.signalCode === null) {
+			const gone = new Promise((done) => daemon?.once('exit', done));
+			daemon.kill('SIGTERM');
+			await gone;
+		}
+		const again = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 };
+		if (tmp) rmSync(tmp, again);
+		if (sockDir) rmSync(sockDir, again);
 	});
 
 	let link: PairLink | null = null;
