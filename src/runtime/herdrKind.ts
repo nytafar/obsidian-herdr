@@ -28,7 +28,6 @@
 import { TerminalSession } from '../bridge/terminalSession';
 import type { Endpoint } from '../connection';
 import { HerdrActions } from '../actions';
-import { homedir } from 'node:os';
 import type { RuntimeConfig } from '../runtimes';
 import { defaultDeps, depsOs, discoverHerdr, expandHome, type DiscoveryDeps } from '../herdr/binary';
 import { HerdrClient, type ProtocolMismatch } from '../herdr/client';
@@ -48,6 +47,7 @@ import { TabLabelCache } from '../tabLabels';
 import { herdrStatusLines } from '../herdr/status';
 import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from './kind';
 import { isWindows } from '../platform';
+import { nodeOs } from '../nodeOnDemand';
 
 /** What the herdr kind needs from the plugin; everything Obsidian-shaped is here. */
 export interface HerdrKindHost {
@@ -82,7 +82,7 @@ export const HERDR_SSH_ON_WINDOWS =
 
 export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	const deps = (): DiscoveryDeps => host.discoveryDeps ?? defaultDeps();
-	const home = (): string => host.discoveryDeps?.home ?? homedir();
+	const home = (): string => host.discoveryDeps?.home ?? nodeOs().homedir();
 	/**
 	 * The binary each local runtime's last discovery found, by runtime id;
 	 * only searches, since an override is read from the runtime itself.

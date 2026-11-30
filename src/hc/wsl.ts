@@ -13,9 +13,9 @@
  * so the script travels as one argv word and is never re-quoted.
  */
 
-import { existsSync } from 'node:fs';
 import { isWindows, wslExecutable, type HostOs } from '../platform';
 import { remoteConnectScript } from './client';
+import { nodeFs } from '../nodeOnDemand';
 
 /**
  * `wsl.exe [-d <distro>] --exec sh -c '<find hc> connect'`; an empty distro
@@ -33,7 +33,7 @@ export function wslConnectArgv(distro: string, binary: string, env: NodeJS.Proce
 export function wslUnavailable(
 	os: HostOs,
 	env: NodeJS.ProcessEnv,
-	exists: (path: string) => boolean = existsSync,
+	exists: (path: string) => boolean = (path) => nodeFs().existsSync(path),
 ): string | null {
 	if (!isWindows(os)) return 'WSL runtimes run only when Obsidian is on Windows';
 	if (!exists(wslExecutable(env))) return 'WSL is not installed on this machine (wsl.exe was not found)';

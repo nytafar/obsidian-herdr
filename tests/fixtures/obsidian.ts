@@ -192,6 +192,17 @@ export const Keymap = {
 	},
 };
 
+/**
+ * The tests run the desktop half under node, so they are desktop: Node's
+ * modules are behind `Platform.isDesktop` (`src/nodeOnDemand.ts`).
+ */
+export const Platform = {
+	isDesktop: true,
+	isDesktopApp: true,
+	isMobile: false,
+	isMobileApp: false,
+};
+
 export class View extends Component {
 	setState(_state: unknown, _result: unknown): Promise<void> {
 		return Promise.resolve();

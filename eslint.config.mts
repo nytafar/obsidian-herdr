@@ -119,14 +119,20 @@ export default defineConfig(
 		rules: { 'obsidianmd/validate-manifest': 'warn' },
 	},
 	{
-		// With `isDesktopOnly` false the recommended config warns on every Node
-		// import and drops the Node globals. The desktop half is all of `src/`
-		// outside `src/mobile/`, and it is only ever loaded behind the platform
-		// check in `src/entry.ts`; the tests run under node.
+		// With `isDesktopOnly` false the recommended config drops the Node
+		// globals. The desktop half is all of `src/` outside `src/mobile/`, and
+		// it is only ever loaded behind the platform check in `src/entry.ts`;
+		// the tests run under node. Node's modules stay under the recommended
+		// `obsidianmd/no-nodejs-modules`, as in the community directory's review:
+		// `src/` reaches them only through `src/nodeOnDemand.ts`.
 		files: ['src/**/*.ts', 'tests/**'],
 		ignores: ['src/mobile/**', 'src/entry.ts'],
 		// `NodeJS` is the type namespace (`NodeJS.ProcessEnv`), which `no-undef` reads as a global.
 		languageOptions: { globals: { ...globals.node, NodeJS: 'readonly' } },
+	},
+	{
+		// The tests run under node and import its modules directly.
+		files: ['tests/**'],
 		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
 	},
 	{

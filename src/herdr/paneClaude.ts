@@ -20,13 +20,11 @@
  * so nothing here runs for one.
  */
 
-import { execFile } from 'node:child_process';
-import { readFile, realpath } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
 import { claudeConfigDir } from '../claude/agents';
 import type { CatalogEntry, CommandCatalogSource } from '../native/commandCatalog';
 import { LocalCommandCatalog } from '../agents/claude/commands';
 import type { PaneProcessInfo, PaneProcessInfoProcess } from './types.gen';
+import { nodeChildProcess, nodeFsPromises, nodePath } from '../nodeOnDemand';
 
 /** What a pane's Claude says about where its files are. */
 export interface PaneClaude {
@@ -46,7 +44,7 @@ export function claudeProcessOf(info: PaneProcessInfo | null | undefined): PaneP
 	const named = processes.find((process) => {
 		if (process.name === 'claude') return true;
 		const program = process.argv0 ?? process.argv?.[0];
-		return typeof program === 'string' && basename(program) === 'claude';
+		return typeof program === 'string' && nodePath().basename(program) === 'claude';
 	});
 	if (named) return named;
 	const leader = info?.foreground_process_group_id;
@@ -102,7 +100,7 @@ export const PANE_CLAUDE_MISS_MS = 2_000;
 /** Reads a process's `CLAUDE_CONFIG_DIR` on this machine. */
 export function readProcessConfigDir(pid: number, platform: NodeJS.Platform = process.platform): Promise<EnvironmentRead> {
 	if (platform === 'linux') {
-		return readFile(`/proc/${pid}/environ`, 'utf8').then(
+		return nodeFsPromises().readFile(`/proc/${pid}/environ`, 'utf8').then(
 			// Empty is a process gone or not ours, not one without the variable.
 			(environ) => (environ ? { value: configDirInEnviron(environ) } : null),
 			() => null,
@@ -110,7 +108,7 @@ export function readProcessConfigDir(pid: number, platform: NodeJS.Platform = pr
 	}
 	if (platform === 'darwin') {
 		return new Promise((resolve) => {
-			execFile(
+			nodeChildProcess().execFile(
 				'ps',
 				['-wwE', '-o', 'command=', '-p', String(pid)],
 				{ timeout: 2000, windowsHide: true },
@@ -200,8 +198,8 @@ export class PaneClaudeResolver {
 		// The kernel reports a process's cwd resolved; the pane's own is the
 		// shell's report and may run through a link.
 		const realCwd =
-			claude?.cwd && isAbsolute(claude.cwd) ? claude.cwd : await deps.realpath(cwd).catch(() => cwd);
-		const fallback = join(deps.home, '.claude');
+			claude?.cwd && nodePath().isAbsolute(claude.cwd) ? claude.cwd : await deps.realpath(cwd).catch(() => cwd);
+		const fallback = nodePath().join(deps.home, '.claude');
 		if (!claude) return { value: { configDir: fallback, realCwd }, complete: false };
 		const environment = await deps.environment(claude.pid).catch(() => null);
 		if (!environment) return { value: { configDir: fallback, realCwd }, complete: false };
@@ -218,7 +216,7 @@ export function localPaneClaudeDeps(
 	return {
 		processInfo,
 		environment: (pid) => readProcessConfigDir(pid),
-		realpath: (path) => realpath(path),
+		realpath: (path) => nodeFsPromises().realpath(path),
 		home,
 		now: () => Date.now(),
 	};

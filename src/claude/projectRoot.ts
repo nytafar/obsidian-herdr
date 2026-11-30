@@ -32,9 +32,7 @@
  * tested on built layouts with no git.
  */
 
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { nodeFs, nodeOs, nodePath } from '../nodeOnDemand';
 
 /** What the resolver reads of one entry. */
 export interface ProjectRootStats {
@@ -72,11 +70,11 @@ export interface LocalSettingsTarget {
 /** The real machine, for the plugin. */
 export function nodeProjectRootEnv(): ProjectRootEnv {
 	return {
-		realpath: (path) => realpathSync(path),
-		lstat: (path) => lstatSync(path),
-		stat: (path) => statSync(path),
-		readFile: (path) => readFileSync(path, 'utf8'),
-		home: homedir(),
+		realpath: (path) => nodeFs().realpathSync(path),
+		lstat: (path) => nodeFs().lstatSync(path),
+		stat: (path) => nodeFs().statSync(path),
+		readFile: (path) => nodeFs().readFileSync(path, 'utf8'),
+		home: nodeOs().homedir(),
 		euid: typeof process.geteuid === 'function' ? process.geteuid() : null,
 	};
 }
@@ -103,10 +101,10 @@ class Unknown extends Error {}
 function gitRoot(env: ProjectRootEnv, start: string): string | null {
 	let dir = start;
 	for (;;) {
-		const git = entry(env, join(dir, '.git'));
+		const git = entry(env, nodePath().join(dir, '.git'));
 		if (git?.isSymbolicLink()) throw new Unknown();
 		if (git && (git.isDirectory() || git.isFile())) return dir;
-		const parent = dirname(dir);
+		const parent = nodePath().dirname(dir);
 		if (parent === dir) return null;
 		dir = parent;
 	}
@@ -121,31 +119,31 @@ function plainText(env: ProjectRootEnv, path: string): string | null {
 
 /** A linked worktree's main checkout; the root itself for anything else. */
 function canonicalRoot(env: ProjectRootEnv, root: string): string {
-	const git = join(root, '.git');
+	const git = nodePath().join(root, '.git');
 	if (env.lstat(git).isDirectory()) return root;
 	const content = env.readFile(git).trim();
 	if (!content.startsWith('gitdir:')) return root;
-	const admin = resolve(root, content.slice('gitdir:'.length).trim());
-	const commondir = plainText(env, join(admin, 'commondir'));
+	const admin = nodePath().resolve(root, content.slice('gitdir:'.length).trim());
+	const commondir = plainText(env, nodePath().join(admin, 'commondir'));
 	// No commondir: a submodule or a plain gitfile, whose root is its own.
 	if (commondir === null) return root;
-	const common = resolve(admin, commondir);
-	if (resolve(dirname(admin)) !== join(common, 'worktrees')) return root;
-	const back = plainText(env, join(admin, 'gitdir'));
-	if (back === null || resolve(admin, back) !== git) return root;
+	const common = nodePath().resolve(admin, commondir);
+	if (nodePath().resolve(nodePath().dirname(admin)) !== nodePath().join(common, 'worktrees')) return root;
+	const back = plainText(env, nodePath().join(admin, 'gitdir'));
+	if (back === null || nodePath().resolve(admin, back) !== git) return root;
 	// A worktree of a bare repository: Claude reads more than is mirrored here.
-	if (basename(common) !== '.git') throw new Unknown();
-	return dirname(common);
+	if (nodePath().basename(common) !== '.git') throw new Unknown();
+	return nodePath().dirname(common);
 }
 
 /** Whether the root, its `.git` and its `.claude` (if any) are the current user's. */
 function ownedByUser(env: ProjectRootEnv, root: string): boolean {
 	if (env.euid === null) return false;
 	try {
-		const claude = entry(env, join(root, '.claude'));
+		const claude = entry(env, nodePath().join(root, '.claude'));
 		return (
 			env.stat(root).uid === env.euid &&
-			env.lstat(join(root, '.git')).uid === env.euid &&
+			env.lstat(nodePath().join(root, '.git')).uid === env.euid &&
 			(claude === null || claude.uid === env.euid)
 		);
 	} catch {
@@ -167,7 +165,7 @@ function realHome(env: ProjectRootEnv): string | null {
  */
 export function localSettingsTarget(cwd: string, env: ProjectRootEnv): LocalSettingsTarget | null {
 	const at = (root: string, scope: LocalSettingsTarget['scope']): LocalSettingsTarget => ({
-		file: join(root, '.claude', 'settings.local.json'),
+		file: nodePath().join(root, '.claude', 'settings.local.json'),
 		root,
 		scope,
 	});

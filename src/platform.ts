@@ -14,17 +14,11 @@
  * `docs/architecture.md`, "Windows".
  */
 
-import type { PlatformPath } from 'node:path';
+// `node:path` on first use (`./nodeOnDemand.ts`): `runtimes.ts` loads this
+// module, and Obsidian mobile cannot `require` a Node built-in at load.
+import { nodePath } from './nodeOnDemand';
 
-/**
- * `node:path`, required on first use rather than imported: `runtimes.ts`
- * loads this module, and Obsidian mobile (the `gjetr-mobile` line) cannot run
- * a `require` of a Node built-in when a module loads.
- */
-function nodePath(): typeof import('node:path') {
-	// eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded on first use, as described above
-	return require('node:path') as typeof import('node:path');
-}
+type PlatformPath = import('node:path').PlatformPath;
 
 /** The OS the plugin runs on, as Node names it. */
 export type HostOs = NodeJS.Platform;
