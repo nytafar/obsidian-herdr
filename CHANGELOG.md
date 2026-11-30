@@ -43,8 +43,8 @@ Tailscale network only and paired with each phone. See
     the waiting card for Claude's questions, permissions and plans, with
     **Stop**. A prompt typed while the agent works is queued, and the queue
     is kept on the device. The tab says when the connection is down, and a
-    send then keeps the text. Rounded, like Claude's phone app, or a low
-    strip that leaves more room.
+    send then keeps the text. Any of the desktop's four prompt box styles,
+    rounded like Claude's phone app by default.
   - **Terminal tabs**: an agent's live terminal, for Codex, Pi or anything
     that is not Claude Code, typed into and scrolled with a finger. A key bar
     gives what a phone keyboard lacks (Esc, Tab, Ctrl, Alt, the arrows, page
@@ -93,8 +93,8 @@ Tailscale network only and paired with each phone. See
   Obsidian's settings tab on the phone, kept on the phone: **Connection**
   (the pairing, **Forget this relay**, the vault folder on the host), and
   **This phone**: notices, the view an agent opens in, tool groups, the
-  prompt box, the Return key, the terminal's font size and theme, and the
-  tablet's sidebar. Each follows the desktop's value unless the phone sets
+  prompt box, the context readout, the Return key, the terminal's font size
+  and theme, and the tablet's sidebar. Each follows the desktop's value unless the phone sets
   its own; the prompt box and the font size start from phone defaults.
 - **Session header** in the native view, as Claude Code's TUI draws it:
   version, model and effort, folder and branch. It and the session bar are
@@ -123,6 +123,13 @@ Tailscale network only and paired with each phone. See
 - **The rounded prompt box is the default** on desktop as on the phone: one
   rounded card, the pickers as pills, the permission mode and Attach images
   in its **+** menu. A stored choice of another style stays.
+- **The four prompt box styles match**, on desktop and phone: each has the
+  **+** menu with Attach images and the permission mode, so the mode's pill
+  and the desktop's missing attach button are gone from divided, joined and
+  floating. The context readout's new default, **By style**, is the gauge in
+  the rounded and floating boxes and the detail in the others; Detail or
+  Gauge, stored or chosen, holds in every style, and the phone follows it
+  unless it sets its own.
 - **The pane strip hides when all is well**: a native view following its
   session, or a terminal in control with nothing to report. Warnings,
   waiting and read-only still show.

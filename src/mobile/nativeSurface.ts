@@ -40,7 +40,12 @@ import {
 	type PhoneSettings,
 } from './phoneSettings';
 import { Notice, type App, type Menu, type WorkspaceLeaf } from 'obsidian';
-import type { ComposerLook } from '../native/composerLook';
+import {
+	DEFAULT_CONTEXT_READOUT,
+	resolveContextReadout,
+	type ComposerLook,
+	type ContextReadoutSetting,
+} from '../native/composerLook';
 import { TocModal } from './tocModal';
 import { canvasCodec, fitImage } from '../native/imageScale';
 import type { HcScope } from '../hc/scope';
@@ -573,7 +578,7 @@ export class MobileNativeSurface implements SessionSurface {
 				.setIcon('list')
 				.onClick(() => this.openToc()),
 		);
-		// The prompt box's two looks on a phone, kept on the device.
+		// The prompt box's four looks, kept on the device.
 		const store = appStore(this.options.app);
 		const current = this.options.phone?.().promptStyle ?? mobilePromptStyle(this.options.app);
 		for (const style of MOBILE_PROMPT_STYLES) {
@@ -679,8 +684,12 @@ export class MobileNativeSurface implements SessionSurface {
 			// Send as the key it stands for: the strip shows icons only on a phone.
 			sendIcon: 'corner-down-left',
 			iconsOnly: true,
-			// The look chosen on this device: Claude's app's rounded card, or the low strip.
-			composer: () => mobileComposerLook(options.phone?.().promptStyle ?? mobilePromptStyle(options.app)),
+			// The look chosen on this device, and the readout by style unless set (ADR-0015).
+			composer: () =>
+				mobileComposerLook(
+					options.phone?.().promptStyle ?? mobilePromptStyle(options.app),
+					options.phone?.().contextReadout ?? DEFAULT_CONTEXT_READOUT,
+				),
 			sender: options.sender,
 			keySender: options.keySender,
 			...(options.screen ? { screen: options.screen } : {}),
@@ -778,7 +787,9 @@ export function mobilePromptSource(options: {
 
 const MOBILE_PROMPT_STYLE_TITLES: Record<MobilePromptStyle, string> = {
 	rounded: 'Prompt box: rounded',
-	divided: 'Prompt box: strip',
+	divided: 'Prompt box: divided',
+	joined: 'Prompt box: joined',
+	floating: 'Prompt box: floating',
 };
 
 /** This device's prompt box look; the rounded card until another is chosen. */
@@ -786,9 +797,12 @@ export function mobilePromptStyle(app: App): MobilePromptStyle {
 	return phoneOverride(appStore(app), 'promptStyle') ?? 'rounded';
 }
 
-/** The composer look a phone style comes to: the rounded card reads its context as a ring. */
-export function mobileComposerLook(style: MobilePromptStyle): ComposerLook {
-	return { boxStyle: style, readout: style === 'rounded' ? 'gauge' : 'detail' };
+/**
+ * The composer look on a phone: the style, and the readout resolved as on the
+ * desktop, by style unless the setting names one form.
+ */
+export function mobileComposerLook(style: MobilePromptStyle, readout: ContextReadoutSetting): ComposerLook {
+	return { boxStyle: style, readout: resolveContextReadout(readout, style) };
 }
 
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {

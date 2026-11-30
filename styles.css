@@ -1558,7 +1558,7 @@ button.herdr-native-session-context {
 
 /*
  * Rounded: one rounded card, as Claude's phone app draws its composer
- * (Lasse, 2026-11-28): a round + to attach at the left, the pickers as
+ * (Lasse, 2026-11-28): the round + at the left, the pickers as
  * pills, Stop and Send round at the right, Send an arrow in the accent.
  * The controls' own wrapper steps aside (`display: contents`) so attach can
  * lead the row while Stop and Send end it, without a second structure.
@@ -1647,10 +1647,11 @@ button.herdr-native-session-context {
 }
 
 /*
- * The permission mode lives in the `+` menu here (Lasse, 2026-11-28: "auto
- * kan inn i pluss"), so its pill steps out and the model pill has the room.
+ * The permission mode lives in the `+` menu (Lasse, 2026-11-28: "auto kan
+ * inn i pluss"; every style, 2026-11-30), so its pill steps out of the prompt
+ * box and the model pill has the room.
  */
-.herdr-prompt-style-rounded .herdr-native-session-mode {
+.herdr-native-prompt-box .herdr-native-session-mode {
 	display: none;
 }
 
@@ -1774,11 +1775,6 @@ button.herdr-native-session-context {
 	background-color: var(--interactive-accent);
 	border-color: transparent;
 	padding: 0 var(--size-4-3);
-}
-
-/* Attach shows elsewhere only where the device needs a picker (a phone); desktop pastes and drops. */
-.herdr-native-prompt-box:not(.herdr-prompt-style-rounded):not(.herdr-has-image-picker) .herdr-native-prompt-attach {
-	display: none;
 }
 
 /* The combined picker's effort, a muted word after the model ("Opus 5.5 high"). */
@@ -3368,7 +3364,7 @@ button.herdr-agent-sheet-runtime {
 	}
 }
 
-/* The prompt box's attach button on mobile, and the file input it opens. */
+/* The prompt box's +, in every style on every device, and the file input it opens. */
 .herdr-native-prompt-attach {
 	height: var(--input-height);
 }

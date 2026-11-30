@@ -138,9 +138,15 @@ describe('the attach button', () => {
 		});
 		box.mount(host);
 		box.setStatus('idle');
-		// A style whose attach opens the picker itself; the rounded `+` opens a menu (below).
-		box.setStyle('divided');
 		return { box, el, notices };
+	}
+
+	/** Opens the `+` menu and picks its first item, attaching images. */
+	async function pickFromPlus(el: FakeElement): Promise<void> {
+		Menu.shown = [];
+		el.find('herdr-native-prompt-attach').dispatch('click', { clientX: 1, clientY: 2 });
+		await vi.waitFor(() => expect(Menu.shown).toHaveLength(1));
+		Menu.shown[0]?.items[0]?.click?.();
 	}
 
 	it('opens the picker, and attaches what was picked once it is made fit', async () => {
@@ -150,7 +156,7 @@ describe('the attach button', () => {
 		expect(input.getAttribute('accept')).toBe('image/*');
 		const click = vi.fn();
 		input.click = click;
-		el.find('herdr-native-prompt-attach').dispatch('click');
+		await pickFromPlus(el);
 		expect(click).toHaveBeenCalledOnce();
 
 		input.files = [file('IMG_1.jpg', 'image/jpeg', 6 * MB)];
@@ -164,20 +170,20 @@ describe('the attach button', () => {
 		expect(input.value).toBe('');
 	});
 
-	it('says why and opens nothing where the runtime cannot take images', () => {
+	it('says why and opens nothing where the runtime cannot take images', async () => {
 		const { el, notices } = boxWith({ reason: 'this herdr-core has no terminal.put' });
 		const input = el.find('herdr-native-prompt-file') as FakeElement & { click?: () => void };
 		const click = vi.fn();
 		input.click = click;
-		el.find('herdr-native-prompt-attach').dispatch('click');
+		await pickFromPlus(el);
 		expect(click).not.toHaveBeenCalled();
 		expect(notices).toEqual(['Gjetr: images cannot be sent here (this herdr-core has no terminal.put).']);
 	});
 
-	it('opens the picker from the rounded + menu', async () => {
+	it.each(['rounded', 'divided', 'joined', 'floating'] as const)('opens the picker from the + menu in the %s style', async (style) => {
 		Menu.shown = [];
 		const { box, el } = boxWith();
-		box.setStyle('rounded');
+		box.setStyle(style);
 		const input = el.find('herdr-native-prompt-file') as FakeElement & { click?: () => void };
 		const click = vi.fn();
 		input.click = click;

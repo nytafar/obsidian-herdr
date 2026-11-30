@@ -24,7 +24,7 @@ import { normalizeCursorStyle, normalizeEngineName } from '../views/renderer/Ter
 import { normalizeThemeName } from '../views/renderer/themes';
 import { normalizePaneView } from '../native/renderMode';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
-import { normalizeContextReadoutStyle, normalizePromptBoxStyle } from '../native/composerLook';
+import { normalizeContextReadout, normalizePromptBoxStyle } from '../native/composerLook';
 import {
 	parseRuntimeKey,
 	readRuntimeField,
@@ -112,7 +112,7 @@ export const SETTING_EFFECTS: { readonly [K in ControlKey]: SpecFor<K> } = {
 	defaultView: { effect: 'terminal', normalize: normalizePaneView },
 	nativeToolGroups: { effect: 'native-views', normalize: normalizeToolGroupPresentation },
 	nativePromptBoxStyle: { effect: 'native-views', normalize: normalizePromptBoxStyle },
-	nativeContextReadout: { effect: 'native-views', normalize: normalizeContextReadoutStyle },
+	nativeContextReadout: { effect: 'native-views', normalize: normalizeContextReadout },
 	// The waiting card on screen was drawn from the setting as it was, and a
 	// card is what a blocked pane shows until the block is over: without the
 	// redraw the switch would only reach the block after this one.

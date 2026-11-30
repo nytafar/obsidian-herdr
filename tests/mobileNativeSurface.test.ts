@@ -591,19 +591,29 @@ describe('the session tab’s conversation moves on mobile', () => {
 });
 
 describe('the prompt box look on a phone', () => {
-	it('is the rounded card until the device picks the strip, and reads context as a ring there', async () => {
-		const { mobilePromptStyle, mobileComposerLook } = await import('../src/mobile/nativeSurface');
+	it('is the rounded card until the device picks another of the four styles', async () => {
+		const { mobilePromptStyle } = await import('../src/mobile/nativeSurface');
 		const store = new Map<string, unknown>();
 		const app = {
 			loadLocalStorage: (key: string) => store.get(key) ?? null,
 			saveLocalStorage: (key: string, value: unknown) => store.set(key, value),
 		} as unknown as import('obsidian').App;
 		expect(mobilePromptStyle(app)).toBe('rounded');
-		expect(mobileComposerLook('rounded')).toEqual({ boxStyle: 'rounded', readout: 'gauge' });
-		store.set('gjetr-prompt-style', 'divided');
-		expect(mobilePromptStyle(app)).toBe('divided');
-		expect(mobileComposerLook('divided')).toEqual({ boxStyle: 'divided', readout: 'detail' });
+		for (const style of ['divided', 'joined', 'floating'] as const) {
+			store.set('gjetr-prompt-style', style);
+			expect(mobilePromptStyle(app)).toBe(style);
+		}
 		store.set('gjetr-prompt-style', 'something else');
 		expect(mobilePromptStyle(app)).toBe('rounded');
+	});
+
+	it('reads the context by style, as on the desktop, unless the readout setting says one form', async () => {
+		const { mobileComposerLook } = await import('../src/mobile/nativeSurface');
+		expect(mobileComposerLook('rounded', 'auto')).toEqual({ boxStyle: 'rounded', readout: 'gauge' });
+		expect(mobileComposerLook('floating', 'auto')).toEqual({ boxStyle: 'floating', readout: 'gauge' });
+		expect(mobileComposerLook('divided', 'auto')).toEqual({ boxStyle: 'divided', readout: 'detail' });
+		expect(mobileComposerLook('joined', 'auto')).toEqual({ boxStyle: 'joined', readout: 'detail' });
+		expect(mobileComposerLook('rounded', 'detail')).toEqual({ boxStyle: 'rounded', readout: 'detail' });
+		expect(mobileComposerLook('divided', 'gauge')).toEqual({ boxStyle: 'divided', readout: 'gauge' });
 	});
 });

@@ -282,6 +282,20 @@ describe('the layout (#120)', () => {
 		expect(options('Terminal engine')).toEqual(['ghostty-web', 'xterm.js']);
 	});
 
+	it('offers the context readout by style as the default, with detail and gauge as overrides (Lasse, 2026-11-30)', () => {
+		const settings = settingsOf();
+		const def = definitionNamed(definitionsOf(settings), 'Context readout');
+		const control = 'control' in def && def.control?.type === 'dropdown' ? def.control : null;
+		expect(control?.options).toEqual({ auto: 'By style', detail: 'Detail', gauge: 'Gauge' });
+		expect(readSetting(settings, 'nativeContextReadout')).toBe('auto');
+		// A stored explicit choice survives; an unknown one is by style.
+		const loose = settings as unknown as Record<string, unknown>;
+		loose.nativeContextReadout = 'detail';
+		expect(readSetting(settings, 'nativeContextReadout')).toBe('detail');
+		loose.nativeContextReadout = 'ring';
+		expect(readSetting(settings, 'nativeContextReadout')).toBe('auto');
+	});
+
 	it('names every setting, page and heading in sentence case', () => {
 		const items = definitionsOf(settingsOf());
 		const names = [
