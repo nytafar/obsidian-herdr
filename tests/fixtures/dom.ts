@@ -122,6 +122,13 @@ export class FakeElement {
 		}
 	}
 
+	/** CSS variables set through Obsidian's `setCssProps`, by name. */
+	cssProps = new Map<string, string>();
+
+	setCssProps(props: Record<string, string>): void {
+		for (const [name, value] of Object.entries(props)) this.cssProps.set(name, value);
+	}
+
 	hasClass(cls: string): boolean {
 		return this.classList.has(cls);
 	}
