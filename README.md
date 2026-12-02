@@ -45,6 +45,13 @@ there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-mach
   right click offers every agent CLI installed on that machine plus your own
   entries. Any folder in the file explorer can start one too.
 - **Notifications** when an agent is blocked on you, or done.
+- **Voice input**: a mic in the native view's prompt box, on desktop and
+  phone. It sends the recording to a transcription endpoint you choose, in the
+  cloud or on your own machine (any OpenAI-compatible one, or a realtime one
+  over WebSocket), and the text comes into the box as you speak. Profiles can
+  fall back to each other, so a sleeping GPU endpoint hands over to an
+  always-on one. Nothing is sent until you set up a profile. See
+  [docs/native-view.md](docs/native-view.md#voice-input).
 - **On your phone and tablet**: the same agents, sessions and terminals,
   [below](#on-your-phone-and-tablet).
 
@@ -205,18 +212,26 @@ On desktop, agents run outside Obsidian, so the plugin reaches outside it:
   box.
 - **The clipboard**: it writes to it when you press a copy button. It never
   reads it.
+- **The microphone**: only while you record with the mic in the prompt box,
+  or with **Test microphone**. Nothing is recorded otherwise.
 
 On desktop the plugin itself sends nothing over the network, except SSH to
-the hosts you add and, in the phone setup, one status request to the relay's
-address on your tailnet. The agents it starts reach whatever their own CLIs
-reach.
+the hosts you add, in the phone setup one status request to the relay's
+address on your tailnet, and, when you record with a voice profile set up,
+the recording to that profile's transcription endpoints (and a warmup request
+to them, if you turned warmup on). The agents it starts reach whatever their
+own CLIs reach.
 
 On a phone the plugin starts nothing and reads no files outside the vault. It
-opens WebSocket connections to one place, the relay address it was paired
-with, and everything it shows comes from there. It keeps on the device, in
-Obsidian's local storage for that vault and never in the synced settings: the
-relay's address and the pairing keys, which runtime is active, how the sheet
-is sorted, the phone's own settings, and prompts queued for an agent. Other
+opens WebSocket connections to the relay address it was paired with, and
+everything it shows comes from there. The one exception is voice input: when
+you record with a voice profile set up, the recording goes to that profile's
+transcription endpoints. It keeps on the device, in Obsidian's local storage
+for that vault and never in the synced settings: the relay's address and the
+pairing keys, which runtime is active, how the sheet is sorted, the phone's
+own settings, the phone's own voice profiles and which one is active, and
+prompts queued for an agent. Voice API keys are in Obsidian's secret storage,
+per vault and never synced. Other
 plugins in the same vault on that phone can read that storage, the keys
 included.
 
