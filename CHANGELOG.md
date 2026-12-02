@@ -3,18 +3,52 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased
+## 0.10.0 — 2026-12-02
+
+Voice input. A mic in the native view's prompt box records what you say and
+puts the text in the box, on desktop and on phones, from a transcription
+endpoint you choose: in the cloud, on your own machine, or a realtime one that
+writes the words as you speak. See [docs/native-view.md](docs/native-view.md)
+("Voice input") and [docs/settings.md](docs/settings.md) ("Voice"). The betas
+0.10.0-beta.1 to 0.10.0-beta.5 led here.
 
 ### Added
 
-- **Voice input in the native view's prompt box.** A mic beside Send records
-  and puts the transcript in the box, from any OpenAI-compatible
-  transcription endpoint, in the cloud or local. Profiles, the one active on
-  each device and the keys (in Obsidian's secret storage) are under
-  **Voice** in the settings, on desktop and phone. A failed transcription
-  keeps the recording for **Retry**; nothing typed in the box is ever lost.
-  **Test microphone** shows what the device records and what the endpoint
-  makes of it.
+- **Voice input in the native view's prompt box** (#192, #193, #195). A mic
+  beside Send records and adds the transcript after what the box holds;
+  nothing typed is ever lost, and nothing is sent unless you press Send. The
+  mic turns red only once the microphone is really capturing. A failed
+  transcription keeps the recording for **Retry** and **Discard** in the bar.
+  On a phone, a recording stopped by the app going to the background is kept
+  and offered for transcription when you come back.
+- **Voice profiles**, under **Voice** in the settings on desktop and phone:
+  any OpenAI-compatible transcription endpoint, cloud or local, with its base
+  URL, model, language, prompt and extra form fields such as `hotwords`. Keys
+  live in Obsidian's secret storage, per vault and never synced. The active
+  profile is chosen per device, and a right click (desktop) or long press
+  (phone) on the mic switches it.
+- **Warmup**, per profile and off by default: for an endpoint that sleeps
+  between uses, a warmup request when recording starts and every 5 seconds
+  while it runs, so the cold start hides behind your speaking.
+- **Fallbacks** (#200): a profile can fall back to others in order. The
+  recording goes to the first one that is ready and moves on when one fails,
+  while the preferred one keeps warming for next time. Profiles used only as
+  fallbacks can stay out of the mic's menu.
+- **Live transcription** (#201): text streams into the box while you speak.
+  With **Live transcription** on, the recording is cut at pauses and each
+  piece is sent at once, through the fallbacks; a **Realtime** profile sends
+  the audio over a WebSocket and the words come back as they are recognised
+  (Opper's realtime protocol, tested; OpenAI's, built from its documentation).
+  The caret follows the live text. The whole recording is kept beside the
+  live audio, so a failed piece or a dropped socket falls back to it.
+- **Test microphone**, a command and a button in the settings: records four
+  seconds and shows the format, the size, and what the endpoint made of it.
+
+### Changed
+
+- **The plugin now uses the microphone and the network for voice input**,
+  only while you record and only to the endpoints in your voice profiles. The
+  README's "What it uses on your machine" says so.
 
 ## 0.9.1 — 2026-11-30
 
