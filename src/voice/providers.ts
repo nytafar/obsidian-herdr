@@ -171,7 +171,12 @@ const CAPABILITY_WORDS: Record<Capability, string> = {
  * no base URL. Null when the provider is fine; the backend may still object.
  */
 export function providerUnavailable(profile: SpeechProfile, provider: Provider | null): string | null {
-	if (!provider) return profile.providerId ? `Its provider “${profile.providerId}” is gone.` : 'It names no provider.';
+	if (!provider) {
+		// A provider may be removed on another device, which cannot see this device's profiles.
+		return profile.providerId
+			? `Its provider “${profile.providerId}” is gone. Pick another provider for this profile in Gjetr’s voice settings.`
+			: 'It names no provider.';
+	}
 	const dialect = DIALECTS[provider.dialect];
 	if (dialect.notBuilt) return dialect.notBuilt;
 	const capability = capabilityOf(profile);
