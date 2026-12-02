@@ -77,6 +77,21 @@ when the file is inside it, absolute otherwise.
 The very first prompt to a freshly started Claude can be sent from here. A
 send that fails shows a notice.
 
+### Voice input
+
+With a voice profile active on the device (settings, **Voice**), a mic sits
+beside Send. A tap records; a bar at the top of the box shows the time and a
+level meter, with **Cancel** and **Stop**. Stop puts the transcript in the
+box, after whatever is there; **Send** while recording transcribes and sends.
+Nothing is sent unasked. The text in the box is never touched until the
+transcript lands, so recording, cancelling, a failure or a retry lose
+nothing typed before or during the recording. A failure stays in the bar with
+**Retry** and **Discard**, and the recording is kept until its text has
+landed. On a phone, going to the background stops the recording and keeps
+it; the bar offers to transcribe it on return. Escape cancels a running
+recording. The mic, the bar and their states are the same on every backend
+and device (`src/voice/`); the box only says where the text goes.
+
 ## The waiting card
 
 When the runtime reports the agent as **blocked**, the view shows a card naming

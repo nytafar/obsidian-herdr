@@ -3,6 +3,19 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## Unreleased
+
+### Added
+
+- **Voice input in the native view's prompt box.** A mic beside Send records
+  and puts the transcript in the box, from any OpenAI-compatible
+  transcription endpoint, in the cloud or local. Profiles, the one active on
+  each device and the keys (in Obsidian's secret storage) are under
+  **Voice** in the settings, on desktop and phone. A failed transcription
+  keeps the recording for **Retry**; nothing typed in the box is ever lost.
+  **Test microphone** shows what the device records and what the endpoint
+  makes of it.
+
 ## 0.9.1 — 2026-11-30
 
 A fix release for the community directory's review of 0.9.0. Nothing changes
