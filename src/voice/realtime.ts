@@ -620,9 +620,12 @@ class RealtimeTake implements BackendTake {
 		}
 		// The live session failed: a chain sends the file to its batch fallback.
 		if (mode === 'once') throw new VoiceError(session.failed?.message ?? LIVE_FAILED, true, true);
-		// Alone: a new session, with what was kept.
+		// Alone: a new session, with what was kept. A realtime model reads it
+		// at about the pace it was spoken (measured on Voxtral, 2026-12-02), so
+		// the wait grows with the audio.
+		const keptMs = this.keptRate ? (this.kept.reduce((sum, chunk) => sum + chunk.length, 0) / this.keptRate) * 1000 : 0;
 		session = this.replay();
-		await this.settle(session);
+		await this.settle(session, keptMs * 1.5);
 		if (this.cancelled) throw new VoiceError('Cancelled.', false);
 		session.close();
 		if (session.failed) throw new VoiceError(session.failed.message, true);
@@ -656,8 +659,8 @@ class RealtimeTake implements BackendTake {
 	}
 
 	/** Waits for every commit's answer, a quiet spell, a failure or the cap. */
-	private async settle(session: Session): Promise<void> {
-		const maxMs = this.options.settleMaxMs ?? SETTLE_MAX_MS;
+	private async settle(session: Session, extraMs = 0): Promise<void> {
+		const maxMs = (this.options.settleMaxMs ?? SETTLE_MAX_MS) + extraMs;
 		const quietMs = this.options.settleQuietMs ?? SETTLE_QUIET_MS;
 		const began = Date.now();
 		let capped = false;
