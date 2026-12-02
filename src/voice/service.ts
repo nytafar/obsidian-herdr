@@ -111,7 +111,12 @@ export class VoiceService {
 		};
 	}
 
-	/** The active profile when a mic can use it now, for a take. */
+	/**
+	 * The profile a take uses: the active one, when it can be used now. The
+	 * one place a take's profile is resolved (the mic, the controller and
+	 * Test microphone all ask here), so a fallback chain across several
+	 * profiles would go here too.
+	 */
 	usable(): VoiceSource | null {
 		const active = this.active();
 		return active && active.unavailable === null ? active : null;

@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { FakeElement, hostEl } from './fixtures/dom';
+import { Menu } from './fixtures/obsidian';
 import { PromptBox } from '../src/native/promptBox';
 import type { PromptSender } from '../src/native/promptSender';
 import { appendTranscript, formatElapsed, litBars } from '../src/voice/voiceInput';
@@ -14,7 +15,7 @@ import { voiceBackends } from '../src/voice/backends';
 import { blankProfile } from '../src/voice/profiles';
 import type { VoiceRecorder } from '../src/voice/recorder';
 import type { VoiceHttp } from '../src/voice/openai';
-import type { VoiceAudio } from '../src/voice/types';
+import type { VoiceAudio, VoiceProfile } from '../src/voice/types';
 
 class FakeRecorder implements VoiceRecorder {
 	async start(): Promise<void> {}
@@ -57,14 +58,14 @@ function manualHttp(): VoiceHttp & { answer: (status: number, text?: string) => 
 	return http;
 }
 
-function setup(options: { active?: boolean } = {}) {
+function setup(options: { active?: boolean; more?: VoiceProfile[] } = {}) {
 	const http = manualHttp();
 	const store = memoryStore();
 	const profile = { ...blankProfile('voice-1'), baseUrl: 'https://stt.example/v1' };
 	const voice = new VoiceService({
 		store,
 		secrets: null,
-		shared: () => [profile],
+		shared: () => [profile, ...(options.more ?? [])],
 		stopWhenHidden: true,
 		backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
 		recorder: () => new FakeRecorder(),
@@ -221,6 +222,28 @@ describe('the mic in the prompt box', () => {
 		} finally {
 			delete (FakeElement.prototype as unknown as { ownerDocument?: unknown }).ownerDocument;
 		}
+	});
+
+	it('switches the device’s profile from a menu on a right click or long press of the mic', () => {
+		const local = { ...blankProfile('voice-local'), label: 'Local', baseUrl: 'http://oma:8000/v1' };
+		const claude = { ...blankProfile('voice-claude'), label: 'Claude', backend: 'claude-voice' as const };
+		const { mic, voice } = setup({ more: [local, claude] });
+		Menu.shown = [];
+		const event = mic.dispatch('contextmenu', { clientX: 4, clientY: 8 });
+		expect(event.defaultPrevented).toBe(true);
+		const menu = Menu.shown[0]!;
+		expect(menu.position).toEqual({ x: 4, y: 8 });
+		expect(menu.items.map((item) => [item.title, item.checked, item.disabled])).toEqual([
+			['stt.example', true, false],
+			['Local', false, false],
+			['Claude (not available)', false, true],
+			['Turn voice input off', false, false],
+		]);
+		menu.items[1]!.click?.();
+		expect(voice.activeId()).toBe('voice-local');
+		menu.items[3]!.click?.();
+		expect(voice.activeId()).toBeNull();
+		expect(mic.hasClass('herdr-is-hidden')).toBe(true);
 	});
 
 	it('is torn down with the box', async () => {

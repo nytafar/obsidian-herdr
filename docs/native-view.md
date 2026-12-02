@@ -89,7 +89,8 @@ nothing typed before or during the recording. A failure stays in the bar with
 **Retry** and **Discard**, and the recording is kept until its text has
 landed. On a phone, going to the background stops the recording and keeps
 it; the bar offers to transcribe it on return. Escape cancels a running
-recording. The mic, the bar and their states are the same on every backend
+recording. A right click on the mic, or a long press on a touch screen, switches
+the device's voice profile. The mic, the bar and their states are the same on every backend
 and device (`src/voice/`); the box only says where the text goes.
 
 ## The waiting card

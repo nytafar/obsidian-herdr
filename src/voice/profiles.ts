@@ -48,6 +48,7 @@ export function blankProfile(id: string): VoiceProfile {
 		model: '',
 		language: '',
 		prompt: '',
+		warmup: false,
 		warmupUrl: '',
 		extraFields: {},
 		secretId: '',
@@ -75,6 +76,7 @@ export function normalizeProfile(value: unknown): VoiceProfile | null {
 		model: text(raw.model),
 		language: text(raw.language),
 		prompt: text(raw.prompt),
+		warmup: raw.warmup === true,
 		warmupUrl: text(raw.warmupUrl),
 		extraFields: extra,
 		secretId: text(raw.secretId),
@@ -118,6 +120,22 @@ export function mergeProfiles(vault: readonly VoiceProfile[], device: readonly V
 export function resolveActive(profiles: readonly StoredProfile[], activeId: string | null): StoredProfile | null {
 	if (!activeId) return null;
 	return profiles.find((entry) => entry.profile.id === activeId) ?? null;
+}
+
+/**
+ * The warmup URL when none is set: the base URL's origin and `/warmup`,
+ * nb-whisper-api's shape (base `…/v1`, warmup at `…/warmup`). Empty for a
+ * base URL that is not one.
+ */
+export function defaultWarmupUrl(baseUrl: string): string {
+	const origin = /^(https?:\/\/[^/?#]+)/i.exec(baseUrl.trim())?.[1];
+	return origin ? `${origin}/warmup` : '';
+}
+
+/** Where a profile's warmups go: nowhere with the toggle off, else the override or the default. */
+export function warmupUrlOf(profile: Pick<VoiceProfile, 'warmup' | 'warmupUrl' | 'baseUrl'>): string {
+	if (!profile.warmup) return '';
+	return profile.warmupUrl.trim() || defaultWarmupUrl(profile.baseUrl);
 }
 
 /** What the settings call a profile: its label, else its host, else its id. */

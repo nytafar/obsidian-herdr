@@ -23,6 +23,7 @@
 
 import { requestUrl } from 'obsidian';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+import { warmupUrlOf } from './profiles';
 import {
 	VoiceError,
 	type BackendTake,
@@ -333,14 +334,15 @@ export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend 
 		start(context: TakeContext): BackendTake {
 			const { profile, secret, report } = context;
 			let cancelled = false;
+			const warmupUrl = warmupUrlOf(profile);
 			const warmup = new WarmupPinger(
 				http,
-				profile.warmupUrl,
+				warmupUrl,
 				secret,
 				(ready) => report.readiness(ready ? 'ready' : 'warming'),
 				options.warmupEveryMs,
 			);
-			if (profile.warmupUrl.trim()) report.readiness('warming');
+			if (warmupUrl) report.readiness('warming');
 			warmup.start();
 			return {
 				async finish(audio): Promise<VoiceResult> {
