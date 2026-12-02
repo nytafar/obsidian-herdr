@@ -15,7 +15,10 @@
  */
 
 /** The backends a profile may name. */
-export type VoiceBackendId = 'openai' | 'claude-voice';
+export type VoiceBackendId = 'openai' | 'realtime' | 'claude-voice';
+
+/** The realtime protocols the `realtime` backend speaks (issue #201). */
+export type RealtimeProtocol = 'openai' | 'opper';
 
 /**
  * How the audio reaches the backend: straight from this device, or through
@@ -59,6 +62,14 @@ export interface VoiceProfile {
 	fallbacks: string[];
 	/** Used only as a fallback: left out of the mic's profile menu. */
 	hidden: boolean;
+	/**
+	 * Live transcription for an OpenAI-compatible endpoint (issue #201):
+	 * the take is cut at pauses and each piece sent while recording runs, so
+	 * the text streams into the box. Off by default; missing before 0.10.0-beta.3.
+	 */
+	live: boolean;
+	/** The `realtime` backend's protocol; missing before 0.10.0-beta.3, read as `openai`. */
+	realtimeProtocol: RealtimeProtocol;
 }
 
 /** A finished recording, kept until its text has landed. */
@@ -92,7 +103,11 @@ export type VoiceResult =
 export interface TakeReport {
 	/** The endpoint is starting (`warming`) or has answered that it is up (`ready`). */
 	readiness(state: 'warming' | 'ready'): void;
-	/** Text so far, for a backend that has it (Claude voice's live partials). */
+	/**
+	 * The whole take's text so far, for a backend that has it: pause-split
+	 * pieces, a realtime session's words, Claude voice's partials. Each call
+	 * replaces the last; the box shows it as its pending span.
+	 */
 	partial(text: string): void;
 }
 
@@ -111,12 +126,25 @@ export type FinishMode = 'wait' | 'once';
 
 /** One take as a backend runs it. */
 export interface BackendTake {
-	/** Live audio, 16 kHz s16le mono, for a `pcm-stream` backend. */
-	pcm?(chunk: Int16Array): void;
 	/**
-	 * Recording ended: turn it into a result. A `file` backend gets the
-	 * recording, and may be called again with it after a failure (Retry); a
-	 * `pcm-stream` backend gets null. Rejects with a {@link VoiceError}.
+	 * Live audio while recording, for a backend with `livePcm`: mono float
+	 * samples at the rate the device captures at, which the backend resamples
+	 * to what it needs (`./pcm.ts`).
+	 */
+	pcm?(samples: Float32Array, sampleRate: number): void;
+	/**
+	 * One piece of the take, cut at a pause while recording runs
+	 * (pause-split, issue #201): its text. `context` is the end of the text
+	 * so far, for an endpoint that takes a `prompt`. A chain sends it to the
+	 * first member ready now, so a warm fallback takes the early pieces and
+	 * the preferred member the later ones.
+	 */
+	piece?(audio: VoiceAudio, context: string, mode?: FinishMode): Promise<string>;
+	/**
+	 * Recording ended: turn it into a result. Every take gets the file
+	 * recording, which always runs, and may be called again with it after a
+	 * failure (Retry); a live backend may ignore it, or fall back to it when
+	 * its live path failed. Rejects with a {@link VoiceError}.
 	 *
 	 * `wait` (the default) waits out a starting endpoint under the retry
 	 * rule; `once` makes one attempt, for a fallback chain that would rather
@@ -133,9 +161,43 @@ export interface VoiceBackend {
 	label: string;
 	audio: VoiceAudioNeed;
 	delivers: VoiceDelivery;
+	/** Whether a take wants live PCM from the capture tap ({@link BackendTake.pcm}). */
+	livePcm?: boolean;
 	/** Why this profile cannot be used on this backend now; null when it can. */
 	unavailable(profile: VoiceProfile): string | null;
 	start(context: TakeContext): BackendTake;
+}
+
+/** What a final text stage is given: the whole take, as text and as audio. */
+export interface FinalStageInput {
+	/** The take's text as the backend gave it: the live text, or the batch result. */
+	text: string;
+	/**
+	 * The whole take's file recording, which always runs beside the live
+	 * capture; null only for a backend that delivers elsewhere.
+	 */
+	audio: VoiceAudio | null;
+	/** The chosen profile, with its language and prompt. */
+	profile: VoiceProfile;
+	/** Its key from secret storage, or null. */
+	secret: string | null;
+	/** Aborts when the take is cancelled or the stage runs out of time. */
+	signal: AbortSignal;
+}
+
+/**
+ * A stage run once over the whole take when it stops, before its text lands
+ * (the seam for cleanup, issue #202). Either shape fits: Gjetr's own stage
+ * sends `text` to a chat endpoint; or the endpoint does it, and the stage
+ * sends `audio` once more to a transcription endpoint with extra form
+ * fields (such as `cleanup=true`). Its answer replaces the pending span's
+ * text before it is final; the raw text shows meanwhile, and stays, with a
+ * note in the bar, when the stage fails, times out or answers nothing.
+ */
+export interface FinalTextStage {
+	/** What the bar says while it runs, such as "Cleaning up…". */
+	label: string;
+	run(input: FinalStageInput): Promise<string>;
 }
 
 /**

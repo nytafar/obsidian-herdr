@@ -20,9 +20,14 @@
  *   permission revoked) or a recorder that stops unasked is reported through
  *   `onEnded`, and what was captured is kept; the caller treats it as a stop.
  *
- * Live PCM for Claude voice (`./types.ts`, `pcm-stream`) is not built: it
- * would hang an `AudioWorklet` or a `ScriptProcessorNode` on the same stream
- * and resample to 16 kHz mono, beside the `MediaRecorder` or instead of it.
+ * - **Live PCM** (issue #201), when a take asks for it: a tap on the same
+ *   stream and the meter's audio context, an `AudioWorklet` loaded from a
+ *   blob URL. Where it cannot load, a live take has no live text and sends
+ *   the file at stop, as a take without live mode does. It hands
+ *   over mono float samples at the context's rate, about every 40 ms; the
+ *   consumer resamples (`./pcm.ts`). The `MediaRecorder` runs beside it
+ *   always, so the file recording is there whatever the tap does. The same
+ *   tap serves Claude voice later (16 kHz s16le mono, issue #199).
  *
  * Shared by both halves (ADR-0012): browser APIs only, reached on first use.
  */
@@ -95,10 +100,16 @@ export function extensionForMime(mimeType: string): string {
 	}
 }
 
+/** What a take asks of the recorder besides the file. */
+export interface RecorderStartOptions {
+	/** Live samples, mono, at `sampleRate`, while recording. */
+	pcm?: (samples: Float32Array, sampleRate: number) => void;
+}
+
 /** One recording as the controller drives it. */
 export interface VoiceRecorder {
 	/** Asks for the microphone and starts; resolves once audio is really being captured. Rejects when it cannot. */
-	start(): Promise<void>;
+	start(options?: RecorderStartOptions): Promise<void>;
 	/** Stops and gives what was captured; again after a stop, the same. */
 	stop(): Promise<VoiceAudio>;
 	/** Stops and throws the capture away. */
@@ -127,6 +138,9 @@ export interface MediaHost {
 	getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
 	MediaRecorder: typeof MediaRecorder;
 	AudioContext?: typeof AudioContext;
+	AudioWorkletNode?: typeof AudioWorkletNode;
+	/** A blob URL for the tap's worklet module, and its release. */
+	moduleUrl?: (source: string) => { url: string; revoke(): void };
 	now(): number;
 }
 
@@ -138,13 +152,63 @@ export function windowMediaHost(win: Window = window): MediaHost | null {
 	const Context =
 		(win as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
 		(win as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+	const WorkletNode = (win as unknown as { AudioWorkletNode?: typeof AudioWorkletNode }).AudioWorkletNode;
+	const urls = (win as unknown as { URL?: typeof URL }).URL;
+	const BlobType = (win as unknown as { Blob?: typeof Blob }).Blob;
 	return {
 		getUserMedia: (constraints) => devices.getUserMedia(constraints),
 		MediaRecorder: Recorder,
 		...(Context ? { AudioContext: Context } : {}),
+		...(WorkletNode ? { AudioWorkletNode: WorkletNode } : {}),
+		...(urls?.createObjectURL && BlobType
+			? {
+					moduleUrl: (source: string) => {
+						const url = urls.createObjectURL(new BlobType([source], { type: 'text/javascript' }));
+						return { url, revoke: () => urls.revokeObjectURL(url) };
+					},
+				}
+			: {}),
 		now: () => win.performance?.now() ?? Date.now(),
 	};
 }
+
+/** The worklet's name. */
+const TAP_NAME = 'gjetr-pcm-tap';
+
+/** How many samples the tap gathers before it hands them over: about 40 ms at 48 kHz. */
+export const TAP_FRAME = 2048;
+
+/**
+ * The tap's worklet module, as source: the input's channels averaged to
+ * mono, handed over {@link TAP_FRAME} samples at a time. Plain old syntax,
+ * since it is loaded as it is written.
+ */
+export const TAP_WORKLET_SOURCE = `
+class GjetrPcmTap extends AudioWorkletProcessor {
+	constructor() {
+		super();
+		this.frame = new Float32Array(${TAP_FRAME});
+		this.filled = 0;
+	}
+	process(inputs) {
+		var input = inputs[0];
+		if (!input || input.length === 0) return true;
+		var length = input[0].length;
+		for (var i = 0; i < length; i++) {
+			var sum = 0;
+			for (var c = 0; c < input.length; c++) sum += input[c][i];
+			this.frame[this.filled++] = sum / input.length;
+			if (this.filled === this.frame.length) {
+				this.port.postMessage(this.frame);
+				this.frame = new Float32Array(${TAP_FRAME});
+				this.filled = 0;
+			}
+		}
+		return true;
+	}
+}
+registerProcessor('${TAP_NAME}', GjetrPcmTap);
+`;
 
 /** The recorder on `MediaRecorder`. */
 export class MediaVoiceRecorder implements VoiceRecorder {
@@ -152,6 +216,10 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 	private recorder: MediaRecorder | null = null;
 	private context: AudioContext | null = null;
 	private analyser: AnalyserNode | null = null;
+	private source: MediaStreamAudioSourceNode | null = null;
+	/** The live PCM tap's nodes, disconnected on release. */
+	private tapNodes: AudioNode[] = [];
+	private pcm: ((samples: Float32Array, sampleRate: number) => void) | null = null;
 	private samples: Float32Array<ArrayBuffer> | null = null;
 	private chunks: Blob[] = [];
 	private startedAt = 0;
@@ -162,8 +230,9 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 
 	constructor(private readonly host: MediaHost) {}
 
-	async start(): Promise<void> {
+	async start(options: RecorderStartOptions = {}): Promise<void> {
 		const { host } = this;
+		this.pcm = options.pcm ?? null;
 		const stream = await host.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
 		if (this.aborted) {
 			for (const track of stream.getTracks()) track.stop();
@@ -195,6 +264,7 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 		recorder.start(1000);
 		this.startedAt = host.now();
 		this.meter(stream);
+		if (this.pcm) void this.tap();
 		await this.live(started);
 		// The time runs from when it is listening.
 		if (!this.aborted) this.startedAt = host.now();
@@ -246,7 +316,9 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 			const context = new Context();
 			const analyser = context.createAnalyser();
 			analyser.fftSize = 1024;
-			context.createMediaStreamSource(stream).connect(analyser);
+			const source = context.createMediaStreamSource(stream);
+			source.connect(analyser);
+			this.source = source;
 			this.context = context;
 			this.analyser = analyser;
 			this.samples = new Float32Array(analyser.fftSize);
@@ -254,6 +326,54 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 			if (context.state === 'suspended') void context.resume().catch(() => undefined);
 		} catch {
 			// No meter; the recording itself does not need one.
+		}
+	}
+
+	/**
+	 * Starts the live PCM tap on the meter's context: the worklet, to the
+	 * destination through a silent gain, since a node nothing pulls on is
+	 * not run. Without a context or a worklet there is no tap (the
+	 * deprecated `ScriptProcessorNode` is not used), and a live take falls
+	 * back to the file.
+	 */
+	private async tap(): Promise<void> {
+		const { context, source } = this;
+		if (!context || !source) return;
+		const deliver = (samples: Float32Array): void => {
+			if (this.stoppedAt === null && !this.aborted) this.pcm?.(samples, context.sampleRate);
+		};
+		try {
+			const silent = context.createGain();
+			silent.gain.value = 0;
+			silent.connect(context.destination);
+			const node = await this.workletTap(context, deliver);
+			if (!node || this.context !== context) return;
+			source.connect(node);
+			node.connect(silent);
+			this.tapNodes = [node, silent];
+		} catch {
+			// No tap: a live take falls back to the file.
+		}
+	}
+
+	private async workletTap(context: AudioContext, deliver: (samples: Float32Array) => void): Promise<AudioNode | null> {
+		const Node = this.host.AudioWorkletNode;
+		const module = this.host.moduleUrl?.(TAP_WORKLET_SOURCE);
+		if (!Node || !module || !context.audioWorklet) {
+			module?.revoke();
+			return null;
+		}
+		try {
+			await context.audioWorklet.addModule(module.url);
+			const node = new Node(context, TAP_NAME, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+			node.port.onmessage = (event: MessageEvent) => {
+				if (event.data instanceof Float32Array) deliver(event.data);
+			};
+			return node;
+		} catch {
+			return null;
+		} finally {
+			module.revoke();
 		}
 	}
 
@@ -324,6 +444,17 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 
 	/** The tracks and the meter's context go on every path. */
 	private release(): void {
+		this.pcm = null;
+		for (const node of this.tapNodes) {
+			try {
+				node.disconnect();
+			} catch {
+				// Already disconnected.
+			}
+			if ('port' in node) (node as AudioWorkletNode).port.onmessage = null;
+		}
+		this.tapNodes = [];
+		this.source = null;
 		for (const track of this.stream?.getTracks() ?? []) track.stop();
 		this.stream = null;
 		void this.context?.close().catch(() => undefined);

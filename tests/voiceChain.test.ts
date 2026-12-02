@@ -327,7 +327,29 @@ describe('stored profiles', () => {
 			extraFields: { beam_size: '5' },
 			secretId: 'k',
 		};
-		expect(normalizeProfiles(JSON.stringify([beta1]))).toEqual([{ ...beta1, fallbacks: [], hidden: false }]);
+		expect(normalizeProfiles(JSON.stringify([beta1]))).toEqual([
+			{ ...beta1, fallbacks: [], hidden: false, live: false, realtimeProtocol: 'openai' },
+		]);
+	});
+
+	it('load from 0.10.0-beta.2, with fallbacks and hidden, as before and with live mode off', () => {
+		const beta2 = {
+			id: 'norsk',
+			label: 'Modal',
+			backend: 'openai',
+			route: 'direct',
+			baseUrl: 'https://stt.example/v1',
+			model: 'nb',
+			language: 'no',
+			prompt: 'Dette er en melding.',
+			warmup: true,
+			warmupUrl: '',
+			extraFields: {},
+			secretId: 'k',
+			fallbacks: ['opper'],
+			hidden: false,
+		};
+		expect(normalizeProfiles([beta2])).toEqual([{ ...beta2, live: false, realtimeProtocol: 'openai' }]);
 	});
 
 	it('keep fallback ids that are strings, each once and never the profile’s own', () => {

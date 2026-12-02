@@ -13,6 +13,7 @@
 import type { App } from 'obsidian';
 import { voiceBackends, type VoiceBackends } from './backends';
 import { chainBackend } from './chain';
+import { pauseSplitBackend, type PauseSplitOptions } from './pauseSplit';
 import type { VoiceSource } from './controller';
 import {
 	ACTIVE_PROFILE_KEY,
@@ -25,7 +26,7 @@ import {
 	type StoredProfile,
 } from './profiles';
 import type { VoiceRecorder } from './recorder';
-import type { VoiceBackend, VoiceProfile } from './types';
+import type { FinalTextStage, VoiceBackend, VoiceProfile } from './types';
 
 /** Local storage, as Obsidian's `App` has it per vault. */
 export interface DeviceStore {
@@ -50,6 +51,13 @@ export interface VoiceServiceOptions {
 	backends?: VoiceBackends;
 	/** A recorder per take; left out, the microphone of the window the mic is in. */
 	recorder?: () => VoiceRecorder;
+	/** Pause-split's segmenter settings and timing hooks; tests and the latency script set them. */
+	pauseSplit?: PauseSplitOptions;
+	/**
+	 * The stage run once over a take's whole text at stop (the seam for LLM
+	 * cleanup, issue #202): null, or left out, for none.
+	 */
+	finalStage?: (profile: VoiceProfile) => FinalTextStage | null;
 }
 
 /** What a voice input shows for the active profile. */
@@ -118,9 +126,12 @@ export class VoiceService {
 	 * the fallbacks it names (issue #200). The one place a take's profile is
 	 * resolved (the mic, the controller and Test microphone all ask here).
 	 *
-	 * A fallback is left out when it cannot be used now or its backend wants
-	 * other audio than the chosen one's. With fallbacks left, the source's
-	 * backend is the chain (`./chain.ts`); its profile stays the chosen one.
+	 * A fallback is left out when it cannot be used now, when it cannot
+	 * transcribe the file recording (a realtime or Claude voice profile), or
+	 * when it delivers elsewhere than the chosen one. With fallbacks left,
+	 * the source's backend is the chain (`./chain.ts`); its profile stays the
+	 * chosen one. A chosen OpenAI-compatible profile with live mode on is
+	 * cut at pauses (`./pauseSplit.ts`), each piece through the chain.
 	 */
 	usable(): VoiceSource | null {
 		const active = this.active();
@@ -128,11 +139,18 @@ export class VoiceService {
 		const members: VoiceSource[] = [active];
 		for (const profile of chainOf(active.profile, this.profiles()).slice(1)) {
 			const backend = this.backend(profile);
-			if (backend.audio !== active.backend.audio || backend.unavailable(profile) !== null) continue;
+			if (backend.audio !== 'file' || backend.delivers !== active.backend.delivers || backend.unavailable(profile) !== null) continue;
 			members.push({ profile, backend, secret: this.secret(profile) });
 		}
-		if (members.length === 1) return active;
-		return { ...active, backend: chainBackend(members) };
+		let backend = members.length === 1 ? active.backend : chainBackend(members);
+		if (active.profile.live && active.backend.audio === 'file') backend = pauseSplitBackend(backend, this.options.pauseSplit);
+		if (backend === active.backend) return active;
+		return { ...active, backend };
+	}
+
+	/** The final text stage for a profile's takes, or null (issue #202). */
+	finalStage(profile: VoiceProfile): FinalTextStage | null {
+		return this.options.finalStage?.(profile) ?? null;
 	}
 
 	secret(profile: VoiceProfile): string | null {

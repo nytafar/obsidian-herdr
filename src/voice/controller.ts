@@ -10,6 +10,17 @@
  * and `failed`, with the message and whether Retry can do anything. Partial
  * text, from a backend that has it, rides along in every state.
  *
+ * **Live takes** (issue #201): a backend with `livePcm` gets the capture
+ * tap's samples while recording, and reports the take's text so far as
+ * `partial`, which the box shows as its pending span. The file recording
+ * runs beside it whatever the backend, and every finish gets it, so a live
+ * take that failed can still be sent whole.
+ *
+ * **A final text stage** (the seam for LLM cleanup, issue #202) runs once
+ * over the whole take's text after the backend's result and before it
+ * lands; the raw text shows meanwhile, and stays, with a note, when the
+ * stage fails.
+ *
  * **The audio is kept until its text has landed**: a failed take keeps it
  * for Retry, and only a result handed to {@link VoiceController.onResult},
  * a Discard or a Cancel lets it go. **Each take has an id**, and whatever a
@@ -24,6 +35,7 @@ import { microphoneErrorMessage, type VoiceRecorder } from './recorder';
 import {
 	VoiceError,
 	type BackendTake,
+	type FinalTextStage,
 	type VoiceAudio,
 	type VoiceBackend,
 	type VoiceDelivery,
@@ -49,6 +61,8 @@ export interface VoiceState {
 	message: string;
 	/** In `failed`: whether Retry can do anything. */
 	retryable: boolean;
+	/** In `transcribing`: what the final text stage is doing, or '' while the backend is. */
+	stage: string;
 	/** Where the current take's result goes; null while idle. */
 	delivers: VoiceDelivery | null;
 }
@@ -61,6 +75,7 @@ export const IDLE_STATE: VoiceState = {
 	partial: '',
 	message: '',
 	retryable: false,
+	stage: '',
 	delivers: null,
 };
 
@@ -82,6 +97,10 @@ export interface VoiceControllerOptions {
 	minBytes?: number;
 	/** How often the elapsed time and the level are drawn while recording. */
 	tickMs?: number;
+	/** The final text stage for a take's profile (issue #202); null or left out for none. */
+	finalStage?: (source: VoiceSource) => FinalTextStage | null;
+	/** How long the final text stage may take before the raw text is kept. */
+	finalStageTimeoutMs?: number;
 }
 
 export const MAX_TAKE_MS = 5 * 60_000;
@@ -93,6 +112,14 @@ const TICK_MS = 100;
 export const NOTHING_HEARD = 'Nothing was heard.';
 /** Said when the app went to the background mid-take. */
 export const HELD_MESSAGE = 'Recording stopped when Obsidian went to the background. Transcribe what was recorded?';
+
+/** How long a final text stage may take. */
+export const FINAL_STAGE_TIMEOUT_MS = 20_000;
+
+/** Said when the final text stage failed and the raw text landed. */
+export function stageFailed(reason: string): string {
+	return `The text was not cleaned up (${reason}); it is as transcribed.`;
+}
 
 /** Said when a fallback profile answered instead of the chosen one (issue #200). */
 export function answeredBy(name: string): string {
@@ -113,6 +140,10 @@ export class VoiceController {
 	private audio: VoiceAudio | null = null;
 	private intent: VoiceIntent = 'insert';
 	private ticker: HostTimer | null = null;
+	/** Live samples that came before the take was started, handed over when it is. */
+	private early: { samples: Float32Array; rate: number }[] | null = null;
+	/** Aborts a running final text stage. */
+	private stageAbort: AbortController | null = null;
 
 	constructor(private readonly options: VoiceControllerOptions) {}
 
@@ -170,8 +201,15 @@ export class VoiceController {
 		this.set({ phase: 'starting', delivers: source.backend.delivers });
 		const recorder = this.options.recorder();
 		this.recorder = recorder;
+		const live = source.backend.livePcm === true;
+		this.early = live ? [] : null;
+		const pcm = (samples: Float32Array, rate: number): void => {
+			if (this.takeId !== id) return;
+			if (this.take) this.take.pcm?.(samples, rate);
+			else this.early?.push({ samples, rate });
+		};
 		try {
-			await recorder.start();
+			await recorder.start(live ? { pcm } : undefined);
 		} catch (error) {
 			if (this.takeId !== id) return;
 			this.recorder = null;
@@ -199,6 +237,8 @@ export class VoiceController {
 				},
 			},
 		});
+		for (const { samples, rate } of this.early ?? []) this.take.pcm?.(samples, rate);
+		this.early = null;
 		this.set({ phase: 'recording' });
 		this.tick();
 	}
@@ -246,7 +286,9 @@ export class VoiceController {
 		if (this.takeId !== id) return null;
 		this.set({ elapsedMs: audio.durationMs, level: 0 });
 		const short = audio.durationMs < (this.options.minMs ?? MIN_TAKE_MS) || audio.size < (this.options.minBytes ?? MIN_TAKE_BYTES);
-		if (this.source?.backend.audio === 'file' && short) {
+		if (this.source?.backend.delivers === 'composer' && short) {
+			this.take?.cancel();
+			this.clearPartial();
 			this.end({ phase: 'done', message: NOTHING_HEARD });
 			return null;
 		}
@@ -277,10 +319,11 @@ export class VoiceController {
 		const take = this.take;
 		const source = this.source;
 		if (!take || !source) return;
-		this.set({ phase: 'transcribing', message: '', retryable: false });
+		this.set({ phase: 'transcribing', message: '', retryable: false, stage: '' });
 		let result: VoiceResult;
 		try {
-			result = await take.finish(source.backend.audio === 'file' ? this.audio : null);
+			// Every take gets the file: a live one that failed falls back to it.
+			result = await take.finish(this.audio);
 		} catch (error) {
 			if (this.takeId !== id) return;
 			const retryable = error instanceof VoiceError ? error.retryable && this.audio !== null : this.audio !== null;
@@ -291,15 +334,62 @@ export class VoiceController {
 		// A late answer for a take given up on.
 		if (this.takeId !== id) return;
 		if (result.kind === 'text' && result.text.trim() === '') {
+			this.clearPartial();
 			this.end({ phase: 'done', message: NOTHING_HEARD });
 			return;
+		}
+		let note = '';
+		const stage = result.kind === 'text' ? (this.options.finalStage?.(source) ?? null) : null;
+		if (stage && result.kind === 'text') {
+			const staged = await this.runStage(stage, result.text, source);
+			if (this.takeId !== id) return;
+			if (staged.ok) result = { ...result, text: staged.text };
+			else note = stageFailed(staged.reason);
 		}
 		const intent = this.intent;
 		// Landed: only now does the audio go. The take ends first, so a send
 		// the result leads to finds no take running. A fallback that answered
 		// is named in the bar for a moment.
-		this.end({ phase: 'done', message: result.kind === 'text' && result.via ? answeredBy(result.via) : '' });
+		const via = result.kind === 'text' && result.via ? answeredBy(result.via) : '';
+		this.end({ phase: 'done', message: [note, via].filter((part) => part !== '').join(' ') });
 		for (const listener of [...this.resultListeners]) listener(result, intent);
+	}
+
+	/**
+	 * The final text stage over the raw text: shown in the box as the
+	 * pending span meanwhile, under the stage's label in the bar. Its text,
+	 * or why it failed; an empty answer counts as a failure.
+	 */
+	private async runStage(
+		stage: FinalTextStage,
+		raw: string,
+		source: VoiceSource,
+	): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
+		const abort = new AbortController();
+		this.stageAbort = abort;
+		this.set({ partial: raw, stage: stage.label });
+		let timer: HostTimer | null = null;
+		try {
+			const timeout = new Promise<never>((_resolve, reject) => {
+				timer = setTimer(() => {
+					abort.abort();
+					reject(new Error('it took too long'));
+				}, this.options.finalStageTimeoutMs ?? FINAL_STAGE_TIMEOUT_MS);
+			});
+			const text = await Promise.race([stage.run({ text: raw, audio: this.audio, profile: source.profile, secret: source.secret, signal: abort.signal }), timeout]);
+			if (text.trim() === '') return { ok: false, reason: 'it gave no text' };
+			return { ok: true, text };
+		} catch (error) {
+			return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+		} finally {
+			clearTimer(timer);
+			if (this.stageAbort === abort) this.stageAbort = null;
+		}
+	}
+
+	/** Takes the live text away before a take ends with nothing to land, so the box drops its pending span. */
+	private clearPartial(): void {
+		if (this.current.partial !== '') this.set({ partial: '' });
 	}
 
 	/** Throws the take away, whatever it is doing: Cancel and Discard. */
@@ -308,6 +398,8 @@ export class VoiceController {
 		this.recorder?.abort();
 		this.recorder = null;
 		this.take?.cancel();
+		this.stageAbort?.abort();
+		this.stageAbort = null;
 		this.end({ phase: 'idle', message: '' });
 	}
 
@@ -324,6 +416,7 @@ export class VoiceController {
 		this.take = null;
 		this.source = null;
 		this.audio = null;
+		this.early = null;
 		this.current = { ...IDLE_STATE };
 		this.set(patch);
 	}

@@ -14,7 +14,7 @@ import { VOICE_ROUTE_LABELS } from './backends';
 import { blankProfile, chainOf, defaultWarmupUrl, formatExtraFields, newProfileId, parseExtraFields, profileName, type ProfileOrigin } from './profiles';
 import type { VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
-import type { VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
+import type { RealtimeProtocol, VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
 
 export interface VoiceSettingsHost {
 	app: App;
@@ -43,6 +43,7 @@ export function profileSummary(voice: VoiceService, profile: VoiceProfile, origi
 	const chain = chainOf(profile, voice.profiles()).slice(1);
 	if (chain.length > 0) parts.push(`Falls back to ${chain.map((member) => profileName(member)).join(', then ')}.`);
 	if (profile.hidden) parts.push('Only a fallback: not in the mic’s menu.');
+	if (profile.backend === 'openai' && profile.live) parts.push('Live: sent at each pause while recording.');
 	return parts.join(' ');
 }
 
@@ -104,7 +105,11 @@ export function renderVoiceSettings(containerEl: HTMLElement, host: VoiceSetting
 		.addButton((button) => button.setButtonText('Test').onClick(() => runMicrophoneTest(app, voice)));
 }
 
-const BACKEND_CHOICES: readonly VoiceBackendId[] = ['openai', 'claude-voice'];
+const BACKEND_CHOICES: readonly VoiceBackendId[] = ['openai', 'realtime', 'claude-voice'];
+const PROTOCOL_LABELS: Record<RealtimeProtocol, string> = {
+	openai: 'OpenAI Realtime transcription',
+	opper: 'Opper realtime',
+};
 const ROUTE_CHOICES: readonly VoiceRoute[] = ['direct', 'relay'];
 
 /** Edits one profile on a copy; Save writes it where it is kept. */
@@ -143,11 +148,13 @@ export class VoiceProfileModal extends Modal {
 		text('Name', 'What the settings call it.', 'label', 'Cloud');
 		new Setting(contentEl)
 			.setName('Backend')
-			.setDesc('Cloud and local endpoints both speak the OpenAI transcription API.')
+			.setDesc(
+				'Cloud and local endpoints both speak the OpenAI transcription API. Realtime transcription streams the audio over a WebSocket and the words come back as they are spoken.',
+			)
 			.addDropdown((dropdown) => {
 				for (const id of BACKEND_CHOICES) {
 					const backend = voice.backends[id];
-					const probe = { ...draft, backend: id, route: 'direct' as const, baseUrl: 'https://x' };
+					const probe = { ...draft, backend: id, route: 'direct' as const, baseUrl: 'https://x', model: 'x' };
 					dropdown.addOption(id, backend.unavailable(probe) ? `${backend.label} (not available yet)` : backend.label);
 				}
 				dropdown.setValue(draft.backend).onChange((value) => {
@@ -163,7 +170,12 @@ export class VoiceProfileModal extends Modal {
 					draft.route = value as VoiceRoute;
 				});
 			});
-		text('Base URL', 'The endpoint’s OpenAI-compatible base, usually ending in /v1.', 'baseUrl', 'https://api.example.com/v1');
+		text(
+			'Base URL',
+			'The endpoint’s OpenAI-compatible base, usually ending in /v1. For realtime, the API’s base: https://api.openai.com/v1, or https://api.opper.ai/v3.',
+			'baseUrl',
+			'https://api.example.com/v1',
+		);
 		text('Model', 'Sent as the model field. Servers that serve one model accept any name.', 'model', 'whisper-1');
 		text('Language', 'A language code such as no or en. Empty lets the server detect it.', 'language', 'no');
 		text(
@@ -171,6 +183,25 @@ export class VoiceProfileModal extends Modal {
 			'Context or spellings for the start of each recording, written as a sentence. A bare word can make the model take the recording for its continuation and miss the first word. Empty sends none.',
 			'prompt',
 		);
+		new Setting(contentEl)
+			.setName('Live transcription')
+			.setDesc(
+				'OpenAI-compatible endpoints: cut the recording at each pause and send the pieces while you speak, so the text appears in the box as you go. The whole recording is kept too and sent instead if a piece fails. Realtime profiles are always live.',
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(draft.live).onChange((value) => {
+					draft.live = value;
+				}),
+			);
+		new Setting(contentEl)
+			.setName('Realtime protocol')
+			.setDesc('Realtime profiles only: the protocol the endpoint speaks. Gjetr mints a short-lived key with the API key for each recording.')
+			.addDropdown((dropdown) => {
+				for (const protocol of Object.keys(PROTOCOL_LABELS) as RealtimeProtocol[]) dropdown.addOption(protocol, PROTOCOL_LABELS[protocol]);
+				dropdown.setValue(draft.realtimeProtocol).onChange((value) => {
+					draft.realtimeProtocol = value as RealtimeProtocol;
+				});
+			});
 		new Setting(contentEl)
 			.setName('Warm up the endpoint')
 			.setDesc(
