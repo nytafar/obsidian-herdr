@@ -506,6 +506,7 @@ describe('capabilities and kinds', () => {
 		expect(voice.unavailableSpeech(byId('iselin'))).toBeNull();
 		expect(voice.unavailableSpeech(byId('cv-tts'))).toMatch(/not built/);
 		expect(voice.unavailableSpeech(byId('gone'))).toMatch(/“nowhere” is gone/);
+		expect(voice.unavailableSpeech(byId('gone'))).toMatch(/Pick another provider for this profile/);
 		expect(voice.unavailableSpeech(byId('tidy'))).toMatch(/Cleanup/);
 		expect(voice.unavailableSpeech({ ...(byId('iselin') as TtsProfile), model: '' })).toMatch(/no model/);
 	});
