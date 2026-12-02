@@ -753,3 +753,16 @@ export function setIcon(el: object, icon: string): void {
 export function setTooltip(el: object, tooltip: string): void {
 	tooltipOf.set(el, tooltip);
 }
+
+/** Obsidian's secret picker (1.11.4): a value component over a secret id. */
+export class SecretComponent extends ValueComponent<string> {
+	readonly kind = 'secret' as const;
+	constructor(_app?: unknown, _containerEl?: unknown) {
+		super('');
+	}
+}
+
+/** No network under test: a test hands the voice backend its own `http`. */
+export function requestUrl(): Promise<never> {
+	return Promise.reject(new Error('requestUrl is not available in tests'));
+}

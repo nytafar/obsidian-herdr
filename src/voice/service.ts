@@ -1,0 +1,186 @@
+/**
+ * The plugin's voice input (issue #193): the profiles, the backends, the
+ * active profile on this device, and what a voice input on either half
+ * reads to know whether to show its mic.
+ *
+ * One per plugin half, made by `./install.ts` and found by an `App` through
+ * {@link voiceOf}, so a surface mounting a voice input needs no plumbing
+ * from the plugin to reach it.
+ *
+ * Shared by both halves (ADR-0012): nothing here needs Node.
+ */
+
+import type { App } from 'obsidian';
+import { voiceBackends, type VoiceBackends } from './backends';
+import type { VoiceSource } from './controller';
+import {
+	ACTIVE_PROFILE_KEY,
+	DEVICE_PROFILES_KEY,
+	mergeProfiles,
+	normalizeProfiles,
+	resolveActive,
+	type ProfileOrigin,
+	type StoredProfile,
+} from './profiles';
+import type { VoiceBackend, VoiceProfile } from './types';
+
+/** Local storage, as Obsidian's `App` has it per vault. */
+export interface DeviceStore {
+	loadLocalStorage(key: string): unknown;
+	saveLocalStorage(key: string, value: unknown): void;
+}
+
+/** Secret storage, as Obsidian's `App` has it per vault. */
+export interface SecretReader {
+	getSecret(id: string): string | null;
+}
+
+export interface VoiceServiceOptions {
+	store: DeviceStore;
+	secrets: SecretReader | null;
+	/** The vault's profiles as `data.json` holds them. */
+	shared: () => unknown;
+	/** Writes the vault's profiles; left out where `data.json` is never written (the phone). */
+	saveShared?: (profiles: VoiceProfile[]) => Promise<void>;
+	/** Whether a take stops and is kept when the app is hidden: a phone, where nothing records in the background. */
+	stopWhenHidden: boolean;
+	backends?: VoiceBackends;
+}
+
+/** What a voice input shows for the active profile. */
+export interface ActiveVoice extends VoiceSource {
+	origin: ProfileOrigin;
+	/** Why it cannot be used now; null when it can. */
+	unavailable: string | null;
+}
+
+export class VoiceService {
+	readonly backends: VoiceBackends;
+	readonly stopWhenHidden: boolean;
+	private readonly listeners = new Set<() => void>();
+
+	constructor(private readonly options: VoiceServiceOptions) {
+		this.backends = options.backends ?? voiceBackends();
+		this.stopWhenHidden = options.stopWhenHidden;
+	}
+
+	/** Whether new profiles go to `data.json`; false on a phone. */
+	get writesVault(): boolean {
+		return this.options.saveShared !== undefined;
+	}
+
+	backend(profile: VoiceProfile): VoiceBackend {
+		return this.backends[profile.backend];
+	}
+
+	/** Every profile this device offers: the vault's, then its own. */
+	profiles(): StoredProfile[] {
+		return mergeProfiles(normalizeProfiles(this.options.shared()), this.deviceProfiles());
+	}
+
+	private deviceProfiles(): VoiceProfile[] {
+		return normalizeProfiles(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY));
+	}
+
+	activeId(): string | null {
+		const value = this.options.store.loadLocalStorage(ACTIVE_PROFILE_KEY);
+		return typeof value === 'string' && value !== '' ? value : null;
+	}
+
+	setActive(id: string | null): void {
+		this.options.store.saveLocalStorage(ACTIVE_PROFILE_KEY, id);
+		this.changed();
+	}
+
+	/** The active profile with its backend and key; null when none is chosen. */
+	active(): ActiveVoice | null {
+		const entry = resolveActive(this.profiles(), this.activeId());
+		if (!entry) return null;
+		const backend = this.backend(entry.profile);
+		return {
+			profile: entry.profile,
+			origin: entry.origin,
+			backend,
+			secret: this.secret(entry.profile),
+			unavailable: backend.unavailable(entry.profile),
+		};
+	}
+
+	/** The active profile when a mic can use it now, for a take. */
+	usable(): VoiceSource | null {
+		const active = this.active();
+		return active && active.unavailable === null ? active : null;
+	}
+
+	secret(profile: VoiceProfile): string | null {
+		if (!profile.secretId) return null;
+		try {
+			return this.options.secrets?.getSecret(profile.secretId) ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Adds or replaces a profile where it is kept; a new one goes to the vault where this device writes it. */
+	async save(profile: VoiceProfile, origin?: ProfileOrigin): Promise<void> {
+		const where = origin ?? this.profiles().find((entry) => entry.profile.id === profile.id)?.origin ?? (this.writesVault ? 'vault' : 'device');
+		if (where === 'vault' && this.options.saveShared) {
+			const list = normalizeProfiles(this.options.shared());
+			await this.options.saveShared(replaced(list, profile));
+		} else {
+			this.options.store.saveLocalStorage(DEVICE_PROFILES_KEY, JSON.stringify(replaced(this.deviceProfiles(), profile)));
+		}
+		this.changed();
+	}
+
+	async remove(id: string): Promise<void> {
+		const entry = this.profiles().find((candidate) => candidate.profile.id === id);
+		if (!entry) return;
+		if (entry.origin === 'vault') {
+			if (!this.options.saveShared) return;
+			await this.options.saveShared(normalizeProfiles(this.options.shared()).filter((profile) => profile.id !== id));
+		} else {
+			this.options.store.saveLocalStorage(
+				DEVICE_PROFILES_KEY,
+				JSON.stringify(this.deviceProfiles().filter((profile) => profile.id !== id)),
+			);
+		}
+		if (this.activeId() === id) this.options.store.saveLocalStorage(ACTIVE_PROFILE_KEY, null);
+		this.changed();
+	}
+
+	/** Something a voice input shows may have changed: the profiles, the active one, a synced file. */
+	changed(): void {
+		for (const listener of [...this.listeners]) listener();
+	}
+
+	onChange(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	}
+
+	dispose(): void {
+		this.listeners.clear();
+	}
+}
+
+function replaced(list: readonly VoiceProfile[], profile: VoiceProfile): VoiceProfile[] {
+	const at = list.findIndex((candidate) => candidate.id === profile.id);
+	if (at < 0) return [...list, profile];
+	return list.map((candidate, index) => (index === at ? profile : candidate));
+}
+
+const SERVICES = new WeakMap<App, VoiceService>();
+
+/** Makes `service` the one `voiceOf(app)` finds; null takes it away again. */
+export function provideVoice(app: App, service: VoiceService | null): void {
+	if (service) SERVICES.set(app, service);
+	else SERVICES.delete(app);
+}
+
+/** The plugin's voice input for this app, or null before it is installed or after unload. */
+export function voiceOf(app: App): VoiceService | null {
+	return SERVICES.get(app) ?? null;
+}

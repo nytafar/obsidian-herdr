@@ -1,0 +1,329 @@
+/**
+ * One voice input's takes (issue #193): the recorder, the backend and the
+ * one state shape the UI draws, whatever the backend is.
+ *
+ * The states: `idle`; `starting` (asking for the microphone); `recording`,
+ * with the elapsed time, the level and, for an endpoint that is being warmed,
+ * its readiness; `held` (stopped without being finished: the app went to the
+ * background, so the capture is kept and offered on return); `transcribing`;
+ * `done`, which the UI shows as idle, with a message when nothing was heard;
+ * and `failed`, with the message and whether Retry can do anything. Partial
+ * text, from a backend that has it, rides along in every state.
+ *
+ * **The audio is kept until its text has landed**: a failed take keeps it
+ * for Retry, and only a result handed to {@link VoiceController.onResult},
+ * a Discard or a Cancel lets it go. **Each take has an id**, and whatever a
+ * backend answers for a take that is no longer the current one is dropped,
+ * since `requestUrl` cannot be aborted.
+ *
+ * Shared by both halves (ADR-0012): timers from `../hostTimers`.
+ */
+
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+import { microphoneErrorMessage, type VoiceRecorder } from './recorder';
+import {
+	VoiceError,
+	type BackendTake,
+	type VoiceAudio,
+	type VoiceBackend,
+	type VoiceDelivery,
+	type VoiceProfile,
+	type VoiceResult,
+} from './types';
+
+export type VoicePhase = 'idle' | 'starting' | 'recording' | 'held' | 'transcribing' | 'done' | 'failed';
+
+/** How a take ends: the text into the box, or into the box and sent. */
+export type VoiceIntent = 'insert' | 'send';
+
+export interface VoiceState {
+	phase: VoicePhase;
+	elapsedMs: number;
+	/** 0 to 1, while recording. */
+	level: number;
+	/** Whether the endpoint is still starting; null when the backend does not say. */
+	readiness: 'warming' | 'ready' | null;
+	/** Text so far, from a backend that streams it. */
+	partial: string;
+	/** What `held`, `failed` and an empty `done` say. */
+	message: string;
+	/** In `failed`: whether Retry can do anything. */
+	retryable: boolean;
+	/** Where the current take's result goes; null while idle. */
+	delivers: VoiceDelivery | null;
+}
+
+export const IDLE_STATE: VoiceState = {
+	phase: 'idle',
+	elapsedMs: 0,
+	level: 0,
+	readiness: null,
+	partial: '',
+	message: '',
+	retryable: false,
+	delivers: null,
+};
+
+/** The profile a take runs on, with its backend and key. */
+export interface VoiceSource {
+	profile: VoiceProfile;
+	backend: VoiceBackend;
+	secret: string | null;
+}
+
+export interface VoiceControllerOptions {
+	/** The active profile, read when a take starts; null when there is none. */
+	source: () => VoiceSource | null;
+	recorder: () => VoiceRecorder;
+	/** The longest take; at it the take stops and is transcribed, never thrown away. */
+	maxMs?: number;
+	/** Shorter or smaller than this is nothing heard, and no request is made. */
+	minMs?: number;
+	minBytes?: number;
+	/** How often the elapsed time and the level are drawn while recording. */
+	tickMs?: number;
+}
+
+export const MAX_TAKE_MS = 5 * 60_000;
+export const MIN_TAKE_MS = 500;
+export const MIN_TAKE_BYTES = 1000;
+const TICK_MS = 100;
+
+/** Said when a take had nothing in it. */
+export const NOTHING_HEARD = 'Nothing was heard.';
+/** Said when the app went to the background mid-take. */
+export const HELD_MESSAGE = 'Recording stopped when Obsidian went to the background. Transcribe what was recorded?';
+
+let nextTakeId = 1;
+
+export class VoiceController {
+	private current: VoiceState = IDLE_STATE;
+	private readonly listeners = new Set<(state: VoiceState) => void>();
+	private readonly resultListeners = new Set<(result: VoiceResult, intent: VoiceIntent) => void>();
+	private takeId = 0;
+	private recorder: VoiceRecorder | null = null;
+	private take: BackendTake | null = null;
+	private source: VoiceSource | null = null;
+	/** The recording, kept until its text has landed. */
+	private audio: VoiceAudio | null = null;
+	private intent: VoiceIntent = 'insert';
+	private ticker: HostTimer | null = null;
+
+	constructor(private readonly options: VoiceControllerOptions) {}
+
+	get state(): VoiceState {
+		return this.current;
+	}
+
+	/** Whether a take is under way or waits on the user: the mic starts nothing new then. */
+	get busy(): boolean {
+		const { phase } = this.current;
+		return phase !== 'idle' && phase !== 'done';
+	}
+
+	/** Whether the recording is being kept for a Retry or a Transcribe. */
+	get keepsAudio(): boolean {
+		return this.audio !== null;
+	}
+
+	subscribe(listener: (state: VoiceState) => void): () => void {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	}
+
+	onResult(listener: (result: VoiceResult, intent: VoiceIntent) => void): () => void {
+		this.resultListeners.add(listener);
+		return () => {
+			this.resultListeners.delete(listener);
+		};
+	}
+
+	private set(patch: Partial<VoiceState>): void {
+		this.current = { ...this.current, ...patch };
+		for (const listener of [...this.listeners]) listener(this.current);
+	}
+
+	/** Starts a take. Nothing while one runs or a kept one waits on Retry or Discard. */
+	async start(): Promise<void> {
+		if (this.busy) return;
+		const source = this.options.source();
+		if (!source) return;
+		const reason = source.backend.unavailable(source.profile);
+		if (reason) {
+			this.current = { ...IDLE_STATE };
+			this.set({ phase: 'failed', message: reason, retryable: false });
+			return;
+		}
+		const id = nextTakeId++;
+		this.takeId = id;
+		this.source = source;
+		this.audio = null;
+		this.intent = 'insert';
+		this.current = { ...IDLE_STATE };
+		this.set({ phase: 'starting', delivers: source.backend.delivers });
+		const recorder = this.options.recorder();
+		this.recorder = recorder;
+		try {
+			await recorder.start();
+		} catch (error) {
+			if (this.takeId !== id) return;
+			this.recorder = null;
+			this.set({ phase: 'failed', message: microphoneErrorMessage(error), retryable: false });
+			return;
+		}
+		if (this.takeId !== id) {
+			recorder.abort();
+			return;
+		}
+		recorder.onEnded(() => {
+			if (this.takeId === id && this.current.phase === 'recording') void this.stop(this.intent);
+		});
+		// The backend starts with the recording: a warmup, or a stream opened.
+		this.take = source.backend.start({
+			takeId: id,
+			profile: source.profile,
+			secret: source.secret,
+			report: {
+				readiness: (state) => {
+					if (this.takeId === id) this.set({ readiness: state });
+				},
+				partial: (text) => {
+					if (this.takeId === id) this.set({ partial: text });
+				},
+			},
+		});
+		this.set({ phase: 'recording' });
+		this.tick();
+	}
+
+	private tick(): void {
+		clearTimer(this.ticker);
+		this.ticker = null;
+		const recorder = this.recorder;
+		if (!recorder || this.current.phase !== 'recording') return;
+		const elapsedMs = recorder.elapsedMs();
+		this.set({ elapsedMs, level: recorder.level() });
+		if (elapsedMs >= (this.options.maxMs ?? MAX_TAKE_MS)) {
+			void this.stop(this.intent);
+			return;
+		}
+		this.ticker = setTimer(() => this.tick(), this.options.tickMs ?? TICK_MS);
+	}
+
+	/**
+	 * Ends the recording and transcribes it: `insert` puts the text in the
+	 * box, `send` sends it too. From `held` the same, with the kept audio.
+	 */
+	async stop(intent: VoiceIntent = 'insert'): Promise<void> {
+		this.intent = intent;
+		if (this.current.phase === 'held') {
+			await this.transcribe();
+			return;
+		}
+		if (this.current.phase !== 'recording') return;
+		const id = this.takeId;
+		const audio = await this.endRecording();
+		if (this.takeId !== id || !audio) return;
+		await this.transcribe();
+	}
+
+	/** Stops the recorder and keeps what it captured, or ends the take when that is nothing. */
+	private async endRecording(): Promise<VoiceAudio | null> {
+		clearTimer(this.ticker);
+		this.ticker = null;
+		const recorder = this.recorder;
+		this.recorder = null;
+		if (!recorder) return null;
+		const id = this.takeId;
+		const audio = await recorder.stop();
+		if (this.takeId !== id) return null;
+		this.set({ elapsedMs: audio.durationMs, level: 0 });
+		const short = audio.durationMs < (this.options.minMs ?? MIN_TAKE_MS) || audio.size < (this.options.minBytes ?? MIN_TAKE_BYTES);
+		if (this.source?.backend.audio === 'file' && short) {
+			this.end({ phase: 'done', message: NOTHING_HEARD });
+			return null;
+		}
+		this.audio = audio;
+		return audio;
+	}
+
+	/**
+	 * The app went to the background: a plugin cannot record there, so the
+	 * recording stops and is kept, and the bar offers it on return.
+	 */
+	async hold(): Promise<void> {
+		if (this.current.phase !== 'recording') return;
+		const id = this.takeId;
+		const audio = await this.endRecording();
+		if (this.takeId !== id || !audio) return;
+		this.set({ phase: 'held', message: HELD_MESSAGE });
+	}
+
+	/** Sends the kept recording again after a failure. */
+	async retry(): Promise<void> {
+		if (this.current.phase !== 'failed' || !this.current.retryable) return;
+		await this.transcribe();
+	}
+
+	private async transcribe(): Promise<void> {
+		const id = this.takeId;
+		const take = this.take;
+		const source = this.source;
+		if (!take || !source) return;
+		this.set({ phase: 'transcribing', message: '', retryable: false });
+		let result: VoiceResult;
+		try {
+			result = await take.finish(source.backend.audio === 'file' ? this.audio : null);
+		} catch (error) {
+			if (this.takeId !== id) return;
+			const retryable = error instanceof VoiceError ? error.retryable && this.audio !== null : this.audio !== null;
+			const message = error instanceof Error ? error.message : String(error);
+			this.set({ phase: 'failed', message, retryable });
+			return;
+		}
+		// A late answer for a take given up on.
+		if (this.takeId !== id) return;
+		if (result.kind === 'text' && result.text.trim() === '') {
+			this.end({ phase: 'done', message: NOTHING_HEARD });
+			return;
+		}
+		const intent = this.intent;
+		for (const listener of [...this.resultListeners]) listener(result, intent);
+		// Landed: only now does the audio go.
+		this.end({ phase: 'done', message: '' });
+	}
+
+	/** Throws the take away, whatever it is doing: Cancel and Discard. */
+	cancel(): void {
+		if (this.current.phase === 'idle') return;
+		this.recorder?.abort();
+		this.recorder = null;
+		this.take?.cancel();
+		this.end({ phase: 'idle', message: '' });
+	}
+
+	/** Forgets the message an ended take left. */
+	dismiss(): void {
+		if (this.current.phase === 'done' && this.current.message) this.set({ ...IDLE_STATE });
+	}
+
+	private end(patch: Partial<VoiceState>): void {
+		clearTimer(this.ticker);
+		this.ticker = null;
+		// A new id, so whatever is still on its way for this take is dropped.
+		this.takeId = nextTakeId++;
+		this.take = null;
+		this.source = null;
+		this.audio = null;
+		this.current = { ...IDLE_STATE };
+		this.set(patch);
+	}
+
+	dispose(): void {
+		this.cancel();
+		this.listeners.clear();
+		this.resultListeners.clear();
+	}
+}

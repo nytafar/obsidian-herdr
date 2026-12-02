@@ -65,6 +65,7 @@ function settings(overrides: Partial<HerdrSettings> = {}): HerdrSettings {
 		agentListRowClick: 'terminal',
 		pinnedPanes: {},
 		claudeSessions: {},
+		voiceProfiles: [],
 		...overrides,
 	};
 }
