@@ -199,6 +199,12 @@ export function statusMessage(status: number, body: string): string {
 	if (status === 404) return 'The endpoint has no transcription route there. Check the base URL; it usually ends in /v1.';
 	if (status === 413) return 'The recording is too long for this endpoint.';
 	const detail = serverMessage(body);
+	// A server that read the multipart body as JSON: the base URL is not an
+	// OpenAI-compatible one (Opper's own /v3 instead of /v3/compat, measured
+	// 2026-12-02: "invalid character '-' in numeric literal").
+	if (status === 400 && /invalid character|unexpected token|not valid json|expecting value/i.test(detail)) {
+		return `The endpoint read the recording as JSON, so the base URL is not an OpenAI-compatible one (for Opper, use https://api.opper.ai/v3/compat). It answered: ${detail}`;
+	}
 	return detail ? `The endpoint answered ${status}: ${detail}` : `The endpoint answered ${status}.`;
 }
 

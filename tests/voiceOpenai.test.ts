@@ -103,6 +103,14 @@ describe('responses', () => {
 		expect(statusMessage(403, '')).toMatch(/key/);
 		expect(statusMessage(400, '{"error":{"message":"bad language"}}')).toBe('The endpoint answered 400: bad language');
 	});
+
+	it('names the base URL when the server read the multipart body as JSON', () => {
+		// Opper's own /v3 route, measured 2026-12-02.
+		const message = statusMessage(400, '{"error":"invalid request: invalid character \'-\' in numeric literal"}');
+		expect(message).toMatch(/not an OpenAI-compatible one/);
+		expect(message).toMatch(/v3\/compat/);
+		expect(message).toMatch(/numeric literal/);
+	});
 });
 
 describe('the retry rule', () => {
