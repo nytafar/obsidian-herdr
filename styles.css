@@ -3777,3 +3777,195 @@ button.herdr-agent-sheet-runtime {
 	justify-content: flex-start;
 	flex-wrap: wrap;
 }
+
+/*
+ * Voice input (#195, `src/voice/voiceInput.ts`): the mic beside Stop and
+ * Send, and the recording bar at the top of the prompt box. One look for
+ * every backend; the level meter is five bars lit by class, never a width
+ * written on an element.
+ */
+.herdr-voice-mic {
+	align-items: center;
+	display: inline-flex;
+	height: var(--input-height);
+	justify-content: center;
+	padding: 0 var(--size-4-2);
+}
+
+.herdr-voice-mic svg {
+	height: var(--icon-s);
+	width: var(--icon-s);
+}
+
+.herdr-voice-mic.herdr-is-hidden,
+.herdr-voice-bar.herdr-is-hidden {
+	display: none;
+}
+
+.herdr-voice-mic.herdr-is-recording {
+	color: var(--text-error);
+}
+
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-voice-mic {
+	background-color: var(--background-modifier-hover);
+	border-radius: 50%;
+	box-shadow: none;
+	flex: 0 0 auto;
+	height: var(--herdr-round-button);
+	min-height: 0;
+	min-width: 0;
+	padding: 0;
+	width: var(--herdr-round-button);
+}
+
+.herdr-prompt-style-floating button.herdr-voice-mic {
+	border-radius: var(--button-radius);
+	padding: 0;
+	width: var(--input-height);
+}
+
+.herdr-mobile-surface button.herdr-voice-mic {
+	border-radius: var(--radius-l);
+	height: 32px;
+	min-height: 0;
+	min-width: 32px;
+	position: relative;
+}
+
+.herdr-mobile-surface button.herdr-voice-mic::after {
+	content: "";
+	inset: -8px -4px;
+	position: absolute;
+}
+
+@media (pointer: coarse) {
+	.herdr-voice-mic {
+		min-width: 44px;
+	}
+}
+
+.herdr-voice-bar {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: var(--font-ui-small);
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+}
+
+.herdr-voice-bar.herdr-is-failed .herdr-voice-text {
+	color: var(--text-error);
+}
+
+.herdr-voice-text {
+	color: var(--text-muted);
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.herdr-voice-note {
+	color: var(--text-faint);
+}
+
+.herdr-voice-partial {
+	color: var(--text-faint);
+	flex: 1 1 100%;
+	font-style: italic;
+	order: 10;
+}
+
+.herdr-voice-partial:empty {
+	display: none;
+}
+
+.herdr-voice-dot {
+	background-color: var(--text-error);
+	border-radius: 50%;
+	height: 8px;
+	width: 8px;
+}
+
+.herdr-voice-time {
+	font-variant-numeric: tabular-nums;
+}
+
+.herdr-voice-meter {
+	align-items: center;
+	display: inline-flex;
+	flex: 1 1 auto;
+	gap: 2px;
+	height: 14px;
+}
+
+.herdr-voice-meter-bar {
+	background-color: var(--background-modifier-border);
+	border-radius: 1px;
+	height: 40%;
+	width: 3px;
+}
+
+.herdr-voice-meter-bar:nth-child(2),
+.herdr-voice-meter-bar:nth-child(4) {
+	height: 70%;
+}
+
+.herdr-voice-meter-bar:nth-child(3) {
+	height: 100%;
+}
+
+.herdr-voice-meter-bar.herdr-is-lit {
+	background-color: var(--interactive-accent);
+}
+
+.herdr-voice-button {
+	align-items: center;
+	display: inline-flex;
+	gap: var(--size-2-2);
+}
+
+.herdr-voice-icon {
+	display: inline-flex;
+}
+
+.herdr-voice-icon svg {
+	height: var(--icon-xs);
+	width: var(--icon-xs);
+}
+
+/* The phone's strip: the bar's buttons are icons, their words the aria label. */
+.herdr-mobile-surface .herdr-voice-label {
+	display: none;
+}
+
+.herdr-mobile-surface .herdr-voice-button {
+	justify-content: center;
+	min-height: 32px;
+	min-width: 32px;
+}
+
+/* The voice settings inside Obsidian's settings tab: rows of their own. */
+.herdr-voice-settings {
+	display: block;
+}
+
+.herdr-voice-test-row {
+	display: flex;
+	gap: var(--size-4-2);
+	padding: var(--size-2-1) 0;
+}
+
+.herdr-voice-test-label {
+	color: var(--text-muted);
+	flex: 0 0 8em;
+}
+
+.herdr-voice-test-value {
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.herdr-voice-test-status {
+	color: var(--text-muted);
+	padding-bottom: var(--size-4-2);
+}
