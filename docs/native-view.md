@@ -87,8 +87,11 @@ Nothing is sent unasked. The text in the box is never touched until the
 transcript lands, so recording, cancelling, a failure or a retry lose
 nothing typed before or during the recording. A failure stays in the bar with
 **Retry** and **Discard**, and the recording is kept until its text has
-landed. On a phone, going to the background stops the recording and keeps
-it; the bar offers to transcribe it on return. Escape cancels a running
+landed. Retry reads the profile and its key again, so a key or base URL
+corrected after the failure is used, on the fallbacks too. On a phone,
+going to the background stops the recording and keeps it, also when the
+microphone was still starting; the bar offers to transcribe it on return,
+and the endpoint's warmup stops while it waits. Escape cancels a running
 recording. A right click on the mic, or a long press on a touch screen, switches
 the device's voice profile; profiles marked **Only as a fallback** are left out of that menu. A profile with fallbacks sends to the first of them that is ready when it is not, and the bar names the fallback that answered (`Transcribed by <name>.`). The mic, the bar and their states are the same on every backend
 and device (`src/voice/`); the box only says where the text goes.

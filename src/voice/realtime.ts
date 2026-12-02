@@ -544,11 +544,16 @@ class RealtimeTake implements BackendTake {
 	private pauseResampler: Resampler | null = null;
 	private cancelled = false;
 	private stopped = false;
+	/** The profile and key a session opens with; read again before a Retry. */
+	private profile: VoiceProfile;
+	private secret: string | null;
 
 	constructor(
 		private readonly context: TakeContext,
 		private readonly options: RealtimeBackendOptions,
 	) {
+		this.profile = context.profile;
+		this.secret = context.secret;
 		this.dialect = REALTIME_DIALECTS[context.profile.realtimeProtocol] ?? OPENAI_DIALECT;
 		this.pauses = new PauseSegmenter((segment) => {
 			if (worthSending(segment)) this.commit();
@@ -560,7 +565,7 @@ class RealtimeTake implements BackendTake {
 	private openSession(): Session {
 		const session = new Session(
 			this.dialect,
-			this.context.profile,
+			this.profile,
 			() => {
 				if (!this.cancelled && session === this.session) this.context.report.partial(session.text());
 			},
@@ -571,7 +576,7 @@ class RealtimeTake implements BackendTake {
 			},
 		);
 		void session.open(
-			this.context.secret,
+			this.secret,
 			this.options.http ?? obsidianHttp,
 			this.options.socket ?? hostSocket,
 			this.options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
@@ -639,15 +644,31 @@ class RealtimeTake implements BackendTake {
 		this.session.append(frame);
 	}
 
+	/** Recording has ended: what is left goes, and no more live audio is taken. */
+	private endLive(): void {
+		if (this.stopped) return;
+		this.stopped = true;
+		this.flushFrame();
+		// The rest goes as a last segment, committed only when it holds
+		// speech: a commit of the silence after the last pause gets no
+		// answer from Opper, and the stop would wait out the quiet spell.
+		this.pauses.flush();
+	}
+
+	/** Held: the live input ends as at a stop, so its last words come while the take waits. */
+	suspend(): void {
+		this.endLive();
+	}
+
+	refresh(): void {
+		const fresh = this.context.reread?.();
+		if (!fresh) return;
+		this.profile = fresh.profile;
+		this.secret = fresh.secret;
+	}
+
 	async finish(_audio: VoiceAudio | null, mode: FinishMode = 'wait'): Promise<VoiceResult> {
-		if (!this.stopped) {
-			this.stopped = true;
-			this.flushFrame();
-			// The rest goes as a last segment, committed only when it holds
-			// speech: a commit of the silence after the last pause gets no
-			// answer from Opper, and the stop would wait out the quiet spell.
-			this.pauses.flush();
-		}
+		this.endLive();
 		let session = this.session;
 		// No live audio at all: the device's tap did not run, and the session
 		// has nothing of the take. Only the file has it.

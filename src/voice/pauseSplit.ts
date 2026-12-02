@@ -154,6 +154,8 @@ function startPauseSplit(take: BackendTake, context: TakeContext, options: Pause
 			take.cancel();
 			return { kind: 'text', text: settled() };
 		},
+		suspend: () => take.suspend?.(),
+		refresh: () => take.refresh?.(),
 		cancel(): void {
 			cancelled = true;
 			take.cancel();
