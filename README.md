@@ -219,17 +219,20 @@ On desktop the plugin itself sends nothing over the network, except SSH to
 the hosts you add, in the phone setup one status request to the relay's
 address on your tailnet, and, when you record with a voice profile set up,
 the recording to that profile's transcription endpoints (and a warmup request
-to them, if you turned warmup on). The agents it starts reach whatever their
+to them, if you turned warmup on). Editing a voice profile asks its provider
+for its model list, and **Test read aloud** sends a short test sentence to the
+read-aloud profile's provider. The agents it starts reach whatever their
 own CLIs reach.
 
 On a phone the plugin starts nothing and reads no files outside the vault. It
 opens WebSocket connections to the relay address it was paired with, and
-everything it shows comes from there. The one exception is voice input: when
+everything it shows comes from there. The one exception is speech: when
 you record with a voice profile set up, the recording goes to that profile's
-transcription endpoints. It keeps on the device, in Obsidian's local storage
+transcription endpoints, and editing a profile or testing read aloud reaches
+its provider as on desktop. It keeps on the device, in Obsidian's local storage
 for that vault and never in the synced settings: the relay's address and the
 pairing keys, which runtime is active, how the sheet is sorted, the phone's
-own settings, the phone's own voice profiles and which one is active, and
+own settings, the phone's own speech providers and profiles and which ones are active, and
 prompts queued for an agent. Voice API keys are in Obsidian's secret storage,
 per vault and never synced. Other
 plugins in the same vault on that phone can read that storage, the keys
