@@ -205,6 +205,44 @@ that has it and taken out when it ends, and the code for them is loaded on
 the first take. Only a note's main editor is a target; table cells, canvas
 cards and embedded editors are not.
 
+## Read aloud
+
+Under an agent's answer, beside the copy buttons, a play button reads the
+answer aloud (issue #206, ADR-0017) through the active read-aloud profile
+(settings, **Voice**, **Read aloud**). It is hidden while no read-aloud
+profile on the device can be used, and while the turn has no answer yet. The
+answer is the turn's prose after its last tool call: no tool rows, thoughts
+or prose from between the calls. Code blocks and tables are not read; a
+short phrase ("Code block.", "Table.", in Norwegian for a voice named
+`nb-NO-…`) stands in. Links read as their text, a bare URL as "link".
+
+The answer is sent a sentence at a time, one request each, the next asked
+for only once the one before is playing, so audio starts after the first
+sentence (kept short) and stopping early stops the requests and the
+spending. While it reads, the button is pause, then resume; stop sits beside
+it, and a thin bar under them shows how far the reading is. The sentence
+being read is marked in the answer, and the word in it estimated by its
+share of characters, with the CSS Custom Highlight API, so the rendered
+Markdown is never changed; where that API is missing, nothing is marked.
+
+One reading at a time across Obsidian: a play anywhere stops the one before.
+An answer's audio is kept in memory for the session, so playing it again
+makes no request. Once its first sentence has played, an answer stays on
+the profile that spoke it: a fallback in the profile's chain is tried only
+before then, so the voice never changes mid-answer. A sentence that fails
+lets what came before it play out, then the reading ends with a notice.
+Closing the view, or a rewind removing the turn, stops the reading;
+**Stop reading aloud** stops it from anywhere (no default hotkey). On a
+phone, Obsidian going to the background pauses the reading at its place;
+press play to go on.
+
+The pieces, in `src/readAloud/`: the source (what to read and where it is
+shown; a turn's answer is the first, a note or a voice mode's updates
+later), the script (sentences with their place in the shown text), the
+synthesis chain (the one part that knows providers), the reading (fetching
+ahead, scheduling, pause, stop, the cache), the Web Audio player, and the
+follower (time to sentence and word, and the highlight).
+
 ## The waiting card
 
 When the runtime reports the agent as **blocked**, the view shows a card naming

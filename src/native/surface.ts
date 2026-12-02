@@ -63,6 +63,7 @@ import { registerViewLinks } from './viewLinks';
 import { ConversationFindModal, highlightMatch, locateMatch, type FindHit } from './conversationFind';
 import { EarlierTurnsBar } from './earlierTurns';
 import { voiceOf } from '../voice/service';
+import { readAloudOf } from '../readAloud/controller';
 
 /** What {@link NativePaneSurface} needs from the view around it. */
 /**
@@ -369,6 +370,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			openImage: (image) =>
 				this.options.openImage ? this.options.openImage(image) : new ImageModal(this.options.app, image).open(),
 			openSubagent: (call) => this.openSubagent(call),
+			// A play button under each answer, on both halves (#206).
+			readAloud: () => readAloudOf(this.options.app),
 		});
 		this.todo = new TodoChip(root);
 		this.lines = new SessionLines(root, {

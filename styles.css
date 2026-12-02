@@ -1266,6 +1266,87 @@ button.herdr-native-session-context {
 	}
 }
 
+/*
+ * Read aloud (#206): play, and stop while a reading lasts, revealed with the
+ * copy buttons and kept while reading; a thin bar under them for how far the
+ * reading is, its width from a variable the button sets.
+ */
+.herdr-read-aloud {
+	position: relative;
+	display: inline-flex;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.herdr-read-aloud.herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-turn:hover > .herdr-native-reply-actions .herdr-read-aloud,
+.herdr-native-reply-actions:focus-within .herdr-read-aloud,
+.herdr-read-aloud.is-active {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+@media (hover: none) {
+	.herdr-read-aloud {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+
+.herdr-read-aloud-stop {
+	display: none;
+}
+
+.herdr-read-aloud.is-active .herdr-read-aloud-stop {
+	display: inline-flex;
+}
+
+.herdr-read-aloud-progress {
+	position: absolute;
+	left: var(--size-4-1);
+	right: var(--size-4-1);
+	bottom: 0;
+	height: 2px;
+	border-radius: 1px;
+	background-color: var(--background-modifier-border);
+	visibility: hidden;
+}
+
+.herdr-read-aloud.is-active .herdr-read-aloud-progress {
+	visibility: visible;
+}
+
+.herdr-read-aloud-bar {
+	width: var(--herdr-read-aloud-progress, 0%);
+	height: 100%;
+	border-radius: inherit;
+	background-color: var(--interactive-accent);
+}
+
+.herdr-read-aloud.is-loading .herdr-read-aloud-bar {
+	animation: herdr-read-aloud-wait 1.2s ease-in-out infinite;
+}
+
+@keyframes herdr-read-aloud-wait {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+/* The sentence being read, and the word estimated in it. */
+::highlight(herdr-read-aloud-sentence) {
+	background-color: var(--text-highlight-bg);
+}
+
+::highlight(herdr-read-aloud-word) {
+	text-decoration: underline;
+	text-decoration-color: var(--interactive-accent);
+	text-decoration-thickness: 2px;
+}
+
 /* The runtime's own notice (#133): not the agent speaking, so muted and small. */
 .herdr-native-notice {
 	color: var(--text-muted);

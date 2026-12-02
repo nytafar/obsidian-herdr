@@ -29,8 +29,16 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   model field suggests the provider's model list; any name still works.
 - **Read-aloud profiles** (#205): a provider, a model, a voice, speed and
   instructions, one active per device, and **Test read aloud**, which speaks
-  a short sentence through it. The play button under an answer comes next
-  (#206).
+  a short sentence through it.
+- **Read aloud** (#206). A play button under an agent's answer, with the
+  copy buttons, reads the answer (its prose after the last tool call)
+  through the active read-aloud profile, a sentence at a time as the audio
+  comes. Pause and resume keep the place; stop beside it, and a thin
+  progress bar. The sentence being read is highlighted in the answer. Code
+  blocks and tables are not read. One reading at a time across Obsidian; an
+  answer played again comes from memory; an answer keeps one voice once it
+  has started. On a phone, going to the background pauses it. **Stop
+  reading aloud** command, with no default hotkey.
 - On a phone, a provider on `localhost` is reached at the paired relay's
   host, so a model server on the relay machine works from the phone too.
 
