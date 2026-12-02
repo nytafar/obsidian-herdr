@@ -1,7 +1,7 @@
 /**
  * Voice input on a plugin half (issue #193): the service, found by the app
  * (`voiceOf`), the "Test microphone" command, dictation into notes and the
- * dictation commands (#196, #204), with no default hotkeys.
+ * dictation commands (#196, #204), and read aloud (#206), with no default hotkeys.
  * Both halves call this once from `onload`; everything is undone on unload.
  */
 
@@ -10,6 +10,7 @@ import { provideVoice, VoiceService, type VoiceServiceOptions } from './service'
 import { runMicrophoneTest } from './testCommand';
 import { installDictationCommands } from './commands';
 import { installNoteDictation } from './noteDictation';
+import { installReadAloud } from '../readAloud/install';
 
 export function installVoice(plugin: Plugin, options: Omit<VoiceServiceOptions, 'store' | 'secrets'>): VoiceService {
 	const app = plugin.app;
@@ -34,5 +35,7 @@ export function installVoice(plugin: Plugin, options: Omit<VoiceServiceOptions, 
 	// Dictation into notes, and the one command pair for every surface (#196, #204).
 	const notes = installNoteDictation(plugin, service);
 	installDictationCommands(plugin, service, notes.commandSurface);
+	// Read aloud under an agent's answer (#206), on the same profiles.
+	installReadAloud(plugin, service);
 	return service;
 }
