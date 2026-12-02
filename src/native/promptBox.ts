@@ -92,7 +92,7 @@
  * every listener goes through a `Component` that is unloaded on `destroy`.
  */
 
-import { Component, Menu, Notice, setIcon } from 'obsidian';
+import { Component, Menu, Notice, Platform, setIcon } from 'obsidian';
 import {
 	DEFAULT_PROMPT_BOX_STYLE,
 	iconsOnly,
@@ -629,7 +629,11 @@ export class PromptBox {
 				},
 				send: () => void this.send(),
 				keyTarget: inputEl,
+				// Desktop only (#196): on a phone a focused box opens the keyboard.
+				...(Platform.isMobile ? {} : { focus: () => this.inputEl?.focus() }),
 			},
+			// The dictation command acts here when focus is in the box or its view is active.
+			focusRoot: () => this.rootEl,
 		});
 		voiceInput.mountButton(controls, this.stopEl ?? this.buttonEl);
 		voiceInput.mountBar(card, this.imagesEl);
