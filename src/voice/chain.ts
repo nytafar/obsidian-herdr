@@ -24,6 +24,13 @@
  * A result from a member other than the preferred one carries its name
  * (`via`), which the bar shows.
  *
+ * **Live takes** (issue #201): a pause-split piece goes through the same
+ * rule while recording runs, except that nothing stops being warmed, so
+ * early pieces may go to a warm fallback and later ones to the preferred
+ * member once its warmup answers. Live PCM goes to every member that takes
+ * it (a realtime preferred member); its partial text is the preferred
+ * member's.
+ *
  * Shared by both halves (ADR-0012): nothing here needs Node.
  */
 
@@ -67,6 +74,7 @@ export function chainBackend(members: readonly VoiceSource[]): VoiceBackend {
 		label: first.backend.label,
 		audio: first.backend.audio,
 		delivers: first.backend.delivers,
+		...(first.backend.livePcm ? { livePcm: true } : {}),
 		unavailable: () => null,
 		start: (context) => startChain(members, context),
 	};
@@ -125,10 +133,35 @@ function startChain(sources: readonly VoiceSource[], context: TakeContext): Back
 
 	members.forEach((member, index) => begin(member, index));
 
+	/** The members ready now, in chain order. */
+	const readyNow = (): { member: Member; index: number }[] =>
+		members.map((member, index) => ({ member, index })).filter(({ member }) => ready(member));
+
 	return {
+		pcm(samples: Float32Array, sampleRate: number): void {
+			for (const member of members) if (!member.stopped) member.take?.pcm?.(samples, sampleRate);
+		},
+		async piece(audio: VoiceAudio, context: string): Promise<string> {
+			for (const { member, index } of readyNow()) {
+				if (cancelled) throw new VoiceError('Cancelled.', false);
+				const take = takeOf(member, index);
+				if (!take.piece) continue;
+				try {
+					return await take.piece(audio, context, 'once');
+				} catch (error) {
+					if (cancelled) throw new VoiceError('Cancelled.', false);
+					if (error instanceof VoiceError && error.transient) continue;
+					throw error;
+				}
+			}
+			const preferred = members[0];
+			const take = preferred ? takeOf(preferred, 0) : null;
+			if (!take?.piece) throw new VoiceError('There is no voice profile to send to.', false);
+			return take.piece(audio, context, 'wait');
+		},
 		async finish(audio: VoiceAudio | null): Promise<VoiceResult> {
 			if (!audio) throw new VoiceError('There is no recording to transcribe.', false);
-			const readyOnes = members.map((member, index) => ({ member, index })).filter(({ member }) => ready(member));
+			const readyOnes = readyNow();
 			// Cold fallbacks will not be sent to now; the preferred one keeps warming.
 			stopOthers((index) => index === 0 || readyOnes.some((entry) => entry.index === index));
 			try {

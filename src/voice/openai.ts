@@ -20,6 +20,9 @@
  * - **One attempt** (`finish(audio, 'once')`) for a fallback chain
  *   (`./chain.ts`): no retry, and a connection error, 5xx or timeout marked
  *   transient so the chain moves on.
+ * - **Pieces** (`piece`, pause-split, issue #201): a segment of the take
+ *   sent while recording runs, with the end of the text so far after the
+ *   profile's prompt ({@link promptWithContext}); the warmup keeps running.
  *
  * Shared by both halves (ADR-0012): timers from `../hostTimers`, no Node.
  */
@@ -30,6 +33,7 @@ import { warmupUrlOf } from './profiles';
 import {
 	VoiceError,
 	type BackendTake,
+	type FinishMode,
 	type TakeContext,
 	type VoiceAudio,
 	type VoiceBackend,
@@ -89,19 +93,54 @@ export function transcriptionUrl(baseUrl: string): string {
  * extension, the model, and `language`, `prompt` and each extra field only
  * when it has a value.
  */
-export function transcriptionForm(audio: Pick<VoiceAudio, 'blob' | 'extension'>, profile: VoiceProfile): FormData {
+export function transcriptionForm(
+	audio: Pick<VoiceAudio, 'blob' | 'extension'>,
+	profile: VoiceProfile,
+	prompt: string = profile.prompt,
+): FormData {
 	const form = new FormData();
 	form.append('file', audio.blob, `recording.${audio.extension}`);
 	form.append('model', profile.model.trim() || DEFAULT_MODEL);
 	form.append('response_format', 'json');
 	if (profile.language.trim()) form.append('language', profile.language.trim());
-	if (profile.prompt.trim()) form.append('prompt', profile.prompt.trim());
+	if (prompt.trim()) form.append('prompt', prompt.trim());
 	for (const [name, value] of Object.entries(profile.extraFields)) {
 		const key = name.trim();
 		if (!key || RESERVED_FIELDS.has(key) || value.trim() === '') continue;
 		form.append(key, value.trim());
 	}
 	return form;
+}
+
+/** The fewest words the text so far must end in to be passed as context. */
+export const CONTEXT_MIN_WORDS = 4;
+/** The most of the text so far passed as context. */
+export const CONTEXT_MAX_CHARS = 200;
+
+/**
+ * The end of the text so far, as a prompt for the next piece: at most
+ * {@link CONTEXT_MAX_CHARS}, starting on a word, and nothing unless it is
+ * at least {@link CONTEXT_MIN_WORDS} words. Whisper reads its prompt as the
+ * text before the recording, and a single bare word there makes it drop
+ * the recording's first word (measured on nb-whisper-api, 2026-12-02), so
+ * a short tail is left out rather than risk it.
+ */
+export function contextTail(text: string, maxChars = CONTEXT_MAX_CHARS): string {
+	const flat = text.replace(/\s+/g, ' ').trim();
+	let tail = flat.length > maxChars ? flat.slice(flat.length - maxChars) : flat;
+	// Cut into the middle of a word: start at the next whole one.
+	if (tail.length < flat.length) {
+		const space = tail.indexOf(' ');
+		tail = space < 0 ? '' : tail.slice(space + 1);
+	}
+	const words = tail.split(' ').filter((word) => word !== '');
+	return words.length >= CONTEXT_MIN_WORDS ? tail : '';
+}
+
+/** The profile's prompt, then the end of the text so far, as one prompt for a piece. */
+export function promptWithContext(prompt: string, context: string): string {
+	const tail = contextTail(context);
+	return [prompt.trim(), tail].filter((part) => part !== '').join(' ');
 }
 
 /**
@@ -372,18 +411,20 @@ export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend 
 			);
 			if (warmupUrl) report.readiness('warming');
 			warmup.start();
+			const transcribe = async (audio: VoiceAudio, mode: FinishMode, prompt: string): Promise<string> => {
+				const encoded = await encodeForm(transcriptionForm(audio, profile, prompt));
+				const url = transcriptionUrl(profile.baseUrl);
+				const attempt = (): Promise<AttemptOutcome> => transcribeAttempt(http, url, encoded, secret, options.timeoutMs);
+				return mode === 'once'
+					? await attemptOnce(attempt)
+					: await withRetry(attempt, options.clock, options.policy, () => cancelled);
+			};
 			return {
+				piece: (audio, context, mode = 'wait') => transcribe(audio, mode, promptWithContext(profile.prompt, context)),
 				async finish(audio, mode = 'wait'): Promise<VoiceResult> {
 					warmup.stop();
 					if (!audio) throw new VoiceError('There is no recording to transcribe.', false);
-					const encoded = await encodeForm(transcriptionForm(audio, profile));
-					const url = transcriptionUrl(profile.baseUrl);
-					const attempt = (): Promise<AttemptOutcome> => transcribeAttempt(http, url, encoded, secret, options.timeoutMs);
-					const text =
-						mode === 'once'
-							? await attemptOnce(attempt)
-							: await withRetry(attempt, options.clock, options.policy, () => cancelled);
-					return { kind: 'text', text };
+					return { kind: 'text', text: await transcribe(audio, mode, profile.prompt) };
 				},
 				cancel() {
 					cancelled = true;

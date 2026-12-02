@@ -16,7 +16,7 @@
  * Shared by both halves: nothing here needs Node or the DOM.
  */
 
-import type { VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
+import type { RealtimeProtocol, VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
 
 /** Local storage keys. */
 export const DEVICE_PROFILES_KEY = 'gjetr-voice-profiles';
@@ -30,7 +30,8 @@ export interface StoredProfile {
 	origin: ProfileOrigin;
 }
 
-const BACKEND_IDS: readonly VoiceBackendId[] = ['openai', 'claude-voice'];
+const BACKEND_IDS: readonly VoiceBackendId[] = ['openai', 'realtime', 'claude-voice'];
+const REALTIME_PROTOCOLS: readonly RealtimeProtocol[] = ['openai', 'opper'];
 const ROUTES: readonly VoiceRoute[] = ['direct', 'relay'];
 
 function text(value: unknown): string {
@@ -54,6 +55,8 @@ export function blankProfile(id: string): VoiceProfile {
 		secretId: '',
 		fallbacks: [],
 		hidden: false,
+		live: false,
+		realtimeProtocol: 'openai',
 	};
 }
 
@@ -84,6 +87,10 @@ export function normalizeProfile(value: unknown): VoiceProfile | null {
 		secretId: text(raw.secretId),
 		fallbacks: fallbackIds(raw.fallbacks, id),
 		hidden: raw.hidden === true,
+		live: raw.live === true,
+		realtimeProtocol: REALTIME_PROTOCOLS.includes(raw.realtimeProtocol as RealtimeProtocol)
+			? (raw.realtimeProtocol as RealtimeProtocol)
+			: 'openai',
 	};
 }
 

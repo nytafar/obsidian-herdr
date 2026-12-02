@@ -90,8 +90,12 @@ class MicrophoneTestModal extends Modal {
 		statusEl.setText('Recorded.');
 		for (const [label, value] of recordingFacts(audio)) this.line(label, value);
 		const source = this.voice.usable();
-		if (!source || source.backend.audio !== 'file') {
+		if (!source) {
 			this.line('Transcript', 'No voice profile is active on this device.');
+			return;
+		}
+		if (source.backend.audio !== 'file') {
+			this.line('Transcript', `${profileName(source.profile)} transcribes live audio only. Try it with the mic in the prompt box.`);
 			return;
 		}
 		this.line('Profile', profileName(source.profile));

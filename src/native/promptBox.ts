@@ -105,7 +105,7 @@ import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptI
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
 import type { AgentStatus } from '../herdr/types.gen';
-import { appendTranscript, VoiceInput } from '../voice/voiceInput';
+import { VoiceInput } from '../voice/voiceInput';
 import type { VoiceService } from '../voice/service';
 
 /** What the box shows for one agent status. */
@@ -621,7 +621,10 @@ export class PromptBox {
 		const voiceInput = new VoiceInput({
 			voice,
 			host: {
-				insert: (text) => this.insertTranscript(text),
+				box: {
+					read: () => this.inputEl?.value ?? '',
+					write: (value) => this.writeVoiceText(value),
+				},
 				send: () => void this.send(),
 				keyTarget: inputEl,
 			},
@@ -634,13 +637,18 @@ export class PromptBox {
 	}
 
 	/**
-	 * A transcript landed (#195): added after what the box holds now, so
-	 * nothing typed before or during the take is changed or lost.
+	 * The voice input wrote the box (#201): its pending span changed or
+	 * landed. The caret stays where the user had it when that is still in
+	 * the text.
 	 */
-	insertTranscript(text: string): void {
+	private writeVoiceText(value: string): void {
 		const inputEl = this.inputEl;
 		if (!inputEl) return;
-		inputEl.value = appendTranscript(inputEl.value, text);
+		const { selectionStart, selectionEnd } = inputEl;
+		inputEl.value = value;
+		if (typeof selectionStart === 'number' && typeof selectionEnd === 'number' && selectionEnd <= value.length && typeof inputEl.setSelectionRange === 'function') {
+			inputEl.setSelectionRange(selectionStart, selectionEnd);
+		}
 		this.markEmpty();
 	}
 

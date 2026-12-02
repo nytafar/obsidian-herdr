@@ -207,13 +207,14 @@ describe('the controller', () => {
 		expect(controller.state.phase).toBe('idle');
 	});
 
-	it('gives a backend that delivers to the agent no audio, and reports its partial text', async () => {
+	it('gives a backend that delivers to the agent the file recording too, and reports its partial text', async () => {
 		const { controller, backend, results } = setup(undefined, 'agent');
 		await controller.start();
 		expect(controller.state.delivers).toBe('agent');
 		const stopped = controller.stop();
 		await tick();
-		expect(backend.finishes[0]!.audio).toBeNull();
+		// Every take records the file beside any live audio (#201).
+		expect(backend.finishes[0]!.audio?.mimeType).toBe('audio/webm');
 		backend.finishes[0]!.resolve({ kind: 'delivered' });
 		await stopped;
 		expect(results).toEqual([{ result: { kind: 'delivered' }, intent: 'insert' }]);

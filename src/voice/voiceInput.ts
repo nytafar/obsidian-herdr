@@ -24,9 +24,13 @@
  * - a take stopped by the app going to the background (a phone, where
  *   nothing records there) waits in the bar with Transcribe and Discard.
  *
- * The text in the box is never touched until a transcript lands, and then
- * only added to (`appendTranscript`): record, cancel, failure and retry leave
- * whatever was typed, before or during the take, as it is.
+ * The text in the box is only ever added to: a live take's text so far
+ * (issue #201) is a pending span after it (`./pendingSpan.ts`), which the
+ * stop finalises in place and Cancel or Discard removes; a take without
+ * live text adds its transcript at the end when it lands. Record, cancel,
+ * failure and retry leave whatever was typed, before or during the take,
+ * as it is. A failed live take keeps its span until Retry replaces it or
+ * Discard removes it.
  *
  * **Switching profiles** is on the mic itself, the same on every device: a
  * right click on a desktop, a long press on a touch screen, opens a menu of
@@ -45,10 +49,16 @@ import { VoiceController, type VoiceIntent, type VoiceState } from './controller
 import { MediaVoiceRecorder, windowMediaHost, type VoiceRecorder } from './recorder';
 import type { VoiceService } from './service';
 import type { VoiceResult } from './types';
+import { PendingSpan, type TextBox } from './pendingSpan';
 
 /** Where a voice input puts its result. */
 export interface VoiceHost {
-	/** Puts a transcript where the user writes. Left out where results go to the agent itself. */
+	/**
+	 * The box's text, where live text shows as a pending span and a
+	 * transcript lands. Left out where results go to the agent itself.
+	 */
+	box?: TextBox;
+	/** Puts a transcript where the user writes, for a host without a {@link box}. */
 	insert?(text: string): void;
 	/** Sends what is written, after a stop-and-send. */
 	send?(): void;
@@ -139,11 +149,15 @@ export class VoiceInput {
 	private enabled = true;
 	private dismissTimer: HostTimer | null = null;
 	private readonly unsubscribe: (() => void)[] = [];
+	/** The live text in the host's box, while a take has some. */
+	private readonly span: PendingSpan | null;
 
 	constructor(private readonly options: VoiceInputOptions) {
+		this.span = options.host.box ? new PendingSpan(options.host.box) : null;
 		this.controller = new VoiceController({
 			source: () => this.options.voice()?.usable() ?? null,
 			recorder: () => (options.recorder ?? options.voice()?.recorder ?? null)?.() ?? recorderFor(this.buttonEl),
+			finalStage: (source) => this.options.voice()?.finalStage(source.profile) ?? null,
 		});
 		this.component.load();
 		this.unsubscribe.push(this.controller.subscribe((state) => this.render(state)));
@@ -276,8 +290,35 @@ export class VoiceInput {
 
 	private land(result: VoiceResult, intent: VoiceIntent): void {
 		const { host } = this.options;
-		if (result.kind === 'text') host.insert?.(result.text);
+		if (result.kind === 'text') {
+			// In the pending span's place, or at the end without one.
+			if (this.span) this.span.finish(result.text);
+			else host.insert?.(result.text);
+		} else {
+			this.span?.remove();
+		}
 		if (intent === 'send') host.send?.();
+	}
+
+	/**
+	 * The pending span follows the take's live text while it runs or waits
+	 * on Retry; idle (cancelled, discarded) removes it. An ended take leaves
+	 * it to the result landing just after ({@link land}); one that ended with
+	 * nothing has had its live text cleared first.
+	 */
+	private follow(state: VoiceState): void {
+		const span = this.span;
+		if (!span) return;
+		switch (state.phase) {
+			case 'idle':
+				span.remove();
+				break;
+			case 'done':
+				break;
+			default:
+				if (state.partial !== '' || span.active) span.show(state.partial);
+				break;
+		}
 	}
 
 	/** Whether the mic shows: a usable profile, or a take still to finish. */
@@ -287,6 +328,7 @@ export class VoiceInput {
 	}
 
 	private render(state: VoiceState): void {
+		this.follow(state);
 		const buttonEl = this.buttonEl;
 		if (buttonEl) {
 			const running = state.phase === 'starting' || state.phase === 'recording';
@@ -309,7 +351,7 @@ export class VoiceInput {
 		if (!barEl) return;
 		const visible = state.phase !== 'idle' && !(state.phase === 'done' && !state.message);
 		barEl.toggleClass('herdr-is-hidden', !visible);
-		const key = `${state.phase}|${state.message}|${state.retryable}|${state.readiness ?? ''}`;
+		const key = `${state.phase}|${state.message}|${state.retryable}|${state.readiness ?? ''}|${state.stage}`;
 		if (key !== this.drawnPhase) {
 			this.drawnPhase = key;
 			this.drawBar(barEl, state);
@@ -317,7 +359,8 @@ export class VoiceInput {
 		this.timeEl?.setText(formatElapsed(state.elapsedMs));
 		const lit = litBars(state.level);
 		this.meterBars.forEach((bar, index) => bar.toggleClass('herdr-is-lit', index < lit));
-		this.partialEl?.setText(state.partial);
+		// Text that goes to the box shows there; the bar shows it only for a host without one.
+		this.partialEl?.setText(this.span ? '' : state.partial);
 	}
 
 	private drawBar(barEl: HTMLElement, state: VoiceState): void {
@@ -360,7 +403,7 @@ export class VoiceInput {
 			}
 			case 'transcribing':
 				button('Cancel', 'x', () => controller.cancel());
-				words(state.delivers === 'agent' ? 'Sending to the agent…' : 'Transcribing…');
+				words(state.stage || (state.delivers === 'agent' ? 'Sending to the agent…' : 'Transcribing…'));
 				this.partialEl = barEl.createSpan({ cls: 'herdr-voice-partial' });
 				break;
 			case 'held':
