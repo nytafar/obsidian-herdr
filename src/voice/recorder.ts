@@ -240,6 +240,22 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 			return;
 		}
 		this.stream = stream;
+		try {
+			await this.record(stream);
+		} catch (error) {
+			// The microphone is open: close it before the failure goes up, since
+			// the caller has no recording to stop.
+			this.release();
+			this.recorder = null;
+			throw error;
+		}
+		// The time runs from when it is listening.
+		if (!this.aborted) this.startedAt = host.now();
+	}
+
+	/** The `MediaRecorder` on the open stream, the meter and the tap; resolves once capture is live. */
+	private async record(stream: MediaStream): Promise<void> {
+		const { host } = this;
 		const Recorder = host.MediaRecorder;
 		const mimeType = chooseMimeType((type) => Recorder.isTypeSupported?.(type) ?? false);
 		const recorder = new Recorder(stream, {
@@ -267,8 +283,6 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 		this.meter(stream);
 		if (this.pcm) void this.tap();
 		await this.live(started);
-		// The time runs from when it is listening.
-		if (!this.aborted) this.startedAt = host.now();
 	}
 
 	/**
