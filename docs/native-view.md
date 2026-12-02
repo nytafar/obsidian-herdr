@@ -102,9 +102,11 @@ update replaces that span and nothing else, and text typed before or after
 it during the take is left alone. **Stop** finalises the span in place,
 with the take's final text; **Cancel** removes only the span; a failure
 keeps it in the box, **Retry** replaces it with the retried text and
-**Discard** removes it; a take that ends with nothing heard removes it. If
-the span itself was edited during the take, it is left as edited and later
-text starts a new span at the end, so no words are lost. Pieces land in
+**Discard** removes it; a take that ends with nothing heard removes it. The
+span is tracked by where it is, following each edit made before or after
+it, never by its words, so the same words in the draft are never taken for
+it. If the span itself was edited during the take, it is left as edited and
+later text starts a new span at the end, so no words are lost. Pieces land in
 the order they were spoken, whatever order their answers come in. The bar,
 the mic and their states are the ones every take has; the bar says
 "Waking the endpoint" while a realtime session connects. The whole
