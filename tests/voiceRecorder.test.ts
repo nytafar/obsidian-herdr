@@ -119,3 +119,35 @@ describe('the recorder’s start', () => {
 		expect(resolved()).not.toBeNull();
 	});
 });
+
+describe('a recorder that cannot start after the microphone opened', () => {
+	/** A host whose stream counts its stopped tracks, with a `MediaRecorder` that throws where asked. */
+	function failing(where: 'constructor' | 'start') {
+		const stopped = { count: 0 };
+		const track = { stop: () => void (stopped.count += 1), addEventListener: () => undefined };
+		class Throwing extends FakeMediaRecorder {
+			constructor() {
+				super();
+				if (where === 'constructor') throw new Error('NotSupportedError');
+			}
+			start(): void {
+				throw new Error('InvalidStateError');
+			}
+		}
+		const media: MediaHost = {
+			getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) as unknown as MediaStream,
+			MediaRecorder: Throwing as unknown as typeof MediaRecorder,
+			AudioContext: fakeContext(0, 'running') as unknown as typeof AudioContext,
+			now: () => Date.now(),
+		};
+		return { media, stopped };
+	}
+
+	it('stops the microphone’s tracks before it rejects, whether the recorder could not be made or started', async () => {
+		for (const where of ['constructor', 'start'] as const) {
+			const { media, stopped } = failing(where);
+			await expect(new MediaVoiceRecorder(media).start()).rejects.toThrow();
+			expect(stopped.count).toBe(1);
+		}
+	});
+});
