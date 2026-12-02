@@ -19,6 +19,8 @@ import { Notice, Platform, Plugin, type Modal, type WorkspaceLeaf } from 'obsidi
 import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSettings } from '../runtimes';
 import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
 import { PhoneSettingTab } from './settingsPage';
+import { installVoice } from '../voice/install';
+import { voiceOf } from '../voice/service';
 import { AgentListPane, MOBILE_AGENTS_VIEW_TYPE } from './agentListPane';
 import { MobileConnection } from './connection';
 import { deviceActiveRuntime, saveDeviceActiveRuntime } from '../deviceState';
@@ -175,6 +177,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		// The same id as the desktop command, so a hotkey or a mobile quick
 		// action chosen on one device means the same thing on the other.
 		// The phone's settings in Obsidian's own settings too (ADR-0015).
+		// The prompt box's mic (#193): the vault's profiles read, this phone's own
+		// kept in local storage; a take stops and waits when the app is hidden.
+		installVoice(this, { shared: () => this.synced.voiceProfiles, stopWhenHidden: true });
 		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
 		this.addSettingTab(this.settingTab);
 		this.addCommand({
@@ -278,6 +283,7 @@ export default class GjetrMobilePlugin extends Plugin {
 		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
 			if (leaf.view instanceof MobileSessionView) leaf.view.settingsChanged();
 		}
+		voiceOf(this.app)?.changed();
 		this.changed();
 	}
 
@@ -642,6 +648,10 @@ export default class GjetrMobilePlugin extends Plugin {
 				synced: () => this.hasSynced,
 				store: appStore(this.app),
 				changed: () => this.phoneSettingsChanged(),
+			},
+			voiceSettings: () => {
+				const voice = voiceOf(this.app);
+				return voice ? { app: this.app, voice } : null;
 			},
 		};
 	}
