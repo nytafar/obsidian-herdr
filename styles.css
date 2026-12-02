@@ -3806,6 +3806,11 @@ button.herdr-agent-sheet-runtime {
 	color: var(--text-error);
 }
 
+/* Asked for, not yet listening: not red, so nobody speaks into it yet. */
+.herdr-voice-mic.herdr-is-starting {
+	color: var(--text-faint);
+}
+
 .herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-voice-mic {
 	background-color: var(--background-modifier-hover);
 	border-radius: 50%;

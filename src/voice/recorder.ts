@@ -8,6 +8,14 @@
  *   for: a wrong extension is behind every mobile failure other plugins fixed
  *   (`findings/prior-art-voice-input-client.md`).
  * - **Level** for a meter, from an `AnalyserNode`'s RMS, read on demand.
+ * - **Live before recording:** `start` resolves only once capture is
+ *   really running: the recorder's own `start` event, then the first
+ *   sample that is not digital silence (an input that is still opening
+ *   delivers exact zeros), or {@link LIVE_TIMEOUT_MS}. The controller shows
+ *   "recording" only then, so nobody speaks into a mic that is not yet
+ *   listening (issue #200, the lost first word). There is no pre-roll: no
+ *   audio exists before `getUserMedia` resolves, and keeping the mic open
+ *   between takes would keep the system's mic indicator on.
  * - **Stopping by itself:** a track that ends (a headset unplugged, the
  *   permission revoked) or a recorder that stops unasked is reported through
  *   `onEnded`, and what was captured is kept; the caller treats it as a stop.
@@ -19,7 +27,19 @@
  * Shared by both halves (ADR-0012): browser APIs only, reached on first use.
  */
 
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { VoiceAudio } from './types';
+
+/**
+ * The longest {@link MediaVoiceRecorder.start} waits for capture to be live
+ * after asking the recorder to start: past it the take records anyway, so
+ * a platform that never fires `start` or a meter that stays silent never
+ * holds the mic in "starting".
+ */
+export const LIVE_TIMEOUT_MS = 1500;
+
+/** How often the meter is read while waiting for the first sound. */
+export const LIVE_POLL_MS = 20;
 
 /** Asked for in this order; the first the platform supports is used. */
 export const PREFERRED_MIME_TYPES: readonly string[] = [
@@ -77,7 +97,7 @@ export function extensionForMime(mimeType: string): string {
 
 /** One recording as the controller drives it. */
 export interface VoiceRecorder {
-	/** Asks for the microphone and starts. Rejects when it cannot. */
+	/** Asks for the microphone and starts; resolves once audio is really being captured. Rejects when it cannot. */
 	start(): Promise<void>;
 	/** Stops and gives what was captured; again after a stop, the same. */
 	stop(): Promise<VoiceAudio>;
@@ -169,10 +189,54 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 				if (!this.stopping && !this.aborted) this.endedByItself();
 			});
 		}
-		this.meter(stream);
+		const started = new Promise<void>((resolve) => recorder.addEventListener('start', () => resolve(), { once: true }));
 		// A second's slices, so a recording the platform cuts short still has its data.
+		// Started before the meter, so nothing waits on the audio graph.
 		recorder.start(1000);
 		this.startedAt = host.now();
+		this.meter(stream);
+		await this.live(started);
+		// The time runs from when it is listening.
+		if (!this.aborted) this.startedAt = host.now();
+	}
+
+	/**
+	 * Waits for capture to be live: the recorder's `start` event, then a
+	 * sample from the meter that is not exact silence, for at most
+	 * {@link LIVE_TIMEOUT_MS} in all. With no meter, or one whose context is
+	 * not running, the `start` event alone.
+	 */
+	private live(started: Promise<void>): Promise<void> {
+		return new Promise<void>((resolve) => {
+			let done = false;
+			let poll: HostTimer | null = null;
+			const finish = (): void => {
+				if (done) return;
+				done = true;
+				clearTimer(poll);
+				clearTimer(cap);
+				resolve();
+			};
+			const cap = setTimer(finish, LIVE_TIMEOUT_MS);
+			const listen = (): void => {
+				if (done) return;
+				if (this.aborted || this.heardSomething()) {
+					finish();
+					return;
+				}
+				poll = setTimer(listen, LIVE_POLL_MS);
+			};
+			void started.then(listen);
+		});
+	}
+
+	/** Whether the meter has had anything but exact zeros; true when there is no meter to ask. */
+	private heardSomething(): boolean {
+		const { analyser, samples, context } = this;
+		if (!analyser || !samples || context?.state !== 'running') return true;
+		analyser.getFloatTimeDomainData(samples);
+		for (const sample of samples) if (sample !== 0) return true;
+		return false;
 	}
 
 	private meter(stream: MediaStream): void {
@@ -186,6 +250,8 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 			this.context = context;
 			this.analyser = analyser;
 			this.samples = new Float32Array(analyser.fftSize);
+			// A context made after an await may start suspended; the meter needs it running.
+			if (context.state === 'suspended') void context.resume().catch(() => undefined);
 		} catch {
 			// No meter; the recording itself does not need one.
 		}

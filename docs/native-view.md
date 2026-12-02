@@ -80,7 +80,7 @@ send that fails shows a notice.
 ### Voice input
 
 With a voice profile active on the device (settings, **Voice**), a mic sits
-beside Send. A tap records; a bar at the top of the box shows the time and a
+beside Send. A tap records. The mic turns red, and the bar shows its red dot, only once the microphone is really capturing (the recorder's `start` event, then the first sample that is not digital silence, at most 1.5 s after the tap); until then the bar says it is starting, since speech before that is not recorded. There is no pre-roll: no audio exists before the microphone opens, and holding it open between takes would keep the system's mic indicator on. A bar at the top of the box shows the time and a
 level meter, with **Cancel** and **Stop**. Stop puts the transcript in the
 box, after whatever is there; **Send** while recording transcribes and sends.
 Nothing is sent unasked. The text in the box is never touched until the
