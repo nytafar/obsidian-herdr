@@ -343,6 +343,14 @@ describe('what the mobile half evaluates at load', () => {
 		expect(eager.has('init_paneTerminal')).toBe(false);
 		expect(bundle).toContain('init_terminalSurface(), __toCommonJS(terminalSurface_exports)');
 	});
+
+	it('installs dictation into notes but starts none of its editor code (#204)', () => {
+		const eager = closure('init_plugin');
+		expect(eager.has('init_noteDictation')).toBe(true);
+		expect(eager.has('init_noteEditor')).toBe(false);
+		expect(eager.has('init_noteLanding')).toBe(false);
+		expect(bundle).toContain('init_noteEditor(), __toCommonJS(noteEditor_exports)');
+	});
 });
 
 describe('the ghostty-web transform', () => {

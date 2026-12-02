@@ -56,7 +56,7 @@ export function renderVoiceSettings(containerEl: HTMLElement, host: VoiceSetting
 	const entries = voice.profiles();
 	new Setting(containerEl)
 		.setName('Voice profile on this device')
-		.setDesc('The transcription the prompt box’s mic uses here. With none, the mic is hidden. Each device chooses its own.')
+		.setDesc('The transcription the mics in the prompt box and in notes use here. With none, the mics are hidden. Each device chooses its own.')
 		.addDropdown((dropdown) => {
 			dropdown.addOption('', 'None');
 			for (const { profile } of entries) {
@@ -103,6 +103,32 @@ export function renderVoiceSettings(containerEl: HTMLElement, host: VoiceSetting
 		.setName('Test microphone')
 		.setDesc('Records a few seconds and shows the format, the size and, with a profile active, the transcript and how long it took.')
 		.addButton((button) => button.setButtonText('Test').onClick(() => runMicrophoneTest(app, voice)));
+	renderNoteSettings(containerEl, host);
+}
+
+/** Dictation into notes (#204): the header mic and what a take does with a selection, per device. */
+function renderNoteSettings(containerEl: HTMLElement, host: VoiceSettingsHost): void {
+	const { voice } = host;
+	new Setting(containerEl)
+		.setName('Show the mic in notes')
+		.setDesc(
+			'A mic in each note’s header, in editing view, that puts what you say at the cursor. The start or stop dictation command does the same from a hotkey, or on a phone from the mobile toolbar, which you set up under interface in the app’s settings.',
+		)
+		.addToggle((toggle) =>
+			toggle.setValue(voice.noteMic()).onChange((value) => {
+				voice.setNoteMic(value);
+			}),
+		);
+	new Setting(containerEl)
+		.setName('Dictating over selected text')
+		.setDesc('What a take started with text selected in a note does with it.')
+		.addDropdown((dropdown) => {
+			dropdown.addOption('replace', 'Replace the selection');
+			dropdown.addOption('after', 'Insert after the selection');
+			dropdown.setValue(voice.noteSelection()).onChange((value) => {
+				voice.setNoteSelection(value === 'after' ? 'after' : 'replace');
+			});
+		});
 }
 
 const BACKEND_CHOICES: readonly VoiceBackendId[] = ['openai', 'realtime', 'claude-voice'];
