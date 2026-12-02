@@ -291,9 +291,14 @@ export class VoiceInput {
 		if (buttonEl) {
 			const running = state.phase === 'starting' || state.phase === 'recording';
 			buttonEl.toggleClass('herdr-is-hidden', !this.shown());
-			buttonEl.toggleClass('herdr-is-recording', running);
+			// Red only once the microphone is really listening: speech before that is lost.
+			buttonEl.toggleClass('herdr-is-recording', state.phase === 'recording');
+			buttonEl.toggleClass('herdr-is-starting', state.phase === 'starting');
 			buttonEl.setAttr('aria-pressed', running ? 'true' : 'false');
-			buttonEl.setAttr('aria-label', running ? 'Stop and put the text in the box' : 'Start voice input');
+			buttonEl.setAttr(
+				'aria-label',
+				state.phase === 'starting' ? 'Starting the microphone, press to cancel' : running ? 'Stop and put the text in the box' : 'Start voice input',
+			);
 			buttonEl.disabled = !running && (!this.enabled || this.controller.busy);
 		}
 		this.renderBar(state);

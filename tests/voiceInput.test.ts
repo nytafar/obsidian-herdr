@@ -58,7 +58,7 @@ function manualHttp(): VoiceHttp & { answer: (status: number, text?: string) => 
 	return http;
 }
 
-function setup(options: { active?: boolean; more?: VoiceProfile[] } = {}) {
+function setup(options: { active?: boolean; more?: VoiceProfile[]; recorder?: () => VoiceRecorder } = {}) {
 	const http = manualHttp();
 	const store = memoryStore();
 	const profile = { ...blankProfile('voice-1'), baseUrl: 'https://stt.example/v1' };
@@ -68,7 +68,7 @@ function setup(options: { active?: boolean; more?: VoiceProfile[] } = {}) {
 		shared: () => [profile, ...(options.more ?? [])],
 		stopWhenHidden: true,
 		backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
-		recorder: () => new FakeRecorder(),
+		recorder: options.recorder ?? (() => new FakeRecorder()),
 	});
 	if (options.active !== false) voice.setActive('voice-1');
 	const sent: string[] = [];
@@ -110,6 +110,26 @@ describe('the mic in the prompt box', () => {
 		expect(mic.hasClass('herdr-is-hidden')).toBe(true);
 		voice.setActive('voice-1');
 		expect(mic.hasClass('herdr-is-hidden')).toBe(false);
+	});
+
+	it('is not red until the recorder is really listening: speech before that is lost', async () => {
+		let live: (() => void) | null = null;
+		const slow = new FakeRecorder();
+		slow.start = () =>
+			new Promise<void>((resolve) => {
+				live = resolve;
+			});
+		const { mic, bar } = setup({ recorder: () => slow });
+		mic.dispatch('click');
+		await settle();
+		expect(mic.hasClass('herdr-is-starting')).toBe(true);
+		expect(mic.hasClass('herdr-is-recording')).toBe(false);
+		expect(bar.findAll('herdr-voice-dot')).toHaveLength(0);
+		(live as unknown as () => void)();
+		await settle();
+		expect(mic.hasClass('herdr-is-starting')).toBe(false);
+		expect(mic.hasClass('herdr-is-recording')).toBe(true);
+		expect(bar.findAll('herdr-voice-dot')).toHaveLength(1);
 	});
 
 	it('records, then puts the transcript after the text already in the box', async () => {
