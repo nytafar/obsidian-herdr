@@ -121,6 +121,16 @@ function trimmedBase(baseUrl: string): string {
 	return baseUrl.trim().replace(/\/+$/, '');
 }
 
+/**
+ * Opper's own API base from a provider's: Opper's OpenAI-compatible base is
+ * `…/v3/compat` and its realtime routes are under `…/v3`, so a provider
+ * entered once with the compatible base serves both (ADR-0018). That
+ * knowledge is this adapter's, not the provider's.
+ */
+export function opperApiBase(baseUrl: string): string {
+	return trimmedBase(baseUrl).replace(/\/compat$/i, '');
+}
+
 function jsonBody(value: unknown): ArrayBuffer {
 	const bytes = new TextEncoder().encode(JSON.stringify(value));
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -178,14 +188,14 @@ export const OPPER_DIALECT: RealtimeDialect = {
 	defaultRate: PCM_RATE,
 	async connect(profile, secret, http) {
 		if (!secret) throw new VoiceError('Opper’s realtime API needs an API key. Set one in the voice profile.', false);
-		const base = trimmedBase(profile.baseUrl);
+		const base = opperApiBase(profile.baseUrl);
 		const answer = await mint(http, `${base}/realtime-sessions`, secret, {
 			config: { model: profile.model.trim() },
 			ttl_seconds: 60,
 		});
 		const ticket = str(answer.client_secret);
 		if (!ticket) throw new VoiceError('The realtime endpoint gave no session key.', true);
-		return { url: `${socketBase(profile.baseUrl)}/realtime`, protocols: [`opper-ticket.${ticket}`] };
+		return { url: `${socketBase(base)}/realtime`, protocols: [`opper-ticket.${ticket}`] };
 	},
 	start(profile) {
 		const config: Record<string, unknown> = { model: profile.model.trim(), modalities: ['text'] };

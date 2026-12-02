@@ -140,7 +140,7 @@ function setup(options: { stage?: FinalTextStage; active?: boolean } = {}) {
 	const voice = new VoiceService({
 		store: memoryStore(),
 		secrets: null,
-		shared: () => [profile],
+		legacy: () => [profile],
 		stopWhenHidden: false,
 		backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
 		recorder: () => new FakeRecorder(),

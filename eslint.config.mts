@@ -54,12 +54,15 @@ export default defineConfig(
 				'warn',
 				{
 					// "cursor" is the terminal cursor, not the Cursor editor.
-					brands: [...DEFAULT_BRANDS.filter((b) => b !== 'Cursor'), 'Gjetr'],
+					// The speech services the voice settings name (#205).
+					brands: [...DEFAULT_BRANDS.filter((b) => b !== 'Cursor'), 'Gjetr', 'Opper', 'Modal', 'Mistral', 'Speaches', 'Kokoro-FastAPI', 'Parakeet', 'nb-whisper-api'],
 					ignoreRegex: [
 						// A placeholder showing the format, not prose.
 						'^user@host$',
 						// A placeholder showing a relay address, not prose.
 						'^wss://',
+						// A placeholder showing a base URL, not prose.
+						'^https://',
 						// Strings naming the PATH variable. Brands and acronyms
 						// match case-insensitively, so PATH cannot be an acronym
 						// without turning every "path" into "PATH".

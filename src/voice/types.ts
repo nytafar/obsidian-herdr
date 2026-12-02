@@ -26,7 +26,11 @@ export type RealtimeProtocol = 'openai' | 'opper';
  */
 export type VoiceRoute = 'direct' | 'relay';
 
-/** One way to transcribe, as the user set it up. */
+/**
+ * One way to transcribe, as voice input runs it: an `stt` profile resolved
+ * against its provider (`./providers.ts`, ADR-0018), and the shape 0.10.0
+ * stored.
+ */
 export interface VoiceProfile {
 	/** Stable id, lowercase letters, digits and dashes. */
 	id: string;

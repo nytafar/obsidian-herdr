@@ -95,7 +95,7 @@ function service(http: VoiceHttp, profiles: VoiceProfile[] = [norsk, opperNb, op
 	const voice = new VoiceService({
 		store: memoryStore(),
 		secrets: { getSecret: (id) => `secret-${id}` },
-		shared: () => profiles,
+		legacy: () => profiles,
 		stopWhenHidden: false,
 		backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
 	});
@@ -203,7 +203,7 @@ describe('choosing the member that takes the recording', () => {
 		const voice = new VoiceService({
 			store: memoryStore(),
 			secrets: null,
-			shared: () => [norsk, opperNb],
+			legacy: () => [norsk, opperNb],
 			stopWhenHidden: false,
 			backends: voiceBackends({ http, warmupEveryMs: 5 }),
 		});
@@ -374,7 +374,7 @@ describe('a kept take', () => {
 		const voice = new VoiceService({
 			store: memoryStore(),
 			secrets: { getSecret: (id) => keys[id] ?? null },
-			shared: () => profiles,
+			legacy: () => profiles,
 			stopWhenHidden: false,
 			backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined }, ...(warmupEveryMs ? { warmupEveryMs } : {}) }),
 		});

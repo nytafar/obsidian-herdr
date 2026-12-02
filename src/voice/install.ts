@@ -19,6 +19,8 @@ export function installVoice(plugin: Plugin, options: Omit<VoiceServiceOptions, 
 		secrets: (app as { secretStorage?: VoiceServiceOptions['secrets'] }).secretStorage ?? null,
 		...options,
 	});
+	// 0.10.0's profiles become providers and typed profiles, once (#205).
+	void service.migrate().catch((error: unknown) => console.warn('Gjetr: could not migrate the voice profiles', error));
 	provideVoice(app, service);
 	plugin.register(() => {
 		provideVoice(app, null);

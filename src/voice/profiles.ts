@@ -1,17 +1,16 @@
 /**
- * Voice profiles (issue #193) and where they are kept (ADR-0015).
+ * Voice profiles as voice input runs them (issue #193), and 0.10.0's stored
+ * shape.
  *
- * - **The vault's profiles** are `voiceProfiles` in `data.json` (vault
- *   scope): a desktop writes them, and every device that receives the file
- *   offers them.
- * - **A device's own profiles** are in local storage (machine scope): the
- *   phone never writes `data.json`, and in a vault whose plugin settings do
- *   not sync it receives none, so it keeps its own. A desktop may too.
- * - **The active profile** is per device, in local storage: one device may
- *   dictate to a local endpoint on the tailnet while another uses the cloud.
- * - **Keys** are in Obsidian's secret storage, per vault and never synced; a
- *   profile holds only the key's id, so a shared profile needs its key set
- *   once on each device.
+ * - **{@link VoiceProfile}** is the flat profile the backends, the chain
+ *   and the mic menu take: an `stt` profile resolved against its provider
+ *   (`./providers.ts`, ADR-0018), with the provider's base URL, key and
+ *   warmup on it.
+ * - **0.10.0 stored these flat profiles**, as `voiceProfiles` in `data.json`
+ *   and `gjetr-voice-profiles` in local storage. {@link normalizeProfiles}
+ *   reads them for the one-time migration; nothing writes them now.
+ * - **The active voice-input profile** is per device, in local storage under
+ *   0.10.0's key, so a migrated device keeps its choice.
  *
  * Shared by both halves: nothing here needs Node or the DOM.
  */
@@ -187,15 +186,6 @@ export function profileName(profile: VoiceProfile): string {
 	if (profile.label.trim()) return profile.label.trim();
 	const host = /^https?:\/\/([^/]+)/i.exec(profile.baseUrl.trim())?.[1];
 	return host ?? profile.id;
-}
-
-/** A new id, unique among `taken`: lowercase, digits and dashes, as secret ids are too. */
-export function newProfileId(taken: Iterable<string>, random: () => number = Math.random): string {
-	const used = new Set(taken);
-	for (;;) {
-		const id = `voice-${Math.floor(random() * 0xffffff).toString(16).padStart(6, '0')}`;
-		if (!used.has(id)) return id;
-	}
 }
 
 /** Extra fields as the settings edit them: one `name=value` per line. */

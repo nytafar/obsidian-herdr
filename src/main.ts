@@ -437,11 +437,14 @@ export default class HerdrPlugin extends Plugin {
 				sendOsNotification(title, body, () => void this.activateAgentList());
 			},
 		});
-		// The prompt box's mic (#193): profiles in data.json, the active one per device.
+		// Voice input and read aloud (#193, #205): providers and profiles in
+		// data.json as `speech`, 0.10.0's `voiceProfiles` read once and left
+		// for a downgrade; the active profile of each kind per device.
 		installVoice(this, {
-			shared: () => this.settings.voiceProfiles,
-			saveShared: async (profiles) => {
-				this.settings.voiceProfiles = profiles;
+			shared: () => this.settings.speech,
+			legacy: () => this.settings.voiceProfiles,
+			saveShared: async (speech) => {
+				this.settings.speech = speech;
 				await this.saveSettings();
 			},
 			stopWhenHidden: false,
