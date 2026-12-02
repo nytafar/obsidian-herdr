@@ -29,11 +29,22 @@
  * pause, so a segment's final text comes without waiting on the server's
  * own turn detection, and the stop commits the rest.
  *
- * **When the socket fails** the take is not lost: the file recording runs
+ * **When the socket fails**, or a commit is still unanswered when the stop
+ * has waited its time, the take is not lost: the file recording runs
  * beside it. A chain (`./chain.ts`) asks this backend once at stop, gets a
  * transient failure, and sends the file to its next ready member, a batch
  * fallback. Alone, or when the chain comes back to it, the take opens a new
- * session and sends the audio it kept, at once.
+ * session and sends the audio it kept, at once; when that fails too, the
+ * take fails, retryable, and the controller keeps the recording. Text that
+ * came for part of the take never lands as the whole of it.
+ *
+ * **No live audio at all** (the device's capture tap did not load): the
+ * session has nothing of the take, so the stop fails at once, transient,
+ * and a chain sends the file to its batch fallback.
+ *
+ * **Speech before the session has started** is kept as captured, with the
+ * pauses cut in it, and sent once the session says its rate, each pause
+ * committed in its place; a stop that came first commits the rest then.
  *
  * Shared by both halves (ADR-0012): the host's `WebSocket`, timers from
  * `../hostTimers`, no Node.
@@ -279,6 +290,10 @@ export interface RealtimeBackendOptions {
 
 /** Said when a live session failed and the take has to fall back. */
 export const LIVE_FAILED = 'The live connection failed.';
+/** Said when the session did not finish the text of what was sent to it in time. */
+export const LIVE_UNANSWERED = 'The realtime endpoint did not finish the text in time. The recording is kept; try again.';
+/** Said when no live audio reached the take: the device's capture tap did not run. */
+export const NO_LIVE_AUDIO = 'No live audio reached the realtime endpoint on this device. The recording is kept.';
 
 /** The backend for realtime transcription over a WebSocket. */
 export function realtimeBackend(options: RealtimeBackendOptions = {}): VoiceBackend {
@@ -512,8 +527,14 @@ class RealtimeTake implements BackendTake {
 	private readonly dialect: RealtimeDialect;
 	private session: Session;
 	private resampler: Resampler | null = null;
-	/** Audio not yet sent, as captured, until the session's rate is known. */
-	private early: { samples: Float32Array; rate: number }[] = [];
+	/**
+	 * Audio not yet sent, as captured, until the session's rate is known,
+	 * with the pauses cut in it while it waited: each is committed in its
+	 * place once the audio before it has gone.
+	 */
+	private early: ({ samples: Float32Array; rate: number } | 'commit')[] = [];
+	/** Whether any live audio came: none means the device's capture tap did not run. */
+	private heard = false;
 	/** Everything sent, at the session's rate, for a second session if the first fails. */
 	private kept: Int16Array[] = [];
 	private keptRate = 0;
@@ -530,10 +551,7 @@ class RealtimeTake implements BackendTake {
 	) {
 		this.dialect = REALTIME_DIALECTS[context.profile.realtimeProtocol] ?? OPENAI_DIALECT;
 		this.pauses = new PauseSegmenter((segment) => {
-			if (worthSending(segment)) {
-				this.flushFrame();
-				this.session.commit();
-			}
+			if (worthSending(segment)) this.commit();
 		});
 		context.report.readiness('warming');
 		this.session = this.openSession();
@@ -563,6 +581,7 @@ class RealtimeTake implements BackendTake {
 
 	pcm(samples: Float32Array, sampleRate: number): void {
 		if (this.cancelled || this.stopped) return;
+		if (samples.length > 0) this.heard = true;
 		if (!this.pauseResampler || this.pauseResampler.fromRate !== sampleRate) this.pauseResampler = new Resampler(sampleRate, PCM_RATE);
 		if (!this.session.started) {
 			this.early.push({ samples, rate: sampleRate });
@@ -572,8 +591,25 @@ class RealtimeTake implements BackendTake {
 		this.pauses.push(this.pauseResampler.process(samples));
 	}
 
+	/** Commits what was sent since the last commit; before the session has started, once that audio has gone. */
+	private commit(): void {
+		if (!this.session.started) {
+			this.early.push('commit');
+			return;
+		}
+		this.flushFrame();
+		this.session.commit();
+	}
+
 	private drainEarly(): void {
-		for (const { samples, rate } of this.early.splice(0)) this.sendAudio(samples, rate);
+		for (const entry of this.early.splice(0)) {
+			if (entry === 'commit') {
+				this.flushFrame();
+				this.session.commit();
+			} else {
+				this.sendAudio(entry.samples, entry.rate);
+			}
+		}
 	}
 
 	private sendAudio(samples: Float32Array, rate: number): void {
@@ -613,6 +649,13 @@ class RealtimeTake implements BackendTake {
 			this.pauses.flush();
 		}
 		let session = this.session;
+		// No live audio at all: the device's tap did not run, and the session
+		// has nothing of the take. Only the file has it.
+		if (!this.heard) {
+			session.fail(new VoiceError(NO_LIVE_AUDIO, true, true));
+			if (this.cancelled) throw new VoiceError('Cancelled.', false);
+			throw new VoiceError(NO_LIVE_AUDIO, true, true);
+		}
 		if (!session.failed && !session.closed) {
 			await this.settle(session);
 			if (this.cancelled) throw new VoiceError('Cancelled.', false);
@@ -631,7 +674,7 @@ class RealtimeTake implements BackendTake {
 		await this.settle(session, keptMs * 1.5);
 		if (this.cancelled) throw new VoiceError('Cancelled.', false);
 		session.close();
-		if (session.failed) throw new VoiceError(session.failed.message, true);
+		if (session.failed) throw new VoiceError(session.failed.message, true, true);
 		return { kind: 'text', text: session.text() };
 	}
 
@@ -661,7 +704,12 @@ class RealtimeTake implements BackendTake {
 		return session;
 	}
 
-	/** Waits for every commit's answer, a quiet spell, a failure or the cap. */
+	/**
+	 * Waits for every commit's answer, a quiet spell, a failure or the cap.
+	 * A commit still unanswered then fails the session, transient, so the
+	 * take falls back to the file and never lands part of its text as all
+	 * of it.
+	 */
 	private async settle(session: Session, extraMs = 0): Promise<void> {
 		const maxMs = (this.options.settleMaxMs ?? SETTLE_MAX_MS) + extraMs;
 		const quietMs = this.options.settleQuietMs ?? SETTLE_QUIET_MS;
@@ -672,20 +720,22 @@ class RealtimeTake implements BackendTake {
 		}, maxMs);
 		try {
 			while (!this.cancelled && !session.failed && !capped) {
-				if (session.started && session.settled()) return;
+				if (session.started && session.settled()) break;
 				const since = Math.max(began, session.lastHeard);
-				// Words still open with every commit answered, or a commit the
-				// server let pass: after a quiet spell nothing more is coming. A
-				// commit still unanswered gets longer, since a batch model says
-				// nothing until its text is done.
+				// Words still open with every commit answered: after a quiet
+				// spell nothing more is coming. A commit still unanswered gets
+				// longer, since a batch model says nothing until its text is
+				// done, and fails the take if its answer has not come by then.
 				const quiet = session.outstanding > 0 ? quietMs * 3 : quietMs;
-				if (session.started && Date.now() - since >= quiet) return;
+				if (session.started && Date.now() - since >= quiet) break;
 				await Promise.race([session.next(), sleep(Math.min(quietMs, 250))]);
 			}
 		} finally {
 			clearTimer(cap);
 		}
-		if (capped && !session.started) session.fail(new VoiceError('The realtime session did not start in time.', true, true));
+		if (this.cancelled || session.failed) return;
+		if (!session.started) session.fail(new VoiceError('The realtime session did not start in time.', true, true));
+		else if (session.outstanding > 0) session.fail(new VoiceError(LIVE_UNANSWERED, true, true));
 	}
 
 	cancel(): void {
