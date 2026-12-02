@@ -12,10 +12,12 @@
 
 import type { App } from 'obsidian';
 import { voiceBackends, type VoiceBackends } from './backends';
+import { chainBackend } from './chain';
 import type { VoiceSource } from './controller';
 import {
 	ACTIVE_PROFILE_KEY,
 	DEVICE_PROFILES_KEY,
+	chainOf,
 	mergeProfiles,
 	normalizeProfiles,
 	resolveActive,
@@ -112,14 +114,25 @@ export class VoiceService {
 	}
 
 	/**
-	 * The profile a take uses: the active one, when it can be used now. The
-	 * one place a take's profile is resolved (the mic, the controller and
-	 * Test microphone all ask here), so a fallback chain across several
-	 * profiles would go here too.
+	 * What a take uses: the active profile, when it can be used now, and
+	 * the fallbacks it names (issue #200). The one place a take's profile is
+	 * resolved (the mic, the controller and Test microphone all ask here).
+	 *
+	 * A fallback is left out when it cannot be used now or its backend wants
+	 * other audio than the chosen one's. With fallbacks left, the source's
+	 * backend is the chain (`./chain.ts`); its profile stays the chosen one.
 	 */
 	usable(): VoiceSource | null {
 		const active = this.active();
-		return active && active.unavailable === null ? active : null;
+		if (!active || active.unavailable !== null) return null;
+		const members: VoiceSource[] = [active];
+		for (const profile of chainOf(active.profile, this.profiles()).slice(1)) {
+			const backend = this.backend(profile);
+			if (backend.audio !== active.backend.audio || backend.unavailable(profile) !== null) continue;
+			members.push({ profile, backend, secret: this.secret(profile) });
+		}
+		if (members.length === 1) return active;
+		return { ...active, backend: chainBackend(members) };
 	}
 
 	secret(profile: VoiceProfile): string | null {

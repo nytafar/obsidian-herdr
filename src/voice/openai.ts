@@ -17,6 +17,9 @@
  * - **Warmup** (nb-whisper-api's README is the spec): an optional URL posted
  *   to when recording starts and every 5 s while it runs, so a cold start
  *   hides behind the speaking.
+ * - **One attempt** (`finish(audio, 'once')`) for a fallback chain
+ *   (`./chain.ts`): no retry, and a connection error, 5xx or timeout marked
+ *   transient so the chain moves on.
  *
  * Shared by both halves (ADR-0012): timers from `../hostTimers`, no Node.
  */
@@ -148,6 +151,7 @@ export type AttemptOutcome =
 	| { kind: 'ok'; text: string }
 	| { kind: 'unreachable' } // 503 or a connection error: safe to send again
 	| { kind: 'server'; status: number; message: string } // another 5xx: once more
+	| { kind: 'timeout'; message: string } // no answer in time: not sent again
 	| { kind: 'fatal'; message: string };
 
 /** The message a status gives the user. */
@@ -210,15 +214,39 @@ export async function withRetry(
 		const outcome = await attempt();
 		if (outcome.kind === 'ok') return outcome.text;
 		if (outcome.kind === 'fatal') throw new VoiceError(outcome.message, true);
+		if (outcome.kind === 'timeout') throw new VoiceError(outcome.message, true, true);
 		if (outcome.kind === 'server') {
-			if (serverRetries <= 0) throw new VoiceError(outcome.message, true);
+			if (serverRetries <= 0) throw new VoiceError(outcome.message, true, true);
 			serverRetries -= 1;
 		} else if (clock.now() + delay - started > policy.giveUpMs) {
-			throw new VoiceError('The endpoint could not be reached for a minute. The recording is kept; try again.', true);
+			throw new VoiceError('The endpoint could not be reached for a minute. The recording is kept; try again.', true, true);
 		}
 		await clock.sleep(delay);
 		if (stopped()) throw new VoiceError('Cancelled.', false);
 		delay = Math.min(delay * 2, policy.maxDelayMs);
+	}
+}
+
+/** Said when a single attempt found no server to take it. */
+export const UNREACHABLE_MESSAGE = 'The endpoint could not be reached. The recording is kept; try again.';
+
+/**
+ * One attempt and no more, for a fallback chain: text, or a
+ * {@link VoiceError} that is `transient` for a connection error, a 5xx or a
+ * timeout, where the chain moves on.
+ */
+export async function attemptOnce(attempt: () => Promise<AttemptOutcome>): Promise<string> {
+	const outcome = await attempt();
+	switch (outcome.kind) {
+		case 'ok':
+			return outcome.text;
+		case 'unreachable':
+			throw new VoiceError(UNREACHABLE_MESSAGE, true, true);
+		case 'server':
+		case 'timeout':
+			throw new VoiceError(outcome.message, true, true);
+		default:
+			throw new VoiceError(outcome.message, true);
 	}
 }
 
@@ -258,7 +286,7 @@ export async function transcribeAttempt(
 			'The endpoint did not answer in time. The recording is kept; try again.',
 		);
 	} catch (error) {
-		if (error instanceof VoiceError) return { kind: 'fatal', message: error.message };
+		if (error instanceof VoiceError) return { kind: 'timeout', message: error.message };
 		return { kind: 'unreachable' };
 	}
 	return classifyResponse(response);
@@ -345,17 +373,16 @@ export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend 
 			if (warmupUrl) report.readiness('warming');
 			warmup.start();
 			return {
-				async finish(audio): Promise<VoiceResult> {
+				async finish(audio, mode = 'wait'): Promise<VoiceResult> {
 					warmup.stop();
 					if (!audio) throw new VoiceError('There is no recording to transcribe.', false);
 					const encoded = await encodeForm(transcriptionForm(audio, profile));
 					const url = transcriptionUrl(profile.baseUrl);
-					const text = await withRetry(
-						() => transcribeAttempt(http, url, encoded, secret, options.timeoutMs),
-						options.clock,
-						options.policy,
-						() => cancelled,
-					);
+					const attempt = (): Promise<AttemptOutcome> => transcribeAttempt(http, url, encoded, secret, options.timeoutMs);
+					const text =
+						mode === 'once'
+							? await attemptOnce(attempt)
+							: await withRetry(attempt, options.clock, options.policy, () => cancelled);
 					return { kind: 'text', text };
 				},
 				cancel() {

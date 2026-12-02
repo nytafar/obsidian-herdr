@@ -90,7 +90,7 @@ nothing typed before or during the recording. A failure stays in the bar with
 landed. On a phone, going to the background stops the recording and keeps
 it; the bar offers to transcribe it on return. Escape cancels a running
 recording. A right click on the mic, or a long press on a touch screen, switches
-the device's voice profile. The mic, the bar and their states are the same on every backend
+the device's voice profile; profiles marked **Only as a fallback** are left out of that menu. A profile with fallbacks sends to the first of them that is ready when it is not, and the bar names the fallback that answered (`Transcribed by <name>.`). The mic, the bar and their states are the same on every backend
 and device (`src/voice/`); the box only says where the text goes.
 
 ## The waiting card

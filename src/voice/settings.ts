@@ -11,7 +11,7 @@
 
 import { Modal, SecretComponent, Setting, type App } from 'obsidian';
 import { VOICE_ROUTE_LABELS } from './backends';
-import { blankProfile, defaultWarmupUrl, formatExtraFields, newProfileId, parseExtraFields, profileName, type ProfileOrigin } from './profiles';
+import { blankProfile, chainOf, defaultWarmupUrl, formatExtraFields, newProfileId, parseExtraFields, profileName, type ProfileOrigin } from './profiles';
 import type { VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
 import type { VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
@@ -40,6 +40,9 @@ export function profileSummary(voice: VoiceService, profile: VoiceProfile, origi
 	const reason = backend.unavailable(profile);
 	if (reason) parts.push(`Not available: ${reason}`);
 	else if (profile.secretId && voice.secret(profile) === null) parts.push(`The key “${profile.secretId}” is not set on this device.`);
+	const chain = chainOf(profile, voice.profiles()).slice(1);
+	if (chain.length > 0) parts.push(`Falls back to ${chain.map((member) => profileName(member)).join(', then ')}.`);
+	if (profile.hidden) parts.push('Only a fallback: not in the mic’s menu.');
 	return parts.join(' ');
 }
 
@@ -107,6 +110,7 @@ const ROUTE_CHOICES: readonly VoiceRoute[] = ['direct', 'relay'];
 /** Edits one profile on a copy; Save writes it where it is kept. */
 export class VoiceProfileModal extends Modal {
 	private draft: VoiceProfile;
+	private fallbacksEl: HTMLElement | null = null;
 
 	constructor(
 		app: App,
@@ -116,7 +120,7 @@ export class VoiceProfileModal extends Modal {
 		private readonly saved: () => void,
 	) {
 		super(app);
-		this.draft = { ...profile, extraFields: { ...profile.extraFields } };
+		this.draft = { ...profile, extraFields: { ...profile.extraFields }, fallbacks: [...profile.fallbacks] };
 	}
 
 	onOpen(): void {
@@ -162,7 +166,11 @@ export class VoiceProfileModal extends Modal {
 		text('Base URL', 'The endpoint’s OpenAI-compatible base, usually ending in /v1.', 'baseUrl', 'https://api.example.com/v1');
 		text('Model', 'Sent as the model field. Servers that serve one model accept any name.', 'model', 'whisper-1');
 		text('Language', 'A language code such as no or en. Empty lets the server detect it.', 'language', 'no');
-		text('Prompt', 'Context or spellings for the start of each recording. Empty sends none.', 'prompt');
+		text(
+			'Prompt',
+			'Context or spellings for the start of each recording, written as a sentence. A bare word can make the model take the recording for its continuation and miss the first word. Empty sends none.',
+			'prompt',
+		);
 		new Setting(contentEl)
 			.setName('Warm up the endpoint')
 			.setDesc(
@@ -191,6 +199,16 @@ export class VoiceProfileModal extends Modal {
 					draft.extraFields = parseExtraFields(value);
 				}),
 			);
+		this.fallbacksEl = contentEl.createDiv();
+		this.drawFallbacks();
+		new Setting(contentEl)
+			.setName('Only as a fallback')
+			.setDesc('Leave it out of the mic’s profile menu. Other profiles can still fall back to it, and the settings can still choose it.')
+			.addToggle((toggle) =>
+				toggle.setValue(draft.hidden).onChange((value) => {
+					draft.hidden = value;
+				}),
+			);
 		new Setting(contentEl)
 			.setName('API key')
 			.setDesc('Kept in Obsidian’s secret storage on this device, never in the plugin’s settings. Other devices set it under the same name.')
@@ -215,7 +233,65 @@ export class VoiceProfileModal extends Modal {
 			);
 	}
 
+	/**
+	 * The fallbacks, in order, each with Up and Remove, and a dropdown that
+	 * adds one. Drawn again on every change to the list.
+	 */
+	private drawFallbacks(): void {
+		const el = this.fallbacksEl;
+		if (!el) return;
+		el.empty();
+		const draft = this.draft;
+		const others = this.voice.profiles().filter((entry) => entry.profile.id !== draft.id);
+		const nameOf = (id: string): string => {
+			const found = others.find((entry) => entry.profile.id === id)?.profile;
+			return found ? profileName(found) : `${id} (missing)`;
+		};
+		new Setting(el)
+			.setName('Fallbacks')
+			.setDesc(
+				'Profiles to try, in order, when this one is not ready or fails: a fallback whose warmup has answered, or that has none, takes the recording while this one wakes. Each uses its own endpoint and key with this profile’s language and prompt.',
+			)
+			.setHeading();
+		draft.fallbacks.forEach((id, index) => {
+			const row = new Setting(el).setName(`${index + 1}. ${nameOf(id)}`);
+			if (index > 0) {
+				row.addExtraButton((button) =>
+					button
+						.setIcon('arrow-up')
+						.setTooltip('Try earlier')
+						.onClick(() => {
+							const list = draft.fallbacks;
+							[list[index - 1], list[index]] = [list[index] ?? '', list[index - 1] ?? ''];
+							this.drawFallbacks();
+						}),
+				);
+			}
+			row.addExtraButton((button) =>
+				button
+					.setIcon('x')
+					.setTooltip('Remove the fallback')
+					.onClick(() => {
+						draft.fallbacks = draft.fallbacks.filter((candidate) => candidate !== id);
+						this.drawFallbacks();
+					}),
+			);
+		});
+		const addable = others.filter((entry) => !draft.fallbacks.includes(entry.profile.id));
+		if (addable.length === 0) return;
+		new Setting(el).setName('Add a fallback').addDropdown((dropdown) => {
+			dropdown.addOption('', 'Choose a profile');
+			for (const { profile } of addable) dropdown.addOption(profile.id, profileName(profile));
+			dropdown.setValue('').onChange((value) => {
+				if (!value) return;
+				draft.fallbacks = [...draft.fallbacks, value];
+				this.drawFallbacks();
+			});
+		});
+	}
+
 	onClose(): void {
 		this.contentEl.empty();
+		this.fallbacksEl = null;
 	}
 }

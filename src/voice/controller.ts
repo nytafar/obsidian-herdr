@@ -94,6 +94,11 @@ export const NOTHING_HEARD = 'Nothing was heard.';
 /** Said when the app went to the background mid-take. */
 export const HELD_MESSAGE = 'Recording stopped when Obsidian went to the background. Transcribe what was recorded?';
 
+/** Said when a fallback profile answered instead of the chosen one (issue #200). */
+export function answeredBy(name: string): string {
+	return `Transcribed by ${name}.`;
+}
+
 let nextTakeId = 1;
 
 export class VoiceController {
@@ -291,8 +296,9 @@ export class VoiceController {
 		}
 		const intent = this.intent;
 		// Landed: only now does the audio go. The take ends first, so a send
-		// the result leads to finds no take running.
-		this.end({ phase: 'done', message: '' });
+		// the result leads to finds no take running. A fallback that answered
+		// is named in the bar for a moment.
+		this.end({ phase: 'done', message: result.kind === 'text' && result.via ? answeredBy(result.via) : '' });
 		for (const listener of [...this.resultListeners]) listener(result, intent);
 	}
 

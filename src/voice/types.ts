@@ -50,6 +50,15 @@ export interface VoiceProfile {
 	extraFields: Record<string, string>;
 	/** The id of the key in Obsidian's secret storage; empty for none. */
 	secretId: string;
+	/**
+	 * Other profiles to try, by id and in order, when this one is chosen and
+	 * is not ready or fails (issue #200). Each is used with its own
+	 * connection and this profile's language and prompt; their own fallbacks
+	 * are not followed.
+	 */
+	fallbacks: string[];
+	/** Used only as a fallback: left out of the mic's profile menu. */
+	hidden: boolean;
 }
 
 /** A finished recording, kept until its text has landed. */
@@ -70,7 +79,14 @@ export type VoiceAudioNeed = 'file' | 'pcm-stream';
 export type VoiceDelivery = 'composer' | 'agent';
 
 /** What a finished take came to. */
-export type VoiceResult = { kind: 'text'; text: string } | { kind: 'delivered' };
+export type VoiceResult =
+	| {
+			kind: 'text';
+			text: string;
+			/** The name of the fallback profile that answered, when it was not the chosen one. */
+			via?: string;
+	  }
+	| { kind: 'delivered' };
 
 /** What a backend reports while a take runs, besides its result. */
 export interface TakeReport {
@@ -90,6 +106,9 @@ export interface TakeContext {
 	report: TakeReport;
 }
 
+/** How hard a finish tries: wait out a starting endpoint, or one attempt. */
+export type FinishMode = 'wait' | 'once';
+
 /** One take as a backend runs it. */
 export interface BackendTake {
 	/** Live audio, 16 kHz s16le mono, for a `pcm-stream` backend. */
@@ -98,8 +117,12 @@ export interface BackendTake {
 	 * Recording ended: turn it into a result. A `file` backend gets the
 	 * recording, and may be called again with it after a failure (Retry); a
 	 * `pcm-stream` backend gets null. Rejects with a {@link VoiceError}.
+	 *
+	 * `wait` (the default) waits out a starting endpoint under the retry
+	 * rule; `once` makes one attempt, for a fallback chain that would rather
+	 * move on, and marks a connection error, 5xx or timeout `transient`.
 	 */
-	finish(audio: VoiceAudio | null): Promise<VoiceResult>;
+	finish(audio: VoiceAudio | null, mode?: FinishMode): Promise<VoiceResult>;
 	/** The take was cancelled or discarded; stop whatever runs for it. */
 	cancel(): void;
 }
@@ -118,12 +141,15 @@ export interface VoiceBackend {
 /**
  * A failed take. `retryable` says whether Retry can do anything: the audio
  * is still here (true for every failure of a `file` backend, since the audio
- * is kept until its text has landed).
+ * is kept until its text has landed). `transient` says the endpoint was
+ * unreachable, failed on its side or did not answer in time, where a
+ * fallback chain moves on to its next profile.
  */
 export class VoiceError extends Error {
 	constructor(
 		message: string,
 		readonly retryable: boolean,
+		readonly transient = false,
 	) {
 		super(message);
 		this.name = 'VoiceError';
