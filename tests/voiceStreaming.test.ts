@@ -422,6 +422,143 @@ describe('the realtime backend', () => {
 		expect(results).toEqual(['Hei, kan du se?']);
 	});
 
+	it('commits the speech captured before the session started when Stop comes first', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const { voice } = service([realtime], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		// Spoken while the session connects: a pause, then more, and Stop.
+		recorder.say(speech(2000));
+		recorder.say(hush(900));
+		recorder.say(speech(1000));
+		const stopped = controller.stop();
+		const socket = await openSession(requests, sockets);
+		await settle();
+		const types = socket.types();
+		expect(types.filter((type) => type === 'audio.commit')).toHaveLength(2);
+		// Each commit comes after audio, and the last after all of it.
+		expect(types.indexOf('audio.commit')).toBeGreaterThan(types.indexOf('audio.append'));
+		expect(types.lastIndexOf('audio.commit')).toBeGreaterThan(types.lastIndexOf('audio.append'));
+		socket.receive({ type: 'transcript.committed', transcript: 'Først.' });
+		socket.receive({ type: 'transcript.committed', transcript: 'Så.' });
+		await stopped;
+		expect(results).toEqual(['Først. Så.']);
+	});
+
+	it('sends the file to the chain’s batch fallback when a commit goes unanswered', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const fallback: VoiceProfile = { ...blankProfile('batch'), label: 'Batch', baseUrl: 'https://batch.example/v1', hidden: true };
+		const { voice } = service([{ ...realtime, fallbacks: ['batch'] }, fallback], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		const socket = await openSession(requests, sockets);
+		recorder.say(speech(2000));
+		recorder.say(hush(900));
+		socket.receive({ type: 'transcript.committed', transcript: 'Først.' });
+		recorder.say(speech(1000));
+		const stopped = controller.stop();
+		await settle();
+		socket.receive({ type: 'text.delta', delta: 'Halv' });
+		// The last commit's answer never comes.
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		await settle();
+		const batch = requests.find((request) => request.host === 'https://batch.example');
+		expect(batch?.fileName).toBe('recording.webm');
+		batch!.answer(200, text('Først. Hele resten.'));
+		await stopped;
+		expect(results).toEqual(['Først. Hele resten.']);
+	});
+
+	it('fails, keeping the recording for Retry, when no answer comes alone', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const { voice } = service([realtime], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		const socket = await openSession(requests, sockets);
+		recorder.say(speech(1000));
+		const stopped = controller.stop();
+		await settle();
+		socket.receive({ type: 'text.delta', delta: 'Halv' });
+		// Neither the first session nor the one that sends what was kept answers its commit.
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		const replay = await openSession(requests, sockets, 1);
+		expect(replay.types()).toContain('audio.commit');
+		await stopped;
+		expect(results).toEqual([]);
+		expect(controller.state).toMatchObject({ phase: 'failed', retryable: true });
+		expect(controller.keepsAudio).toBe(true);
+		const retried = controller.retry();
+		const again = await openSession(requests, sockets, 2);
+		await settle();
+		again.receive({ type: 'transcript.committed', transcript: 'Endelig.' });
+		await retried;
+		expect(results).toEqual(['Endelig.']);
+	});
+
+	it('does not take words that keep coming without a final answer as the text at the cap', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const fallback: VoiceProfile = { ...blankProfile('batch'), label: 'Batch', baseUrl: 'https://batch.example/v1', hidden: true };
+		const { voice } = service([{ ...realtime, fallbacks: ['batch'] }, fallback], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		const socket = await openSession(requests, sockets);
+		recorder.say(speech(1000));
+		const stopped = controller.stop();
+		await settle();
+		// Never quiet, never final: up to the cap (500 ms here).
+		for (let round = 0; round < 40; round++) {
+			socket.receive({ type: 'text.delta', delta: ' ord' });
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		await settle();
+		const batch = requests.find((request) => request.host === 'https://batch.example');
+		expect(batch?.fileName).toBe('recording.webm');
+		batch!.answer(200, text('Hele opptaket.'));
+		await stopped;
+		expect(results).toEqual(['Hele opptaket.']);
+	});
+
+	it('sends the file to the chain’s batch fallback when no live audio came (no working tap)', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const fallback: VoiceProfile = { ...blankProfile('batch'), label: 'Batch', baseUrl: 'https://batch.example/v1', hidden: true };
+		const { voice } = service([{ ...realtime, fallbacks: ['batch'] }, fallback], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		await openSession(requests, sockets);
+		const stopped = controller.stop();
+		await settle();
+		const batch = requests.find((request) => request.host === 'https://batch.example');
+		expect(batch?.fileName).toBe('recording.webm');
+		batch!.answer(200, text('Fra filen.'));
+		await stopped;
+		expect(results).toEqual(['Fra filen.']);
+	});
+
+	it('fails, keeping the recording, when no live audio came and there is no fallback', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const { voice } = service([realtime], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		await openSession(requests, sockets);
+		await controller.stop();
+		expect(results).toEqual([]);
+		expect(controller.state.phase).toBe('failed');
+		expect(controller.state.message).not.toBe('Nothing was heard.');
+		expect(controller.keepsAudio).toBe(true);
+	});
+
 	it('sends the file to the chain’s batch fallback when the socket fails', async () => {
 		const { http, requests } = endpoints();
 		const sockets: FakeSocket[] = [];

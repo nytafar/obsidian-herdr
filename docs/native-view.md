@@ -113,7 +113,8 @@ the mic and their states are the ones every take has; the bar says
 recording is made beside the live capture, so a live take that fails is
 sent whole at Stop (`docs/settings.md`, "Voice"). The live capture is an
 `AudioWorklet` on the microphone's stream; where it cannot load, a live
-profile behaves as one without live mode. Measured from a script on
+profile behaves as one without live mode, and a realtime profile sends the
+whole recording to its fallback, or fails with the recording kept. Measured from a script on
 2026-12-02, from the end of speech to the text in the take (the plugin's
 own segmenter, pause-split and backends; a synthetic Norwegian or English
 clip fed at speaking pace): a 9 s piece cut at a 0.7 s pause lands

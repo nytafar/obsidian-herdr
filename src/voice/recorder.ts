@@ -23,7 +23,8 @@
  * - **Live PCM** (issue #201), when a take asks for it: a tap on the same
  *   stream and the meter's audio context, an `AudioWorklet` loaded from a
  *   blob URL. Where it cannot load, a live take has no live text and sends
- *   the file at stop, as a take without live mode does. It hands
+ *   the file at stop, as a take without live mode does (a realtime take,
+ *   to its batch fallback, or it fails with the file kept). It hands
  *   over mono float samples at the context's rate, about every 40 ms; the
  *   consumer resamples (`./pcm.ts`). The `MediaRecorder` runs beside it
  *   always, so the file recording is there whatever the tap does. The same
