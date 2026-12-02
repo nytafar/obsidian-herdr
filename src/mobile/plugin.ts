@@ -20,6 +20,7 @@ import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSe
 import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
 import { PhoneSettingTab } from './settingsPage';
 import { installVoice } from '../voice/install';
+import { relayHost } from '../voice/providers';
 import { voiceOf } from '../voice/service';
 import { AgentListPane, MOBILE_AGENTS_VIEW_TYPE } from './agentListPane';
 import { MobileConnection } from './connection';
@@ -179,7 +180,13 @@ export default class GjetrMobilePlugin extends Plugin {
 		// The phone's settings in Obsidian's own settings too (ADR-0015).
 		// The prompt box's mic (#193): the vault's profiles read, this phone's own
 		// kept in local storage; a take stops and waits when the app is hidden.
-		installVoice(this, { shared: () => this.synced.voiceProfiles, stopWhenHidden: true });
+		// A provider on localhost is reached at the paired relay's host (ADR-0018).
+		installVoice(this, {
+			shared: () => this.synced.speech,
+			legacy: () => this.synced.voiceProfiles,
+			localHost: () => relayHost(pairedRelay(this.app, this.runtime.id)?.url),
+			stopWhenHidden: true,
+		});
 		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
 		this.addSettingTab(this.settingTab);
 		this.addCommand({

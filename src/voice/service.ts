@@ -1,11 +1,17 @@
 /**
- * The plugin's voice input (issue #193): the profiles, the backends, the
- * active profile on this device, and what a voice input on either half
- * reads to know whether to show its mic.
+ * The plugin's speech services (issues #193, #205): the providers, the
+ * typed profiles that point at them (ADR-0018), the backends, the active
+ * profile of each kind on this device, and what a voice input on either
+ * half reads to know whether to show its mic.
  *
  * One per plugin half, made by `./install.ts` and found by an `App` through
  * {@link voiceOf}, so a surface mounting a voice input needs no plumbing
  * from the plugin to reach it.
+ *
+ * Voice input still sees 0.10.0's flat profile ({@link VoiceProfile}):
+ * {@link VoiceService.profiles} resolves each `stt` profile against its
+ * provider (`./providers.ts`), so the backends, the chain and the mic menu
+ * are unchanged.
  *
  * Shared by both halves (ADR-0012): nothing here needs Node.
  */
@@ -15,18 +21,28 @@ import { voiceBackends, type VoiceBackends } from './backends';
 import { chainBackend } from './chain';
 import { pauseSplitBackend, type PauseSplitOptions } from './pauseSplit';
 import type { VoiceSource } from './controller';
+import { authHeaders, obsidianHttp, type VoiceHttp } from './openai';
+import { ACTIVE_PROFILE_KEY, DEVICE_PROFILES_KEY, chainOf, normalizeProfiles, resolveActive, type ProfileOrigin, type StoredProfile } from './profiles';
 import {
-	ACTIVE_PROFILE_KEY,
-	DEVICE_PROFILES_KEY,
-	chainOf,
-	mergeProfiles,
-	normalizeProfiles,
-	resolveActive,
-	type ProfileOrigin,
-	type StoredProfile,
-} from './profiles';
+	DIALECTS,
+	migrateStored,
+	modelIds,
+	normalizeSpeechStore,
+	providerUnavailable,
+	resolveStt,
+	rewriteLocalhost,
+	speechProfileName,
+	trimBase,
+	type Provider,
+	type SpeechKind,
+	type SpeechProfile,
+	type SpeechStore,
+	type SttProfile,
+	type TtsProfile,
+} from './providers';
 import type { VoiceRecorder } from './recorder';
-import type { FinalTextStage, VoiceBackend, VoiceProfile } from './types';
+import { speak, type SpokenAudio } from './speak';
+import { VoiceError, type FinalTextStage, type VoiceBackend, type VoiceProfile } from './types';
 
 /** Local storage, as Obsidian's `App` has it per vault. */
 export interface DeviceStore {
@@ -42,10 +58,19 @@ export interface SecretReader {
 export interface VoiceServiceOptions {
 	store: DeviceStore;
 	secrets: SecretReader | null;
-	/** The vault's profiles as `data.json` holds them. */
-	shared: () => unknown;
-	/** Writes the vault's profiles; left out where `data.json` is never written (the phone). */
-	saveShared?: (profiles: VoiceProfile[]) => Promise<void>;
+	/** The vault's providers and profiles, `speech` in `data.json`; undefined before they were first written. */
+	shared?: () => unknown;
+	/** 0.10.0's `voiceProfiles` in `data.json`, read while `speech` is missing and never written. */
+	legacy?: () => unknown;
+	/** Writes the vault's providers and profiles; left out where `data.json` is never written (the phone). */
+	saveShared?: (speech: SpeechStore) => Promise<void>;
+	/**
+	 * The host a provider on `localhost` is reached at from here: the paired
+	 * relay's, on a phone (ADR-0018). Left out, or null, for none.
+	 */
+	localHost?: () => string | null;
+	/** Requests for model lists and speech; left out, Obsidian's `requestUrl`. */
+	http?: VoiceHttp;
 	/** Whether a take stops and is kept when the app is hidden: a phone, where nothing records in the background. */
 	stopWhenHidden: boolean;
 	backends?: VoiceBackends;
@@ -79,6 +104,15 @@ export interface VoiceSurface {
 export const NOTE_MIC_KEY = 'gjetr-voice-note-mic';
 /** Local storage: what a note take does with a selection (#204), `replace` unless set to `after`. */
 export const NOTE_SELECTION_KEY = 'gjetr-voice-note-selection';
+/** Local storage: this device's own providers and profiles, a JSON {@link SpeechStore}. */
+export const DEVICE_SPEECH_KEY = 'gjetr-speech';
+
+/** Local storage: the active profile of each kind on this device; `stt` keeps 0.10.0's key. */
+export const ACTIVE_KEYS: Readonly<Record<SpeechKind, string>> = {
+	stt: ACTIVE_PROFILE_KEY,
+	tts: 'gjetr-speech-active-tts',
+	cleanup: 'gjetr-speech-active-cleanup',
+};
 
 /** What a voice input shows for the active profile. */
 export interface ActiveVoice extends VoiceSource {
@@ -87,10 +121,48 @@ export interface ActiveVoice extends VoiceSource {
 	unavailable: string | null;
 }
 
+export interface StoredProvider {
+	provider: Provider;
+	origin: ProfileOrigin;
+}
+
+export interface StoredSpeech<P extends SpeechProfile = SpeechProfile> {
+	profile: P;
+	origin: ProfileOrigin;
+}
+
+/** The active read-aloud profile, its provider and key. */
+export interface ActiveSpeaker {
+	profile: TtsProfile;
+	origin: ProfileOrigin;
+	provider: Provider | null;
+	secret: string | null;
+	unavailable: string | null;
+}
+
+/** The text "Test read aloud" speaks. */
+export const TEST_SENTENCE = 'This is how read aloud sounds with this profile.';
+
+function replacedById<T extends { id: string }>(list: readonly T[], item: T): T[] {
+	const at = list.findIndex((candidate) => candidate.id === item.id);
+	if (at < 0) return [...list, item];
+	return list.map((candidate, index) => (index === at ? item : candidate));
+}
+
+/** The vault's entries, then the device's; a device entry with a vault entry's id is left out. */
+function merged<T extends { id: string }>(vault: readonly T[], device: readonly T[]): { item: T; origin: ProfileOrigin }[] {
+	const ids = new Set(vault.map((item) => item.id));
+	return [
+		...vault.map((item) => ({ item, origin: 'vault' as const })),
+		...device.filter((item) => !ids.has(item.id)).map((item) => ({ item, origin: 'device' as const })),
+	];
+}
+
 export class VoiceService {
 	readonly backends: VoiceBackends;
 	readonly stopWhenHidden: boolean;
 	readonly recorder: (() => VoiceRecorder) | null;
+	private readonly http: VoiceHttp;
 	private readonly listeners = new Set<() => void>();
 	/** The one take at a time across Obsidian (#204): whoever holds the slot. */
 	private slotHolder: object | null = null;
@@ -101,9 +173,10 @@ export class VoiceService {
 		this.backends = options.backends ?? voiceBackends();
 		this.stopWhenHidden = options.stopWhenHidden;
 		this.recorder = options.recorder ?? null;
+		this.http = options.http ?? obsidianHttp;
 	}
 
-	/** Whether new profiles go to `data.json`; false on a phone. */
+	/** Whether new providers and profiles go to `data.json`; false on a phone. */
 	get writesVault(): boolean {
 		return this.options.saveShared !== undefined;
 	}
@@ -112,26 +185,201 @@ export class VoiceService {
 		return this.backends[profile.backend];
 	}
 
-	/** Every profile this device offers: the vault's, then its own. */
-	profiles(): StoredProfile[] {
-		return mergeProfiles(normalizeProfiles(this.options.shared()), this.deviceProfiles());
+	// Storage.
+
+	/** The vault's providers and profiles; 0.10.0's profiles migrated while none are stored. */
+	vaultStore(): SpeechStore {
+		return normalizeSpeechStore(this.options.shared?.()) ?? migrateStored(this.options.legacy?.());
 	}
 
-	private deviceProfiles(): VoiceProfile[] {
-		return normalizeProfiles(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY));
+	/** This device's own; 0.10.0's device profiles migrated while none are stored. */
+	deviceStore(): SpeechStore {
+		const stored = normalizeSpeechStore(this.options.store.loadLocalStorage(DEVICE_SPEECH_KEY));
+		return stored ?? migrateStored(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY), 'device');
 	}
 
-	activeId(): string | null {
-		const value = this.options.store.loadLocalStorage(ACTIVE_PROFILE_KEY);
-		return typeof value === 'string' && value !== '' ? value : null;
+	/**
+	 * Writes the migration of 0.10.0's profiles, once: the vault's where
+	 * this device writes `data.json` and it holds no `speech` yet, the
+	 * device's where its local storage holds none. The old fields are left
+	 * as they are, so a downgrade still finds them. A phone reads the
+	 * vault's old profiles migrated each time until a desktop writes them;
+	 * the migration gives the same ids every time.
+	 */
+	async migrate(): Promise<void> {
+		if (normalizeSpeechStore(this.options.store.loadLocalStorage(DEVICE_SPEECH_KEY)) === null) {
+			const legacy = normalizeProfiles(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY));
+			if (legacy.length > 0) this.writeDevice(this.deviceStore());
+		}
+		if (this.options.saveShared && normalizeSpeechStore(this.options.shared?.()) === null) {
+			const legacy = normalizeProfiles(this.options.legacy?.());
+			if (legacy.length > 0) await this.options.saveShared(this.vaultStore());
+		}
 	}
 
-	setActive(id: string | null): void {
-		this.options.store.saveLocalStorage(ACTIVE_PROFILE_KEY, id);
+	private writeDevice(store: SpeechStore): void {
+		this.options.store.saveLocalStorage(DEVICE_SPEECH_KEY, JSON.stringify(store));
+	}
+
+	private async write(origin: ProfileOrigin, change: (store: SpeechStore) => SpeechStore): Promise<boolean> {
+		if (origin === 'vault') {
+			if (!this.options.saveShared) return false;
+			await this.options.saveShared(change(this.vaultStore()));
+		} else {
+			this.writeDevice(change(this.deviceStore()));
+		}
+		return true;
+	}
+
+	/** Where a new entry goes: the vault where this device writes it, else the device. */
+	private newOrigin(): ProfileOrigin {
+		return this.writesVault ? 'vault' : 'device';
+	}
+
+	// Providers.
+
+	/** Every provider this device offers: the vault's, then its own. */
+	providers(): StoredProvider[] {
+		return merged(this.vaultStore().providers, this.deviceStore().providers).map(({ item, origin }) => ({ provider: item, origin }));
+	}
+
+	provider(id: string): Provider | null {
+		return this.providers().find((entry) => entry.provider.id === id)?.provider ?? null;
+	}
+
+	/** A provider's base URL as this device reaches it: `localhost` as the relay's host on a phone. */
+	baseUrlOf(provider: Provider): string {
+		return rewriteLocalhost(provider.baseUrl, this.options.localHost?.() ?? null);
+	}
+
+	/** Adds or replaces a provider where it is kept; a new one goes to the vault where this device writes it. */
+	async saveProvider(provider: Provider, origin?: ProfileOrigin): Promise<void> {
+		const where = origin ?? this.providers().find((entry) => entry.provider.id === provider.id)?.origin ?? this.newOrigin();
+		await this.write(where, (store) => ({ ...store, providers: replacedById(store.providers, provider) }));
 		this.changed();
 	}
 
-	/** The active profile with its backend and key; null when none is chosen. */
+	/** The profiles, of any kind, that point at a provider. */
+	usersOf(providerId: string): StoredSpeech[] {
+		return this.speechProfiles().filter((entry) => entry.profile.providerId === providerId);
+	}
+
+	/**
+	 * Removes a provider, unless a profile points at it: then nothing is
+	 * removed and the names of those profiles come back. Empty when it was
+	 * removed (or was not there).
+	 */
+	async removeProvider(id: string): Promise<string[]> {
+		const users = this.usersOf(id);
+		if (users.length > 0) return users.map((entry) => speechProfileName(entry.profile));
+		const entry = this.providers().find((candidate) => candidate.provider.id === id);
+		if (!entry) return [];
+		const removed = await this.write(entry.origin, (store) => ({ ...store, providers: store.providers.filter((provider) => provider.id !== id) }));
+		if (removed) this.changed();
+		return [];
+	}
+
+	/** A provider's model list from `GET {base}/models`; empty when it has none or did not answer. */
+	async models(provider: Provider): Promise<string[]> {
+		if (!DIALECTS[provider.dialect].capabilities.includes('list-models')) return [];
+		const base = this.baseUrlOf(provider);
+		if (!/^https?:\/\//i.test(base.trim())) return [];
+		try {
+			const response = await this.http({ url: `${trimBase(base)}/models`, method: 'GET', headers: authHeaders(this.secret(provider)) });
+			return response.status >= 200 && response.status < 300 ? modelIds(response.text) : [];
+		} catch {
+			return [];
+		}
+	}
+
+	// Profiles.
+
+	/** Every speech profile this device offers, of one kind or all: the vault's, then its own. */
+	speechProfiles(): StoredSpeech[];
+	speechProfiles(kind: 'stt'): StoredSpeech<SttProfile>[];
+	speechProfiles(kind: 'tts'): StoredSpeech<TtsProfile>[];
+	speechProfiles(kind?: SpeechKind): StoredSpeech[];
+	speechProfiles(kind?: SpeechKind): StoredSpeech[] {
+		const all = merged(this.vaultStore().profiles, this.deviceStore().profiles).map(({ item, origin }) => ({ profile: item, origin }));
+		return kind ? all.filter((entry) => entry.profile.kind === kind) : all;
+	}
+
+	/** Adds or replaces a profile where it is kept; a new one goes to the vault where this device writes it. */
+	async saveProfile(profile: SpeechProfile, origin?: ProfileOrigin): Promise<void> {
+		const where = origin ?? this.speechProfiles().find((entry) => entry.profile.id === profile.id)?.origin ?? this.newOrigin();
+		await this.write(where, (store) => ({ ...store, profiles: replacedById(store.profiles, profile) }));
+		this.changed();
+	}
+
+	/** Removes a profile where this device may; the active one of its kind is cleared. */
+	async removeProfile(id: string): Promise<void> {
+		const entry = this.speechProfiles().find((candidate) => candidate.profile.id === id);
+		if (!entry) return;
+		const removed = await this.write(entry.origin, (store) => ({ ...store, profiles: store.profiles.filter((profile) => profile.id !== id) }));
+		if (!removed) return;
+		const kind = entry.profile.kind;
+		if (this.activeId(kind) === id) this.options.store.saveLocalStorage(ACTIVE_KEYS[kind], null);
+		this.changed();
+	}
+
+	/**
+	 * Why a profile cannot be used now; null when it can. Its provider first
+	 * (gone, no such capability in its dialect, no base URL), then what its
+	 * backend says of it.
+	 */
+	unavailableSpeech(profile: SpeechProfile): string | null {
+		const provider = this.provider(profile.providerId);
+		const reason = providerUnavailable(profile, provider);
+		if (reason) return reason;
+		switch (profile.kind) {
+			case 'stt': {
+				const resolved = this.resolve(profile, provider);
+				return this.backend(resolved).unavailable(resolved);
+			}
+			case 'tts':
+				return profile.model.trim() ? null : 'The profile names no model.';
+			default:
+				return 'Cleanup is not built yet.';
+		}
+	}
+
+	private resolve(profile: SttProfile, provider: Provider | null): VoiceProfile {
+		return resolveStt(profile, provider, this.options.localHost?.() ?? null);
+	}
+
+	/**
+	 * Every voice-input profile this device offers, as the flat profile the
+	 * backends take: the vault's, then its own.
+	 */
+	profiles(): StoredProfile[] {
+		const providers = this.providers();
+		return this.speechProfiles('stt').map(({ profile, origin }) => ({
+			profile: this.resolve(profile, providers.find((entry) => entry.provider.id === profile.providerId)?.provider ?? null),
+			origin,
+		}));
+	}
+
+	/** Why a resolved voice-input profile cannot be used now; null when it can. */
+	private unavailable(profile: VoiceProfile): string | null {
+		const stored = this.speechProfiles('stt').find((entry) => entry.profile.id === profile.id)?.profile;
+		if (stored) {
+			const reason = providerUnavailable(stored, this.provider(stored.providerId));
+			if (reason) return reason;
+		}
+		return this.backend(profile).unavailable(profile);
+	}
+
+	activeId(kind: SpeechKind = 'stt'): string | null {
+		const value = this.options.store.loadLocalStorage(ACTIVE_KEYS[kind]);
+		return typeof value === 'string' && value !== '' ? value : null;
+	}
+
+	setActive(id: string | null, kind: SpeechKind = 'stt'): void {
+		this.options.store.saveLocalStorage(ACTIVE_KEYS[kind], id);
+		this.changed();
+	}
+
+	/** The active voice-input profile with its backend and key; null when none is chosen. */
 	active(): ActiveVoice | null {
 		const entry = resolveActive(this.profiles(), this.activeId());
 		if (!entry) return null;
@@ -142,7 +390,7 @@ export class VoiceService {
 			origin: entry.origin,
 			backend,
 			secret: this.secret(entry.profile),
-			unavailable: backend.unavailable(entry.profile),
+			unavailable: this.unavailable(entry.profile),
 			reread: () => this.reread(id, backend),
 		};
 	}
@@ -163,7 +411,7 @@ export class VoiceService {
 			if (!chosen) return null;
 			profile = { ...stored, language: chosen.language, prompt: chosen.prompt };
 		}
-		if (backend.unavailable(profile) !== null) return null;
+		if (this.unavailable(profile) !== null) return null;
 		return { profile, secret: this.secret(profile) };
 	}
 
@@ -185,7 +433,7 @@ export class VoiceService {
 		const members: VoiceSource[] = [active];
 		for (const profile of chainOf(active.profile, this.profiles()).slice(1)) {
 			const backend = this.backend(profile);
-			if (backend.audio !== 'file' || backend.delivers !== active.backend.delivers || backend.unavailable(profile) !== null) continue;
+			if (backend.audio !== 'file' || backend.delivers !== active.backend.delivers || this.unavailable(profile) !== null) continue;
 			const chosenId = active.profile.id;
 			members.push({ profile, backend, secret: this.secret(profile), reread: () => this.reread(profile.id, backend, chosenId) });
 		}
@@ -200,42 +448,57 @@ export class VoiceService {
 		return this.options.finalStage?.(profile) ?? null;
 	}
 
-	secret(profile: VoiceProfile): string | null {
-		if (!profile.secretId) return null;
+	/** The key a profile or provider names, from this device's secret storage; null for none or not set here. */
+	secret(holder: { secretId: string }): string | null {
+		if (!holder.secretId) return null;
 		try {
-			return this.options.secrets?.getSecret(profile.secretId) ?? null;
+			return this.options.secrets?.getSecret(holder.secretId) ?? null;
 		} catch {
 			return null;
 		}
 	}
 
-	/** Adds or replaces a profile where it is kept; a new one goes to the vault where this device writes it. */
-	async save(profile: VoiceProfile, origin?: ProfileOrigin): Promise<void> {
-		const where = origin ?? this.profiles().find((entry) => entry.profile.id === profile.id)?.origin ?? (this.writesVault ? 'vault' : 'device');
-		if (where === 'vault' && this.options.saveShared) {
-			const list = normalizeProfiles(this.options.shared());
-			await this.options.saveShared(replaced(list, profile));
-		} else {
-			this.options.store.saveLocalStorage(DEVICE_PROFILES_KEY, JSON.stringify(replaced(this.deviceProfiles(), profile)));
-		}
-		this.changed();
+	// Read aloud.
+
+	/** The active read-aloud profile with its provider and key; null when none is chosen. */
+	activeSpeaker(): ActiveSpeaker | null {
+		const id = this.activeId('tts');
+		if (!id) return null;
+		const entry = this.speechProfiles('tts').find((candidate) => candidate.profile.id === id);
+		if (!entry) return null;
+		const provider = this.provider(entry.profile.providerId);
+		return {
+			profile: entry.profile,
+			origin: entry.origin,
+			provider,
+			secret: provider ? this.secret(provider) : null,
+			unavailable: this.unavailableSpeech(entry.profile),
+		};
 	}
 
-	async remove(id: string): Promise<void> {
-		const entry = this.profiles().find((candidate) => candidate.profile.id === id);
-		if (!entry) return;
-		if (entry.origin === 'vault') {
-			if (!this.options.saveShared) return;
-			await this.options.saveShared(normalizeProfiles(this.options.shared()).filter((profile) => profile.id !== id));
-		} else {
-			this.options.store.saveLocalStorage(
-				DEVICE_PROFILES_KEY,
-				JSON.stringify(this.deviceProfiles().filter((profile) => profile.id !== id)),
-			);
-		}
-		if (this.activeId() === id) this.options.store.saveLocalStorage(ACTIVE_PROFILE_KEY, null);
-		this.changed();
+	/**
+	 * `text` as audio, through a read-aloud profile (the active one when
+	 * left out). Rejects with a {@link VoiceError} when it cannot be used or
+	 * the provider fails.
+	 */
+	async speak(text: string, profile?: TtsProfile): Promise<SpokenAudio> {
+		const chosen = profile ?? this.activeSpeaker()?.profile;
+		if (!chosen) throw new VoiceError('No read-aloud profile is active on this device.', false);
+		const reason = this.unavailableSpeech(chosen);
+		const provider = this.provider(chosen.providerId);
+		if (reason !== null || !provider) throw new VoiceError(reason ?? 'It names no provider.', false);
+		return await speak(this.http, {
+			baseUrl: this.baseUrlOf(provider),
+			secret: this.secret(provider),
+			model: chosen.model,
+			voice: chosen.voice,
+			input: text,
+			speed: chosen.speed,
+			instructions: chosen.instructions,
+		});
 	}
+
+	// This device's choices for dictation into notes.
 
 	/** Whether this device shows the mic in each note's header (#204); on by default. */
 	noteMic(): boolean {
@@ -328,12 +591,6 @@ export class VoiceService {
 		this.surfaceSet.clear();
 		this.slotHolder = null;
 	}
-}
-
-function replaced(list: readonly VoiceProfile[], profile: VoiceProfile): VoiceProfile[] {
-	const at = list.findIndex((candidate) => candidate.id === profile.id);
-	if (at < 0) return [...list, profile];
-	return list.map((candidate, index) => (index === at ? profile : candidate));
 }
 
 const SERVICES = new WeakMap<App, VoiceService>();

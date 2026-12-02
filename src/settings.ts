@@ -1,3 +1,4 @@
+import type { SpeechStore } from './voice/providers';
 import type { VoiceProfile } from './voice/types';
 import type { StoredClaudeSession } from './claude/agents';
 import type { UserAgentProfile } from './agents/catalog';
@@ -301,13 +302,20 @@ export interface HerdrSettings extends RuntimeSettings {
 	 */
 	claudeSessions: Record<string, StoredClaudeSession[]>;
 	/**
-	 * The vault's voice profiles (issue #193, ADR-0015 vault scope): which
-	 * transcription endpoint the prompt box's mic uses. Each device picks
-	 * its active one and keeps its own extra ones in local storage, and the
-	 * keys in secret storage (`voice/profiles.ts`). Read through
+	 * 0.10.0's voice profiles (issue #193, ADR-0015 vault scope). Read once,
+	 * while `speech` is missing, and migrated into it (#205); never written
+	 * since, so a downgrade to 0.10 still finds them. Read through
 	 * `normalizeProfiles`, since a hand-edited file may hold anything here.
 	 */
 	voiceProfiles: VoiceProfile[];
+	/**
+	 * The vault's speech providers and profiles (issue #205, ADR-0018),
+	 * vault scope like `voiceProfiles` was. Missing until first written: the
+	 * first load after 0.10 migrates `voiceProfiles` into it and leaves that
+	 * field as it was, so a downgrade still finds it. Read through
+	 * `normalizeSpeechStore` (`voice/providers.ts`).
+	 */
+	speech?: SpeechStore;
 }
 
 /**

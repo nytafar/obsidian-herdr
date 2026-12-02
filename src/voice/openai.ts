@@ -48,12 +48,16 @@ export interface VoiceHttpRequest {
 	headers: Record<string, string>;
 	body?: ArrayBuffer;
 	contentType?: string;
+	/** The answer is audio: a 2xx body is read as bytes only. */
+	binary?: boolean;
 }
 
 /** What came back. A connection failure rejects instead. */
 export interface VoiceHttpResponse {
 	status: number;
 	text: string;
+	/** The body as bytes, for audio (`./speak.ts`); left out where it could not be read. */
+	arrayBuffer?: ArrayBuffer;
 }
 
 export type VoiceHttp = (request: VoiceHttpRequest) => Promise<VoiceHttpResponse>;
@@ -68,6 +72,14 @@ export const obsidianHttp: VoiceHttp = async (request) => {
 		...(request.contentType ? { contentType: request.contentType } : {}),
 		throw: false,
 	});
+	const ok = response.status >= 200 && response.status < 300;
+	if (request.binary && ok) {
+		try {
+			return { status: response.status, text: '', arrayBuffer: response.arrayBuffer };
+		} catch {
+			return { status: response.status, text: '' };
+		}
+	}
 	let text = '';
 	try {
 		text = response.text;
@@ -154,7 +166,7 @@ export async function encodeForm(form: FormData): Promise<{ body: ArrayBuffer; c
 }
 
 /** The authorization header for a key, or none. */
-function authHeaders(secret: string | null): Record<string, string> {
+export function authHeaders(secret: string | null): Record<string, string> {
 	return secret ? { Authorization: `Bearer ${secret}` } : {};
 }
 
@@ -172,7 +184,7 @@ export function transcriptText(body: string): string {
 }
 
 /** A server's own error message, from OpenAI's `{error: {message}}` or a bare `{error}`. */
-function serverMessage(body: string): string {
+export function serverMessage(body: string): string {
 	try {
 		const parsed = JSON.parse(body) as { error?: unknown; detail?: unknown };
 		const error = parsed.error;

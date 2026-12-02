@@ -1,20 +1,46 @@
 /**
- * The voice settings (issue #193): one renderer for the desktop's Voice
- * page and the phone's settings, since the profiles and the active one work
- * the same on both. Where a profile is kept follows ADR-0015
- * (`./profiles.ts`): the desktop adds to the vault's list in `data.json`,
- * the phone to its own in local storage; the active profile and the keys are
- * always this device's.
+ * The voice settings (issues #193, #205): one renderer for the desktop's
+ * Voice page and the phone's settings, in three sections (ADR-0018):
+ *
+ * - **Providers**: each service entered once, with its dialect, base URL,
+ *   key and, for a Modal deployment, its warmup.
+ * - **Voice input**: the `stt` profiles, the one this device uses, Test
+ *   microphone, and dictation into notes.
+ * - **Read aloud**: the `tts` profiles, the one this device uses, and Test
+ *   read aloud.
+ *
+ * Where an entry is kept follows ADR-0015 (`./profiles.ts`): the desktop
+ * adds to the vault's in `data.json`, the phone to its own in local
+ * storage; the active profiles and the keys are always this device's.
  *
  * Shared by both halves: Obsidian's UI only, nothing that needs Node.
  */
 
-import { Modal, SecretComponent, Setting, type App } from 'obsidian';
+import { Modal, Notice, SecretComponent, Setting, type App } from 'obsidian';
 import { VOICE_ROUTE_LABELS } from './backends';
-import { blankProfile, chainOf, defaultWarmupUrl, formatExtraFields, newProfileId, parseExtraFields, profileName, type ProfileOrigin } from './profiles';
+import type { ProfileOrigin } from './profiles';
+import {
+	DIALECTS,
+	blankProvider,
+	blankSpeechProfile,
+	capabilityOf,
+	defaultProviderWarmupUrl,
+	newId,
+	normalizeSpeed,
+	providerName,
+	speechProfileName,
+	type Dialect,
+	type LiveProtocol,
+	type Provider,
+	type SpeechProfile,
+	type SttProfile,
+	type TtsProfile,
+} from './providers';
+import { formatExtraFields, parseExtraFields } from './profiles';
 import type { VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
-import type { RealtimeProtocol, VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
+import { runReadAloudTest } from './readAloudTest';
+import type { VoiceRoute } from './types';
 
 export interface VoiceSettingsHost {
 	app: App;
@@ -28,52 +54,111 @@ const ORIGIN_WORDS: Record<ProfileOrigin, string> = {
 	device: 'Kept on this device only.',
 };
 
-/** Whether this device may change a profile kept there. */
+/** Whether this device may change an entry kept there. */
 function editable(voice: VoiceService, origin: ProfileOrigin): boolean {
 	return origin === 'device' || voice.writesVault;
 }
 
-/** One line about a profile: its backend, where it is kept, and what stops it. */
-export function profileSummary(voice: VoiceService, profile: VoiceProfile, origin: ProfileOrigin): string {
-	const backend = voice.backend(profile);
-	const parts = [`${backend.label}.`, ORIGIN_WORDS[origin]];
-	const reason = backend.unavailable(profile);
-	if (reason) parts.push(`Not available: ${reason}`);
-	else if (profile.secretId && voice.secret(profile) === null) parts.push(`The key “${profile.secretId}” is not set on this device.`);
-	const chain = chainOf(profile, voice.profiles()).slice(1);
-	if (chain.length > 0) parts.push(`Falls back to ${chain.map((member) => profileName(member)).join(', then ')}.`);
-	if (profile.hidden) parts.push('Only a fallback: not in the mic’s menu.');
-	if (profile.backend === 'openai' && profile.live) parts.push('Live: sent at each pause while recording.');
+/** One line about a provider: its dialect and base, where it is kept, its key and warmup. */
+export function providerSummary(voice: VoiceService, provider: Provider, origin: ProfileOrigin): string {
+	const dialect = DIALECTS[provider.dialect];
+	const parts = [dialect.needsUrl && provider.baseUrl.trim() ? `${dialect.label}, ${provider.baseUrl.trim()}.` : `${dialect.label}.`, ORIGIN_WORDS[origin]];
+	const reached = voice.baseUrlOf(provider);
+	if (reached !== provider.baseUrl) parts.push(`Reached at ${reached} from here.`);
+	if (provider.secretId && voice.secret(provider) === null) parts.push(`The key “${provider.secretId}” is not set on this device: Edit to set it.`);
+	if (provider.warmup) parts.push(`Warmed up at ${provider.warmupUrl.trim() || defaultProviderWarmupUrl(provider.baseUrl)} while recording.`);
+	const users = voice.usersOf(provider.id);
+	if (users.length > 0) parts.push(`Used by ${users.map((entry) => speechProfileName(entry.profile)).join(', ')}.`);
 	return parts.join(' ');
 }
 
-/**
- * The rows: the active profile, each profile with Edit and Remove, Add, and
- * Test microphone.
- */
+const LIVE_WORDS: Record<LiveProtocol, string> = {
+	pauses: 'Live: sent at each pause while recording.',
+	opper: 'Live: Opper realtime.',
+	openai: 'Live: OpenAI Realtime transcription.',
+};
+
+/** One line about a profile: its provider and model, where it is kept, and what stops it. */
+export function speechProfileSummary(voice: VoiceService, profile: SpeechProfile, origin: ProfileOrigin): string {
+	const provider = voice.provider(profile.providerId);
+	const through = provider ? providerName(provider) : profile.providerId || 'no provider';
+	const parts = [profile.model.trim() ? `${profile.model.trim()} through ${through}.` : `Through ${through}.`, ORIGIN_WORDS[origin]];
+	if (profile.kind === 'tts' && profile.voice.trim()) parts.push(`Voice ${profile.voice.trim()}.`);
+	const reason = voice.unavailableSpeech(profile);
+	if (reason) parts.push(`Not available: ${reason}`);
+	else if (provider?.secretId && voice.secret(provider) === null) parts.push(`The key “${provider.secretId}” is not set on this device.`);
+	const others = voice.speechProfiles(profile.kind);
+	const chain = profile.fallbacks
+		.map((id) => others.find((entry) => entry.profile.id === id)?.profile)
+		.filter((member): member is SpeechProfile => member !== undefined);
+	if (chain.length > 0) parts.push(`Falls back to ${chain.map((member) => speechProfileName(member)).join(', then ')}.`);
+	if (profile.hidden) parts.push(profile.kind === 'stt' ? 'Only a fallback: not in the mic’s menu.' : 'Only a fallback.');
+	if (profile.kind === 'stt' && profile.live) parts.push(LIVE_WORDS[profile.liveProtocol]);
+	return parts.join(' ');
+}
+
+/** All three sections, each under its heading: the phone's settings and the agent sheet. */
 export function renderVoiceSettings(containerEl: HTMLElement, host: VoiceSettingsHost): void {
+	new Setting(containerEl).setName('Providers').setHeading();
+	renderProviderSettings(containerEl, host);
+	new Setting(containerEl).setName('Voice input').setHeading();
+	renderVoiceInputSettings(containerEl, host);
+	new Setting(containerEl).setName('Read aloud').setHeading();
+	renderReadAloudSettings(containerEl, host);
+}
+
+/** The providers, each with Edit and Remove, and Add. */
+export function renderProviderSettings(containerEl: HTMLElement, host: VoiceSettingsHost): void {
 	const { voice, app } = host;
-	const entries = voice.profiles();
+	const entries = voice.providers();
+	for (const { provider, origin } of entries) {
+		const row = new Setting(containerEl).setName(providerName(provider)).setDesc(providerSummary(voice, provider, origin));
+		const canEdit = editable(voice, origin);
+		row.addButton((button) =>
+			button.setButtonText(canEdit ? 'Edit' : 'Set key').onClick(() => {
+				new ProviderModal(app, voice, provider, origin, () => host.rerender()).open();
+			}),
+		);
+		if (!canEdit) continue;
+		row.addButton((button) =>
+			button
+				.setButtonText('Remove')
+				.setDestructive()
+				.onClick(async () => {
+					const users = await voice.removeProvider(provider.id);
+					if (users.length > 0) {
+						new Notice(`${providerName(provider)} is used by ${users.join(', ')}. Point them at another provider or remove them first.`);
+						return;
+					}
+					host.rerender();
+				}),
+		);
+	}
 	new Setting(containerEl)
-		.setName('Voice profile on this device')
-		.setDesc('The transcription the mics in the prompt box and in notes use here. With none, the mics are hidden. Each device chooses its own.')
-		.addDropdown((dropdown) => {
-			dropdown.addOption('', 'None');
-			for (const { profile } of entries) {
-				const unavailable = voice.backend(profile).unavailable(profile) !== null;
-				dropdown.addOption(profile.id, unavailable ? `${profileName(profile)} (not available)` : profileName(profile));
-			}
-			dropdown.setValue(voice.activeId() ?? '').onChange((value) => {
-				voice.setActive(value === '' ? null : value);
-				host.rerender();
-			});
-		});
+		.setName('Add a provider')
+		.setDesc(
+			voice.writesVault
+				? 'A service you enter once and use from any profile: in the cloud or on your own machine. Kept in the vault’s settings; the key stays on this device.'
+				: 'A service you enter once and use from any profile: in the cloud or on your own machine. Kept on this device only.',
+		)
+		.addButton((button) =>
+			button.setButtonText('Add').onClick(() => {
+				const id = newId('provider', entries.map((entry) => entry.provider.id));
+				new ProviderModal(app, voice, blankProvider(id), null, () => host.rerender()).open();
+			}),
+		);
+}
+
+/** The profiles of one kind, each with Edit and Remove, and Add. */
+function renderProfileRows(containerEl: HTMLElement, host: VoiceSettingsHost, kind: 'stt' | 'tts'): void {
+	const { voice, app } = host;
+	const entries = voice.speechProfiles(kind);
 	for (const { profile, origin } of entries) {
-		const row = new Setting(containerEl).setName(profileName(profile)).setDesc(profileSummary(voice, profile, origin));
+		const row = new Setting(containerEl).setName(speechProfileName(profile)).setDesc(speechProfileSummary(voice, profile, origin));
 		if (!editable(voice, origin)) continue;
 		row.addButton((button) =>
 			button.setButtonText('Edit').onClick(() => {
-				new VoiceProfileModal(app, voice, profile, origin, () => host.rerender()).open();
+				new SpeechProfileModal(app, voice, profile, origin, () => host.rerender()).open();
 			}),
 		);
 		row.addButton((button) =>
@@ -81,29 +166,83 @@ export function renderVoiceSettings(containerEl: HTMLElement, host: VoiceSetting
 				.setButtonText('Remove')
 				.setDestructive()
 				.onClick(async () => {
-					await voice.remove(profile.id);
+					await voice.removeProfile(profile.id);
 					host.rerender();
 				}),
 		);
 	}
+	const what = kind === 'stt' ? 'voice input profile' : 'read-aloud profile';
 	new Setting(containerEl)
-		.setName('Add a voice profile')
+		.setName(`Add a ${what}`)
 		.setDesc(
-			voice.writesVault
-				? 'An OpenAI-compatible transcription endpoint, in the cloud or on your own machine. Kept in the vault’s settings; the key stays on this device.'
-				: 'An OpenAI-compatible transcription endpoint, in the cloud or on your own machine. Kept on this device only.',
+			voice.providers().length === 0
+				? 'Add a provider first: a profile names its provider and a model.'
+				: voice.writesVault
+					? 'A provider and a model, with what this kind needs. Kept in the vault’s settings.'
+					: 'A provider and a model, with what this kind needs. Kept on this device only.',
 		)
 		.addButton((button) =>
 			button.setButtonText('Add').onClick(() => {
-				const id = newProfileId(entries.map((entry) => entry.profile.id));
-				new VoiceProfileModal(app, voice, blankProfile(id), null, () => host.rerender()).open();
+				const id = newId(kind === 'stt' ? 'voice' : 'speech', voice.speechProfiles().map((entry) => entry.profile.id));
+				const draft = blankSpeechProfile(id, kind);
+				draft.providerId = voice.providers()[0]?.provider.id ?? '';
+				new SpeechProfileModal(app, voice, draft, null, () => host.rerender()).open();
 			}),
 		);
+}
+
+/** The dropdown that chooses this device's profile of a kind. */
+function renderActiveChoice(containerEl: HTMLElement, host: VoiceSettingsHost, kind: 'stt' | 'tts', name: string, desc: string): void {
+	const { voice } = host;
+	new Setting(containerEl)
+		.setName(name)
+		.setDesc(desc)
+		.addDropdown((dropdown) => {
+			dropdown.addOption('', 'None');
+			for (const { profile } of voice.speechProfiles(kind)) {
+				const unavailable = voice.unavailableSpeech(profile) !== null;
+				dropdown.addOption(profile.id, unavailable ? `${speechProfileName(profile)} (not available)` : speechProfileName(profile));
+			}
+			dropdown.setValue(voice.activeId(kind) ?? '').onChange((value) => {
+				voice.setActive(value === '' ? null : value, kind);
+				host.rerender();
+			});
+		});
+}
+
+/** Voice input: the active profile, the profiles, Add, Test microphone, and dictation into notes. */
+export function renderVoiceInputSettings(containerEl: HTMLElement, host: VoiceSettingsHost): void {
+	const { voice, app } = host;
+	renderActiveChoice(
+		containerEl,
+		host,
+		'stt',
+		'Voice profile on this device',
+		'The transcription the mics in the prompt box and in notes use here. With none, the mics are hidden. Each device chooses its own.',
+	);
+	renderProfileRows(containerEl, host, 'stt');
 	new Setting(containerEl)
 		.setName('Test microphone')
 		.setDesc('Records a few seconds and shows the format, the size and, with a profile active, the transcript and how long it took.')
 		.addButton((button) => button.setButtonText('Test').onClick(() => runMicrophoneTest(app, voice)));
 	renderNoteSettings(containerEl, host);
+}
+
+/** Read aloud: the active profile, the profiles, Add, and Test read aloud. */
+export function renderReadAloudSettings(containerEl: HTMLElement, host: VoiceSettingsHost): void {
+	const { voice } = host;
+	renderActiveChoice(
+		containerEl,
+		host,
+		'tts',
+		'Read-aloud profile on this device',
+		'The voice that reads text aloud here. Each device chooses its own.',
+	);
+	renderProfileRows(containerEl, host, 'tts');
+	new Setting(containerEl)
+		.setName('Test read aloud')
+		.setDesc('Speaks a short sentence through the read-aloud profile on this device and says how long the audio took to arrive.')
+		.addButton((button) => button.setButtonText('Test').onClick(() => runReadAloudTest(voice)));
 }
 
 /** Dictation into notes (#204): the header mic and what a take does with a selection, per device. */
@@ -131,34 +270,245 @@ function renderNoteSettings(containerEl: HTMLElement, host: VoiceSettingsHost): 
 		});
 }
 
-const BACKEND_CHOICES: readonly VoiceBackendId[] = ['openai', 'realtime', 'claude-voice'];
-const PROTOCOL_LABELS: Record<RealtimeProtocol, string> = {
-	openai: 'OpenAI Realtime transcription',
-	opper: 'Opper realtime',
-};
-const ROUTE_CHOICES: readonly VoiceRoute[] = ['direct', 'relay'];
-
-/** Edits one profile on a copy; Save writes it where it is kept. */
-export class VoiceProfileModal extends Modal {
-	private draft: VoiceProfile;
-	private fallbacksEl: HTMLElement | null = null;
+/** Edits one provider on a copy; Save writes it where it is kept. Where this device may not change it, only its key. */
+export class ProviderModal extends Modal {
+	private draft: Provider;
 
 	constructor(
 		app: App,
 		private readonly voice: VoiceService,
-		profile: VoiceProfile,
+		provider: Provider,
 		private readonly origin: ProfileOrigin | null,
 		private readonly saved: () => void,
 	) {
 		super(app);
-		this.draft = { ...profile, extraFields: { ...profile.extraFields }, fallbacks: [...profile.fallbacks] };
+		this.draft = { ...provider };
 	}
 
 	onOpen(): void {
 		const { contentEl, voice } = this;
-		this.setTitle(this.origin ? `Voice profile: ${profileName(this.draft)}` : 'New voice profile');
 		const draft = this.draft;
-		const text = (name: string, desc: string, key: 'label' | 'baseUrl' | 'model' | 'language' | 'prompt', placeholder = ''): void => {
+		const canEdit = this.origin === null || editable(voice, this.origin);
+		this.setTitle(this.origin ? `Provider: ${providerName(draft)}` : 'New provider');
+		if (canEdit) {
+			new Setting(contentEl)
+				.setName('Name')
+				.setDesc('What the settings call it.')
+				.addText((input) =>
+					input
+						.setPlaceholder('Opper')
+						.setValue(draft.label)
+						.onChange((value) => {
+							draft.label = value;
+						}),
+				);
+			new Setting(contentEl)
+				.setName('API shape')
+				.setDesc('How the service is spoken to. OpenAI-compatible covers OpenAI, Opper’s compat API, Mistral, and local servers such as Speaches, Kokoro-FastAPI and Parakeet.')
+				.addDropdown((dropdown) => {
+					for (const id of Object.keys(DIALECTS) as Dialect[]) dropdown.addOption(id, DIALECTS[id].label);
+					dropdown.setValue(draft.dialect).onChange((value) => {
+						draft.dialect = value as Dialect;
+					});
+				});
+			new Setting(contentEl)
+				.setName('Base URL')
+				.setDesc(
+					'The API’s base, usually ending in /v1; for Opper, the one ending in /v3/compat. Requests go to its /audio/transcriptions, /audio/speech and /models. On a phone, localhost is reached at the paired relay’s host.',
+				)
+				.addText((input) =>
+					input
+						.setPlaceholder('https://api.example.com/v1')
+						.setValue(draft.baseUrl)
+						.onChange((value) => {
+							draft.baseUrl = value;
+						}),
+				);
+		}
+		new Setting(contentEl)
+			.setName('API key')
+			.setDesc('Kept in Obsidian’s secret storage on this device, never in the plugin’s settings. Other devices set it under the same name.')
+			.addComponent((el) =>
+				new SecretComponent(this.app, el).setValue(draft.secretId).onChange((value) => {
+					if (canEdit) draft.secretId = value ?? '';
+				}),
+			);
+		if (canEdit) {
+			new Setting(contentEl)
+				.setName('Warm up a Modal server')
+				.setDesc(
+					'For a server deployed on Modal with a warmup route, such as nb-whisper-api: post to it when recording starts and every 5 seconds while it runs, so a sleeping server is awake when the recording is done. Leave it off for every other service.',
+				)
+				.addToggle((toggle) =>
+					toggle.setValue(draft.warmup).onChange((value) => {
+						draft.warmup = value;
+					}),
+				);
+			new Setting(contentEl)
+				.setName('Warmup URL')
+				.setDesc('Where the warmup goes. Empty is the base URL’s origin with /warmup.')
+				.addText((input) => {
+					input.setValue(draft.warmupUrl).onChange((value) => {
+						draft.warmupUrl = value;
+					});
+					input.setPlaceholder(defaultProviderWarmupUrl(draft.baseUrl) || 'https://…/warmup');
+				});
+		}
+		new Setting(contentEl)
+			.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
+			.addButton((button) =>
+				button
+					.setButtonText(canEdit ? 'Save' : 'Done')
+					.setCta()
+					.onClick(async () => {
+						if (canEdit) await voice.saveProvider(this.draft, this.origin ?? undefined);
+						this.close();
+						this.saved();
+					}),
+			);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+const LIVE_CHOICES: Record<'off' | LiveProtocol, string> = {
+	off: 'Off: the whole recording when you stop',
+	pauses: 'Cut at pauses',
+	opper: 'Opper realtime',
+	openai: 'OpenAI Realtime transcription',
+};
+
+let datalistCount = 0;
+
+/** Edits one profile on a copy; Save writes it where it is kept. */
+export class SpeechProfileModal extends Modal {
+	private draft: SpeechProfile;
+	private fallbacksEl: HTMLElement | null = null;
+	private modelList: HTMLDataListElement | null = null;
+	private modelNote: HTMLElement | null = null;
+
+	constructor(
+		app: App,
+		private readonly voice: VoiceService,
+		profile: SpeechProfile,
+		private readonly origin: ProfileOrigin | null,
+		private readonly saved: () => void,
+	) {
+		super(app);
+		this.draft = JSON.parse(JSON.stringify(profile)) as SpeechProfile;
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		const draft = this.draft;
+		const noun = draft.kind === 'stt' ? 'Voice input profile' : draft.kind === 'tts' ? 'Read-aloud profile' : 'Cleanup profile';
+		this.setTitle(this.origin ? `${noun}: ${speechProfileName(draft)}` : `New ${noun.toLowerCase()}`);
+		new Setting(contentEl)
+			.setName('Name')
+			.setDesc('What the settings and the menus call it.')
+			.addText((input) =>
+				input.setValue(draft.label).onChange((value) => {
+					draft.label = value;
+				}),
+			);
+		this.providerRow();
+		this.modelRow();
+		if (draft.kind === 'stt') this.sttRows(draft);
+		if (draft.kind === 'tts') this.ttsRows(draft);
+		this.fallbacksEl = contentEl.createDiv();
+		this.drawFallbacks();
+		new Setting(contentEl)
+			.setName('Only as a fallback')
+			.setDesc('Leave it out of the menus. Other profiles can still fall back to it, and the settings can still choose it.')
+			.addToggle((toggle) =>
+				toggle.setValue(draft.hidden).onChange((value) => {
+					draft.hidden = value;
+				}),
+			);
+		new Setting(contentEl)
+			.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
+			.addButton((button) =>
+				button
+					.setButtonText('Save')
+					.setCta()
+					.onClick(async () => {
+						const { voice } = this;
+						await voice.saveProfile(this.draft, this.origin ?? undefined);
+						// The first profile of its kind is the one this device uses, until it chooses another.
+						if (voice.activeId(this.draft.kind) === null) voice.setActive(this.draft.id, this.draft.kind);
+						this.close();
+						this.saved();
+					}),
+			);
+	}
+
+	/** The providers this profile may name: a vault profile only the vault's, so every device has it. */
+	private providerChoices(): Provider[] {
+		const vaultOnly = (this.origin ?? (this.voice.writesVault ? 'vault' : 'device')) === 'vault';
+		return this.voice
+			.providers()
+			.filter((entry) => !vaultOnly || entry.origin === 'vault' || entry.provider.id === this.draft.providerId)
+			.map((entry) => entry.provider);
+	}
+
+	private providerRow(): void {
+		const draft = this.draft;
+		new Setting(this.contentEl)
+			.setName('Provider')
+			.setDesc('The service it uses, with its base URL and key. Add one under providers.')
+			.addDropdown((dropdown) => {
+				const choices = this.providerChoices();
+				if (!choices.some((provider) => provider.id === draft.providerId)) dropdown.addOption(draft.providerId, draft.providerId ? `${draft.providerId} (missing)` : 'Choose a provider');
+				for (const provider of choices) {
+					const capable = DIALECTS[provider.dialect].capabilities.includes(capabilityOf(draft));
+					dropdown.addOption(provider.id, capable ? providerName(provider) : `${providerName(provider)} (cannot do this)`);
+				}
+				dropdown.setValue(draft.providerId).onChange((value) => {
+					draft.providerId = value;
+					void this.loadModels();
+				});
+			});
+	}
+
+	/** The model: free text, with the provider's model list as suggestions where it answers. */
+	private modelRow(): void {
+		const draft = this.draft;
+		datalistCount += 1;
+		const listId = `herdr-voice-models-${datalistCount}`;
+		const row = new Setting(this.contentEl)
+			.setName('Model')
+			.setDesc(draft.kind === 'stt' ? 'Sent as the model field. Servers that serve one model accept any name.' : 'Sent as the model field.')
+			.addText((input) => {
+				input.inputEl.setAttribute('list', listId);
+				input.setPlaceholder(draft.kind === 'stt' ? 'whisper-1' : 'gpt-4o-mini-tts').setValue(draft.model).onChange((value) => {
+					draft.model = value;
+				});
+			});
+		this.modelList = row.controlEl.createEl('datalist', { attr: { id: listId } });
+		this.modelNote = row.descEl.createDiv();
+		void this.loadModels();
+	}
+
+	private async loadModels(): Promise<void> {
+		const list = this.modelList;
+		const note = this.modelNote;
+		if (!list || !note) return;
+		list.empty();
+		note.setText('');
+		const provider = this.voice.provider(this.draft.providerId);
+		if (!provider) return;
+		const asked = provider.id;
+		const models = await this.voice.models(provider);
+		if (this.modelList !== list || this.draft.providerId !== asked) return;
+		for (const model of models) list.createEl('option', { attr: { value: model } });
+		note.setText(models.length > 0 ? `${models.length} models from the provider; any name works.` : 'The provider gave no model list; type the name.');
+	}
+
+	private sttRows(draft: SttProfile): void {
+		const { contentEl } = this;
+		const text = (name: string, desc: string, key: 'language' | 'prompt', placeholder = ''): void => {
 			new Setting(contentEl)
 				.setName(name)
 				.setDesc(desc)
@@ -171,38 +521,6 @@ export class VoiceProfileModal extends Modal {
 						}),
 				);
 		};
-		text('Name', 'What the settings call it.', 'label', 'Cloud');
-		new Setting(contentEl)
-			.setName('Backend')
-			.setDesc(
-				'Cloud and local endpoints both speak the OpenAI transcription API. Realtime transcription streams the audio over a WebSocket and the words come back as they are spoken.',
-			)
-			.addDropdown((dropdown) => {
-				for (const id of BACKEND_CHOICES) {
-					const backend = voice.backends[id];
-					const probe = { ...draft, backend: id, route: 'direct' as const, baseUrl: 'https://x', model: 'x' };
-					dropdown.addOption(id, backend.unavailable(probe) ? `${backend.label} (not available yet)` : backend.label);
-				}
-				dropdown.setValue(draft.backend).onChange((value) => {
-					draft.backend = value as VoiceBackendId;
-				});
-			});
-		new Setting(contentEl)
-			.setName('Route')
-			.setDesc('How the audio reaches the endpoint.')
-			.addDropdown((dropdown) => {
-				for (const route of ROUTE_CHOICES) dropdown.addOption(route, VOICE_ROUTE_LABELS[route]);
-				dropdown.setValue(draft.route).onChange((value) => {
-					draft.route = value as VoiceRoute;
-				});
-			});
-		text(
-			'Base URL',
-			'The endpoint’s OpenAI-compatible base, usually ending in /v1. For realtime, the API’s base: https://api.openai.com/v1, or https://api.opper.ai/v3.',
-			'baseUrl',
-			'https://api.example.com/v1',
-		);
-		text('Model', 'Sent as the model field. Servers that serve one model accept any name.', 'model', 'whisper-1');
 		text('Language', 'A language code such as no or en. Empty lets the server detect it.', 'language', 'no');
 		text(
 			'Prompt',
@@ -212,41 +530,23 @@ export class VoiceProfileModal extends Modal {
 		new Setting(contentEl)
 			.setName('Live transcription')
 			.setDesc(
-				'OpenAI-compatible endpoints: cut the recording at each pause and send the pieces while you speak, so the text appears in the box as you go. The whole recording is kept too and sent instead if a piece fails. Realtime profiles are always live.',
+				'Text that appears while you speak. Cut at pauses sends each piece to the provider’s transcription as you go, and the whole recording if a piece fails. The realtime protocols stream the audio over a WebSocket and need a realtime model; Gjetr mints a short-lived key with the provider’s key for each recording.',
 			)
-			.addToggle((toggle) =>
-				toggle.setValue(draft.live).onChange((value) => {
-					draft.live = value;
-				}),
-			);
-		new Setting(contentEl)
-			.setName('Realtime protocol')
-			.setDesc('Realtime profiles only: the protocol the endpoint speaks. Gjetr mints a short-lived key with the API key for each recording.')
 			.addDropdown((dropdown) => {
-				for (const protocol of Object.keys(PROTOCOL_LABELS) as RealtimeProtocol[]) dropdown.addOption(protocol, PROTOCOL_LABELS[protocol]);
-				dropdown.setValue(draft.realtimeProtocol).onChange((value) => {
-					draft.realtimeProtocol = value as RealtimeProtocol;
+				for (const [value, label] of Object.entries(LIVE_CHOICES)) dropdown.addOption(value, label);
+				dropdown.setValue(draft.live ? draft.liveProtocol : 'off').onChange((value) => {
+					draft.live = value !== 'off';
+					if (value !== 'off') draft.liveProtocol = value as LiveProtocol;
 				});
 			});
 		new Setting(contentEl)
-			.setName('Warm up the endpoint')
-			.setDesc(
-				'Post to a warmup route when recording starts and every 5 seconds while it runs, so a server that sleeps is awake when the recording is done. Only for endpoints that have one.',
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(draft.warmup).onChange((value) => {
-					draft.warmup = value;
-				}),
-			);
-		new Setting(contentEl)
-			.setName('Warmup URL')
-			.setDesc('Where the warmup goes. Empty is the base URL’s origin with /warmup.')
-			.addText((input) => {
-				input.setValue(draft.warmupUrl).onChange((value) => {
-					draft.warmupUrl = value;
+			.setName('Route')
+			.setDesc('How the audio reaches the provider.')
+			.addDropdown((dropdown) => {
+				for (const route of Object.keys(VOICE_ROUTE_LABELS) as VoiceRoute[]) dropdown.addOption(route, VOICE_ROUTE_LABELS[route]);
+				dropdown.setValue(draft.route).onChange((value) => {
+					draft.route = value === 'relay' ? 'relay' : 'direct';
 				});
-				// The default follows the base URL as it is typed; read when the field is drawn.
-				input.setPlaceholder(defaultWarmupUrl(draft.baseUrl) || 'https://…/warmup');
 			});
 		new Setting(contentEl)
 			.setName('Extra fields')
@@ -256,58 +556,59 @@ export class VoiceProfileModal extends Modal {
 					draft.extraFields = parseExtraFields(value);
 				}),
 			);
-		this.fallbacksEl = contentEl.createDiv();
-		this.drawFallbacks();
+	}
+
+	private ttsRows(draft: TtsProfile): void {
+		const { contentEl } = this;
 		new Setting(contentEl)
-			.setName('Only as a fallback')
-			.setDesc('Leave it out of the mic’s profile menu. Other profiles can still fall back to it, and the settings can still choose it.')
-			.addToggle((toggle) =>
-				toggle.setValue(draft.hidden).onChange((value) => {
-					draft.hidden = value;
+			.setName('Voice')
+			.setDesc('Sent as the voice field: a name such as alloy, or the provider’s voice ID. Empty sends none.')
+			.addText((input) =>
+				input.setValue(draft.voice).onChange((value) => {
+					draft.voice = value;
 				}),
 			);
 		new Setting(contentEl)
-			.setName('API key')
-			.setDesc('Kept in Obsidian’s secret storage on this device, never in the plugin’s settings. Other devices set it under the same name.')
-			.addComponent((el) =>
-				new SecretComponent(this.app, el).setValue(draft.secretId).onChange((value) => {
-					draft.secretId = value ?? '';
-				}),
-			);
-		new Setting(contentEl)
-			.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
-			.addButton((button) =>
-				button
-					.setButtonText('Save')
-					.setCta()
-					.onClick(async () => {
-						await voice.save(this.draft, this.origin ?? undefined);
-						// The first profile is the one this device uses, until it chooses another.
-						if (voice.activeId() === null) voice.setActive(this.draft.id);
-						this.close();
-						this.saved();
+			.setName('Speed')
+			.setDesc('From 0.25 to 4. Empty is the provider’s own.')
+			.addText((input) =>
+				input
+					.setPlaceholder('1')
+					.setValue(draft.speed === null ? '' : String(draft.speed))
+					.onChange((value) => {
+						draft.speed = normalizeSpeed(value);
 					}),
+			);
+		new Setting(contentEl)
+			.setName('Instructions')
+			.setDesc('How to speak, for models that take it, such as calm and clear. Empty sends none.')
+			.addTextArea((area) =>
+				area.setValue(draft.instructions).onChange((value) => {
+					draft.instructions = value;
+				}),
 			);
 	}
 
 	/**
-	 * The fallbacks, in order, each with Up and Remove, and a dropdown that
-	 * adds one. Drawn again on every change to the list.
+	 * The fallbacks, profiles of the same kind in order, each with Up and
+	 * Remove, and a dropdown that adds one. Drawn again on every change.
 	 */
 	private drawFallbacks(): void {
 		const el = this.fallbacksEl;
 		if (!el) return;
 		el.empty();
 		const draft = this.draft;
-		const others = this.voice.profiles().filter((entry) => entry.profile.id !== draft.id);
+		const others = this.voice.speechProfiles(draft.kind).filter((entry) => entry.profile.id !== draft.id);
 		const nameOf = (id: string): string => {
 			const found = others.find((entry) => entry.profile.id === id)?.profile;
-			return found ? profileName(found) : `${id} (missing)`;
+			return found ? speechProfileName(found) : `${id} (missing)`;
 		};
 		new Setting(el)
 			.setName('Fallbacks')
 			.setDesc(
-				'Profiles to try, in order, when this one is not ready or fails: a fallback whose warmup has answered, or that has none, takes the recording while this one wakes. Each uses its own endpoint and key with this profile’s language and prompt.',
+				draft.kind === 'stt'
+					? 'Profiles to try, in order, when this one is not ready or fails: a fallback whose provider’s warmup has answered, or that has none, takes the recording while this one wakes. Each uses its own provider and model with this profile’s language and prompt.'
+					: 'Profiles to try, in order, when this one fails.',
 			)
 			.setHeading();
 		draft.fallbacks.forEach((id, index) => {
@@ -338,7 +639,7 @@ export class VoiceProfileModal extends Modal {
 		if (addable.length === 0) return;
 		new Setting(el).setName('Add a fallback').addDropdown((dropdown) => {
 			dropdown.addOption('', 'Choose a profile');
-			for (const { profile } of addable) dropdown.addOption(profile.id, profileName(profile));
+			for (const { profile } of addable) dropdown.addOption(profile.id, speechProfileName(profile));
 			dropdown.setValue('').onChange((value) => {
 				if (!value) return;
 				draft.fallbacks = [...draft.fallbacks, value];
@@ -350,5 +651,7 @@ export class VoiceProfileModal extends Modal {
 	onClose(): void {
 		this.contentEl.empty();
 		this.fallbacksEl = null;
+		this.modelList = null;
+		this.modelNote = null;
 	}
 }

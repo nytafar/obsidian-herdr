@@ -57,7 +57,7 @@ function setup() {
 	const voice = new VoiceService({
 		store: memoryStore(),
 		secrets: null,
-		shared: () => [{ ...blankProfile('voice-1'), baseUrl: 'https://stt.example/v1' }],
+		legacy: () => [{ ...blankProfile('voice-1'), baseUrl: 'https://stt.example/v1' }],
 		stopWhenHidden: false,
 		backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
 		recorder: () => new FakeRecorder(),

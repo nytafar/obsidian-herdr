@@ -16,6 +16,7 @@ import {
 	profileName,
 	resolveActive,
 } from '../src/voice/profiles';
+import { blankProvider, blankSpeechProfile } from '../src/voice/providers';
 import { VoiceService, type DeviceStore } from '../src/voice/service';
 import { voiceBackends } from '../src/voice/backends';
 import { VoiceError, type BackendTake, type VoiceAudio, type VoiceBackend, type VoiceResult } from '../src/voice/types';
@@ -335,38 +336,42 @@ describe('profiles', () => {
 	});
 
 	it('resolves the active profile per device, with its key and whether it can be used', async () => {
-		let shared: unknown = [cloud];
+		let shared: unknown;
 		const store = memoryStore();
 		const service = new VoiceService({
 			store,
 			secrets: { getSecret: (id) => (id === 'nbw' ? 'wk-1' : null) },
 			shared: () => shared,
-			saveShared: async (list) => {
-				shared = list;
+			legacy: () => [cloud],
+			saveShared: async (speech) => {
+				shared = speech;
 			},
 			stopWhenHidden: false,
 		});
 		expect(service.active()).toBeNull();
 		service.setActive('voice-cloud');
 		expect(service.active()).toMatchObject({ origin: 'vault', secret: null, unavailable: null });
-		await service.save({ ...cloud, secretId: 'nbw' });
+		// The key is the provider's now: set once, every profile on it has it.
+		const provider = service.provider(service.speechProfiles('stt')[0]!.profile.providerId)!;
+		await service.saveProvider({ ...provider, secretId: 'nbw' });
 		expect(service.usable()?.secret).toBe('wk-1');
-		await service.save({ ...local, backend: 'claude-voice' }, 'device');
+		await service.saveProvider({ ...blankProvider('claude'), dialect: 'claude-code' }, 'device');
+		await service.saveProfile({ ...blankSpeechProfile('voice-local', 'stt'), providerId: 'claude' }, 'device');
 		service.setActive('voice-local');
 		expect(service.active()?.unavailable).toMatch(/relay/);
 		expect(service.usable()).toBeNull();
-		await service.remove('voice-local');
+		await service.removeProfile('voice-local');
 		expect(service.activeId()).toBeNull();
-		expect(store.values.get('gjetr-voice-profiles')).toBe('[]');
+		expect(JSON.parse(store.values.get('gjetr-speech') as string)).toMatchObject({ profiles: [] });
 	});
 
 	it('keeps new profiles on the device where it never writes data.json', async () => {
 		const store = memoryStore();
-		const service = new VoiceService({ store, secrets: null, shared: () => [cloud], stopWhenHidden: true });
-		await service.save(local);
+		const service = new VoiceService({ store, secrets: null, legacy: () => [cloud], stopWhenHidden: true });
+		await service.saveProfile({ ...blankSpeechProfile('voice-local', 'stt'), providerId: service.providers()[0]!.provider.id });
 		expect(service.profiles().map((entry) => entry.origin)).toEqual(['vault', 'device']);
 		// A vault profile cannot be removed from here.
-		await service.remove('voice-cloud');
+		await service.removeProfile('voice-cloud');
 		expect(service.profiles()).toHaveLength(2);
 	});
 

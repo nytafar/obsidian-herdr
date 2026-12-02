@@ -18,11 +18,12 @@
  */
 
 import { openAiBackend, type OpenAiBackendOptions } from './openai';
+import { CLAUDE_CODE_NOT_BUILT } from './providers';
 import { realtimeBackend, type RealtimeBackendOptions } from './realtime';
 import { VoiceError, type BackendTake, type VoiceBackend, type VoiceBackendId } from './types';
 
-/** Why Claude voice cannot be picked yet. */
-export const CLAUDE_VOICE_UNAVAILABLE = 'Claude voice needs the relay’s audio channel, which is not built yet.';
+/** Why Claude voice cannot be picked yet; its `claude-code` provider says the same. */
+export const CLAUDE_VOICE_UNAVAILABLE = CLAUDE_CODE_NOT_BUILT;
 
 /** Claude Code's `/voice`, declared and unavailable (issue #199). */
 export function claudeVoiceBackend(): VoiceBackend {
