@@ -62,7 +62,7 @@ export interface VoiceHost {
 	insert?(text: string): void;
 	/** Sends what is written, after a stop-and-send. */
 	send?(): void;
-	/** Where Escape cancels a running take: the text area. */
+	/** The text area: Escape there cancels a running take, and its `input` events move the live text's range. */
 	keyTarget?: HTMLElement;
 }
 
@@ -201,6 +201,8 @@ export class VoiceInput {
 				event.preventDefault();
 				this.controller.cancel();
 			});
+			// Each edit the user makes, so the live text's range follows it.
+			this.component.registerDomEvent(keyTarget, 'input', () => this.span?.sync());
 		}
 		this.render(this.controller.state);
 	}

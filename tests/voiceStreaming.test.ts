@@ -709,6 +709,29 @@ describe('the pending span in the prompt box', () => {
 		expect(valueOf(input)).toBe('draft');
 	});
 
+	it('never removes the draft for live text the user corrected, and follows typing before it', async () => {
+		const { input, mic, bar, recorder, requests } = box();
+		type(input, 'say hello there');
+		mic.dispatch('click');
+		await settle();
+		twoPieces(recorder);
+		await settle();
+		requests[0]!.answer(200, text('hello'));
+		await settle();
+		expect(valueOf(input)).toBe('say hello there hello');
+		// Typed into the draft, before the live text: the live text is still the box's own.
+		type(input, 'I say hello there hello');
+		requests[1]!.answer(200, text('there'));
+		await settle();
+		expect(valueOf(input)).toBe('I say hello there hello there');
+		// The user corrects a live word: the span is theirs now, and the
+		// same words in the draft are not taken for it.
+		type(input, 'I say hello there hallo there');
+		buttonIn(bar, 'Cancel').dispatch('click');
+		await settle();
+		expect(valueOf(input)).toBe('I say hello there hallo there');
+	});
+
 	it('keeps the live text on a failure, Retry replaces it, Discard removes it', async () => {
 		const { input, mic, bar, recorder, requests } = box();
 		type(input, 'draft');
