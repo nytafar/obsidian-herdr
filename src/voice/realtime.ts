@@ -607,7 +607,10 @@ class RealtimeTake implements BackendTake {
 		if (!this.stopped) {
 			this.stopped = true;
 			this.flushFrame();
-			this.session.commit();
+			// The rest goes as a last segment, committed only when it holds
+			// speech: a commit of the silence after the last pause gets no
+			// answer from Opper, and the stop would wait out the quiet spell.
+			this.pauses.flush();
 		}
 		let session = this.session;
 		if (!session.failed && !session.closed) {

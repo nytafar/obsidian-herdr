@@ -457,6 +457,8 @@ export class PromptBox {
 	private inputFocused = false;
 	/** The mic and its recording bar (#195), with {@link PromptBoxOptions.voice}. */
 	private voiceInput: VoiceInput | null = null;
+	/** Where the last live voice write left the caret, so it keeps following. */
+	private voiceCaret = -1;
 
 	constructor(options: PromptBoxOptions) {
 		this.options = options;
@@ -623,7 +625,7 @@ export class PromptBox {
 			host: {
 				box: {
 					read: () => this.inputEl?.value ?? '',
-					write: (value) => this.writeVoiceText(value),
+					write: (value, caret) => this.writeVoiceText(value, caret),
 				},
 				send: () => void this.send(),
 				keyTarget: inputEl,
@@ -641,13 +643,27 @@ export class PromptBox {
 	 * landed. The caret stays where the user had it when that is still in
 	 * the text.
 	 */
-	private writeVoiceText(value: string): void {
+	private writeVoiceText(value: string, caret?: number): void {
 		const inputEl = this.inputEl;
 		if (!inputEl) return;
 		const { selectionStart, selectionEnd } = inputEl;
+		const before = inputEl.value;
+		// The caret follows live text while it sits where the text grows: at
+		// the end of the box, or where the last live write left it. A caret
+		// the user put elsewhere stays.
+		const following =
+			typeof caret === 'number' &&
+			selectionStart === selectionEnd &&
+			(selectionEnd === before.length || selectionEnd === this.voiceCaret);
 		inputEl.value = value;
-		if (typeof selectionStart === 'number' && typeof selectionEnd === 'number' && selectionEnd <= value.length && typeof inputEl.setSelectionRange === 'function') {
-			inputEl.setSelectionRange(selectionStart, selectionEnd);
+		if (typeof inputEl.setSelectionRange === 'function') {
+			if (following && typeof caret === 'number') {
+				inputEl.setSelectionRange(caret, caret);
+				this.voiceCaret = caret;
+				if (caret === value.length) inputEl.scrollTop = inputEl.scrollHeight;
+			} else if (typeof selectionStart === 'number' && typeof selectionEnd === 'number' && selectionEnd <= value.length) {
+				inputEl.setSelectionRange(selectionStart, selectionEnd);
+			}
 		}
 		this.markEmpty();
 	}

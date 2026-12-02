@@ -22,7 +22,8 @@
 /** The box's text, read and written. */
 export interface TextBox {
 	read(): string;
-	write(value: string): void;
+	/** `caret`, when given, is the end of the live text: the box may follow it there. */
+	write(value: string, caret?: number): void;
 }
 
 export class PendingSpan {
@@ -70,7 +71,7 @@ export class PendingSpan {
 		if (at >= 0 && this.text !== null) {
 			const lead = this.text.startsWith(' ') ? ' ' : '';
 			const next = lead + words;
-			this.box.write(value.slice(0, at) + next + value.slice(at + this.text.length));
+			this.box.write(value.slice(0, at) + next + value.slice(at + this.text.length), at + next.length);
 			this.start = at;
 			this.text = next;
 			return;
@@ -78,7 +79,7 @@ export class PendingSpan {
 		// A new span at the end.
 		const lead = value === '' || /\s$/.test(value) ? '' : ' ';
 		const next = lead + words;
-		this.box.write(value + next);
+		this.box.write(value + next, value.length + next.length);
 		this.start = value.length;
 		this.text = next;
 	}
