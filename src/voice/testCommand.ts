@@ -108,6 +108,7 @@ class MicrophoneTestModal extends Modal {
 			if (this.closed) return;
 			pendingEl.remove();
 			this.line('Transcript', result.kind === 'text' ? result.text || '(nothing heard)' : '(delivered to the agent)');
+			if (result.kind === 'text' && result.via) this.line('Answered by', result.via);
 			this.line('Round trip', `${((Date.now() - started) / 1000).toFixed(2)} s`);
 		} catch (error) {
 			if (this.closed) return;

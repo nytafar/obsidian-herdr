@@ -52,6 +52,8 @@ export function blankProfile(id: string): VoiceProfile {
 		warmupUrl: '',
 		extraFields: {},
 		secretId: '',
+		fallbacks: [],
+		hidden: false,
 	};
 }
 
@@ -80,7 +82,42 @@ export function normalizeProfile(value: unknown): VoiceProfile | null {
 		warmupUrl: text(raw.warmupUrl),
 		extraFields: extra,
 		secretId: text(raw.secretId),
+		fallbacks: fallbackIds(raw.fallbacks, id),
+		hidden: raw.hidden === true,
 	};
+}
+
+/** Stored fallback ids: strings, trimmed, each once, never the profile's own. Missing before 0.10.0-beta.2. */
+function fallbackIds(value: unknown, own: string): string[] {
+	if (!Array.isArray(value)) return [];
+	const ids: string[] = [];
+	for (const item of value) {
+		const id = text(item).trim();
+		if (id && id !== own && !ids.includes(id)) ids.push(id);
+	}
+	return ids;
+}
+
+/**
+ * The profiles a take on `chosen` may use, in order: the chosen one, then
+ * each fallback it names that still exists (issue #200). A fallback keeps
+ * its own connection (backend, route, base URL, key, model, warmup, extra
+ * fields) and takes the chosen profile's language and prompt. Its own
+ * fallbacks are not followed.
+ */
+export function chainOf(chosen: VoiceProfile, profiles: readonly StoredProfile[]): VoiceProfile[] {
+	const chain = [chosen];
+	for (const id of chosen.fallbacks) {
+		if (chain.some((member) => member.id === id)) continue;
+		const fallback = profiles.find((entry) => entry.profile.id === id)?.profile;
+		if (fallback) chain.push({ ...fallback, language: chosen.language, prompt: chosen.prompt });
+	}
+	return chain;
+}
+
+/** The profiles the mic's menu offers: all but those used only as fallbacks, and the active one always. */
+export function menuProfiles(profiles: readonly StoredProfile[], activeId: string | null): StoredProfile[] {
+	return profiles.filter((entry) => !entry.profile.hidden || entry.profile.id === activeId);
 }
 
 /** A stored list as profiles, the first of each id kept. */

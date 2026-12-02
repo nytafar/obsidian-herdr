@@ -40,7 +40,7 @@
 import { Component, Menu, setIcon } from 'obsidian';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import { bindLongPress, type LongPressTimers } from '../mobile/longPress';
-import { profileName } from './profiles';
+import { menuProfiles, profileName } from './profiles';
 import { VoiceController, type VoiceIntent, type VoiceState } from './controller';
 import { MediaVoiceRecorder, windowMediaHost, type VoiceRecorder } from './recorder';
 import type { VoiceService } from './service';
@@ -246,15 +246,15 @@ export class VoiceInput {
 
 	/**
 	 * This device's profiles as a menu at `at`: the active one checked, one
-	 * that cannot be used now shown but not offered, and a way to turn the
-	 * mic off. A take already running keeps the profile it started on.
+	 * that cannot be used now shown but not offered, one used only as a
+	 * fallback left out, and a way to turn the mic off. A take already running keeps the profile it started on.
 	 */
 	openSwitcher(at: { x: number; y: number }): void {
 		const voice = this.options.voice();
 		if (!voice) return;
 		const activeId = voice.activeId();
 		const menu = new Menu();
-		for (const { profile } of voice.profiles()) {
+		for (const { profile } of menuProfiles(voice.profiles(), activeId)) {
 			const reason = voice.backend(profile).unavailable(profile);
 			menu.addItem((item) =>
 				item
