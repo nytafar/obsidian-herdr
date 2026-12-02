@@ -3,6 +3,35 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## Unreleased
+
+### Added
+
+- **Dictation into notes** (#204). A mic in each note's header, in editing
+  view, records and puts the text where you were writing: over a selection,
+  at the cursor, or at the end of the note when you had not clicked into it.
+  The text so far shows faint in place and the note is changed only once,
+  when the take is done, so one undo removes it (two once a cleanup
+  stage, #202, is on: the first gives back the raw transcript). The recording bar sits at
+  the bottom of the note's tab. On desktop, **Dictate here** is in the
+  editor's right-click menu. Switching the tab to another note or closing it
+  stops the take and still lands its text in the note it started in.
+  Settings, **Voice**: **Show the mic in notes** (on by default) and
+  **Dictating over selected text**.
+- **Start or stop dictation** and **Cancel dictation** commands (#196,
+  #204), with no default hotkeys: they act on the running take, else the
+  focused prompt box, else the active note. On a phone, add Start or stop to
+  the mobile toolbar.
+
+### Changed
+
+- One take at a time across Obsidian: while one runs, the other mics are
+  disabled.
+- On desktop, Escape also cancels from the prompt box's mic and bar, and
+  focus goes back to the box after a take ended from the mic or the bar.
+- On a phone or tablet, the recording bar's buttons are icons in every bar,
+  not only in the session view.
+
 ## 0.10.0 — 2026-12-02
 
 Voice input. A mic in the native view's prompt box records what you say and
