@@ -270,7 +270,9 @@ writes `speech` with it. So a device that upgrades while offline cannot write
 a migration that wins the sync later and drops what another device changed.
 Choosing an active profile is not such a change. A device's own 0.10 profiles
 are migrated into `gjetr-speech` on the first load, since local storage is
-never synced.
+never synced. One on a service the vault already has a provider for (same
+base URL, key and warmup) uses the vault's provider; the others get a
+provider of this device's, labelled with `(this device)` after the host.
 
 ### Providers
 

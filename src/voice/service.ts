@@ -192,10 +192,18 @@ export class VoiceService {
 		return normalizeSpeechStore(this.options.shared?.()) ?? migrateStored(this.options.legacy?.());
 	}
 
-	/** This device's own; 0.10.0's device profiles migrated while none are stored. */
+	/**
+	 * This device's own; 0.10.0's device profiles migrated while none are
+	 * stored, pointing at the vault's provider where it has the same service.
+	 */
 	deviceStore(): SpeechStore {
 		const stored = normalizeSpeechStore(this.options.store.loadLocalStorage(DEVICE_SPEECH_KEY));
-		return stored ?? migrateStored(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY), 'device');
+		if (stored) return stored;
+		return migrateStored(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY), {
+			idPrefix: 'device',
+			labelSuffix: ' (this device)',
+			shared: this.vaultStore().providers,
+		});
 	}
 
 	/**
