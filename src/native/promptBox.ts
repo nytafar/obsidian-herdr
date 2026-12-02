@@ -105,6 +105,8 @@ import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptI
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
 import type { AgentStatus } from '../herdr/types.gen';
+import { VoiceInput } from '../voice/voiceInput';
+import type { VoiceService } from '../voice/service';
 
 /** What the box shows for one agent status. */
 export interface PromptBoxState {
@@ -191,6 +193,12 @@ export interface PromptBoxOptions {
 	 * (`./imageScale.ts`). Left out, a file is taken as it is.
 	 */
 	prepareImage?: (file: ImageFile) => Promise<ImageFile>;
+	/**
+	 * The plugin's voice input (#195), read per draw: the mic and its
+	 * recording bar (`../voice/voiceInput.ts`), shown while a voice profile is
+	 * active on this device. Left out, or null, no mic.
+	 */
+	voice?: () => VoiceService | null;
 }
 
 /**
@@ -447,6 +455,10 @@ export class PromptBox {
 	private sending = false;
 	/** Whether the text area has the focus, from its own focus and blur. */
 	private inputFocused = false;
+	/** The mic and its recording bar (#195), with {@link PromptBoxOptions.voice}. */
+	private voiceInput: VoiceInput | null = null;
+	/** Where the last live voice write left the caret, so it keeps following. */
+	private voiceCaret = -1;
 
 	constructor(options: PromptBoxOptions) {
 		this.options = options;
@@ -498,6 +510,7 @@ export class PromptBox {
 		this.rootEl = root;
 		this.inputEl = inputEl;
 		this.buttonEl = buttonEl;
+		if (this.options.voice) this.mountVoice(card, controls, inputEl);
 		this.drawIcons();
 		this.component.registerDomEvent(buttonEl, 'click', () => {
 			void this.send();
@@ -600,6 +613,62 @@ export class PromptBox {
 	}
 
 	/**
+	 * The mic before Stop and Send, and its recording bar at the top of the
+	 * card (#195). The box only says where a transcript goes and how to send:
+	 * the voice input is the same component a terminal can mount.
+	 */
+	private mountVoice(card: HTMLElement, controls: HTMLElement, inputEl: HTMLTextAreaElement): void {
+		const voice = this.options.voice;
+		if (!voice) return;
+		const voiceInput = new VoiceInput({
+			voice,
+			host: {
+				box: {
+					read: () => this.inputEl?.value ?? '',
+					write: (value, caret) => this.writeVoiceText(value, caret),
+				},
+				send: () => void this.send(),
+				keyTarget: inputEl,
+			},
+		});
+		voiceInput.mountButton(controls, this.stopEl ?? this.buttonEl);
+		voiceInput.mountBar(card, this.imagesEl);
+		// The rounded card stays open while a take runs or waits in its bar.
+		voiceInput.controller.subscribe(() => this.markEmpty());
+		this.voiceInput = voiceInput;
+	}
+
+	/**
+	 * The voice input wrote the box (#201): its pending span changed or
+	 * landed. The caret stays where the user had it when that is still in
+	 * the text.
+	 */
+	private writeVoiceText(value: string, caret?: number): void {
+		const inputEl = this.inputEl;
+		if (!inputEl) return;
+		const { selectionStart, selectionEnd } = inputEl;
+		const before = inputEl.value;
+		// The caret follows live text while it sits where the text grows: at
+		// the end of the box, or where the last live write left it. A caret
+		// the user put elsewhere stays.
+		const following =
+			typeof caret === 'number' &&
+			selectionStart === selectionEnd &&
+			(selectionEnd === before.length || selectionEnd === this.voiceCaret);
+		inputEl.value = value;
+		if (typeof inputEl.setSelectionRange === 'function') {
+			if (following && typeof caret === 'number') {
+				inputEl.setSelectionRange(caret, caret);
+				this.voiceCaret = caret;
+				if (caret === value.length) inputEl.scrollTop = inputEl.scrollHeight;
+			} else if (typeof selectionStart === 'number' && typeof selectionEnd === 'number' && selectionEnd <= value.length) {
+				inputEl.setSelectionRange(selectionStart, selectionEnd);
+			}
+		}
+		this.markEmpty();
+	}
+
+	/**
 	 * The attach button (an icon, with its words for a screen reader) and the
 	 * file input it opens, which takes images only and several at once. The
 	 * input is hidden by its class, never `display: none`, which some
@@ -664,6 +733,8 @@ export class PromptBox {
 	destroy(): void {
 		clearTimer(this.releaseTimer);
 		this.releaseTimer = null;
+		this.voiceInput?.destroy();
+		this.voiceInput = null;
 		this.attachEl = null;
 		this.fileEl = null;
 		this.attachment?.close();
@@ -758,7 +829,8 @@ export class PromptBox {
 	private markEmpty(): void {
 		const inputEl = this.inputEl;
 		if (!inputEl) return;
-		this.cardEl?.toggleClass('herdr-is-empty', inputEl.value === '' && this.images.length === 0);
+		const dictating = this.voiceInput?.active ?? false;
+		this.cardEl?.toggleClass('herdr-is-empty', inputEl.value === '' && this.images.length === 0 && !dictating);
 	}
 
 	/** The box style setting changed (#173): one class swapped, nothing drawn again. */
@@ -936,6 +1008,8 @@ export class PromptBox {
 	async send(): Promise<void> {
 		const inputEl = this.inputEl;
 		if (!inputEl || this.sending) return;
+		// Send while a take runs: transcribe it, then send with its words (#195).
+		if (this.voiceInput?.stopAndSend()) return;
 		if (!promptBoxState(this.status).enabled) return;
 		const text = inputEl.value;
 		// A picture may go alone (#144); nothing at all is no prompt.
@@ -1065,6 +1139,7 @@ export class PromptBox {
 		// A blocked agent can still be typed at, so only "no agent" locks the
 		// text itself.
 		if (this.inputEl) this.inputEl.disabled = state.hint !== '';
+		this.voiceInput?.setEnabled(state.hint === '');
 		if (!state.hint) {
 			this.hintEl?.remove();
 			this.hintEl = null;

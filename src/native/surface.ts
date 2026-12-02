@@ -62,6 +62,7 @@ import { SessionStartReads, withStartInfo } from './sessionStart';
 import { registerViewLinks } from './viewLinks';
 import { ConversationFindModal, highlightMatch, locateMatch, type FindHit } from './conversationFind';
 import { EarlierTurnsBar } from './earlierTurns';
+import { voiceOf } from '../voice/service';
 
 /** What {@link NativePaneSurface} needs from the view around it. */
 /**
@@ -204,6 +205,11 @@ export interface NativePaneSurfaceOptions {
 	images?: Pick<PromptBoxOptions, 'imagePicker' | 'prepareImage'>;
 	/** What a plain Return does on a touch screen (`PromptBoxOptions.returnKey`): a phone's setting. */
 	returnKey?: PromptBoxOptions['returnKey'];
+	/**
+	 * The voice input behind the prompt box's mic (#195). Left out, the
+	 * plugin's own for this app (`voiceOf`), on both halves.
+	 */
+	voice?: PromptBoxOptions['voice'];
 }
 
 /**
@@ -413,6 +419,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			plusItems: () => this.sessionBar?.modeMenuSection() ?? Promise.resolve(null),
 			...this.options.images,
 			...(this.options.returnKey ? { returnKey: this.options.returnKey } : {}),
+			voice: this.options.voice ?? (() => voiceOf(this.options.app)),
 		});
 		this.promptBox.mount(root);
 		if (this.pendingDraft) this.promptBox.restore(this.pendingDraft.text, this.pendingDraft.images, false);

@@ -22,6 +22,7 @@ import { agentsPage } from './agents';
 import { viewsPage } from './views';
 import { terminalPage } from './terminal';
 import { agentListPage } from './agentList';
+import { voicePage } from './voice';
 
 /**
  * The whole tab, root first. Values are read at render time, through
@@ -33,6 +34,7 @@ export function settingDefinitions(
 	settings: () => HerdrSettings,
 	runtimes: RuntimesHost,
 	catalog: AgentCatalogSession,
+	voice?: SettingDefinitionItem<TabKey | CatalogKey>,
 ): SettingDefinitionItem<TabKey | CatalogKey>[] {
 	return [
 		activeRuntimeLine(runtimes),
@@ -41,6 +43,7 @@ export function settingDefinitions(
 		viewsPage(settings),
 		terminalPage(settings),
 		agentListPage(),
+		...(voice ? [voice] : []),
 	];
 }
 
@@ -82,7 +85,12 @@ export class HerdrSettingTab extends PluginSettingTab {
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
-		return settingDefinitions(() => this.plugin.settings, this.runtimesHost(this.listCallbacks()), this.catalog);
+		return settingDefinitions(
+			() => this.plugin.settings,
+			this.runtimesHost(this.listCallbacks()),
+			this.catalog,
+			voicePage(this.app, () => this.update()),
+		);
 	}
 
 	getControlValue(key: string): unknown {

@@ -48,6 +48,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.wasm');
 
 /**
+ * `main.js` on 2026-12-02 with voice input (#193, #195): the recorder, the
+ * OpenAI-compatible backend and its retry and warmup, the profiles and their
+ * settings, the mic and its recording bar, and the microphone test (about
+ * 30 KB), 1,551,221 bytes. The 0.8 and 0.9 work had brought the bundle to
+ * about 1,521,500 bytes, within 9 KB of the old ceiling, so the voice code
+ * tripped it: the ceiling moves with the baseline. Before that,
  * `main.js` on 2026-11-29 with phone access through gjetr-relay
  * (spec-relay-daemon): the Noise handshake's @noble crypto, X25519,
  * ChaCha20-Poly1305 and SHA-256 (about 45 KB, which nothing imported before),
@@ -76,7 +82,7 @@ const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.w
  * after #63 (Brotli-compressing the inlined ghostty wasm) landed: the bundle we
  * actually intend to ship, not the pre-#63 one (issue #64).
  */
-const MAIN_JS_BASELINE_BYTES = 1_332_234;
+const MAIN_JS_BASELINE_BYTES = 1_551_221;
 
 /**
  * About 15% above the baseline, rounded. Leaves room for ordinary feature
@@ -84,7 +90,7 @@ const MAIN_JS_BASELINE_BYTES = 1_332_234;
  * accidental second copy of something already embedded, or a base64 fallback
  * creeping back in.
  */
-const MAIN_JS_CEILING_BYTES = 1_530_000;
+const MAIN_JS_CEILING_BYTES = 1_784_000;
 
 /** The base64 of the wasm magic number `\0asm\1\0\0\0`, i.e. an unencoded wasm. */
 const WASM_BASE64_HEAD = 'AGFzbQEAAAA';
