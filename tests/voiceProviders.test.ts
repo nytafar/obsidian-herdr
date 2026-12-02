@@ -393,13 +393,33 @@ describe('migrating 0.10.0 profiles', () => {
 		const voice = new VoiceService({ store, secrets: null, legacy: () => [V0100[1]], stopWhenHidden: true });
 		voice.migrate();
 		const written = normalizeSpeechStore(store.values.get('gjetr-speech'));
-		expect(written?.providers.map((provider) => provider.id)).toEqual(['device-oma-8000']);
+		expect(written?.providers.map((provider) => [provider.id, provider.label])).toEqual([['device-oma-8000', 'oma:8000 (this device)']]);
 		expect(store.values.get('gjetr-voice-profiles')).toBe(JSON.stringify(device));
 		expect(voice.profiles().map((entry) => [entry.profile.id, entry.origin])).toEqual([
 			['voice-opper-nb', 'vault'],
 			['voice-parakeet', 'device'],
 		]);
 		expect(voice.active()?.profile.baseUrl).toBe('http://oma:8000/v1');
+	});
+
+	it('points a device’s own profile at the vault’s provider for the same service, else at one of its own', () => {
+		const device = [
+			{ ...(V0100[2] as object), id: 'mine-opper' },
+			{ ...(V0100[2] as object), id: 'mine-other-key', secretId: 'opper-2' },
+			{ ...(V0100[0] as object), id: 'mine-modal-cold', warmup: false },
+		];
+		const store = memoryStore({ 'gjetr-voice-profiles': JSON.stringify(device) });
+		const voice = new VoiceService({ store, secrets: null, legacy: () => V0100, stopWhenHidden: false });
+		voice.migrate();
+		const written = normalizeSpeechStore(store.values.get('gjetr-speech'));
+		expect(written?.profiles.map((profile) => [profile.id, profile.providerId])).toEqual([
+			['mine-opper', OPPER],
+			['mine-other-key', 'device-api-opper-ai'],
+			// Warmed nowhere, unlike the vault's: kept apart, so it is not warmed now.
+			['mine-modal-cold', 'device-lasse-nb-whisper-api-serve-modal-run'],
+		]);
+		expect(written?.providers.map((provider) => provider.label)).toEqual(['opper.ai (this device)', 'lasse--nb-whisper-api-serve.modal.run (this device)']);
+		expect(voice.providers().filter((entry) => entry.provider.id === OPPER)).toHaveLength(1);
 	});
 
 	it('keeps the active profile and its chain after the migration', () => {

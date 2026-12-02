@@ -393,6 +393,16 @@ function sttFrom(profile: VoiceProfile, providerId: string): SttProfile {
 	};
 }
 
+/** How {@link migrateLegacy} treats one scope's profiles; left out, the vault's. */
+export interface LegacyMigration {
+	/** Before each provider id: `provider` for the vault's, `device` for a device's own. */
+	idPrefix?: string;
+	/** After each provider's label: ` (this device)` for a device's own. */
+	labelSuffix?: string;
+	/** Providers kept elsewhere (the vault's, for a device's) that a profile on the same service points at instead. */
+	shared?: readonly Provider[];
+}
+
 /** The warmup URL a 0.10.0 profile asks for: empty when it warms none, or warms at the default. */
 function warmupUrlOf(profile: VoiceProfile): string {
 	return profile.warmup ? profile.warmupUrl.trim() : '';
@@ -415,24 +425,31 @@ function warmupUrlOf(profile: VoiceProfile): string {
  * - The route stays on the profile: it chooses the device that sends,
  *   above any provider.
  *
- * Provider ids come from the host, after `idPrefix`, and a second service
- * on one host gets `-2`, in the order the profiles are listed: the same
- * profiles give the same ids on every device and every read, and a profile
- * appended later never moves an id an earlier one has. A device's own
- * profiles use another prefix, so their providers never take a vault
- * provider's id.
+ * Provider ids come from the host, after the id prefix, and a second
+ * service on one host gets `-2`, in the order the profiles are listed: the
+ * same profiles give the same ids on every device and every read, and a
+ * profile appended later never moves an id an earlier one has.
+ *
+ * A device's own profiles ({@link LegacyMigration}) use another prefix, so
+ * their providers never take a vault provider's id, and a label that says
+ * they are this device's. A device profile on a service a vault provider
+ * already has (same base URL, key id and warmup) points at that one
+ * instead, so a desktop does not list the service twice.
  */
-export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provider'): SpeechStore {
+export function migrateLegacy(legacy: readonly VoiceProfile[], options: LegacyMigration = {}): SpeechStore {
+	const idPrefix = options.idPrefix ?? 'provider';
+	const labelSuffix = options.labelSuffix ?? '';
+	const shared = options.shared ?? [];
 	const ids = new Set<string>();
 	const created: Provider[] = [];
 	const chosen = new Map<string, string>();
 	for (const profile of legacy) {
 		if (profile.backend === 'claude-voice') {
-			let provider = created.find((candidate) => candidate.dialect === 'claude-code');
+			let provider = shared.find((candidate) => candidate.dialect === 'claude-code') ?? created.find((candidate) => candidate.dialect === 'claude-code');
 			if (!provider) {
 				const id = `${idPrefix}-claude-code`;
 				ids.add(id);
-				provider = { ...blankProvider(id), label: 'Claude Code', dialect: 'claude-code' };
+				provider = { ...blankProvider(id), label: `Claude Code${labelSuffix}`, dialect: 'claude-code' };
 				created.push(provider);
 			}
 			chosen.set(profile.id, provider.id);
@@ -440,6 +457,18 @@ export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provi
 		}
 		const base = providerBaseOf(profile);
 		const warmupUrl = warmupUrlOf(profile);
+		const same = shared.find(
+			(candidate) =>
+				candidate.dialect === 'openai' &&
+				trimBase(candidate.baseUrl) === base &&
+				candidate.secretId === profile.secretId &&
+				candidate.warmup === profile.warmup &&
+				(!profile.warmup || candidate.warmupUrl.trim() === warmupUrl),
+		);
+		if (same) {
+			chosen.set(profile.id, same.id);
+			continue;
+		}
 		let provider = created.find(
 			(candidate) =>
 				candidate.dialect === 'openai' &&
@@ -450,7 +479,7 @@ export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provi
 		if (!provider) {
 			provider = {
 				id: providerIdFor(base, ids, idPrefix),
-				label: providerLabelFor(base),
+				label: `${providerLabelFor(base)}${labelSuffix}`,
 				dialect: 'openai',
 				baseUrl: base,
 				secretId: profile.secretId,
@@ -472,8 +501,8 @@ export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provi
 }
 
 /** 0.10.0's stored `voiceProfiles` (a list, or a JSON string of one), migrated. */
-export function migrateStored(legacy: unknown, idPrefix = 'provider'): SpeechStore {
-	return migrateLegacy(normalizeProfiles(legacy), idPrefix);
+export function migrateStored(legacy: unknown, options: LegacyMigration = {}): SpeechStore {
+	return migrateLegacy(normalizeProfiles(legacy), options);
 }
 
 /** The hosts a phone cannot reach as themselves. */
