@@ -403,6 +403,25 @@ describe('the realtime backend', () => {
 		expect(socket.closed).toBe(true);
 	});
 
+	it('commits nothing at stop when only silence came after the last pause, so the stop does not wait', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const { voice } = service([realtime], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		const socket = await openSession(requests, sockets);
+		recorder.say(speech(2000));
+		recorder.say(hush(900));
+		expect(socket.types().filter((type) => type === 'audio.commit')).toHaveLength(1);
+		socket.receive({ type: 'transcript.committed', transcript: 'Hei, kan du se?' });
+		// The user stops a moment after the last word: silence only.
+		recorder.say(hush(400));
+		await controller.stop();
+		expect(socket.types().filter((type) => type === 'audio.commit')).toHaveLength(1);
+		expect(results).toEqual(['Hei, kan du se?']);
+	});
+
 	it('sends the file to the chain’s batch fallback when the socket fails', async () => {
 		const { http, requests } = endpoints();
 		const sockets: FakeSocket[] = [];
@@ -625,6 +644,54 @@ describe('the pending span in the prompt box', () => {
 		await settle();
 		expect(valueOf(input)).toBe('Se her: første del andre del (typed)');
 		expect(requests).toHaveLength(2);
+	});
+
+	/** Gives the fake text area a caret: a collapsed selection the box can read and set. */
+	function withCaret(input: FakeElement): { caret: () => number; place: (at: number) => void } {
+		const area = input as unknown as { value: string; selectionStart: number; selectionEnd: number; setSelectionRange(a: number, b: number): void; scrollTop: number; scrollHeight: number };
+		area.selectionStart = 0;
+		area.selectionEnd = 0;
+		area.scrollTop = 0;
+		area.scrollHeight = 0;
+		area.setSelectionRange = (start, end) => {
+			area.selectionStart = start;
+			area.selectionEnd = end;
+		};
+		return { caret: () => area.selectionEnd, place: (at) => area.setSelectionRange(at, at) };
+	}
+
+	it('moves the caret with the live text while it sits at the end', async () => {
+		const { input, mic, recorder, requests } = box();
+		const { caret } = withCaret(input);
+		mic.dispatch('click');
+		await settle();
+		twoPieces(recorder);
+		await settle();
+		requests[0]!.answer(200, text('første del'));
+		await settle();
+		expect(caret()).toBe(valueOf(input).length);
+		requests[1]!.answer(200, text('andre del'));
+		await settle();
+		expect(valueOf(input)).toBe('første del andre del');
+		expect(caret()).toBe(valueOf(input).length);
+		mic.dispatch('click');
+		await settle();
+		expect(caret()).toBe(valueOf(input).length);
+	});
+
+	it('leaves a caret the user put elsewhere where it is', async () => {
+		const { input, mic, recorder, requests } = box();
+		const { caret, place } = withCaret(input);
+		type(input, 'Se her:');
+		place(2);
+		mic.dispatch('click');
+		await settle();
+		twoPieces(recorder);
+		await settle();
+		requests[0]!.answer(200, text('første del'));
+		await settle();
+		expect(valueOf(input)).toBe('Se her: første del');
+		expect(caret()).toBe(2);
 	});
 
 	it('Cancel removes only the live text', async () => {
