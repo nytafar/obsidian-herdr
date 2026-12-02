@@ -21,6 +21,7 @@ import { SECTION_LABEL } from '../views/listMenu';
 import type { RowGroup, RowModel } from '../views/rowModel';
 import { bindLongPress } from './longPress';
 import { renderConnectionSettings, renderPhoneSettings, type PhoneSettingsHost } from './settingsPage';
+import { renderVoiceSettings, type VoiceSettingsHost } from '../voice/settings';
 import { NO_VAULT_FOLDER_REASON, sheetGroups, sheetListMenu, type SheetListOptions } from './sheetModel';
 
 const ROW_SELECTOR = '.herdr-agent-sheet-row';
@@ -101,6 +102,8 @@ export interface AgentSheetHost {
 	onClosed?(): void;
 	/** "This phone" on the settings page behind the gear (ADR-0015); absent, the page has only the connection. */
 	phoneSettings?: PhoneSettingsHost;
+	/** The voice profiles on the same page (#193); absent or null, no voice section. */
+	voiceSettings?(): Omit<VoiceSettingsHost, 'rerender'> | null;
 }
 
 /** Registered once per load; `addIcon` is global and idempotent. */
@@ -455,6 +458,11 @@ export class AgentListBody {
 		new Setting(contentEl).setName('Connection').setHeading();
 		this.renderConnectionForm(model);
 		if (this.host.phoneSettings) renderPhoneSettings(contentEl, this.host.phoneSettings);
+		const voice = this.host.voiceSettings?.();
+		if (voice) {
+			new Setting(contentEl).setName('Voice').setHeading();
+			renderVoiceSettings(contentEl, { ...voice, rerender: () => this.render() });
+		}
 	}
 
 	/** The connection settings (`./settingsPage.ts`), drawn into the sheet. */

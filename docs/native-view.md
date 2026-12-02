@@ -77,6 +77,64 @@ when the file is inside it, absolute otherwise.
 The very first prompt to a freshly started Claude can be sent from here. A
 send that fails shows a notice.
 
+### Voice input
+
+With a voice profile active on the device (settings, **Voice**), a mic sits
+beside Send. A tap records. The mic turns red, and the bar shows its red dot, only once the microphone is really capturing (the recorder's `start` event, then the first sample that is not digital silence, at most 1.5 s after the tap); until then the bar says it is starting, since speech before that is not recorded. There is no pre-roll: no audio exists before the microphone opens, and holding it open between takes would keep the system's mic indicator on. A bar at the top of the box shows the time and a
+level meter, with **Cancel** and **Stop**. Stop puts the transcript in the
+box, after whatever is there; **Send** while recording transcribes and sends.
+Nothing is sent unasked. The text in the box is never touched until the
+transcript lands, so recording, cancelling, a failure or a retry lose
+nothing typed before or during the recording. A failure stays in the bar with
+**Retry** and **Discard**, and the recording is kept until its text has
+landed. Retry reads the profile and its key again, so a key or base URL
+corrected after the failure is used, on the fallbacks too. On a phone,
+going to the background stops the recording and keeps it, also when the
+microphone was still starting; the bar offers to transcribe it on return,
+and the endpoint's warmup stops while it waits. Escape cancels a running
+recording. A right click on the mic, or a long press on a touch screen, switches
+the device's voice profile; profiles marked **Only as a fallback** are left out of that menu. A profile with fallbacks sends to the first of them that is ready when it is not, and the bar names the fallback that answered (`Transcribed by <name>.`). The mic, the bar and their states are the same on every backend
+and device (`src/voice/`); the box only says where the text goes.
+
+**Live transcription** (issue #201). With a profile in live mode (an
+OpenAI-compatible profile with **Live transcription** on, cut at pauses and
+sent piece by piece) or a realtime profile (words over a WebSocket), the
+text appears in the box while you speak. It is written as a pending span
+after whatever the box holds, with a space before it where needed; each
+update replaces that span and nothing else, and text typed before or after
+it during the take is left alone. **Stop** finalises the span in place,
+with the take's final text; **Cancel** removes only the span; a failure
+keeps it in the box, **Retry** replaces it with the retried text and
+**Discard** removes it; a take that ends with nothing heard removes it. The
+span is tracked by where it is, following each edit made before or after
+it, never by its words, so the same words in the draft are never taken for
+it. If the span itself was edited during the take, it is left as edited and
+later text starts a new span at the end, so no words are lost. Pieces land in
+the order they were spoken, whatever order their answers come in. The bar,
+the mic and their states are the ones every take has; the bar says
+"Waking the endpoint" while a realtime session connects. The whole
+recording is made beside the live capture, so a live take that fails is
+sent whole at Stop (`docs/settings.md`, "Voice"). The live capture is an
+`AudioWorklet` on the microphone's stream; where it cannot load, a live
+profile behaves as one without live mode, and a realtime profile sends the
+whole recording to its fallback, or fails with the recording kept. Measured from a script on
+2026-12-02, from the end of speech to the text in the take (the plugin's
+own segmenter, pause-split and backends; a synthetic Norwegian or English
+clip fed at speaking pace): a 9 s piece cut at a 0.7 s pause lands
+1.7–3.3 s after its speech ends on Modal NB-Whisper warm (0.7 s of that is
+the pause itself; 2–4 s pieces took 0.5–0.6 s once cut) and 1.0–1.8 s on
+Parakeet; with Stop pressed 0.3 s after the last word, the final text is
+there 0.5–2.0 s after speech ends on Modal and 0.7–0.8 s on Parakeet; on Opper's Voxtral realtime the first
+words show about 1.3 s into the take and the final text 1.6 s after speech
+ends.
+
+A seam for a final text stage runs once over the whole take at Stop,
+before its text is final (issue #202, not built): it is given the take's
+text, its whole recording, the profile and its key, and its answer
+replaces the span. Meanwhile the bar shows the stage's label; if it fails,
+answers nothing or takes over 20 s, the transcribed text stays and the bar
+says so.
+
 ## The waiting card
 
 When the runtime reports the agent as **blocked**, the view shows a card naming

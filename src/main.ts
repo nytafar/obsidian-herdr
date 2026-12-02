@@ -25,6 +25,8 @@ import {
 	type HerdrSettings,
 } from './settings';
 import { HerdrSettingTab } from './settingsTab/tab';
+import { installVoice } from './voice/install';
+import { voiceOf } from './voice/service';
 import { applyExternalChange } from './settingsTab/effects';
 import {
 	ConnectionCoordinator,
@@ -435,6 +437,15 @@ export default class HerdrPlugin extends Plugin {
 				sendOsNotification(title, body, () => void this.activateAgentList());
 			},
 		});
+		// The prompt box's mic (#193): profiles in data.json, the active one per device.
+		installVoice(this, {
+			shared: () => this.settings.voiceProfiles,
+			saveShared: async (profiles) => {
+				this.settings.voiceProfiles = profiles;
+				await this.saveSettings();
+			},
+			stopWhenHidden: false,
+		});
 		this.settingTab = new HerdrSettingTab(this.app, this, this.connectionStatusSource());
 		this.addSettingTab(this.settingTab);
 
@@ -623,6 +634,7 @@ export default class HerdrPlugin extends Plugin {
 		const before = structuredClone(live);
 		this.settings = Object.assign(live, read.settings);
 		applyExternalChange(before, this.settings, this);
+		voiceOf(this.app)?.changed();
 		this.settingTab?.update();
 	}
 
