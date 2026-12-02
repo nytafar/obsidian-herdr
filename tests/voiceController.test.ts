@@ -23,6 +23,10 @@ import { VoiceError, type BackendTake, type VoiceAudio, type VoiceBackend, type 
 class FakeRecorder implements VoiceRecorder {
 	started = false;
 	aborted = false;
+	stopped = false;
+	/** Set, `start` waits for the test to call it before it resolves. */
+	release: (() => void) | null = null;
+	held = false;
 	ended: (() => void) | null = null;
 	constructor(
 		private readonly durationMs = 3000,
@@ -30,10 +34,12 @@ class FakeRecorder implements VoiceRecorder {
 		private readonly fail: Error | null = null,
 	) {}
 	async start(): Promise<void> {
+		if (this.held) await new Promise<void>((resolve) => (this.release = resolve));
 		if (this.fail) throw this.fail;
 		this.started = true;
 	}
 	async stop(): Promise<VoiceAudio> {
+		this.stopped = true;
 		const blob = new Blob(['x'.repeat(this.size)], { type: 'audio/webm' });
 		return { blob, mimeType: 'audio/webm', extension: 'webm', durationMs: this.durationMs, size: this.size };
 	}
@@ -205,6 +211,49 @@ describe('the controller', () => {
 		expect(controller.state.message).toMatch(/microphone/);
 		controller.cancel();
 		expect(controller.state.phase).toBe('idle');
+	});
+
+	it('lets go of a recorder whose start failed, so nothing it opened stays open', async () => {
+		const recorder = new FakeRecorder(3000, 20000, new Error('MediaRecorder could not start'));
+		const { controller } = setup(() => recorder);
+		await controller.start();
+		expect(controller.state.phase).toBe('failed');
+		expect(recorder.aborted).toBe(true);
+	});
+
+	it('holds a take the app went to the background during, once the microphone has started', async () => {
+		const recorder = new FakeRecorder();
+		recorder.held = true;
+		const { controller, backend, results } = setup(() => recorder);
+		const starting = controller.start();
+		await tick();
+		expect(controller.state.phase).toBe('starting');
+		await controller.hold();
+		recorder.release?.();
+		await starting;
+		expect(recorder.stopped).toBe(true);
+		expect(controller.state).toMatchObject({ phase: 'held' });
+		expect(controller.keepsAudio).toBe(true);
+		expect(backend.finishes).toHaveLength(0);
+		const done = controller.stop('insert');
+		await tick();
+		backend.finishes[0]!.resolve({ kind: 'text', text: 'tilbake' });
+		await done;
+		expect(results).toEqual([{ result: { kind: 'text', text: 'tilbake' }, intent: 'insert' }]);
+	});
+
+	it('suspends the backend while a take is held, and finishes it on Transcribe', async () => {
+		const { controller, backend } = setup();
+		let suspended = 0;
+		const start = backend.start.bind(backend);
+		backend.start = (context) => ({ ...start(context), suspend: () => void (suspended += 1) });
+		await controller.start();
+		await controller.hold();
+		expect(suspended).toBe(1);
+		const done = controller.stop('insert');
+		await tick();
+		backend.finishes[0]!.resolve({ kind: 'text', text: 'x' });
+		await done;
 	});
 
 	it('gives a backend that delivers to the agent the file recording too, and reports its partial text', async () => {

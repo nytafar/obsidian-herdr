@@ -111,6 +111,13 @@ export interface TakeReport {
 	partial(text: string): void;
 }
 
+/**
+ * A take's profile and its key as they are stored now, read again for a
+ * Retry, so a key or URL the user corrected after a failure is used. Null
+ * when the profile is gone, names another backend now, or cannot be used.
+ */
+export type ProfileReader = () => { profile: VoiceProfile; secret: string | null } | null;
+
 /** What a backend is handed when a take starts. */
 export interface TakeContext {
 	/** Unique per take; a result for an older one is dropped. */
@@ -119,6 +126,8 @@ export interface TakeContext {
 	/** The key from secret storage, or null when the profile names none or it is not set here. */
 	secret: string | null;
 	report: TakeReport;
+	/** Reads {@link profile} and {@link secret} again, for {@link BackendTake.refresh}. */
+	reread?: ProfileReader;
 }
 
 /** How hard a finish tries: wait out a starting endpoint, or one attempt. */
@@ -151,6 +160,18 @@ export interface BackendTake {
 	 * move on, and marks a connection error, 5xx or timeout `transient`.
 	 */
 	finish(audio: VoiceAudio | null, mode?: FinishMode): Promise<VoiceResult>;
+	/**
+	 * Recording stopped and the take waits on the user (held, the app went
+	 * to the background): stop what runs only while recording, such as the
+	 * warmup, and keep what a finish needs.
+	 */
+	suspend?(): void;
+	/**
+	 * Before a Retry: read the profile and its key again
+	 * ({@link TakeContext.reread}), so the retry uses what the user
+	 * corrected after the failure; the audio stays the take's.
+	 */
+	refresh?(): void;
 	/** The take was cancelled or discarded; stop whatever runs for it. */
 	cancel(): void;
 }

@@ -405,7 +405,9 @@ export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend 
 			return null;
 		},
 		start(context: TakeContext): BackendTake {
-			const { profile, secret, report } = context;
+			const { report } = context;
+			// Read again before a Retry, when the user may have corrected them.
+			let { profile, secret } = context;
 			let cancelled = false;
 			const warmupUrl = warmupUrlOf(profile);
 			const warmup = new WarmupPinger(
@@ -431,6 +433,14 @@ export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend 
 					warmup.stop();
 					if (!audio) throw new VoiceError('There is no recording to transcribe.', false);
 					return { kind: 'text', text: await transcribe(audio, mode, profile.prompt) };
+				},
+				// Held: the take may wait on the user for long, so the endpoint is not kept awake.
+				suspend: () => warmup.stop(),
+				refresh() {
+					const fresh = context.reread?.();
+					if (!fresh) return;
+					profile = fresh.profile;
+					secret = fresh.secret;
 				},
 				cancel() {
 					cancelled = true;

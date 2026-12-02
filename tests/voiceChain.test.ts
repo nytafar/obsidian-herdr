@@ -358,3 +358,80 @@ describe('stored profiles', () => {
 		expect(profile?.hidden).toBe(true);
 	});
 });
+
+describe('a kept take', () => {
+	const fileRecorder = (): VoiceRecorder => ({
+		start: async () => undefined,
+		stop: async () => audio(),
+		abort: () => undefined,
+		level: () => 0,
+		elapsedMs: () => 3000,
+		onEnded: () => undefined,
+	});
+
+	/** A service over profiles and keys the test changes, as the user does in the settings. */
+	function editable(http: VoiceHttp, profiles: VoiceProfile[], keys: Record<string, string>, warmupEveryMs?: number) {
+		const voice = new VoiceService({
+			store: memoryStore(),
+			secrets: { getSecret: (id) => keys[id] ?? null },
+			shared: () => profiles,
+			stopWhenHidden: false,
+			backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined }, ...(warmupEveryMs ? { warmupEveryMs } : {}) }),
+		});
+		voice.setActive(profiles[0]!.id);
+		const controller = new VoiceController({ source: () => voice.usable(), recorder: fileRecorder, tickMs: 1_000_000 });
+		const results: VoiceResult[] = [];
+		controller.onResult((result) => results.push(result));
+		return { controller, results };
+	}
+
+	it('retries with the key and base URL the user corrected after a refusal', async () => {
+		const { http, sent } = endpoints({}, { [MODAL]: [{ status: 401, text: '' }] });
+		const solo: VoiceProfile = { ...norsk, warmup: false, fallbacks: [] };
+		const profiles = [solo];
+		const keys: Record<string, string> = { 'modal-key': 'old-key' };
+		const { controller, results } = editable(http, profiles, keys);
+		await controller.start();
+		await controller.stop();
+		expect(controller.state).toMatchObject({ phase: 'failed', retryable: true });
+		expect(sent[0]?.authorization).toBe('Bearer old-key');
+		// Corrected in the settings: the key, and the base URL too.
+		keys['modal-key'] = 'new-key';
+		profiles[0] = { ...solo, baseUrl: `${MINI}/v1` };
+		await controller.retry();
+		expect(sent[1]).toMatchObject({ host: MINI, authorization: 'Bearer new-key' });
+		expect(results).toEqual([{ kind: 'text', text: `from ${MINI}` }]);
+		controller.dispose();
+	});
+
+	it('retries a fallback with its corrected key, and the chosen profile’s language', async () => {
+		const { http, sent } = endpoints({ [MODAL]: 503 }, { [OPPER]: [{ status: 403, text: '' }] });
+		const keys: Record<string, string> = { 'modal-key': 'modal', 'opper-key': 'wrong' };
+		const { controller, results } = editable(http, [{ ...norsk, fallbacks: ['opper-nb'] }, opperNb], keys);
+		await controller.start();
+		await settle();
+		await controller.stop();
+		expect(controller.state.phase).toBe('failed');
+		expect(sent[0]).toMatchObject({ host: OPPER, authorization: 'Bearer wrong' });
+		keys['opper-key'] = 'right';
+		await controller.retry();
+		expect(sent[1]).toMatchObject({ host: OPPER, authorization: 'Bearer right' });
+		expect(sent[1]?.fields.language).toBe('no');
+		expect(results).toEqual([{ kind: 'text', text: `from ${OPPER}`, via: 'Opper NB-Whisper' }]);
+		controller.dispose();
+	});
+
+	it('stops warming every member while the take is held', async () => {
+		const { http, warmups } = endpoints({ [MODAL]: 503, [OPPER]: 503 });
+		const { controller } = editable(http, [{ ...norsk, fallbacks: ['opper-nb'] }, { ...opperNb, warmup: true }], {}, 5);
+		await controller.start();
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(warmups.filter((host) => host === MODAL).length).toBeGreaterThan(1);
+		await controller.hold();
+		expect(controller.state.phase).toBe('held');
+		const count = warmups.length;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(warmups.length).toBe(count);
+		controller.dispose();
+	});
+});
