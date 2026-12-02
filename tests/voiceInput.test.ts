@@ -140,7 +140,7 @@ describe('the mic in the prompt box', () => {
 		expect(mic.attrs['aria-pressed']).toBe('true');
 		expect(bar.hasClass('herdr-is-hidden')).toBe(false);
 		expect(bar.find('herdr-voice-time').textContent).toBe('0:02');
-		expect(bar.findAll('herdr-voice-meter-bar').filter((b) => b.hasClass('herdr-is-lit'))).toHaveLength(3);
+		expect(bar.findAll('herdr-voice-meter-bar').filter((b) => b.hasClass('herdr-is-lit'))).toHaveLength(litBars(0.6));
 		// Typed while recording: kept too.
 		type(input, 'Look at this: and');
 		mic.dispatch('click');
@@ -288,7 +288,7 @@ describe('voice input helpers', () => {
 		expect(formatElapsed(0)).toBe('0:00');
 		expect(formatElapsed(65_400)).toBe('1:05');
 		expect(litBars(0)).toBe(0);
-		expect(litBars(0.5)).toBe(3);
-		expect(litBars(2)).toBe(5);
+		expect(litBars(0.5)).toBe(6);
+		expect(litBars(2)).toBe(12);
 	});
 });
