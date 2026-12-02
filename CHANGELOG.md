@@ -22,11 +22,28 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   #204), with no default hotkeys: they act on the running take, else the
   focused prompt box, else the active note. On a phone, add Start or stop to
   the mobile toolbar.
+- **Providers** (#205). A speech service is entered once, with its base
+  URL, key and API shape (OpenAI-compatible first), and every profile names
+  one: change Opper's key or URL in one place. Settings, **Voice**, has three
+  sections: **Providers**, **Voice input** and **Read aloud**. A profile's
+  model field suggests the provider's model list; any name still works.
+- **Read-aloud profiles** (#205): a provider, a model, a voice, speed and
+  instructions, one active per device, and **Test read aloud**, which speaks
+  a short sentence through it. The play button under an answer comes next
+  (#206).
+- On a phone, a provider on `localhost` is reached at the paired relay's
+  host, so a model server on the relay machine works from the phone too.
 
 ### Changed
 
 - One take at a time across Obsidian: while one runs, the other mics are
   disabled.
+- Voice profiles from 0.10 are migrated once, by themselves: profiles that
+  share a service and key now share a provider, and the warmup is the
+  provider's. Warmup is for a Modal server and stays off for everything
+  else. Voice input works as before; the old settings are left in place, so
+  going back to 0.10 still finds them.
+- A provider that profiles use cannot be removed; the notice names them.
 - On desktop, Escape also cancels from the prompt box's mic and bar, and
   focus goes back to the box after a take ended from the mic or the bar.
 - On a phone or tablet, the recording bar's buttons are icons in every bar,
