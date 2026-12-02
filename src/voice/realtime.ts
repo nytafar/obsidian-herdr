@@ -429,8 +429,9 @@ class Session {
 				if (event.rate) this.rate = event.rate;
 				this.started = true;
 				clearTimer(this.connectTimer);
-				this.startedNow();
+				// What was queued came first; the take's own waiting audio follows.
 				for (const queued of this.queue.splice(0)) this.socket?.send(queued);
+				this.startedNow();
 				break;
 			case 'committed':
 				this.segment(event.id);
@@ -690,7 +691,8 @@ class RealtimeTake implements BackendTake {
 		// Alone: a new session, with what was kept. A realtime model reads it
 		// at about the pace it was spoken (measured on Voxtral, 2026-12-02), so
 		// the wait grows with the audio.
-		const keptMs = this.keptRate ? (this.kept.reduce((sum, chunk) => sum + chunk.length, 0) / this.keptRate) * 1000 : 0;
+		let keptMs = this.keptRate ? (this.kept.reduce((sum, chunk) => sum + chunk.length, 0) / this.keptRate) * 1000 : 0;
+		for (const entry of this.early) if (entry !== 'commit') keptMs += (entry.samples.length / entry.rate) * 1000;
 		session = this.replay();
 		await this.settle(session, keptMs * 1.5);
 		if (this.cancelled) throw new VoiceError('Cancelled.', false);
@@ -699,11 +701,16 @@ class RealtimeTake implements BackendTake {
 		return { kind: 'text', text: session.text() };
 	}
 
-	/** A second session with every sample kept, sent at once and committed. */
+	/**
+	 * A second session with every sample kept, sent at once and committed:
+	 * what went to the first, and what never went because it never started,
+	 * sent once this one has, at its rate.
+	 */
 	private replay(): Session {
 		const kept = this.kept;
+		const unsent = this.early.filter((entry) => entry !== 'commit');
 		this.session.close();
-		this.early = [];
+		this.early = unsent.length > 0 ? [...unsent, 'commit'] : [];
 		const session = this.openSession();
 		this.session = session;
 		const rate = this.keptRate;
