@@ -58,6 +58,14 @@ header button on the tab switches between terminal and native view, and
 **Default view** in settings sets which one a new tab opens in. See
 [native-view.md](native-view.md).
 
+## Dictation
+
+With a voice profile set up (settings, **Voice**), a mic in the native
+view's prompt box and in each note's header turns speech into text. The
+**Start or stop dictation** command does the same from a hotkey you assign,
+or from the mobile toolbar on a phone. See [the native view](native-view.md),
+"Voice input" and "Dictation into notes".
+
 ## Starting agents
 
 - **The +** in the agent list's toolbar: a left click starts the runtime's
