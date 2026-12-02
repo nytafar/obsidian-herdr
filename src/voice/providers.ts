@@ -340,7 +340,8 @@ function hostOf(url: string): string {
  */
 function opperCompatBase(base: string): string {
 	const trimmed = trimBase(base);
-	return /\/compat$/i.test(trimmed) ? trimmed : `${trimmed}/compat`;
+	if (!trimmed || /\/compat$/i.test(trimmed)) return trimmed;
+	return `${trimmed}/compat`;
 }
 
 /**
@@ -387,24 +388,32 @@ function sttFrom(profile: VoiceProfile, providerId: string): SttProfile {
 	};
 }
 
+/** The warmup URL a 0.10.0 profile asks for: empty when it warms none, or warms at the default. */
+function warmupUrlOf(profile: VoiceProfile): string {
+	return profile.warmup ? profile.warmupUrl.trim() : '';
+}
+
 /**
  * 0.10.0's profiles as providers and `stt` profiles, read once.
  *
  * - Every profile becomes an `stt` profile with its id, so the active
  *   profile and the fallbacks still name it.
- * - Profiles that share URL origin and key id share a provider, whose base
- *   is the OpenAI-shaped one among them: an Opper realtime profile at `/v3`
- *   joins the batch profiles at `/v3/compat`. Two batch profiles on one
+ * - Profiles that share base URL and key id share a provider. An Opper
+ *   realtime profile at `/v3` counts as the OpenAI-shaped `/v3/compat`
+ *   beside it, so it joins the batch profiles there. Two profiles on one
  *   origin and key with different paths are two services and keep a
  *   provider each, so neither changes where it sends.
- * - The provider warms up when any of its profiles did, at the first
- *   warmup URL one of them set.
+ * - The provider warms up when any of its profiles did, at the warmup URL
+ *   one of them set. Profiles warmed at two different URLs are not merged:
+ *   each URL keeps a provider of its own.
  * - A Claude voice profile points at a `claude-code` provider.
  * - The route stays on the profile: it chooses the device that sends,
  *   above any provider.
  *
- * Provider ids come from the host, after `idPrefix`: the same profiles
- * give the same ids on every device and every read. A device's own
+ * Provider ids come from the host, after `idPrefix`, and a second service
+ * on one host gets `-2`, in the order the profiles are listed: the same
+ * profiles give the same ids on every device and every read, and a profile
+ * appended later never moves an id an earlier one has. A device's own
  * profiles use another prefix, so their providers never take a vault
  * provider's id.
  */
@@ -412,19 +421,7 @@ export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provi
 	const ids = new Set<string>();
 	const created: Provider[] = [];
 	const chosen = new Map<string, string>();
-	const find = (profile: VoiceProfile): Provider | undefined => {
-		const base = providerBaseOf(profile);
-		return created.find(
-			(provider) =>
-				provider.dialect === 'openai' &&
-				originOf(provider.baseUrl) === originOf(base) &&
-				provider.secretId === profile.secretId &&
-				trimBase(provider.baseUrl) === base,
-		);
-	};
-	// Batch profiles first: theirs are the OpenAI-shaped bases the others join.
-	const order = [...legacy].sort((a, b) => Number(a.backend !== 'openai') - Number(b.backend !== 'openai'));
-	for (const profile of order) {
+	for (const profile of legacy) {
 		if (profile.backend === 'claude-voice') {
 			let provider = created.find((candidate) => candidate.dialect === 'claude-code');
 			if (!provider) {
@@ -436,9 +433,16 @@ export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provi
 			chosen.set(profile.id, provider.id);
 			continue;
 		}
-		let provider = find(profile);
+		const base = providerBaseOf(profile);
+		const warmupUrl = warmupUrlOf(profile);
+		let provider = created.find(
+			(candidate) =>
+				candidate.dialect === 'openai' &&
+				candidate.baseUrl === base &&
+				candidate.secretId === profile.secretId &&
+				(!warmupUrl || !candidate.warmupUrl || candidate.warmupUrl === warmupUrl),
+		);
 		if (!provider) {
-			const base = providerBaseOf(profile);
 			provider = {
 				id: providerIdFor(base, ids, idPrefix),
 				label: providerLabelFor(base),
@@ -452,7 +456,7 @@ export function migrateLegacy(legacy: readonly VoiceProfile[], idPrefix = 'provi
 		}
 		if (profile.warmup) {
 			provider.warmup = true;
-			if (!provider.warmupUrl && profile.warmupUrl.trim()) provider.warmupUrl = profile.warmupUrl.trim();
+			if (!provider.warmupUrl) provider.warmupUrl = warmupUrl;
 		}
 		chosen.set(profile.id, provider.id);
 	}

@@ -265,6 +265,47 @@ describe('migrating 0.10.0 profiles', () => {
 		expect(profiles.map((profile) => profile.providerId)).toEqual(['provider-gw-example', 'provider-gw-example-2', 'provider-gw-example-3']);
 	});
 
+	it('keeps a provider’s id when a 0.10.0 device appends a profile', () => {
+		const before = normalizeProfiles([{ id: 'live', backend: 'realtime', realtimeProtocol: 'opper', baseUrl: 'https://api.opper.ai/v3', secretId: 'old' }]);
+		const after = normalizeProfiles([...before, { id: 'batch', baseUrl: 'https://api.opper.ai/v3/compat', secretId: 'new' }]);
+		const id = migrateLegacy(before).profiles[0]?.providerId;
+		expect(id).toBe('provider-api-opper-ai');
+		expect(migrateLegacy(after).profiles.map((profile) => profile.providerId)).toEqual([id, 'provider-api-opper-ai-2']);
+	});
+
+	it('keeps the ids a real vault’s services have, whatever the order of its profiles', () => {
+		const opperLive = { id: 'live', backend: 'realtime', realtimeProtocol: 'opper', baseUrl: 'https://api.opper.ai/v3', secretId: 'opper' };
+		const opper = { id: 'nb', baseUrl: 'https://api.opper.ai/v3/compat', secretId: 'opper' };
+		const parakeet = { id: 'parakeet', baseUrl: 'http://oma.tailf63b9a.ts.net:8620/v1' };
+		const modal = { id: 'modal', baseUrl: 'https://nytafar--nb-whisper-api-whisper-eu-west-modal.modal.run/v1', secretId: 'modal', warmup: true };
+		const ids = ['provider-api-opper-ai', 'provider-oma-tailf63b9a-ts-net-8620', 'provider-nytafar-nb-whisper-api-whisper-eu-west-m'];
+		for (const order of [
+			[opperLive, opper, parakeet, modal],
+			[modal, opper, parakeet, opperLive],
+		]) {
+			expect(new Set(migrateLegacy(normalizeProfiles(order)).providers.map((provider) => provider.id))).toEqual(new Set(ids));
+		}
+	});
+
+	it('keeps profiles warmed at different URLs on providers of their own', () => {
+		const legacy = normalizeProfiles([
+			{ id: 'a', baseUrl: 'https://x.modal.run/v1', warmup: true, warmupUrl: 'https://x.modal.run/wake' },
+			{ id: 'b', baseUrl: 'https://x.modal.run/v1', warmup: true, warmupUrl: 'https://x.modal.run/other' },
+			{ id: 'c', baseUrl: 'https://x.modal.run/v1', warmup: true },
+		]);
+		const { providers, profiles } = migrateLegacy(legacy);
+		expect(providers.map((provider) => [provider.id, provider.warmupUrl])).toEqual([
+			['provider-x-modal-run', 'https://x.modal.run/wake'],
+			['provider-x-modal-run-2', 'https://x.modal.run/other'],
+		]);
+		expect(profiles.map((profile) => profile.providerId)).toEqual(['provider-x-modal-run', 'provider-x-modal-run-2', 'provider-x-modal-run']);
+	});
+
+	it('leaves an Opper realtime profile with no base URL with none', () => {
+		const legacy = normalizeProfiles([{ id: 'live', backend: 'realtime', realtimeProtocol: 'opper', baseUrl: '' }]);
+		expect(migrateLegacy(legacy).providers[0]?.baseUrl).toBe('');
+	});
+
 	it('points a Claude voice profile at a claude-code provider, unavailable as before', () => {
 		const store = memoryStore({ 'gjetr-voice-active': 'cv' });
 		const voice = new VoiceService({ store, secrets: null, legacy: () => [{ id: 'cv', backend: 'claude-voice' }], stopWhenHidden: false });
