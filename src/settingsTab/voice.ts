@@ -13,7 +13,7 @@ export function voicePage<K extends string>(app: App, update: () => void): Setti
 	return {
 		type: 'page',
 		name: 'Voice',
-		desc: 'A mic in the prompt box that turns speech into the prompt’s text.',
+		desc: 'A mic in the prompt box and in notes that turns speech into text.',
 		displayValue: () => {
 			const active = voiceOf(app)?.active();
 			return active ? profileName(active.profile) : 'Off';
