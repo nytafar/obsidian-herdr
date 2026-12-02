@@ -23,7 +23,8 @@
  * - **Live PCM** (issue #201), when a take asks for it: a tap on the same
  *   stream and the meter's audio context, an `AudioWorklet` loaded from a
  *   blob URL. Where it cannot load, a live take has no live text and sends
- *   the file at stop, as a take without live mode does. It hands
+ *   the file at stop, as a take without live mode does (a realtime take,
+ *   to its batch fallback, or it fails with the file kept). It hands
  *   over mono float samples at the context's rate, about every 40 ms; the
  *   consumer resamples (`./pcm.ts`). The `MediaRecorder` runs beside it
  *   always, so the file recording is there whatever the tap does. The same
@@ -239,6 +240,22 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 			return;
 		}
 		this.stream = stream;
+		try {
+			await this.record(stream);
+		} catch (error) {
+			// The microphone is open: close it before the failure goes up, since
+			// the caller has no recording to stop.
+			this.release();
+			this.recorder = null;
+			throw error;
+		}
+		// The time runs from when it is listening.
+		if (!this.aborted) this.startedAt = host.now();
+	}
+
+	/** The `MediaRecorder` on the open stream, the meter and the tap; resolves once capture is live. */
+	private async record(stream: MediaStream): Promise<void> {
+		const { host } = this;
 		const Recorder = host.MediaRecorder;
 		const mimeType = chooseMimeType((type) => Recorder.isTypeSupported?.(type) ?? false);
 		const recorder = new Recorder(stream, {
@@ -266,8 +283,6 @@ export class MediaVoiceRecorder implements VoiceRecorder {
 		this.meter(stream);
 		if (this.pcm) void this.tap();
 		await this.live(started);
-		// The time runs from when it is listening.
-		if (!this.aborted) this.startedAt = host.now();
 	}
 
 	/**

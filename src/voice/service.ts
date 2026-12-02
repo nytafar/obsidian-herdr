@@ -112,13 +112,35 @@ export class VoiceService {
 		const entry = resolveActive(this.profiles(), this.activeId());
 		if (!entry) return null;
 		const backend = this.backend(entry.profile);
+		const id = entry.profile.id;
 		return {
 			profile: entry.profile,
 			origin: entry.origin,
 			backend,
 			secret: this.secret(entry.profile),
 			unavailable: backend.unavailable(entry.profile),
+			reread: () => this.reread(id, backend),
 		};
+	}
+
+	/**
+	 * A take's profile and key as stored now, for a Retry after the user
+	 * corrected them; as a fallback of `chosenId`, with the chosen profile's
+	 * language and prompt. Null when it is gone, names another backend now,
+	 * or cannot be used: the take then keeps what it had.
+	 */
+	private reread(id: string, backend: VoiceBackend, chosenId?: string): { profile: VoiceProfile; secret: string | null } | null {
+		const profiles = this.profiles();
+		const stored = profiles.find((entry) => entry.profile.id === id)?.profile;
+		if (!stored || this.backend(stored) !== backend) return null;
+		let profile = stored;
+		if (chosenId !== undefined) {
+			const chosen = profiles.find((entry) => entry.profile.id === chosenId)?.profile;
+			if (!chosen) return null;
+			profile = { ...stored, language: chosen.language, prompt: chosen.prompt };
+		}
+		if (backend.unavailable(profile) !== null) return null;
+		return { profile, secret: this.secret(profile) };
 	}
 
 	/**
@@ -140,7 +162,8 @@ export class VoiceService {
 		for (const profile of chainOf(active.profile, this.profiles()).slice(1)) {
 			const backend = this.backend(profile);
 			if (backend.audio !== 'file' || backend.delivers !== active.backend.delivers || backend.unavailable(profile) !== null) continue;
-			members.push({ profile, backend, secret: this.secret(profile) });
+			const chosenId = active.profile.id;
+			members.push({ profile, backend, secret: this.secret(profile), reread: () => this.reread(profile.id, backend, chosenId) });
 		}
 		let backend = members.length === 1 ? active.backend : chainBackend(members);
 		if (active.profile.live && active.backend.audio === 'file') backend = pauseSplitBackend(backend, this.options.pauseSplit);

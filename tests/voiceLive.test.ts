@@ -170,9 +170,24 @@ describe('the pending span', () => {
 	it('follows text typed before it and leaves text typed after it', () => {
 		const { state, span } = box('A');
 		span.show('one two');
-		state.value = `Typed. ${state.value} and after`;
+		// Each edit as the text area reports it.
+		state.value = `Typed. ${state.value}`;
+		span.sync();
+		state.value = `${state.value} and after`;
+		span.sync();
 		span.show('one two three');
 		expect(state.value).toBe('Typed. A one two three and after');
+		span.remove();
+		expect(state.value).toBe('Typed. A and after');
+	});
+
+	it('follows one edit it was not told of, before or after it', () => {
+		const { state, span } = box('A');
+		span.show('one two');
+		state.value = `Typed. ${state.value}`;
+		span.show('one two three');
+		expect(state.value).toBe('Typed. A one two three');
+		state.value = `${state.value} and after`;
 		span.remove();
 		expect(state.value).toBe('Typed. A and after');
 	});
@@ -183,6 +198,38 @@ describe('the pending span', () => {
 		state.value = 'A one TWO';
 		span.show('one two three');
 		expect(state.value).toBe('A one TWO one two three');
+	});
+
+	it('never takes text the box held before for an edited span (cancel)', () => {
+		const { state, span } = box('say hello');
+		span.show('hello');
+		expect(state.value).toBe('say hello hello');
+		// The user corrects the live word, then cancels.
+		state.value = 'say hello hallo';
+		span.sync();
+		span.remove();
+		expect(state.value).toBe('say hello hallo');
+	});
+
+	it('never takes text the box held before for a deleted span (cancel and update)', () => {
+		const { state, span } = box('Remember hello world');
+		span.show('hello world');
+		state.value = 'Remember hello world';
+		span.remove();
+		expect(state.value).toBe('Remember hello world');
+		const again = box('Remember hello world');
+		again.span.show('hello world');
+		again.state.value = 'Remember hello world';
+		again.span.show('hello world again');
+		expect(again.state.value).toBe('Remember hello world hello world again');
+	});
+
+	it('leaves the box alone when edits on both sides of the span were not reported', () => {
+		const { state, span } = box('hello');
+		span.show('hello');
+		state.value = `Typed. ${state.value} and after`;
+		span.remove();
+		expect(state.value).toBe('Typed. hello hello and after');
 	});
 
 	it('finishes with no span by adding at the end, and an empty result removes the span', () => {

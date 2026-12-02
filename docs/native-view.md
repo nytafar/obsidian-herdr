@@ -87,8 +87,11 @@ Nothing is sent unasked. The text in the box is never touched until the
 transcript lands, so recording, cancelling, a failure or a retry lose
 nothing typed before or during the recording. A failure stays in the bar with
 **Retry** and **Discard**, and the recording is kept until its text has
-landed. On a phone, going to the background stops the recording and keeps
-it; the bar offers to transcribe it on return. Escape cancels a running
+landed. Retry reads the profile and its key again, so a key or base URL
+corrected after the failure is used, on the fallbacks too. On a phone,
+going to the background stops the recording and keeps it, also when the
+microphone was still starting; the bar offers to transcribe it on return,
+and the endpoint's warmup stops while it waits. Escape cancels a running
 recording. A right click on the mic, or a long press on a touch screen, switches
 the device's voice profile; profiles marked **Only as a fallback** are left out of that menu. A profile with fallbacks sends to the first of them that is ready when it is not, and the bar names the fallback that answered (`Transcribed by <name>.`). The mic, the bar and their states are the same on every backend
 and device (`src/voice/`); the box only says where the text goes.
@@ -102,16 +105,19 @@ update replaces that span and nothing else, and text typed before or after
 it during the take is left alone. **Stop** finalises the span in place,
 with the take's final text; **Cancel** removes only the span; a failure
 keeps it in the box, **Retry** replaces it with the retried text and
-**Discard** removes it; a take that ends with nothing heard removes it. If
-the span itself was edited during the take, it is left as edited and later
-text starts a new span at the end, so no words are lost. Pieces land in
+**Discard** removes it; a take that ends with nothing heard removes it. The
+span is tracked by where it is, following each edit made before or after
+it, never by its words, so the same words in the draft are never taken for
+it. If the span itself was edited during the take, it is left as edited and
+later text starts a new span at the end, so no words are lost. Pieces land in
 the order they were spoken, whatever order their answers come in. The bar,
 the mic and their states are the ones every take has; the bar says
 "Waking the endpoint" while a realtime session connects. The whole
 recording is made beside the live capture, so a live take that fails is
 sent whole at Stop (`docs/settings.md`, "Voice"). The live capture is an
 `AudioWorklet` on the microphone's stream; where it cannot load, a live
-profile behaves as one without live mode. Measured from a script on
+profile behaves as one without live mode, and a realtime profile sends the
+whole recording to its fallback, or fails with the recording kept. Measured from a script on
 2026-12-02, from the end of speech to the text in the take (the plugin's
 own segmenter, pause-split and backends; a synthetic Norwegian or English
 clip fed at speaking pace): a 9 s piece cut at a 0.7 s pause lands

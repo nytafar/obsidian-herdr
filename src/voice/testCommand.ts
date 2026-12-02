@@ -64,6 +64,8 @@ class MicrophoneTestModal extends Modal {
 		try {
 			await recorder.start();
 		} catch (error) {
+			// Whatever it opened before failing goes with it.
+			recorder.abort();
 			statusEl.setText(microphoneErrorMessage(error));
 			return;
 		}
