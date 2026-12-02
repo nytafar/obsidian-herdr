@@ -22,6 +22,7 @@ import {
 	type ProfileOrigin,
 	type StoredProfile,
 } from './profiles';
+import type { VoiceRecorder } from './recorder';
 import type { VoiceBackend, VoiceProfile } from './types';
 
 /** Local storage, as Obsidian's `App` has it per vault. */
@@ -45,6 +46,8 @@ export interface VoiceServiceOptions {
 	/** Whether a take stops and is kept when the app is hidden: a phone, where nothing records in the background. */
 	stopWhenHidden: boolean;
 	backends?: VoiceBackends;
+	/** A recorder per take; left out, the microphone of the window the mic is in. */
+	recorder?: () => VoiceRecorder;
 }
 
 /** What a voice input shows for the active profile. */
@@ -57,11 +60,13 @@ export interface ActiveVoice extends VoiceSource {
 export class VoiceService {
 	readonly backends: VoiceBackends;
 	readonly stopWhenHidden: boolean;
+	readonly recorder: (() => VoiceRecorder) | null;
 	private readonly listeners = new Set<() => void>();
 
 	constructor(private readonly options: VoiceServiceOptions) {
 		this.backends = options.backends ?? voiceBackends();
 		this.stopWhenHidden = options.stopWhenHidden;
+		this.recorder = options.recorder ?? null;
 	}
 
 	/** Whether new profiles go to `data.json`; false on a phone. */

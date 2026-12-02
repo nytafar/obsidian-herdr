@@ -290,9 +290,10 @@ export class VoiceController {
 			return;
 		}
 		const intent = this.intent;
-		for (const listener of [...this.resultListeners]) listener(result, intent);
-		// Landed: only now does the audio go.
+		// Landed: only now does the audio go. The take ends first, so a send
+		// the result leads to finds no take running.
 		this.end({ phase: 'done', message: '' });
+		for (const listener of [...this.resultListeners]) listener(result, intent);
 	}
 
 	/** Throws the take away, whatever it is doing: Cancel and Discard. */

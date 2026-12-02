@@ -7,6 +7,7 @@
 import { Platform, PluginSettingTab, Setting, type App, type Plugin, type SettingDefinitionItem } from 'obsidian';
 import type { HerdrSettings } from '../settings';
 import type { AgentSheetHost, AgentSheetModel } from './agentSheet';
+import { renderVoiceSettings } from '../voice/settings';
 import {
 	PHONE_SETTINGS,
 	PHONE_SETTING_KEYS,
@@ -238,6 +239,25 @@ export class PhoneSettingTab extends PluginSettingTab {
 						control: { type: 'dropdown' as const, key: `${PHONE_KEY_PREFIX}${key}`, options: phoneOptions(key, phone) },
 					};
 				}),
+			});
+		}
+		const voice = host.voiceSettings?.();
+		if (voice) {
+			items.push({
+				type: 'group',
+				heading: 'Voice',
+				items: [
+					{
+						name: 'Voice profiles',
+						aliases: ['dictation', 'speech', 'transcription', 'microphone'],
+						render: (setting) => {
+							const block = setting.settingEl;
+							block.empty();
+							block.addClass('herdr-voice-settings');
+							renderVoiceSettings(block, { ...voice, rerender: () => this.update() });
+						},
+					},
+				],
 			});
 		}
 		return items;
