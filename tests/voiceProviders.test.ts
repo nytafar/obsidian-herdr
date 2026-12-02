@@ -273,12 +273,13 @@ describe('migrating 0.10.0 profiles', () => {
 		expect(voice.usable()).toBeNull();
 	});
 
-	it('writes the vault’s once and leaves voiceProfiles as it was', async () => {
+	it('writes nothing to the vault at load, and the migration with the first edit; voiceProfiles left as it was', async () => {
 		const legacy = structuredClone(V0100);
 		let shared: SpeechStore | undefined;
 		let saves = 0;
+		const store = memoryStore();
 		const voice = new VoiceService({
-			store: memoryStore(),
+			store,
 			secrets: null,
 			shared: () => shared,
 			legacy: () => legacy,
@@ -288,11 +289,45 @@ describe('migrating 0.10.0 profiles', () => {
 			},
 			stopWhenHidden: false,
 		});
-		await voice.migrate();
-		await voice.migrate();
+		voice.migrate();
+		voice.migrate();
+		// A device that upgrades offline must not write a migration that could win the sync later.
+		expect(saves).toBe(0);
+		expect(shared).toBeUndefined();
+		expect(voice.vaultStore()).toEqual(migrated);
+		// Choosing the active profile is this device's, not an edit of the vault's.
+		voice.setActive('voice-opper-nb');
+		voice.setActive('voice-opper-nb', 'tts');
+		expect(saves).toBe(0);
+		const tts = { ...blankSpeechProfile('read', 'tts'), providerId: OPPER, model: 'tts' };
+		await voice.saveProfile(tts);
 		expect(saves).toBe(1);
-		expect(shared).toEqual(migrated);
+		expect(shared).toEqual({ ...migrated, profiles: [...migrated.profiles, tts] });
 		expect(legacy).toEqual(V0100);
+	});
+
+	it('persists the migration with the first provider save or removal too', async () => {
+		const fresh = () => {
+			let shared: SpeechStore | undefined;
+			const voice = new VoiceService({
+				store: memoryStore(),
+				secrets: null,
+				shared: () => shared,
+				legacy: () => V0100,
+				saveShared: async (speech) => {
+					shared = structuredClone(speech);
+				},
+				stopWhenHidden: false,
+			});
+			return { voice, shared: () => shared };
+		};
+		const renamed = fresh();
+		await renamed.voice.saveProvider({ ...migrated.providers[1]!, label: 'Opper' });
+		expect(renamed.shared()?.providers.map((provider) => provider.label)).toEqual(['lasse--nb-whisper-api-serve.modal.run', 'Opper', 'oma:8000']);
+		expect(renamed.shared()?.profiles).toEqual(migrated.profiles);
+		const refused = fresh();
+		expect(await refused.voice.removeProvider(OPPER)).not.toEqual([]);
+		expect(refused.shared()).toBeUndefined();
 	});
 
 	it('writes nothing for a vault that had no profiles', async () => {
@@ -307,7 +342,7 @@ describe('migrating 0.10.0 profiles', () => {
 			},
 			stopWhenHidden: false,
 		});
-		await voice.migrate();
+		voice.migrate();
 		expect(saves).toBe(0);
 	});
 
@@ -315,7 +350,7 @@ describe('migrating 0.10.0 profiles', () => {
 		const device = [V0100[5]];
 		const store = memoryStore({ 'gjetr-voice-profiles': JSON.stringify(device), 'gjetr-voice-active': 'voice-parakeet' });
 		const voice = new VoiceService({ store, secrets: null, legacy: () => [V0100[1]], stopWhenHidden: true });
-		await voice.migrate();
+		voice.migrate();
 		const written = normalizeSpeechStore(store.values.get('gjetr-speech'));
 		expect(written?.providers.map((provider) => provider.id)).toEqual(['device-oma-8000']);
 		expect(store.values.get('gjetr-voice-profiles')).toBe(JSON.stringify(device));

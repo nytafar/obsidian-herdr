@@ -20,8 +20,13 @@ export function installVoice(plugin: Plugin, options: Omit<VoiceServiceOptions, 
 		secrets: (app as { secretStorage?: VoiceServiceOptions['secrets'] }).secretStorage ?? null,
 		...options,
 	});
-	// 0.10.0's profiles become providers and typed profiles, once (#205).
-	void service.migrate().catch((error: unknown) => console.warn('Gjetr: could not migrate the voice profiles', error));
+	// This device's 0.10.0 profiles become providers and typed profiles, once
+	// (#205); the vault's are read migrated until the first edit writes them.
+	try {
+		service.migrate();
+	} catch (error) {
+		console.warn('Gjetr: could not migrate the voice profiles', error);
+	}
 	provideVoice(app, service);
 	plugin.register(() => {
 		provideVoice(app, null);
