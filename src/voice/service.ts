@@ -60,6 +60,26 @@ export interface VoiceServiceOptions {
 	finalStage?: (profile: VoiceProfile) => FinalTextStage | null;
 }
 
+/**
+ * A place a take can run (the prompt box's voice input, the notes'), as
+ * the dictation command (`./commands.ts`) finds it.
+ */
+export interface VoiceSurface {
+	/** Starts a take, or stops (or cancels, while the microphone starts) the one running. */
+	toggle(): void;
+	/** Throws the running take away. */
+	cancel(): void;
+	/** Whether a take is under way or waits on the user here. */
+	busy(): boolean;
+	/** What focus and the active view are judged by; null when the surface has no element. */
+	focusRoot(): HTMLElement | null;
+}
+
+/** Local storage: whether this device shows the mic in notes (#204); on unless set off. */
+export const NOTE_MIC_KEY = 'gjetr-voice-note-mic';
+/** Local storage: what a note take does with a selection (#204), `replace` unless set to `after`. */
+export const NOTE_SELECTION_KEY = 'gjetr-voice-note-selection';
+
 /** What a voice input shows for the active profile. */
 export interface ActiveVoice extends VoiceSource {
 	origin: ProfileOrigin;
@@ -72,6 +92,10 @@ export class VoiceService {
 	readonly stopWhenHidden: boolean;
 	readonly recorder: (() => VoiceRecorder) | null;
 	private readonly listeners = new Set<() => void>();
+	/** The one take at a time across Obsidian (#204): whoever holds the slot. */
+	private slotHolder: object | null = null;
+	private readonly slotListeners = new Set<() => void>();
+	private readonly surfaceSet = new Set<VoiceSurface>();
 
 	constructor(private readonly options: VoiceServiceOptions) {
 		this.backends = options.backends ?? voiceBackends();
@@ -213,6 +237,79 @@ export class VoiceService {
 		this.changed();
 	}
 
+	/** Whether this device shows the mic in each note's header (#204); on by default. */
+	noteMic(): boolean {
+		return this.options.store.loadLocalStorage(NOTE_MIC_KEY) !== false;
+	}
+
+	setNoteMic(on: boolean): void {
+		this.options.store.saveLocalStorage(NOTE_MIC_KEY, on);
+		this.changed();
+	}
+
+	/** What a note take does with a selection on this device: replace it (the default) or go after it. */
+	noteSelection(): 'replace' | 'after' {
+		return this.options.store.loadLocalStorage(NOTE_SELECTION_KEY) === 'after' ? 'after' : 'replace';
+	}
+
+	setNoteSelection(mode: 'replace' | 'after'): void {
+		this.options.store.saveLocalStorage(NOTE_SELECTION_KEY, mode);
+		this.changed();
+	}
+
+	/**
+	 * Takes the one-take slot for `owner`: false while another holds it, so
+	 * a second take does not start anywhere in Obsidian while one runs.
+	 */
+	claim(owner: object): boolean {
+		if (this.slotHolder !== null && this.slotHolder !== owner) return false;
+		if (this.slotHolder === owner) return true;
+		this.slotHolder = owner;
+		this.slotChanged();
+		return true;
+	}
+
+	/** Gives the slot back; nothing when `owner` does not hold it. */
+	release(owner: object): void {
+		if (this.slotHolder !== owner) return;
+		this.slotHolder = null;
+		this.slotChanged();
+	}
+
+	/** Whether someone other than `owner` holds the slot. */
+	heldElsewhere(owner: object): boolean {
+		return this.slotHolder !== null && this.slotHolder !== owner;
+	}
+
+	/** Who holds the slot, or null. */
+	get holder(): object | null {
+		return this.slotHolder;
+	}
+
+	/** Hears when the slot is taken or given back. */
+	onSlot(listener: () => void): () => void {
+		this.slotListeners.add(listener);
+		return () => {
+			this.slotListeners.delete(listener);
+		};
+	}
+
+	private slotChanged(): void {
+		for (const listener of [...this.slotListeners]) listener();
+	}
+
+	/** Makes a surface known to the dictation command; returns what forgets it. */
+	addSurface(surface: VoiceSurface): () => void {
+		this.surfaceSet.add(surface);
+		return () => {
+			this.surfaceSet.delete(surface);
+		};
+	}
+
+	surfaces(): VoiceSurface[] {
+		return [...this.surfaceSet];
+	}
+
 	/** Something a voice input shows may have changed: the profiles, the active one, a synced file. */
 	changed(): void {
 		for (const listener of [...this.listeners]) listener();
@@ -227,6 +324,9 @@ export class VoiceService {
 
 	dispose(): void {
 		this.listeners.clear();
+		this.slotListeners.clear();
+		this.surfaceSet.clear();
+		this.slotHolder = null;
 	}
 }
 

@@ -25,6 +25,27 @@
  * Shared by both halves: string handling only.
  */
 
+/**
+ * A take's live text where the user writes (#204): shown while the take
+ * runs, made final when it lands, taken away on Cancel or Discard. The
+ * prompt box's is the {@link PendingSpan} below; a note's is a widget in
+ * its editor (`./noteEditor.ts`).
+ */
+export interface LiveText {
+	/** Whether live text is showing. */
+	readonly active: boolean;
+	/** Shows `text` as the take's text so far; empty takes it away. */
+	show(text: string): void;
+	/**
+	 * The final text in the live text's place. `raw`, when a final text
+	 * stage replaced it, is the text as transcribed, for a host that lands it
+	 * first so one undo gives it back.
+	 */
+	finish(text: string, raw?: string): void;
+	/** Takes the live text away: Cancel, Discard, nothing heard. */
+	remove(): void;
+}
+
 /** The box's text, read and written. */
 export interface TextBox {
 	read(): string;
@@ -32,7 +53,7 @@ export interface TextBox {
 	write(value: string, caret?: number): void;
 }
 
-export class PendingSpan {
+export class PendingSpan implements LiveText {
 	/** Where the span starts, and its text with its leading space; null with no span. */
 	private start = 0;
 	private text: string | null = null;

@@ -45,11 +45,11 @@ import { Component, Menu, setIcon } from 'obsidian';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import { bindLongPress, type LongPressTimers } from '../mobile/longPress';
 import { menuProfiles, profileName } from './profiles';
-import { VoiceController, type VoiceIntent, type VoiceState } from './controller';
+import { VoiceController, NOTHING_HEARD, type VoiceIntent, type VoiceState } from './controller';
 import { MediaVoiceRecorder, windowMediaHost, type VoiceRecorder } from './recorder';
-import type { VoiceService } from './service';
-import type { VoiceResult } from './types';
-import { PendingSpan, type TextBox } from './pendingSpan';
+import type { VoiceService, VoiceSurface } from './service';
+import type { StageDestination, VoiceResult } from './types';
+import { PendingSpan, type LiveText, type TextBox } from './pendingSpan';
 
 /** Where a voice input puts its result. */
 export interface VoiceHost {
@@ -58,12 +58,27 @@ export interface VoiceHost {
 	 * transcript lands. Left out where results go to the agent itself.
 	 */
 	box?: TextBox;
+	/**
+	 * The live text where the user writes, for a host whose text is not a
+	 * plain box (a note's editor, #204); wins over {@link box}.
+	 */
+	live?: LiveText;
 	/** Puts a transcript where the user writes, for a host without a {@link box}. */
 	insert?(text: string): void;
 	/** Sends what is written, after a stop-and-send. */
 	send?(): void;
-	/** The text area: Escape there cancels a running take, and its `input` events move the live text's range. */
+	/**
+	 * The text area: Escape there, on the mic or in the bar cancels a running
+	 * take, and its `input` events move the live text's range. Left out,
+	 * Escape is not the voice input's (a note, where Vim users press it
+	 * constantly).
+	 */
 	keyTarget?: HTMLElement;
+	/**
+	 * Puts focus back where the user writes, after a take started or ended
+	 * from the mic or the bar: their buttons go when the bar is redrawn.
+	 */
+	focus?(): void;
 }
 
 export interface VoiceInputOptions {
@@ -72,6 +87,17 @@ export interface VoiceInputOptions {
 	host: VoiceHost;
 	/** A recorder per take; the window's microphone when left out. */
 	recorder?: () => VoiceRecorder;
+	/** What a pressed mic says it does; the prompt box's words when left out. */
+	stopLabel?: string;
+	/** Words at the start of the bar, such as the note a take lands in; '' or left out for none. */
+	label?: () => string;
+	/** Where the text goes, for the final text stage; the prompt box when left out. */
+	destination?: () => StageDestination;
+	/**
+	 * What the dictation command judges focus and the active view by: the
+	 * voice input is offered to the command as a surface when given.
+	 */
+	focusRoot?: () => HTMLElement | null;
 }
 
 /** How many bars the level meter has. */
@@ -150,18 +176,64 @@ export class VoiceInput {
 	private dismissTimer: HostTimer | null = null;
 	private readonly unsubscribe: (() => void)[] = [];
 	/** The live text in the host's box, while a take has some. */
-	private readonly span: PendingSpan | null;
+	private readonly span: LiveText | null;
+	/** The service this input is bound to ({@link bind}), once. */
+	private boundVoice: VoiceService | null = null;
+	private bound = false;
+	/** A button of the mic or the bar was pressed: focus goes back to the host after it. */
+	private refocus = false;
+	/** The phase the live text last followed. */
+	private followed: VoiceState['phase'] = 'idle';
 
 	constructor(private readonly options: VoiceInputOptions) {
-		this.span = options.host.box ? new PendingSpan(options.host.box) : null;
+		this.span = options.host.live ?? (options.host.box ? new PendingSpan(options.host.box) : null);
 		this.controller = new VoiceController({
 			source: () => this.options.voice()?.usable() ?? null,
-			recorder: () => (options.recorder ?? options.voice()?.recorder ?? null)?.() ?? recorderFor(this.buttonEl),
+			recorder: () => (options.recorder ?? options.voice()?.recorder ?? null)?.() ?? recorderFor(this.buttonEl ?? this.barEl),
 			finalStage: (source) => this.options.voice()?.finalStage(source.profile) ?? null,
+			...(options.destination ? { destination: options.destination } : {}),
 		});
 		this.component.load();
 		this.unsubscribe.push(this.controller.subscribe((state) => this.render(state)));
+		// The one-take slot goes back once nothing runs or waits here.
+		this.unsubscribe.push(
+			this.controller.subscribe(() => {
+				if (!this.controller.busy) this.boundVoice?.release(this);
+			}),
+		);
 		this.unsubscribe.push(this.controller.onResult((result, intent) => this.land(result, intent)));
+	}
+
+	/**
+	 * What every host needs, with or without a mic of its own: redraws when
+	 * the profiles or the one-take slot change, the hold when a phone hides
+	 * the app, and the dictation command's surface. Once; the mic calls it.
+	 */
+	bind(doc: Document | null): void {
+		if (this.bound) return;
+		this.bound = true;
+		const voice = this.options.voice();
+		this.boundVoice = voice;
+		if (voice) {
+			this.unsubscribe.push(voice.onChange(() => this.render(this.controller.state)));
+			this.unsubscribe.push(voice.onSlot(() => this.render(this.controller.state)));
+			const focusRoot = this.options.focusRoot;
+			if (focusRoot) {
+				const surface: VoiceSurface = {
+					toggle: () => this.toggle(),
+					cancel: () => this.controller.cancel(),
+					busy: () => this.controller.busy,
+					focusRoot,
+				};
+				this.unsubscribe.push(voice.addSurface(surface));
+			}
+		}
+		// A phone cannot record in the background: the take stops and waits.
+		if (doc && voice?.stopWhenHidden) {
+			this.component.registerDomEvent(doc, 'visibilitychange', () => {
+				if (doc.visibilityState === 'hidden') void this.controller.hold();
+			});
+		}
 	}
 
 	/** The mic, in `parent` before `before`. */
@@ -173,7 +245,10 @@ export class VoiceInput {
 		setIcon(buttonEl, 'mic');
 		if (before && before.parentElement === parent) parent.insertBefore(buttonEl, before);
 		this.buttonEl = buttonEl;
-		this.component.registerDomEvent(buttonEl, 'click', () => this.toggle());
+		this.component.registerDomEvent(buttonEl, 'click', () => {
+			this.refocus = true;
+			this.toggle();
+		});
 		// The profile switcher: a right click, or a long press. Bound on the
 		// parent, so the click a long press ends with never reaches the mic.
 		this.component.register(
@@ -183,38 +258,46 @@ export class VoiceInput {
 				onLongPress: (_target, at) => this.openSwitcher(at),
 			}),
 		);
-		const voice = this.options.voice();
-		if (voice) this.unsubscribe.push(voice.onChange(() => this.render(this.controller.state)));
-		// A phone cannot record in the background: the take stops and waits.
-		const doc = parent.ownerDocument as Document | undefined;
-		if (doc && voice?.stopWhenHidden) {
-			this.component.registerDomEvent(doc, 'visibilitychange', () => {
-				if (doc.visibilityState === 'hidden') void this.controller.hold();
-			});
-		}
+		const doc: Document | undefined = parent.ownerDocument;
+		this.bind(doc ?? null);
 		const keyTarget = this.options.host.keyTarget;
 		if (keyTarget) {
-			this.component.registerDomEvent(keyTarget, 'keydown', (event: KeyboardEvent) => {
-				if (event.key !== 'Escape') return;
-				const { phase } = this.controller.state;
-				if (phase !== 'starting' && phase !== 'recording' && phase !== 'transcribing') return;
-				event.preventDefault();
-				this.controller.cancel();
-			});
+			this.component.registerDomEvent(keyTarget, 'keydown', (event: KeyboardEvent) => this.escape(event));
+			this.component.registerDomEvent(buttonEl, 'keydown', (event: KeyboardEvent) => this.escape(event));
 			// Each edit the user makes, so the live text's range follows it.
-			this.component.registerDomEvent(keyTarget, 'input', () => this.span?.sync());
+			this.component.registerDomEvent(keyTarget, 'input', () => {
+				if (this.span instanceof PendingSpan) this.span.sync();
+			});
 		}
 		this.render(this.controller.state);
 	}
 
-	/** The recording bar, in `parent` before `before`; hidden while idle. */
+	/** Escape, where the host let it cancel: a take running or transcribing. */
+	private escape(event: KeyboardEvent): void {
+		if (event.key !== 'Escape') return;
+		const { phase } = this.controller.state;
+		if (phase !== 'starting' && phase !== 'recording' && phase !== 'transcribing') return;
+		event.preventDefault();
+		this.controller.cancel();
+	}
+
+	/**
+	 * The recording bar, in `parent` before `before`; hidden while idle.
+	 * Called again, it moves the bar there as it is, without drawing it anew.
+	 */
 	mountBar(parent: HTMLElement, before: HTMLElement | null = null): void {
+		if (this.barEl) {
+			const at = before && before.parentElement === parent ? before : null;
+			parent.insertBefore(this.barEl, at);
+			return;
+		}
 		const barEl = parent.createDiv({
 			cls: ['herdr-voice-bar', 'herdr-is-hidden'],
 			attr: { role: 'status', 'aria-live': 'polite' },
 		});
 		if (before && before.parentElement === parent) parent.insertBefore(barEl, before);
 		this.barEl = barEl;
+		if (this.options.host.keyTarget) this.component.registerDomEvent(barEl, 'keydown', (event: KeyboardEvent) => this.escape(event));
 		this.drawnPhase = null;
 		this.render(this.controller.state);
 	}
@@ -245,9 +328,20 @@ export class VoiceInput {
 		return phase === 'starting' || phase === 'transcribing';
 	}
 
-	private toggle(): void {
+	/** The bar, for a host that moves it with its tab; null before {@link mountBar}. */
+	get bar(): HTMLElement | null {
+		return this.barEl;
+	}
+
+	/**
+	 * What a press of the mic, or the dictation command, does: start a take;
+	 * stop a recording one, or transcribe a kept one; cancel one whose
+	 * microphone is still starting. Nothing starts while the host's text area
+	 * is unusable or a take runs elsewhere in Obsidian.
+	 */
+	toggle(): void {
 		const { phase } = this.controller.state;
-		if (phase === 'recording') {
+		if (phase === 'recording' || phase === 'held') {
 			void this.controller.stop('insert');
 			return;
 		}
@@ -256,8 +350,17 @@ export class VoiceInput {
 			return;
 		}
 		if (this.controller.busy || !this.enabled) return;
+		const voice = this.options.voice();
+		if (voice && !voice.claim(this)) return;
 		this.controller.dismiss();
-		void this.controller.start();
+		void this.controller.start().then(() => {
+			if (!this.controller.busy) voice?.release(this);
+		});
+	}
+
+	/** Whether a take elsewhere in Obsidian holds the one-take slot. */
+	get blocked(): boolean {
+		return this.options.voice()?.heldElsewhere(this) ?? false;
 	}
 
 	/**
@@ -294,12 +397,20 @@ export class VoiceInput {
 		const { host } = this.options;
 		if (result.kind === 'text') {
 			// In the pending span's place, or at the end without one.
-			if (this.span) this.span.finish(result.text);
+			if (this.span) this.span.finish(result.text, result.raw);
 			else host.insert?.(result.text);
 		} else {
 			this.span?.remove();
 		}
+		this.giveFocusBack();
 		if (intent === 'send') host.send?.();
+	}
+
+	/** After a press of the mic or the bar ended a take, focus goes back to the host's text. */
+	private giveFocusBack(): void {
+		if (!this.refocus) return;
+		this.refocus = false;
+		this.options.host.focus?.();
 	}
 
 	/**
@@ -310,12 +421,17 @@ export class VoiceInput {
 	 */
 	private follow(state: VoiceState): void {
 		const span = this.span;
+		const before = this.followed;
+		this.followed = state.phase;
 		if (!span) return;
 		switch (state.phase) {
 			case 'idle':
-				span.remove();
+				// Going idle, not a redraw while idle (the slot or the profiles changed).
+				if (before !== 'idle') span.remove();
 				break;
 			case 'done':
+				// Nothing heard: no result lands to take the live text's place.
+				if (state.message === NOTHING_HEARD) span.remove();
 				break;
 			default:
 				if (state.partial !== '' || span.active) span.show(state.partial);
@@ -331,6 +447,8 @@ export class VoiceInput {
 
 	private render(state: VoiceState): void {
 		this.follow(state);
+		// Cancelled or discarded from the mic or the bar.
+		if (state.phase === 'idle' && this.refocus) this.giveFocusBack();
 		const buttonEl = this.buttonEl;
 		if (buttonEl) {
 			const running = state.phase === 'starting' || state.phase === 'recording';
@@ -341,9 +459,13 @@ export class VoiceInput {
 			buttonEl.setAttr('aria-pressed', running ? 'true' : 'false');
 			buttonEl.setAttr(
 				'aria-label',
-				state.phase === 'starting' ? 'Starting the microphone, press to cancel' : running ? 'Stop and put the text in the box' : 'Start voice input',
+				state.phase === 'starting'
+					? 'Starting the microphone, press to cancel'
+					: running
+						? (this.options.stopLabel ?? 'Stop and put the text in the box')
+						: 'Start voice input',
 			);
-			buttonEl.disabled = !running && (!this.enabled || this.controller.busy);
+			buttonEl.disabled = !running && (!this.enabled || this.controller.busy || this.blocked);
 		}
 		this.renderBar(state);
 	}
@@ -381,12 +503,17 @@ export class VoiceInput {
 			const el = barEl.createEl('button', { cls: ['herdr-voice-button', ...(cta ? ['mod-cta'] : [])], attr: { 'aria-label': text } });
 			setIcon(el.createSpan({ cls: 'herdr-voice-icon' }), icon);
 			el.createSpan({ cls: 'herdr-voice-label', text });
-			component.registerDomEvent(el, 'click', onClick);
+			component.registerDomEvent(el, 'click', () => {
+				this.refocus = true;
+				onClick();
+			});
 		};
 		const words = (text: string, cls = 'herdr-voice-text'): void => {
 			barEl.createSpan({ cls, text });
 		};
 		barEl.toggleClass('herdr-is-failed', state.phase === 'failed');
+		const label = state.phase === 'idle' ? '' : (this.options.label?.() ?? '');
+		if (label !== '') words(label, 'herdr-voice-note');
 		switch (state.phase) {
 			case 'starting':
 				button('Cancel', 'x', () => controller.cancel());
