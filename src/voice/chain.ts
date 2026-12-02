@@ -98,6 +98,7 @@ function startChain(sources: readonly VoiceSource[], context: TakeContext): Back
 			takeId: context.takeId,
 			profile: member.source.profile,
 			secret: member.source.secret,
+			...(member.source.reread ? { reread: member.source.reread } : {}),
 			report: {
 				readiness: (state) => {
 					if (state === 'ready') member.warmed = true;
@@ -180,6 +181,17 @@ function startChain(sources: readonly VoiceSource[], context: TakeContext): Back
 				return answered(await takeOf(preferred, 0).finish(audio, 'wait'), 0);
 			} finally {
 				stopOthers(() => false);
+			}
+		},
+		suspend() {
+			for (const member of members) if (!member.stopped) member.take?.suspend?.();
+		},
+		/** Every member's profile and key as stored now: a take begun for the Retry starts from them. */
+		refresh() {
+			for (const member of members) {
+				const fresh = member.source.reread?.();
+				if (fresh) member.source = { ...member.source, profile: fresh.profile, secret: fresh.secret };
+				member.take?.refresh?.();
 			}
 		},
 		cancel() {

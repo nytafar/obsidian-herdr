@@ -5,7 +5,9 @@
  * The states: `idle`; `starting` (asking for the microphone); `recording`,
  * with the elapsed time, the level and, for an endpoint that is being warmed,
  * its readiness; `held` (stopped without being finished: the app went to the
- * background, so the capture is kept and offered on return); `transcribing`;
+ * background, while recording or while the microphone started, so the
+ * capture is kept and offered on return, and the backend's warmup stops
+ * meanwhile); `transcribing`;
  * `done`, which the UI shows as idle, with a message when nothing was heard;
  * and `failed`, with the message and whether Retry can do anything. Partial
  * text, from a backend that has it, rides along in every state.
@@ -36,6 +38,7 @@ import {
 	VoiceError,
 	type BackendTake,
 	type FinalTextStage,
+	type ProfileReader,
 	type VoiceAudio,
 	type VoiceBackend,
 	type VoiceDelivery,
@@ -84,6 +87,8 @@ export interface VoiceSource {
 	profile: VoiceProfile;
 	backend: VoiceBackend;
 	secret: string | null;
+	/** The profile and key as stored now, read again on Retry; left out where they cannot change. */
+	reread?: ProfileReader;
 }
 
 export interface VoiceControllerOptions {
@@ -144,6 +149,8 @@ export class VoiceController {
 	private early: { samples: Float32Array; rate: number }[] | null = null;
 	/** Aborts a running final text stage. */
 	private stageAbort: AbortController | null = null;
+	/** The app went to the background while the microphone was starting: hold the take once it has. */
+	private holdOnStart = false;
 
 	constructor(private readonly options: VoiceControllerOptions) {}
 
@@ -197,6 +204,7 @@ export class VoiceController {
 		this.source = source;
 		this.audio = null;
 		this.intent = 'insert';
+		this.holdOnStart = false;
 		this.current = { ...IDLE_STATE };
 		this.set({ phase: 'starting', delivers: source.backend.delivers });
 		const recorder = this.options.recorder();
@@ -211,6 +219,8 @@ export class VoiceController {
 		try {
 			await recorder.start(live ? { pcm } : undefined);
 		} catch (error) {
+			// Whatever it opened before failing goes with it: nothing else can reach it now.
+			recorder.abort();
 			if (this.takeId !== id) return;
 			this.recorder = null;
 			this.set({ phase: 'failed', message: microphoneErrorMessage(error), retryable: false });
@@ -228,6 +238,7 @@ export class VoiceController {
 			takeId: id,
 			profile: source.profile,
 			secret: source.secret,
+			...(source.reread ? { reread: source.reread } : {}),
 			report: {
 				readiness: (state) => {
 					if (this.takeId === id) this.set({ readiness: state });
@@ -239,6 +250,12 @@ export class VoiceController {
 		});
 		for (const { samples, rate } of this.early ?? []) this.take.pcm?.(samples, rate);
 		this.early = null;
+		// Gone to the background while the microphone started: never shown
+		// as recording, the capture is stopped and kept at once.
+		if (this.holdOnStart) {
+			await this.keep();
+			return;
+		}
 		this.set({ phase: 'recording' });
 		this.tick();
 	}
@@ -298,20 +315,47 @@ export class VoiceController {
 
 	/**
 	 * The app went to the background: a plugin cannot record there, so the
-	 * recording stops and is kept, and the bar offers it on return.
+	 * recording stops and is kept, and the bar offers it on return. While
+	 * the microphone is still starting, the same happens once it has.
 	 */
 	async hold(): Promise<void> {
+		if (this.current.phase === 'starting') {
+			this.holdOnStart = true;
+			return;
+		}
 		if (this.current.phase !== 'recording') return;
+		await this.keep();
+	}
+
+	/**
+	 * Stops the recording and keeps it for the bar to offer; the backend
+	 * stops what runs only while recording (its warmup), since the take may
+	 * wait on the user for as long as they like.
+	 */
+	private async keep(): Promise<void> {
 		const id = this.takeId;
 		const audio = await this.endRecording();
 		if (this.takeId !== id || !audio) return;
+		this.take?.suspend?.();
 		this.set({ phase: 'held', message: HELD_MESSAGE });
 	}
 
-	/** Sends the kept recording again after a failure. */
+	/**
+	 * Sends the kept recording again after a failure, with the profile and
+	 * key as stored now: the failure may have said to correct them.
+	 */
 	async retry(): Promise<void> {
 		if (this.current.phase !== 'failed' || !this.current.retryable) return;
+		this.refresh();
 		await this.transcribe();
+	}
+
+	/** Reads the take's profile and key again, for the take and the final text stage. */
+	private refresh(): void {
+		const source = this.source;
+		const fresh = source?.reread?.() ?? null;
+		if (source && fresh) this.source = { ...source, profile: fresh.profile, secret: fresh.secret };
+		this.take?.refresh?.();
 	}
 
 	private async transcribe(): Promise<void> {
@@ -417,6 +461,7 @@ export class VoiceController {
 		this.source = null;
 		this.audio = null;
 		this.early = null;
+		this.holdOnStart = false;
 		this.current = { ...IDLE_STATE };
 		this.set(patch);
 	}
