@@ -199,21 +199,22 @@ export class VoiceService {
 	}
 
 	/**
-	 * Writes the migration of 0.10.0's profiles, once: the vault's where
-	 * this device writes `data.json` and it holds no `speech` yet, the
-	 * device's where its local storage holds none. The old fields are left
-	 * as they are, so a downgrade still finds them. A phone reads the
-	 * vault's old profiles migrated each time until a desktop writes them;
-	 * the migration gives the same ids every time.
+	 * Writes the migration of this device's 0.10.0 profiles into its local
+	 * storage, once, where it holds none; local storage is never synced, so
+	 * no other device's edits can be lost to it.
+	 *
+	 * The vault's is never written here: a device that upgrades offline
+	 * would write a migration that could win the sync later and drop what
+	 * another device changed after it migrated. {@link vaultStore} migrates
+	 * 0.10.0's profiles on every read while `speech` is missing, with the
+	 * same ids every time, and the first real edit (a provider or profile
+	 * saved or removed) writes it with that edit. The old fields are left as
+	 * they are, so a downgrade still finds them.
 	 */
-	async migrate(): Promise<void> {
+	migrate(): void {
 		if (normalizeSpeechStore(this.options.store.loadLocalStorage(DEVICE_SPEECH_KEY)) === null) {
 			const legacy = normalizeProfiles(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY));
 			if (legacy.length > 0) this.writeDevice(this.deviceStore());
-		}
-		if (this.options.saveShared && normalizeSpeechStore(this.options.shared?.()) === null) {
-			const legacy = normalizeProfiles(this.options.legacy?.());
-			if (legacy.length > 0) await this.options.saveShared(this.vaultStore());
 		}
 	}
 

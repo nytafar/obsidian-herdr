@@ -310,9 +310,11 @@ export interface HerdrSettings extends RuntimeSettings {
 	voiceProfiles: VoiceProfile[];
 	/**
 	 * The vault's speech providers and profiles (issue #205, ADR-0018),
-	 * vault scope like `voiceProfiles` was. Missing until first written: the
-	 * first load after 0.10 migrates `voiceProfiles` into it and leaves that
-	 * field as it was, so a downgrade still finds it. Read through
+	 * vault scope like `voiceProfiles` was. Missing until first written:
+	 * while it is, `voiceProfiles` is read migrated, and the first edit of a
+	 * provider or profile writes the migration with that edit, never a load,
+	 * so a device upgrading offline cannot overwrite another's later edits.
+	 * `voiceProfiles` is left as it was, so a downgrade still finds it. Read through
 	 * `normalizeSpeechStore` (`voice/providers.ts`).
 	 */
 	speech?: SpeechStore;

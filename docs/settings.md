@@ -252,16 +252,23 @@ storage on each device, and the active profile of each kind is per device
 (`gjetr-voice-active` for voice input, as in 0.10, and
 `gjetr-speech-active-tts` for read aloud).
 
-**From 0.10.** The first load migrates the voice profiles once, without
-asking: each becomes a voice-input profile with the same id (so the active
-profile and the fallbacks still name it); profiles that share URL origin and
+**From 0.10.** The voice profiles are migrated without asking: each
+becomes a voice-input profile with the same id (so the active profile and
+the fallbacks still name it); profiles that share URL origin and
 key share one provider, with the OpenAI-shaped base among them (Opper's
 `/v3/compat` over the `/v3` a realtime profile had); two profiles on one
 origin and key with different paths stay two providers; a provider warms up
 if any of its profiles did. `voiceProfiles` in `data.json` and
 `gjetr-voice-profiles` in local storage are left as they were, so a
 downgrade to 0.10 still finds them. Changes made after the migration are not
-written back to them.
+written back to them. Loading never writes the vault's migration: until a
+desktop adds, changes or removes a provider or profile, every device reads
+`voiceProfiles` migrated, with the same ids each time, and that first change
+writes `speech` with it. So a device that upgrades while offline cannot write
+a migration that wins the sync later and drops what another device changed.
+Choosing an active profile is not such a change. A device's own 0.10 profiles
+are migrated into `gjetr-speech` on the first load, since local storage is
+never synced.
 
 ### Providers
 
