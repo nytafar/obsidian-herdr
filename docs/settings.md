@@ -258,7 +258,9 @@ the fallbacks still name it); profiles that share URL origin and
 key share one provider, with the OpenAI-shaped base among them (Opper's
 `/v3/compat` over the `/v3` a realtime profile had); two profiles on one
 origin and key with different paths stay two providers; a provider warms up
-if any of its profiles did. `voiceProfiles` in `data.json` and
+if any of its profiles did, and profiles warmed at two different warmup URLs
+keep a provider each; a second service on one host gets `-2` after its id,
+in the order the profiles were listed. `voiceProfiles` in `data.json` and
 `gjetr-voice-profiles` in local storage are left as they were, so a
 downgrade to 0.10 still finds them. Changes made after the migration are not
 written back to them. Loading never writes the vault's migration: until a
