@@ -61,6 +61,7 @@ interface Request {
 	fields: Record<string, string>;
 	fileName: string;
 	json: unknown;
+	authorization: string | undefined;
 	answer(status: number, text: string): void;
 	fail(): void;
 }
@@ -90,6 +91,7 @@ function endpoints(warm: Record<string, number> = {}) {
 				fields,
 				fileName,
 				json,
+				authorization: request.headers.Authorization,
 				answer: (status, text) => resolve({ status, text }),
 				fail: () => reject(new Error('ECONNREFUSED')),
 			});
@@ -351,13 +353,13 @@ const realtime: VoiceProfile = {
 	secretId: 'opper',
 };
 
-/** Mints the ticket, opens the socket and starts the session. */
-async function openSession(requests: Request[], sockets: FakeSocket[], index = 0): Promise<FakeSocket> {
+/** Mints the ticket, opens the socket and starts the session; `socketIndex` where a refused mint opened none. */
+async function openSession(requests: Request[], sockets: FakeSocket[], index = 0, socketIndex = index): Promise<FakeSocket> {
 	await settle();
 	const mint = requests.filter((request) => request.path.endsWith('/realtime-sessions'))[index]!;
 	mint.answer(200, JSON.stringify({ client_secret: `ticket-${index}`, expires_at: 'later' }));
 	await settle();
-	const socket = sockets[index]!;
+	const socket = sockets[socketIndex]!;
 	socket.open();
 	socket.receive({ type: 'session.started', input_sample_rate: 16_000 });
 	return socket;
@@ -557,6 +559,93 @@ describe('the realtime backend', () => {
 		expect(controller.state.phase).toBe('failed');
 		expect(controller.state.message).not.toBe('Nothing was heard.');
 		expect(controller.keepsAudio).toBe(true);
+	});
+
+	it('ends the live input when the take is held, and lands its text on Transcribe', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const { voice } = service([realtime], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		const socket = await openSession(requests, sockets);
+		recorder.say(speech(1000));
+		await controller.hold();
+		expect(controller.state.phase).toBe('held');
+		expect(socket.types()).toContain('audio.commit');
+		socket.receive({ type: 'transcript.committed', transcript: 'Holdt.' });
+		await controller.stop('insert');
+		expect(results).toEqual(['Holdt.']);
+	});
+
+	it('alone, sends what was said to a new session when the first never started', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const { voice } = service([realtime], http, { sockets });
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		recorder.say(speech(2000));
+		await settle();
+		// The first ticket is refused on the server's side: no session ever starts.
+		requests[0]!.answer(503, 'down');
+		await settle();
+		const stopped = controller.stop();
+		const second = await openSession(requests, sockets, 1, 0);
+		await settle();
+		expect(second.types().filter((type) => type === 'audio.append').length).toBeGreaterThan(0);
+		expect(second.types()).toContain('audio.commit');
+		second.receive({ type: 'transcript.committed', transcript: 'Ikke tapt.' });
+		await stopped;
+		expect(results).toEqual(['Ikke tapt.']);
+	});
+
+	it('retries with the key the user corrected after the endpoint refused it', async () => {
+		const { http, requests } = endpoints();
+		const sockets: FakeSocket[] = [];
+		const keys: Record<string, string> = { opper: 'old-key' };
+		const voice = new VoiceService({
+			store: memoryStore(),
+			secrets: { getSecret: (id) => keys[id] ?? null },
+			shared: () => [realtime],
+			stopWhenHidden: false,
+			backends: voiceBackends(
+				{ http },
+				{
+					socket: (url, protocols) => {
+						const socket = new FakeSocket(url, protocols);
+						sockets.push(socket);
+						return socket;
+					},
+					settleQuietMs: 30,
+					settleMaxMs: 500,
+				},
+			),
+		});
+		voice.setActive(realtime.id);
+		const recorder = new LiveRecorder();
+		const { controller, results } = controllerFor(voice, recorder);
+		await controller.start();
+		recorder.say(speech(2000));
+		await settle();
+		requests[0]!.answer(401, '');
+		const stopped = controller.stop();
+		await settle();
+		// The new session the stop opens is refused the same key.
+		requests[1]!.answer(401, '');
+		await stopped;
+		expect(controller.state).toMatchObject({ phase: 'failed', retryable: true });
+		keys.opper = 'new-key';
+		const retried = controller.retry();
+		await settle();
+		const mints = requests.filter((request) => request.path.endsWith('/realtime-sessions'));
+		expect(mints.map((mint) => mint.authorization)).toEqual(['Bearer old-key', 'Bearer old-key', 'Bearer new-key']);
+		const socket = await openSession(requests, sockets, 2, 0);
+		await settle();
+		expect(socket.types()).toContain('audio.commit');
+		socket.receive({ type: 'transcript.committed', transcript: 'Nøkkelen virker.' });
+		await retried;
+		expect(results).toEqual(['Nøkkelen virker.']);
 	});
 
 	it('sends the file to the chain’s batch fallback when the socket fails', async () => {
