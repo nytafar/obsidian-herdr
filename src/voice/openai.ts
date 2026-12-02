@@ -170,17 +170,22 @@ export function authHeaders(secret: string | null): Record<string, string> {
 	return secret ? { Authorization: `Bearer ${secret}` } : {};
 }
 
-/** The text of a transcription response: `{text}` JSON, or a plain-text body. */
+/**
+ * The text of a transcription response: `{text}` JSON, or a plain-text body.
+ * Line breaks become spaces: some servers (NB-Whisper on Berget) put one
+ * after every segment, which is the model's timing, not the speaker's.
+ */
 export function transcriptText(body: string): string {
+	let text = body;
 	try {
 		const parsed: unknown = JSON.parse(body);
 		if (parsed && typeof parsed === 'object' && 'text' in parsed && typeof parsed.text === 'string') {
-			return parsed.text.trim();
+			text = parsed.text;
 		}
 	} catch {
 		// Not JSON: a server asked for `text` answers with the words alone.
 	}
-	return body.trim();
+	return text.replace(/[ \t]*\r?\n[\s]*/g, ' ').trim();
 }
 
 /** A server's own error message, from OpenAI's `{error: {message}}` or a bare `{error}`. */

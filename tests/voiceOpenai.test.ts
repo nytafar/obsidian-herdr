@@ -89,6 +89,7 @@ describe('responses', () => {
 	it('reads {text} JSON and a plain-text body', () => {
 		expect(transcriptText('{"text":" Hei på deg "}')).toBe('Hei på deg');
 		expect(transcriptText('Hei\n')).toBe('Hei');
+		expect(transcriptText('{"text":"Hei?\nNår du kan.\r\n\nTakk."}')).toBe('Hei? Når du kan. Takk.');
 	});
 
 	it('classifies a 503 as unreachable, another 5xx as a server error and 4xx as fatal', () => {
