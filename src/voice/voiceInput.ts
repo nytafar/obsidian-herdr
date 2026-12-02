@@ -75,7 +75,7 @@ export interface VoiceInputOptions {
 }
 
 /** How many bars the level meter has. */
-export const METER_BARS = 5;
+export const METER_BARS = 12;
 
 /** How long "Nothing was heard." stays. */
 const DISMISS_MS = 3000;

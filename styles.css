@@ -1677,6 +1677,15 @@ button.herdr-native-session-context {
 }
 
 /*
+ * The model's name starts with a capital and often has digits, so it rides
+ * higher than "medium" and the lift above leaves it high (Lasse,
+ * 2026-12-02: a pixel or two down): its pill gets no lift.
+ */
+.herdr-native-prompt-box.herdr-prompt-style-rounded button.herdr-native-session-picker.herdr-native-session-model {
+	padding-bottom: 0;
+}
+
+/*
  * Collapsed (Lasse, 2026-11-28, from Claude's app): with nothing typed, no
  * image and no focus inside it, the card is one round row: +, the
  * placeholder, Stop and Send. The pickers and the readout step out. Focus
@@ -3896,26 +3905,70 @@ button.herdr-agent-sheet-runtime {
 }
 
 .herdr-voice-meter {
-	align-items: center;
+	align-items: flex-end;
 	display: inline-flex;
-	flex: 1 1 auto;
+	flex: 0 1 auto;
 	gap: 2px;
 	height: 14px;
+	min-width: 0;
 }
 
+/*
+ * Twelve bars rising to the right, like a volume ramp (Lasse, 2026-12-02:
+ * longer, and the bars grow towards the right rather than up and down).
+ */
 .herdr-voice-meter-bar {
 	background-color: var(--background-modifier-border);
 	border-radius: 1px;
-	height: 40%;
+	flex: 0 0 auto;
 	width: 3px;
 }
 
-.herdr-voice-meter-bar:nth-child(2),
-.herdr-voice-meter-bar:nth-child(4) {
-	height: 70%;
+.herdr-voice-meter-bar:nth-child(1) {
+	height: 20%;
+}
+
+.herdr-voice-meter-bar:nth-child(2) {
+	height: 27%;
 }
 
 .herdr-voice-meter-bar:nth-child(3) {
+	height: 35%;
+}
+
+.herdr-voice-meter-bar:nth-child(4) {
+	height: 42%;
+}
+
+.herdr-voice-meter-bar:nth-child(5) {
+	height: 49%;
+}
+
+.herdr-voice-meter-bar:nth-child(6) {
+	height: 56%;
+}
+
+.herdr-voice-meter-bar:nth-child(7) {
+	height: 64%;
+}
+
+.herdr-voice-meter-bar:nth-child(8) {
+	height: 71%;
+}
+
+.herdr-voice-meter-bar:nth-child(9) {
+	height: 78%;
+}
+
+.herdr-voice-meter-bar:nth-child(10) {
+	height: 85%;
+}
+
+.herdr-voice-meter-bar:nth-child(11) {
+	height: 93%;
+}
+
+.herdr-voice-meter-bar:nth-child(12) {
 	height: 100%;
 }
 
