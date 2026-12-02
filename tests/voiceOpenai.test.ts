@@ -19,7 +19,7 @@ import {
 	type VoiceHttp,
 	type VoiceHttpRequest,
 } from '../src/voice/openai';
-import { blankProfile } from '../src/voice/profiles';
+import { blankProfile, defaultWarmupUrl, warmupUrlOf } from '../src/voice/profiles';
 import { VoiceError, type TakeContext, type VoiceAudio, type VoiceProfile } from '../src/voice/types';
 
 function profile(patch: Partial<VoiceProfile> = {}): VoiceProfile {
@@ -209,6 +209,20 @@ describe('the backend', () => {
 	});
 });
 
+describe('the warmup URL', () => {
+	it('is off unless the profile turns it on, then the base URL’s origin and /warmup, or the override', () => {
+		expect(warmupUrlOf(profile())).toBe('');
+		expect(warmupUrlOf(profile({ warmupUrl: 'https://elsewhere/warm' }))).toBe('');
+		expect(warmupUrlOf(profile({ warmup: true }))).toBe('https://stt.example/warmup');
+		expect(warmupUrlOf(profile({ warmup: true, warmupUrl: ' https://elsewhere/warm ' }))).toBe('https://elsewhere/warm');
+		expect(defaultWarmupUrl('https://nytafar--nb-whisper-api-whisper.eu-west.modal.direct/v1')).toBe(
+			'https://nytafar--nb-whisper-api-whisper.eu-west.modal.direct/warmup',
+		);
+		expect(defaultWarmupUrl('http://oma:8000/v1/')).toBe('http://oma:8000/warmup');
+		expect(defaultWarmupUrl('')).toBe('');
+	});
+});
+
 describe('warmup', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -236,7 +250,7 @@ describe('warmup', () => {
 		expect(ready).toEqual([false, false, true]);
 	});
 
-	it('is not started without a URL, and a take reports warming then ready', async () => {
+	it('sends nothing with the toggle off, and a take reports warming then ready with it on', async () => {
 		const seen: string[] = [];
 		const http: VoiceHttp = async (request) => {
 			seen.push(request.url);
@@ -245,7 +259,8 @@ describe('warmup', () => {
 		const backend = openAiBackend({ http, clock: fakeClock() });
 		const quiet = backend.start({
 			takeId: 1,
-			profile: profile(),
+			// An override alone, with the toggle off, warms nothing.
+			profile: profile({ warmupUrl: 'https://stt.example/warmup' }),
 			secret: null,
 			report: { readiness: () => undefined, partial: () => undefined },
 		});
@@ -254,7 +269,7 @@ describe('warmup', () => {
 		const states: string[] = [];
 		const warm = backend.start({
 			takeId: 2,
-			profile: profile({ warmupUrl: 'https://stt.example/warmup' }),
+			profile: profile({ warmup: true }),
 			secret: null,
 			report: { readiness: (state) => states.push(state), partial: () => undefined },
 		});

@@ -28,12 +28,19 @@
  * only added to (`appendTranscript`): record, cancel, failure and retry leave
  * whatever was typed, before or during the take, as it is.
  *
+ * **Switching profiles** is on the mic itself, the same on every device: a
+ * right click on a desktop, a long press on a touch screen, opens a menu of
+ * this device's profiles, and a pick makes it the active one
+ * ({@link VoiceService.setActive}).
+ *
  * Guidelines: no `innerHTML`, no inline styles (the meter is classes),
  * every listener on a `Component` unloaded on {@link VoiceInput.destroy}.
  */
 
-import { Component, setIcon } from 'obsidian';
+import { Component, Menu, setIcon } from 'obsidian';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+import { bindLongPress, type LongPressTimers } from '../mobile/longPress';
+import { profileName } from './profiles';
 import { VoiceController, type VoiceIntent, type VoiceState } from './controller';
 import { MediaVoiceRecorder, windowMediaHost, type VoiceRecorder } from './recorder';
 import type { VoiceService } from './service';
@@ -84,6 +91,13 @@ export function appendTranscript(current: string, transcript: string): string {
 	if (current === '' || /\s$/.test(current)) return current + text;
 	return `${current} ${text}`;
 }
+
+/** The long press's timers, on the host's (`../hostTimers`), so both halves time it alike. */
+const PRESS_TIMERS: LongPressTimers = {
+	set: (callback, ms) => setTimer(callback, ms) as unknown as number,
+	clear: (handle) => clearTimer(handle as unknown as HostTimer),
+	now: () => Date.now(),
+};
 
 /** A recorder that fails at once: there is no microphone API here. */
 class MissingRecorder implements VoiceRecorder {
@@ -146,6 +160,15 @@ export class VoiceInput {
 		if (before && before.parentElement === parent) parent.insertBefore(buttonEl, before);
 		this.buttonEl = buttonEl;
 		this.component.registerDomEvent(buttonEl, 'click', () => this.toggle());
+		// The profile switcher: a right click, or a long press. Bound on the
+		// parent, so the click a long press ends with never reaches the mic.
+		this.component.register(
+			bindLongPress(parent, {
+				selector: '.herdr-voice-mic',
+				timers: PRESS_TIMERS,
+				onLongPress: (_target, at) => this.openSwitcher(at),
+			}),
+		);
 		const voice = this.options.voice();
 		if (voice) this.unsubscribe.push(voice.onChange(() => this.render(this.controller.state)));
 		// A phone cannot record in the background: the take stops and waits.
@@ -219,6 +242,36 @@ export class VoiceInput {
 		if (this.controller.busy || !this.enabled) return;
 		this.controller.dismiss();
 		void this.controller.start();
+	}
+
+	/**
+	 * This device's profiles as a menu at `at`: the active one checked, one
+	 * that cannot be used now shown but not offered, and a way to turn the
+	 * mic off. A take already running keeps the profile it started on.
+	 */
+	openSwitcher(at: { x: number; y: number }): void {
+		const voice = this.options.voice();
+		if (!voice) return;
+		const activeId = voice.activeId();
+		const menu = new Menu();
+		for (const { profile } of voice.profiles()) {
+			const reason = voice.backend(profile).unavailable(profile);
+			menu.addItem((item) =>
+				item
+					.setTitle(reason ? `${profileName(profile)} (not available)` : profileName(profile))
+					.setChecked(profile.id === activeId)
+					.setDisabled(reason !== null)
+					.onClick(() => voice.setActive(profile.id)),
+			);
+		}
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle('Turn voice input off')
+				.setIcon('mic-off')
+				.onClick(() => voice.setActive(null)),
+		);
+		menu.showAtPosition(at);
 	}
 
 	private land(result: VoiceResult, intent: VoiceIntent): void {

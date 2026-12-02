@@ -39,7 +39,12 @@ export interface VoiceProfile {
 	language: string;
 	/** The `prompt` form field, sent only when set. */
 	prompt: string;
-	/** Posted to when recording starts and every 5 s while it runs; empty for none. */
+	/**
+	 * Whether to warm the endpoint up: a post when recording starts and every
+	 * 5 s while it runs. Off by default, since most endpoints have no such route.
+	 */
+	warmup: boolean;
+	/** Where the warmup goes when not the default, the base URL's origin and `/warmup`; empty for the default. */
 	warmupUrl: string;
 	/** More form fields (`hotwords`, `beam_size`), each sent only when its value is set. */
 	extraFields: Record<string, string>;

@@ -11,7 +11,7 @@
 
 import { Modal, SecretComponent, Setting, type App } from 'obsidian';
 import { VOICE_ROUTE_LABELS } from './backends';
-import { blankProfile, formatExtraFields, newProfileId, parseExtraFields, profileName, type ProfileOrigin } from './profiles';
+import { blankProfile, defaultWarmupUrl, formatExtraFields, newProfileId, parseExtraFields, profileName, type ProfileOrigin } from './profiles';
 import type { VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
 import type { VoiceBackendId, VoiceProfile, VoiceRoute } from './types';
@@ -123,7 +123,7 @@ export class VoiceProfileModal extends Modal {
 		const { contentEl, voice } = this;
 		this.setTitle(this.origin ? `Voice profile: ${profileName(this.draft)}` : 'New voice profile');
 		const draft = this.draft;
-		const text = (name: string, desc: string, key: 'label' | 'baseUrl' | 'model' | 'language' | 'prompt' | 'warmupUrl', placeholder = ''): void => {
+		const text = (name: string, desc: string, key: 'label' | 'baseUrl' | 'model' | 'language' | 'prompt', placeholder = ''): void => {
 			new Setting(contentEl)
 				.setName(name)
 				.setDesc(desc)
@@ -163,12 +163,26 @@ export class VoiceProfileModal extends Modal {
 		text('Model', 'Sent as the model field. Servers that serve one model accept any name.', 'model', 'whisper-1');
 		text('Language', 'A language code such as no or en. Empty lets the server detect it.', 'language', 'no');
 		text('Prompt', 'Context or spellings for the start of each recording. Empty sends none.', 'prompt');
-		text(
-			'Warmup URL',
-			'Posted to when recording starts and every 5 seconds while it runs, so a server that sleeps is awake when the recording is done. Empty for none.',
-			'warmupUrl',
-			'https://…/warmup',
-		);
+		new Setting(contentEl)
+			.setName('Warm up the endpoint')
+			.setDesc(
+				'Post to a warmup route when recording starts and every 5 seconds while it runs, so a server that sleeps is awake when the recording is done. Only for endpoints that have one.',
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(draft.warmup).onChange((value) => {
+					draft.warmup = value;
+				}),
+			);
+		new Setting(contentEl)
+			.setName('Warmup URL')
+			.setDesc('Where the warmup goes. Empty is the base URL’s origin with /warmup.')
+			.addText((input) => {
+				input.setValue(draft.warmupUrl).onChange((value) => {
+					draft.warmupUrl = value;
+				});
+				// The default follows the base URL as it is typed; read when the field is drawn.
+				input.setPlaceholder(defaultWarmupUrl(draft.baseUrl) || 'https://…/warmup');
+			});
 		new Setting(contentEl)
 			.setName('Extra fields')
 			.setDesc('More form fields the endpoint takes, one name=value per line, such as hotwords. A field with no value is not sent.')

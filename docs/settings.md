@@ -233,12 +233,12 @@ on the desktop's **Voice** page and in the phone's settings. They are drawn
 by one renderer for both (`src/voice/settings.ts`), not by the declarative
 tab, so they are listed here rather than in a table.
 
-- **Voice profile on this device**: Which profile the mic uses here, kept in this device's local storage. None hides the mic.
+- **Voice profile on this device**: Which profile the mic uses here, kept in this device's local storage. None hides the mic. A right click on the mic (desktop) or a long press (touch screen) opens a menu that switches it, or turns voice input off.
 - **Profiles**: Each with its backend, where it is kept, and why it cannot be used if it cannot. A desktop keeps the profiles it adds in `data.json` as `voiceProfiles` (vault scope, ADR-0015); a phone, which never writes `data.json`, keeps its own in local storage. Both offer the vault's.
 - **Backend**: **OpenAI-compatible endpoint**, for a cloud and a local server alike: `POST <base URL>/audio/transcriptions`, multipart, through Obsidian's `requestUrl`. **Claude voice** is listed and not available yet (it needs the relay's audio channel).
 - **Route**: **Direct from this device**. **Through the relay** is listed and not available yet.
 - **Base URL, model, language, prompt**: The endpoint and its form fields. Language and prompt are sent only when set; a model is always sent (`whisper-1` when empty).
-- **Warmup URL**: Posted to when recording starts and every 5 seconds while it runs, for a server that sleeps (nb-whisper-api's `/warmup`).
+- **Warm up the endpoint, Warmup URL**: Off by default, since most endpoints have no warmup route. On, a post goes to the warmup URL when recording starts and every 5 seconds while it runs, for a server that sleeps. The URL defaults to the base URL's origin with `/warmup` (nb-whisper-api: base `…/v1`, warmup at `…/warmup`); the field overrides it.
 - **Extra fields**: More form fields, one `name=value` per line (`hotwords`, `beam_size`), each sent only when it has a value.
 - **API key**: The id of a secret in Obsidian's secret storage, per vault and never synced: a shared profile needs its key set once on each device, under the same name. Sent as `Authorization: Bearer`.
 - **Test microphone**: Also a command. Records four seconds and shows the format the recorder chose, the size, the length and, with a profile active, the transcript and the round trip.
