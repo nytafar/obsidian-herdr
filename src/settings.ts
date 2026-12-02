@@ -1,3 +1,4 @@
+import type { VoiceProfile } from './voice/types';
 import type { StoredClaudeSession } from './claude/agents';
 import type { UserAgentProfile } from './agents/catalog';
 import type { DiscoveryResult } from './herdr/binary';
@@ -299,6 +300,14 @@ export interface HerdrSettings extends RuntimeSettings {
 	 * stopped rows after a restart, and what `--resume` reopens.
 	 */
 	claudeSessions: Record<string, StoredClaudeSession[]>;
+	/**
+	 * The vault's voice profiles (issue #193, ADR-0015 vault scope): which
+	 * transcription endpoint the prompt box's mic uses. Each device picks
+	 * its active one and keeps its own extra ones in local storage, and the
+	 * keys in secret storage (`voice/profiles.ts`). Read through
+	 * `normalizeProfiles`, since a hand-edited file may hold anything here.
+	 */
+	voiceProfiles: VoiceProfile[];
 }
 
 /**
@@ -454,6 +463,7 @@ export const DEFAULT_SETTINGS: HerdrSettings = {
 	agentListRowClick: 'terminal',
 	pinnedPanes: {},
 	claudeSessions: {},
+	voiceProfiles: [],
 };
 
 /**
