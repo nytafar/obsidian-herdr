@@ -66,3 +66,29 @@ export function nodeTimers(): typeof import('node:timers') {
 	return require('node:timers') as typeof import('node:timers');
 }
 /* eslint-enable @typescript-eslint/no-require-imports -- the end of the on-demand requires */
+
+/** What macOS says about this app's use of a capture device. */
+export type MediaAccessStatus = 'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown';
+
+/** Electron's `systemPreferences` for the microphone, where the desktop app exposes it. */
+export interface MicrophoneAccess {
+	getMediaAccessStatus(mediaType: 'microphone'): MediaAccessStatus;
+	askForMediaAccess(mediaType: 'microphone'): Promise<boolean>;
+}
+
+/**
+ * macOS's microphone access for Obsidian, through `electron.remote`, as
+ * Obsidian's own audio recorder reaches it. Null off desktop, or where the
+ * app does not expose it.
+ */
+export function electronMicrophoneAccess(): MicrophoneAccess | null {
+	if (!Platform.isDesktop) return null;
+	try {
+		// eslint-disable-next-line @typescript-eslint/no-require-imports -- required on first use, desktop only, as above
+		const electron = require('electron') as { remote?: { systemPreferences?: Partial<MicrophoneAccess> } };
+		const prefs = electron.remote?.systemPreferences;
+		return prefs?.getMediaAccessStatus && prefs.askForMediaAccess ? (prefs as MicrophoneAccess) : null;
+	} catch {
+		return null;
+	}
+}
