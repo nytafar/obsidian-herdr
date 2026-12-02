@@ -58,7 +58,7 @@ import {
 import { fillUriLink } from './noteLinks';
 import { progressText, renderChecklist } from './todoList';
 import { findObsidianUris } from './obsidianUri';
-import { answerEntries, copyButton, defaultCopier, renderReplyActions, replyMarkdown, type Copier } from './copyActions';
+import { answerEntries, answerMarkdown, copyButton, defaultCopier, renderReplyActions, replyMarkdown, type Copier } from './copyActions';
 import type { ReadAloud } from '../readAloud/controller';
 import { readAloudButton, type ReadAloudButton } from '../readAloud/button';
 import type { ToolTable } from '../agents/format';
@@ -677,7 +677,7 @@ export class TurnRenderer {
 		drawn.answerKeys = items.flatMap((item, index) =>
 			item.kind === 'text' && answer.has(item.entry) ? [names.keys[index] ?? ''] : [],
 		);
-		drawn.answer = [...answer].map((entry) => (entry as TextEntry).text.trim()).join('\n\n');
+		drawn.answer = answerMarkdown(turn);
 		this.drawReplyActions(drawn, turn.id, replyMarkdown(turn));
 		this.drawMeta(drawn, turn, activity, now);
 
