@@ -61,18 +61,25 @@ export class ReadAloud {
 	private readonly listeners = new Set<() => void>();
 	private readonly mounts = new Map<string, number>();
 	private readonly unwatch: () => void;
+	/** Whether a profile can be used, worked out again when the profiles change. */
+	private offered: boolean | null = null;
 
 	constructor(
 		private readonly voice: VoiceService,
 		private readonly options: ReadAloudOptions = {},
 	) {
 		// A profile chosen or changed shows or hides the buttons.
-		this.unwatch = voice.onChange(() => this.changed());
+		this.unwatch = voice.onChange(() => {
+			this.offered = null;
+			this.changed();
+		});
 	}
 
 	/** Whether a play button is offered: some profile of the active chain can be used. */
 	available(): boolean {
-		return speakerChain(this.voice).length > 0;
+		// Asked by every button on every tick, so not worked out each time.
+		this.offered ??= speakerChain(this.voice).length > 0;
+		return this.offered;
 	}
 
 	status(key: string): ReadAloudStatus {
@@ -165,6 +172,7 @@ export class ReadAloud {
 
 	private start(source: ReadAloudSource): void {
 		const chain = speakerChain(this.voice);
+		this.offered = chain.length > 0;
 		const head = chain[0];
 		if (!head) {
 			this.notify('No read-aloud profile can be used on this device.');
