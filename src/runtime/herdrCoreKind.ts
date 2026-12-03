@@ -44,7 +44,7 @@ import { type HcMismatch, type HcSpawn } from '../hc/connection';
 import { spawnHcProcess } from '../hc/spawnProcess';
 import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
 import { HERDR_APP_DOC, LABEL_SEEN } from '../hc/model';
-import { loadSpaces } from '../hc/spaces';
+import { loadSpaces, SPACES_REQUEST } from '../hc/spaces';
 import { clearTimer, setTimer } from '../timers';
 import { HcScope } from '../hc/scope';
 import { HcTabLabels } from '../hc/tabLabels';
@@ -240,6 +240,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					spawn: host.spawn ?? spawnHcProcess,
 					timers: host.timers ?? NODE_TIMERS,
 					onMismatch: (mismatch) => host.onMismatch(mismatch, runtime),
+					// One round trip after the handshake: the subscribe and the
+					// prime's document go with the `hello` (the coordinator pings first).
+					primeRequests: [SPACES_REQUEST],
+					subscribeEagerly: true,
 				});
 			},
 			createScope: (endpoint, client) => {

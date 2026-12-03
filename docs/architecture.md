@@ -460,6 +460,25 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   0 is JSON-RPC, concurrent. `unsupported_generation` is retried without a
   generation and, like any generation other than 1, reported as a mismatch
   (a notice and a status line), never refused.
+- **Calls behind the `hello`.** Framed calls written right after the `hello`
+  line, before its reply, are honoured: the core reads the line, answers it
+  and reads the rest as frames. Measured 2026-12-03 with the `hello` line and
+  three framed calls (`server.status`, `doc.get herdr-app`, `server.status`)
+  in one write, and again with the frames in a second write: all three
+  answered, in order, right behind the plain reply, on hc 0.1.21 (`oma`,
+  local) and 0.1.22 (`pakkesel`, Windows 11 over SSH, three runs). A refused
+  `hello` (`generation: 2`, measured on 0.1.21) leaves the core in plain mode
+  and the frames unanswered, so a connection with calls behind a refused line
+  is dropped and dialled again with `hello` alone (`HcPipelineRefused`),
+  which then asks again without a generation and warns, as before. The
+  runtime's client sends `events.subscribe` and the prime's `doc.get
+  herdr-app` this way (`HcClient` `subscribeEagerly`, `primeRequests`), so
+  connect costs one round trip after the transport is up instead of three;
+  the prime on the `connected` edge takes the `doc.get` answer, and an answer
+  nobody took then is dropped rather than served stale later. `subscribe` is
+  written first, so a `doc` change after it is announced; the core runs calls
+  concurrently, so a change landing between the two being read (microseconds)
+  could still be missed until the next one.
 - **Early frames.** The core can put a channel's first frame right behind the
   reply that names it; frames for an unregistered channel are buffered and
   handed over on registration, so neither an attach's first paint nor the

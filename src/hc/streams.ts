@@ -58,13 +58,16 @@ function numberOr(value: unknown, fallback: number): number {
  * Subscribes on a framed connection. The snapshot is delivered before any
  * event, and events the core sent before the reply was read are buffered by
  * the connection and delivered right after it, so nothing is lost or reordered.
+ * `sent` is a subscribe already on its way with `params` (sent with the
+ * `hello`, `HcClient`), whose reply this takes instead of asking again.
  */
 export async function subscribeEvents(
 	connection: HcConnection,
 	params: Record<string, unknown>,
 	handlers: EventHandlers,
+	sent?: Promise<Record<string, unknown>>,
 ): Promise<EventSubscription> {
-	const result = await connection.request<Record<string, unknown>>('events.subscribe', params);
+	const result = await (sent ?? connection.request<Record<string, unknown>>('events.subscribe', params));
 	const seq = numberOr(result?.seq, 0);
 	const channel = result?.channel;
 	handlers.snapshot(seq, Array.isArray(result?.terminals) ? (result.terminals as unknown[]) : []);

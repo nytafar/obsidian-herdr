@@ -14,6 +14,7 @@ import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArg
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
+import { SPACES_REQUEST } from '../src/hc/spaces';
 import { HERDR_CORE_CAPABILITIES, type StatusContext } from '../src/runtime/kind';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
@@ -221,6 +222,94 @@ describe('HcClient', () => {
 		await settle();
 		expect(client.state).toBe('connected');
 		expect(mismatches).toEqual([{ server: 2, expected: 1, version: '0.2.0' }]);
+		client.dispose();
+	});
+
+	it('sends events.subscribe and the prime’s doc.get behind the hello, before its answer', async () => {
+		const { spawn, cores } = fakeSpawner((core) => {
+			coreWith([terminal('t1')])(core);
+			core.holdHello = true;
+		});
+		const client = new HcClient({
+			argv: ['hc', 'connect'],
+			spawn,
+			timers: manualTimers().timers,
+			primeRequests: [SPACES_REQUEST],
+			subscribeEagerly: true,
+		});
+		const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv' });
+		const order: string[] = [];
+		client.on('snapshot', (_seq, terminals) => {
+			order.push('snapshot');
+			scope.reset(10, terminals);
+		});
+		// What the coordinator does on the edge: prime from the document.
+		client.on('connected', () => {
+			order.push('connected');
+			void loadSpaces(client, scope, () => false).then(() => order.push('primed'));
+		});
+		const pinged = client.ping();
+		await settle();
+		const core = cores[0] as FakeCore;
+		// All three are on the wire while the hello is still unanswered.
+		expect(core.calls.map((call) => call.method)).toEqual(['hello', 'events.subscribe', 'doc.get']);
+		core.releaseHello();
+		await pinged;
+		client.subscribe();
+		await settle();
+		await settle();
+		expect(order).toEqual(['snapshot', 'connected', 'primed']);
+		expect(scope.spacesLoaded).toBe(true);
+		// The prime took the answer that came with the subscribe; nothing was asked twice.
+		expect(core.calls.map((call) => call.method)).toEqual(['hello', 'events.subscribe', 'doc.get']);
+		// Later reads ask the core again: an answer from the connect is not served stale.
+		await loadSpaces(client, scope, () => false);
+		expect(core.calls.filter((call) => call.method === 'doc.get')).toHaveLength(2);
+		client.dispose();
+	});
+
+	it('pipelines on a redial too, with no prime request when none is configured', async () => {
+		const { spawn, cores } = fakeSpawner(coreWith([]));
+		const { timers, fire } = manualTimers();
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers });
+		client.subscribe();
+		await settle();
+		expect(client.state).toBe('connected');
+		cores[0]?.exit(1);
+		fire();
+		await settle();
+		await settle();
+		expect(client.state).toBe('connected');
+		expect(cores[1]?.calls.map((call) => call.method)).toEqual(['hello', 'events.subscribe']);
+		client.dispose();
+	});
+
+	it('dials again with hello alone when a core refuses the pipelined hello, and warns', async () => {
+		const { spawn, cores } = fakeSpawner((core) => {
+			coreWith([])(core);
+			core.handlers.set('hello', (params) => {
+				if (params.generation !== undefined) throw new RpcError('unsupported_generation', 'this core speaks generation 2');
+				return { ...HELLO_RESULT, generation: 2, version: '0.2.0' };
+			});
+		});
+		const mismatches: unknown[] = [];
+		const client = new HcClient({
+			argv: ['hc', 'connect'],
+			spawn,
+			timers: manualTimers().timers,
+			onMismatch: (m) => mismatches.push(m),
+			primeRequests: [SPACES_REQUEST],
+			subscribeEagerly: true,
+		});
+		await client.ping();
+		client.subscribe();
+		await settle();
+		expect(client.state).toBe('connected');
+		expect(mismatches).toEqual([{ server: 2, expected: 1, version: '0.2.0' }]);
+		// The first connection had frames behind its refused line and was dropped.
+		expect(cores).toHaveLength(2);
+		expect(cores[0]?.stdinEnded).toBe(true);
+		expect(cores[1]?.calls.map((call) => call.method)).toEqual(['hello', 'hello', 'events.subscribe', 'doc.get']);
 		client.dispose();
 	});
 

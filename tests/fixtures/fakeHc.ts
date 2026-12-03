@@ -45,6 +45,12 @@ export class FakeCore {
 	silent = false;
 	/** Printed right before the `hello` reply, as a login shell's banner would be. */
 	banner = '';
+	/**
+	 * Holds the `hello` reply until {@link releaseHello}, as a slow link does;
+	 * the core still reads what follows the line as frames, as hc does.
+	 */
+	holdHello = false;
+	private heldHello: Buffer | null = null;
 	readonly pendingIds: { id: number; method: string }[] = [];
 	stdinEnded = false;
 	killed = false;
@@ -93,7 +99,12 @@ export class FakeCore {
 			}
 		}
 		this.outbox.push(...pieces);
-		if (this.delivering) return;
+		this.flush();
+	}
+
+	private flush(): void {
+		// Nothing overtakes a held `hello` reply.
+		if (this.delivering || this.heldHello !== null) return;
 		this.delivering = true;
 		try {
 			for (let piece = this.outbox.shift(); piece; piece = this.outbox.shift()) {
@@ -153,7 +164,13 @@ export class FakeCore {
 
 	private onLine(text: string): void {
 		this.plainLines.push(text);
-		const message = JSON.parse(text) as { id: number; method: string; params?: Record<string, unknown> };
+		let message: { id: number; method: string; params?: Record<string, unknown> };
+		try {
+			message = JSON.parse(text) as typeof message;
+		} catch {
+			// Frames written behind a refused `hello` read as garbage in plain mode.
+			return;
+		}
 		this.calls.push({ method: message.method, params: message.params ?? {} });
 		if (this.silent) return;
 		const handler = this.handlers.get(message.method);
@@ -172,7 +189,24 @@ export class FakeCore {
 				error: { code: error.code, message: error.message, data: { kind: error.kind } },
 			});
 		}
-		this.write(Buffer.from(`${this.banner}${reply}\n`));
+		const out = Buffer.from(`${this.banner}${reply}\n`);
+		if (this.holdHello && message.method === 'hello') {
+			this.heldHello = out;
+			return;
+		}
+		this.write(out);
+	}
+
+	/**
+	 * Sends the held `hello` reply. Calls the client wrote behind the line
+	 * were read meanwhile; their replies, held in the outbox, go after it.
+	 */
+	releaseHello(): void {
+		const held = this.heldHello;
+		this.heldHello = null;
+		this.holdHello = false;
+		if (held) this.outbox.unshift(held);
+		this.flush();
 	}
 
 	private onFrame(frame: Frame): void {

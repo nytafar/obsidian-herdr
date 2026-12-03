@@ -10,7 +10,7 @@
 import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
 import type { HcMismatch, HcProcess, HcSpawn } from '../hc/connection';
 import { HcScope } from '../hc/scope';
-import { loadSpaces } from '../hc/spaces';
+import { loadSpaces, SPACES_REQUEST } from '../hc/spaces';
 import {
 	webSocketHcProcess,
 	type HcWebSocketConstructor,
@@ -109,6 +109,8 @@ export class MobileConnection {
 			argv: ['relay', options.url],
 			spawn: () => this.dial(true),
 			timers: options.timers ?? WINDOW_TIMERS,
+			// The prime's document goes with the subscribe, behind the `hello`.
+			primeRequests: [SPACES_REQUEST],
 			...(options.onMismatch ? { onMismatch: options.onMismatch } : {}),
 			retryDelay: (backoff) => {
 				const kind = this.pendingClose;
