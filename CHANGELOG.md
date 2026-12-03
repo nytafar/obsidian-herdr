@@ -3,7 +3,10 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased
+## 0.10.2 — 2026-12-03
+
+Claude Code's own dictation as a voice provider, and dictation in the terminal
+view. See the [voice guide](docs/voice.md).
 
 ### Added
 
