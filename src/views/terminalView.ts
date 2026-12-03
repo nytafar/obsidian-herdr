@@ -758,6 +758,8 @@ export class TerminalView extends ItemView {
 			},
 			onPromptInput: (inputEl) => {
 				const suggest = new PromptSuggest(inputEl, { app: this.app, ...this.context.promptSource() });
+				// The `/` list of a remote pane is read now, not on the first `/`.
+				suggest.prefetch();
 				// Closed with the box: a popover open on a mode switch or a closed
 				// tab must not outlive the text area it belongs to. `isShowing` is
 				// how the box knows the enter is the popover's, not a send (#103).
