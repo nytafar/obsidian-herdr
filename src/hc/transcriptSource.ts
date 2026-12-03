@@ -21,12 +21,16 @@
  * - **Delivered lines are whole lines.** The tail counts the complete lines
  *   it delivered and never delivers a partial one; the next read starts at
  *   the last complete line, which hc sends again, finished or not.
- * - **Each read re-reads the last delivered line** (the anchor), which keeps
- *   the offset valid when nothing was appended and checks that the file still
- *   says what it said. With the head fingerprint (line 1, re-read whenever
- *   something new came) and the line count, a file **replaced or truncated**
- *   under the tail is noticed and read again from the start with
- *   `restart: true`.
+ * - **One read on the core, one round trip, per look.** A look whose last
+ *   delivered line (the anchor) is short starts at it, which keeps the
+ *   offset valid when nothing was appended and checks that the file still
+ *   says what it said. A long anchor (a tool's result can be megabytes) is
+ *   not sent again on every look: the look starts after it, and line 1 (the
+ *   head, and the file's line count) goes out beside it, in the same round
+ *   trip, so "nothing new" and "shorter" are still told apart. Each kind of
+ *   look carries the other check once in {@link ANCHOR_CHECK_LOOKS} looks.
+ *   With the line count, a file **replaced or truncated** under the tail is
+ *   noticed and read again from the start with `restart: true`.
  * - **Pages** follow `last` until it reaches `lines`, so a file over 8 MB is
  *   read in pieces. A line hc cannot send at all is skipped and counted.
  *   When hc refuses even line 1 (the file over 64 MB, or line 1 over 8 MB)
@@ -35,18 +39,27 @@
  * - **Kicks, not watches.** There is nothing to watch on another machine. A
  *   `status` or `turn` event of the terminal whose session label names the
  *   file reads it (and once more a moment later, for what Claude writes just
- *   after reporting), a new snapshot reads every open file, and a slow poll
- *   runs while that agent is working, or never reported its status at all.
- *   A slower one runs otherwise, as a safety net.
+ *   after reporting), a new snapshot reads every open file, and a poll runs
+ *   while that agent is working, or never reported its status at all: every
+ *   500 ms, backing off up to 2 s as looks at a long session get slower.
+ *   A slow one runs otherwise, as a safety net.
  * - **The newest lines first**, for a tail opened with `startNearEnd` (the
  *   session model's own): every byte of a transcript crosses the connection,
  *   on a phone over mobile data, and a session runs to megabytes. The first
  *   look reads line 1 (the head, and the file's line count), then pages
- *   backwards from the end, a few lines at a time, until it holds
- *   {@link DEFAULT_TAIL_BYTES} or reaches line 2, and delivers that with the
- *   number of lines it skipped. From there it follows as any tail does. A
- *   file with few lines, or one that will not be read this way, is read from
- *   line 1 as before.
+ *   backwards from the end, {@link DEFAULT_TAIL_PAGE_LINES} lines first and
+ *   then as many as the characters per line so far say are still wanted,
+ *   until it holds {@link DEFAULT_TAIL_BYTES} or reaches line 2, and
+ *   delivers that with the number of lines it skipped. From there it
+ *   follows as any tail does. A file of one line, or one that will not be
+ *   read this way, is read from line 1 as before.
+ * - **Remembered** (`./transcriptCache.ts`): what a session's tail delivered
+ *   is kept in memory, its newest lines up to a bound, so the next tail on
+ *   the file (a view reopened, an agent switched back to) paints it at once
+ *   with no round trip and then looks as any tail does, from its anchor; a
+ *   file that no longer says it restarts the tail, which drops the entry.
+ *   A tail from line 1 of a remembered file (the read of earlier turns)
+ *   reads only the lines before what is held, and takes the rest from it.
  * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
  *   one read at once on `resume`.
  */
@@ -55,6 +68,7 @@ import { sessionLabelOf } from '../sessionHook/label';
 import { clearTimer, setTimer } from '../hostTimers';
 import type { HcTimers } from './client';
 import { HcError } from './connection';
+import { HcTranscriptCache } from './transcriptCache';
 import type { HcTerminal } from './model';
 import type { IngestListener } from './scope';
 import type {
@@ -99,21 +113,58 @@ export interface HcTranscriptOptions {
 	settleMs?: number;
 	/** How often to read while the agent works. */
 	workingPollMs?: number;
+	/** The clock a look is timed with, in ms; `Date.now` when left out. */
+	now?: () => number;
 	/** How often to read otherwise. */
 	idlePollMs?: number;
 	/** The most lines one `file.read` asks for; hc's 8 MB cap may stop it sooner. */
 	pageLines?: number;
 	/** How much of a file's end a `startNearEnd` tail reads first, in characters. */
 	tailBytes?: number;
-	/** The lines of each page a `startNearEnd` tail reads back from the end. */
+	/**
+	 * The lines of the first page a `startNearEnd` tail reads back from the
+	 * end; the pages after it are sized from what it held, at most twice this.
+	 */
 	tailPageLines?: number;
+	/**
+	 * Where the newest lines of files read lately are kept, shared by the
+	 * sources of every connection to one runtime so a reconnect keeps them
+	 * (`./transcriptCache.ts`); one of its own when left out.
+	 */
+	cache?: HcTranscriptCache;
+	/** What tells this runtime's files from another's in a shared {@link cache}: its id. */
+	cacheKey?: string;
 }
 
 const DEFAULT_DEBOUNCE_MS = 50;
 const DEFAULT_SETTLE_MS = 1000;
-const DEFAULT_WORKING_POLL_MS = 2000;
+/**
+ * While the agent works, the fastest poll for what it writes between the
+ * status events that kick a read: short enough that a turn reads as it is
+ * written. Each look is one round trip and, in the common case, one
+ * whole-file read on the core (`file.read` reads the whole file whatever
+ * it is asked for), so the poll backs off from this as looks get slower.
+ */
+export const DEFAULT_WORKING_POLL_MS = 500;
+/** The slowest working poll: what it was before it was paced. */
+const MAX_WORKING_POLL_MS = 2000;
+/**
+ * The working poll is this many times the last look's duration (at least
+ * the source's floor): measured on hc 0.1.22, a look at a 50 MB session
+ * takes 70-140 ms on the core, so it polls about once a second, and one at
+ * 1 MB, 4 ms, twice a second.
+ */
+const LOOK_DUTY = 10;
 const DEFAULT_IDLE_POLL_MS = 15_000;
 export const DEFAULT_PAGE_LINES = 4000;
+/** An anchor this short (in characters) is read again on every look. */
+const ANCHOR_INLINE_CHARS = 4096;
+/**
+ * A longer anchor is read again once in this many looks, and line 1 beside
+ * a short one, so a file rewritten in place, or replaced by one that
+ * happens to share the anchor, is still caught.
+ */
+const ANCHOR_CHECK_LOOKS = 16;
 /**
  * What a session opened at its tail reads first: 256 KB of its newest lines.
  * Measured on 300 recent Claude sessions, that is a turn or two of agentic
@@ -122,13 +173,22 @@ export const DEFAULT_PAGE_LINES = 4000;
  */
 export const DEFAULT_TAIL_BYTES = 256 * 1024;
 /**
- * Each page back from the end, in lines. Small and constant rather than
- * doubling: one line of a real session can be over a megabyte (an image, a
- * long tool result), and a page that doubled past one read it for nothing.
- * Measured on a 7.4 MB session whose last 64 lines are 1.4 MB: pages of 32
- * stop at 1.4 MB, where doubling from 16 read 2.5 MB.
+ * The first page back from the end, in lines: sized so the usual tail is
+ * one read after the probe of line 1, two round trips in all. Measured on
+ * the 394 sessions over 256 KB on this machine (2026-12-03): 125 lines hold
+ * 256 KB at the median and 175 at p90; a first page of 160 opens 82% of
+ * them in two round trips (32-line pages took five at the median), for 333
+ * KB at the median rather than 299. A count of lines, not bytes, because
+ * hc only pages by line: one line of a real session can be over a megabyte,
+ * and the page is capped by count so a few of those cannot make it more.
  */
-export const DEFAULT_TAIL_PAGE_LINES = 32;
+export const DEFAULT_TAIL_PAGE_LINES = 160;
+/**
+ * How far past its estimate a page after the first reaches, so one more
+ * read is rarely needed: the characters per line of the pages so far are
+ * only a guess at the lines before them.
+ */
+const TAIL_PAGE_MARGIN = 1.25;
 
 const defaultTimers: HcTimers = {
 	set: (callback, ms) => setTimer(callback, ms),
@@ -161,10 +221,13 @@ export class HcTranscriptSource implements TranscriptSource {
 	readonly debounceMs: number;
 	readonly settleMs: number;
 	readonly workingPollMs: number;
+	readonly now: () => number;
 	readonly idlePollMs: number;
 	readonly pageLines: number;
 	readonly tailBytes: number;
 	readonly tailPageLines: number;
+	readonly cache: HcTranscriptCache;
+	private readonly cachePrefix: string;
 
 	constructor(
 		private readonly reader: HcFileReader,
@@ -175,15 +238,36 @@ export class HcTranscriptSource implements TranscriptSource {
 		this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
 		this.settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
 		this.workingPollMs = options.workingPollMs ?? DEFAULT_WORKING_POLL_MS;
+		this.now = options.now ?? (() => Date.now());
 		this.idlePollMs = options.idlePollMs ?? DEFAULT_IDLE_POLL_MS;
 		this.pageLines = Math.max(1, options.pageLines ?? DEFAULT_PAGE_LINES);
 		this.tailBytes = Math.max(1, options.tailBytes ?? DEFAULT_TAIL_BYTES);
 		this.tailPageLines = Math.max(1, options.tailPageLines ?? DEFAULT_TAIL_PAGE_LINES);
+		this.cache = options.cache ?? new HcTranscriptCache();
+		this.cachePrefix = options.cacheKey ?? '';
+	}
+
+	/** The cache key of `path` on this source's runtime; a newline is in neither. */
+	cacheKeyOf(path: string): string {
+		return `${this.cachePrefix}\n${path}`;
 	}
 
 	/** Lines `offset..` of a file on the runtime's machine. */
 	readLines(path: string, offset: number, limit: number): Promise<HcFileLines> {
 		return this.reader.request<HcFileLines>('file.read', { path, offset, limit });
+	}
+
+	/** One line, from what the cache holds of the file when it holds it, else one `file.read`. */
+	async readLine(path: string, line: number): Promise<string | null> {
+		const held = this.cache.line(this.cacheKeyOf(path), line);
+		if (held !== undefined) return held.slice(0, -1);
+		try {
+			const page = await this.readLines(path, line, 1);
+			const text = splitLines(page.text)[0] ?? '';
+			return page.first === line && text.endsWith('\n') ? text.slice(0, -1) : null;
+		} catch {
+			return null;
+		}
 	}
 
 	/** The whole file, page by page; null when it is not there or not text. */
@@ -256,6 +340,16 @@ class HcTranscriptTail implements TranscriptStream {
 	/** Line 1 as delivered. */
 	private head: string | null = null;
 	private restartPending = false;
+	/** Looks since the anchor was last read again and found as it was. */
+	private looksSinceAnchor = 0;
+	/** Looks since line 1 was last read again. */
+	private looksSinceHead = 0;
+	/** How long the last look took, in ms: what the working poll is paced on. */
+	private lastLookMs = 0;
+	/** This file's key in the source's cache. */
+	private readonly cacheKey: string;
+	/** Whether what this tail delivers is kept in the cache. */
+	private readonly caching: boolean;
 	/** Whether the first look is still to read the file's end first (`startNearEnd`). */
 	private nearEnd: boolean;
 	/** The lines the next delivery comes after, said once with it. */
@@ -277,6 +371,10 @@ class HcTranscriptTail implements TranscriptStream {
 		private readonly options: TailOptions = {},
 	) {
 		this.nearEnd = options.startNearEnd === true;
+		this.cacheKey = source.cacheKeyOf(path);
+		// The session's own tail keeps the cache, and any tail of a file it
+		// holds, such as a read of earlier turns.
+		this.caching = this.nearEnd || source.cache.has(this.cacheKey);
 	}
 
 	private onProblem(problem: string | null): void {
@@ -352,13 +450,25 @@ class HcTranscriptTail implements TranscriptStream {
 		if (this.closedFlag || this.paused) return;
 		// A file followed on the side (#147) names its own pace: no terminal's
 		// label names a subagent's transcript, so no status says it is written.
-		const ms = this.options.pollMs ?? (this.working() ? this.source.workingPollMs : this.source.idlePollMs);
+		const ms = this.options.pollMs ?? (this.working() ? this.workingPoll() : this.source.idlePollMs);
 		this.poll = this.source.timers.set(() => {
 			this.poll = null;
 			if (this.paused) return;
 			void this.pump();
 			this.schedulePoll();
 		}, ms);
+	}
+
+	/**
+	 * The working poll, paced on what a look costs: `file.read` reads the
+	 * whole file on the core, so a look at a long session takes longer, and
+	 * the poll backs off to keep the core's share at about one part in
+	 * {@link LOOK_DUTY}, from the source's `workingPollMs` up to
+	 * {@link MAX_WORKING_POLL_MS}.
+	 */
+	private workingPoll(): number {
+		const floor = this.source.workingPollMs;
+		return Math.max(floor, Math.min(MAX_WORKING_POLL_MS, Math.round(this.lastLookMs * LOOK_DUTY)));
 	}
 
 	private async pump(): Promise<void> {
@@ -368,8 +478,10 @@ class HcTranscriptTail implements TranscriptStream {
 			return;
 		}
 		this.reading = true;
+		const started = this.source.now();
 		try {
 			await this.readNew();
+			this.lastLookMs = Math.max(0, this.source.now() - started);
 		} catch {
 			// Not connected, the line dropped, or the core said no: the next
 			// kick or poll looks again.
@@ -383,28 +495,76 @@ class HcTranscriptTail implements TranscriptStream {
 	}
 
 	private async readNew(): Promise<void> {
-		if (this.nearEnd && this.complete === 0 && this.anchor === null && !this.restartPending) {
-			if ((await this.readNearEnd()) === 'later') return;
-			if (this.closedFlag) return;
+		if (this.nearEnd && this.complete === 0 && this.anchor === null) {
+			// What this connection read of the file lately paints at once, with
+			// no round trip; the look below checks it still holds.
+			if (!this.restore()) {
+				const read = await this.readNearEnd();
+				// Read to the file's end as its last answer counted it: nothing to follow on with yet.
+				if (read !== 'done' || this.closedFlag) return;
+			}
 		}
-		// Only this pump's first read checks the anchor; the pages after it
+		// Only this look's first read may check the anchor; the pages after it
 		// continue from what it verified.
 		let verified = false;
-		// The head is compared once per pump, and only when something is new.
-		let headChecked = false;
+		// Line 1 goes out beside a first read that does not start at the
+		// anchor, for the head and the line count: the same round trip says
+		// what is new and whether it is still the same file, where only the
+		// line count tells "nothing new" from "shorter" when the read past the
+		// end is refused. A read from the anchor proves both by itself, and
+		// line 1 goes with it only now and then.
+		let probed = false;
+		if (this.anchor !== null) this.looksSinceAnchor++;
+		if (this.head !== null) this.looksSinceHead++;
 		// What this pump may still deliver (#147); a page that crosses it is the
 		// last, and the rest waits for the next kick or poll.
 		let budget = this.options.budgetBytes ? Math.max(1, this.options.budgetBytes) : Infinity;
+		// A tail from line 1 of a file the cache holds the end of (a read of
+		// earlier turns beside the session's own tail) reads up to what it
+		// holds and takes the rest from memory.
+		const held = this.complete === 0 && !this.nearEnd && this.caching ? this.source.cache.get(this.cacheKey) : undefined;
+		const heldFrom = held && held.first > 1 ? held.first : 0;
+		// The file's line count as the newest answer gave it.
+		let count = 0;
+		let heldTaken = false;
 		while (!this.closedFlag && budget > 0) {
-			const anchored = !verified && this.anchor !== null;
+			if (heldFrom && !heldTaken && verified && this.complete >= heldFrom - 1) {
+				heldTaken = true;
+				if (this.takeHeld(count) === 'end') break;
+			}
+			const anchored: boolean = !verified && this.anchorDue();
 			const offset = anchored ? this.complete : this.complete + 1;
-			let page: HcFileLines;
-			try {
-				page = await this.source.readLines(this.path, offset, this.source.pageLines);
-			} catch (error) {
+			const probing: boolean =
+				!verified &&
+				!probed &&
+				this.complete > 0 &&
+				this.head !== null &&
+				(!anchored || this.looksSinceHead >= ANCHOR_CHECK_LOOKS);
+			probed ||= probing;
+			if (probing) this.looksSinceHead = 0;
+			const [probeAnswer, readAnswer] = await Promise.allSettled([
+				probing ? this.source.readLines(this.path, 1, 1) : Promise.resolve(null),
+				this.source.readLines(
+					this.path,
+					offset,
+					// Up to what memory holds, as one answer as far as hc's cap allows.
+					heldFrom > offset ? heldFrom - offset : this.source.pageLines,
+				),
+			]);
+			if (this.closedFlag) return;
+			// A refusal of line 1 is left to the read's own diagnosis; no
+			// answer at all is the connection: look again later.
+			let probe: HcFileLines | null = null;
+			if (probeAnswer.status === 'fulfilled') probe = probeAnswer.value;
+			else if (!(probeAnswer.reason instanceof HcError)) break;
+			if (probe && this.verdict(probe, offset) === 'restart') {
+				if (this.startOver()) break;
+				continue;
+			}
+			if (readAnswer.status === 'rejected') {
 				// `not_found` (no file yet), or no connection: look again later.
-				if (!isInvalidParams(error)) break;
-				const verdict = await this.diagnose(offset);
+				if (!isInvalidParams(readAnswer.reason)) break;
+				const verdict = probe ? this.verdict(probe, offset) : await this.diagnose(offset);
 				if (verdict === 'refused') {
 					// Nothing to read and nothing to tell apart: say so, and look
 					// again on the next kick or poll, in case the file changed.
@@ -412,7 +572,7 @@ class HcTranscriptTail implements TranscriptStream {
 					break;
 				}
 				if (verdict === 'restart') {
-					this.restart();
+					if (this.startOver()) break;
 					continue;
 				}
 				if (verdict === 'skip') {
@@ -424,23 +584,28 @@ class HcTranscriptTail implements TranscriptStream {
 						this.complete = offset;
 					}
 					this.anchor = null;
+					verified = true;
 					continue;
 				}
+				// Nothing past the last line: the file as it was.
+				if (verdict === 'idle') this.sayProblem(null);
 				break;
 			}
-			if (this.closedFlag) return;
+			const page = readAnswer.value;
+			count = page.lines;
 			this.sayProblem(null);
 			if (page.lines < this.complete) {
-				this.restart();
+				if (this.startOver()) break;
 				continue;
 			}
 			const lines = splitLines(page.text);
 			if (anchored) {
 				if (lines[0] !== this.anchor) {
-					this.restart();
+					if (this.startOver()) break;
 					continue;
 				}
 				lines.shift();
+				this.looksSinceAnchor = 0;
 			}
 			// What this read returned is the file as it is; the next page
 			// starts right after it, at a line `page.last < page.lines` says exists.
@@ -452,30 +617,16 @@ class HcTranscriptTail implements TranscriptStream {
 				if (anchored && page.last < page.lines && lines.length === 0) continue;
 				break;
 			}
-			if (!headChecked && this.complete > 0 && offset > 1 && this.head !== null) {
-				headChecked = true;
-				let first: HcFileLines;
-				try {
-					first = await this.source.readLines(this.path, 1, 1);
-				} catch {
-					break;
-				}
-				if (this.closedFlag) return;
-				if (first.text !== this.head) {
-					this.restart();
-					continue;
-				}
-			}
 			if (this.complete === 0) this.head = whole[0] ?? null;
+			this.remember(this.complete + 1, whole);
 			this.complete += whole.length;
 			this.anchor = whole[whole.length - 1] ?? null;
-			const kept = whole.map((line) => line.slice(0, -1)).filter((line) => line !== '');
-			// A blank line is not delivered, and counted as skipped.
-			this.skippedPending += whole.length - kept.length;
-			this.deliver(kept);
+			this.deliverWhole(whole);
 			for (const line of whole) budget -= line.length;
 			if (page.last >= page.lines) break;
 		}
+		// Started over at the end: as a first look, newest lines first.
+		if (this.restartPending && this.nearEnd && !this.closedFlag) return this.readNew();
 		if (this.restartPending && !this.closedFlag) this.deliver([]);
 	}
 
@@ -485,11 +636,12 @@ class HcTranscriptTail implements TranscriptStream {
 	 * `tailBytes` or reach line 2, delivered with the lines before them as
 	 * skipped. `done` leaves the rest to the ordinary read, which follows on
 	 * from what this delivered, or reads from line 1 when this delivered
-	 * nothing (a short file, or one that would not be read this way);
-	 * `later` is no answer at all (no connection), to try again on the next
-	 * kick or poll.
+	 * nothing (a short file, or one that would not be read this way); `read`
+	 * is the file read to the end its newest answer counted, so the look is
+	 * over; `later` is no answer at all (no connection), to try again on the
+	 * next kick or poll.
 	 */
-	private async readNearEnd(): Promise<'done' | 'later'> {
+	private async readNearEnd(): Promise<'done' | 'read' | 'later'> {
 		const path = this.path;
 		let probe: HcFileLines;
 		try {
@@ -503,11 +655,15 @@ class HcTranscriptTail implements TranscriptStream {
 		this.nearEnd = false;
 		const total = probe.lines;
 		const head = splitLines(probe.text)[0] ?? '';
-		// A file this short costs no more read whole.
-		if (!head.endsWith('\n') || total <= this.source.tailPageLines) return 'done';
+		// Not a whole line yet, or nothing but it: the ordinary read.
+		if (!head.endsWith('\n') || total < 2) return 'done';
 		let start = total + 1;
 		let text = '';
-		const size = this.source.tailPageLines;
+		// The first page is sized to hold the usual tail at once; each one
+		// after it from the characters per line the pages so far held.
+		let size = this.source.tailPageLines;
+		// The file's line count as the newest answer gave it.
+		let latest = total;
 		while (start > 2 && text.length < this.source.tailBytes) {
 			const from = Math.max(2, start - size);
 			let page: HcFileLines;
@@ -522,6 +678,7 @@ class HcTranscriptTail implements TranscriptStream {
 			if (this.closedFlag) return 'later';
 			// Shorter than it said a moment ago: replaced or truncated, so from line 1.
 			if (page.lines < total) return 'done';
+			latest = page.lines;
 			if (page.last < start - 1) {
 				// hc's 8 MB cap cut the page short: more than enough already,
 				// and the lines after it are the ordinary read's.
@@ -533,6 +690,11 @@ class HcTranscriptTail implements TranscriptStream {
 			}
 			text = page.text + text;
 			start = from;
+			const perLine = text.length / (total + 1 - start);
+			size = Math.min(
+				2 * this.source.tailPageLines,
+				Math.max(1, Math.ceil(((this.source.tailBytes - text.length) / Math.max(1, perLine)) * TAIL_PAGE_MARGIN)),
+			);
 		}
 		// Nothing read past line 1 (refused at once): the ordinary read, from line 1.
 		if (start > total) return 'done';
@@ -545,8 +707,9 @@ class HcTranscriptTail implements TranscriptStream {
 		this.complete = start - 1 + whole.length;
 		this.anchor = whole[whole.length - 1] ?? null;
 		this.skippedPending = start - 1;
-		this.deliver(whole.map((line) => line.slice(0, -1)).filter((line) => line !== ''));
-		return 'done';
+		this.remember(start, whole);
+		this.deliverWhole(whole);
+		return latest === this.complete ? 'read' : 'done';
 	}
 
 	/**
@@ -563,19 +726,100 @@ class HcTranscriptTail implements TranscriptStream {
 		} catch (error) {
 			return isInvalidParams(error) ? 'refused' : 'later';
 		}
+		return this.verdict(probe, offset);
+	}
+
+	/**
+	 * What line 1 and the line count say of a read at `offset`: another file
+	 * or a shorter one (`restart`), nothing there yet (`idle`), or a line
+	 * that is there, which a refused read could not send (`skip`).
+	 */
+	private verdict(probe: HcFileLines, offset: number): 'restart' | 'skip' | 'idle' {
 		if (probe.lines < this.complete) return 'restart';
 		if (this.complete > 0 && this.head !== null && probe.text !== this.head) return 'restart';
 		if (offset > probe.lines) return 'idle';
 		return 'skip';
 	}
 
-	/** Starts over at line 1; the next delivery says so. */
+	/**
+	 * Whether the look's first read starts at the anchor, sending it again to
+	 * check the file still says it: always for a short one, and every
+	 * {@link ANCHOR_CHECK_LOOKS} looks for a long one, which can run to
+	 * megabytes (a tool's result) and would otherwise cross the connection
+	 * on every poll while its agent works.
+	 */
+	private anchorDue(): boolean {
+		if (this.anchor === null) return false;
+		return this.anchor.length <= ANCHOR_INLINE_CHARS || this.looksSinceAnchor >= ANCHOR_CHECK_LOOKS;
+	}
+
+	/**
+	 * Delivers what the cache holds past the lines read so far, when the file
+	 * as read so far is the one it holds (the same line 1, and at least as
+	 * many lines, `count`, as the newest answer gave). `end` when that was
+	 * the file's end as that answer counted it, so the look is over; `read`
+	 * to read on.
+	 */
+	private takeHeld(count: number): 'end' | 'read' {
+		const held = this.source.cache.get(this.cacheKey);
+		if (!held || held.head !== this.head || held.first > this.complete + 1) return 'read';
+		const end = held.first - 1 + held.lines.length;
+		if (end <= this.complete || count < end) return 'read';
+		const lines = held.lines.slice(this.complete + 1 - held.first);
+		this.complete = end;
+		this.anchor = lines[lines.length - 1] ?? null;
+		this.looksSinceAnchor = 0;
+		this.deliverWhole(lines);
+		return count === end ? 'end' : 'read';
+	}
+
+	/**
+	 * Starts over, and says whether at the file's end (a `startNearEnd`
+	 * tail), which the look leaves its loop for.
+	 */
+	private startOver(): boolean {
+		this.restart();
+		return this.nearEnd;
+	}
+
+	/**
+	 * Paints what the cache holds of the file, as a first look near the end
+	 * would have: the lines before it skipped, the last of it the anchor.
+	 * False when it holds nothing of the file.
+	 */
+	private restore(): boolean {
+		const cached = this.source.cache.get(this.cacheKey);
+		if (!cached) return false;
+		this.nearEnd = false;
+		this.head = cached.head;
+		this.complete = cached.first - 1 + cached.lines.length;
+		this.anchor = cached.lines[cached.lines.length - 1] ?? null;
+		this.skippedPending += cached.first - 1;
+		this.deliverWhole(cached.lines);
+		return true;
+	}
+
+	/** Lines `first..` as delivered, kept for the next view of the file (`./transcriptCache.ts`). */
+	private remember(first: number, whole: readonly string[]): void {
+		if (this.caching && this.head !== null) this.source.cache.record(this.cacheKey, first, whole, this.head);
+	}
+
+	/** Starts over at line 1, or at the end for a `startNearEnd` tail; the next delivery says so. */
 	private restart(): void {
+		if (this.caching) this.source.cache.drop(this.cacheKey);
+		this.nearEnd = this.options.startNearEnd === true;
 		this.skippedPending = 0;
 		this.complete = 0;
 		this.anchor = null;
 		this.head = null;
 		this.restartPending = true;
+	}
+
+	/** Whole lines, newline and all: a blank one is not delivered, and counted as skipped. */
+	private deliverWhole(whole: readonly string[]): void {
+		const kept = whole.map((line) => line.slice(0, -1)).filter((line) => line !== '');
+		this.skippedPending += whole.length - kept.length;
+		this.deliver(kept);
 	}
 
 	private deliver(lines: string[]): void {

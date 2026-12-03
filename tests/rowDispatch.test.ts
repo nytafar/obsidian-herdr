@@ -487,6 +487,54 @@ describe('terminate', () => {
 		expect(effects(world)).toEqual(['showRowMenu', 'confirmClose', 'closePane']);
 		expect(world.pins.has(`${LOCAL}|w4:p3`)).toBe(true);
 	});
+
+	/** A host that hides rows ahead of the answer, recording when. */
+	function hiding(world: Fake): void {
+		world.host.setRowHidden = (ref, hidden) => world.calls.push({ effect: hidden ? 'hide' : 'show', ref });
+	}
+
+	it('takes the row out before the runtime answers, and leaves it out once closed', async () => {
+		const world = fake();
+		hiding(world);
+		let answer: (closed: boolean) => void = () => undefined;
+		world.host.closePane = (ref) => {
+			world.calls.push({ effect: 'closePane', ref });
+			return new Promise<boolean>((resolve) => {
+				answer = resolve;
+			});
+		};
+		world.setClose(() => Promise.resolve(true));
+		world.dispatch.contextMenu(event(row('w4:p3').text));
+		await choose(world, 'close');
+		// Still waiting on the runtime: the row is already hidden.
+		expect(effects(world)).toEqual(['showRowMenu', 'confirmClose', 'hide', 'closePane']);
+		answer(true);
+		for (let tick = 0; tick < 5; tick++) await Promise.resolve();
+		// Unhidden only because the closed pane has left the scope by now.
+		expect(effects(world).at(-1)).toBe('show');
+	});
+
+	it('brings the row back when the runtime refused the close', async () => {
+		const world = fake({ pins: [`${LOCAL}|w4:p3`] });
+		hiding(world);
+		world.setClose(() => Promise.resolve(true));
+		world.closeResult = false;
+		world.dispatch.contextMenu(event(row('w4:p3').text));
+		await choose(world, 'close');
+		expect(effects(world)).toEqual(['showRowMenu', 'confirmClose', 'hide', 'closePane', 'show']);
+		expect(world.pins.has(`${LOCAL}|w4:p3`)).toBe(true);
+	});
+
+	it('leaves a pin kept on the terminal alone, since it went with it', async () => {
+		const world = fake({
+			pins: [`${LOCAL}|w4:p3`],
+			capabilities: { rename: false, close: true, focus: false, sharedPins: true },
+		});
+		world.setClose(() => Promise.resolve(true));
+		world.dispatch.contextMenu(event(row('w4:p3').text));
+		await choose(world, 'close');
+		expect(effects(world)).toEqual(['showRowMenu', 'confirmClose', 'closePane']);
+	});
 });
 
 /* ------------------------------------------- the endpoint under a modal */

@@ -52,6 +52,7 @@ import { canvasCodec, fitImage } from '../native/imageScale';
 import type { HcScope } from '../hc/scope';
 import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
 import { HcTranscriptSource, type HcFileReader } from '../hc/transcriptSource';
+import { HcTranscriptCache } from '../hc/transcriptCache';
 import { LABEL_SEEN } from '../hc/model';
 import type { HcClient, HcTimers } from '../hc/client';
 import { clearTimer, setTimer } from '../hostTimers';
@@ -100,6 +101,13 @@ const HOST_TIMERS: HcTimers = {
 	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
 };
 
+/**
+ * The newest lines of the transcripts read on this device, by runtime, kept
+ * across connections: a reconnect after the app was in the background paints
+ * an agent at once. Memory only.
+ */
+const TRANSCRIPT_CACHE = new HcTranscriptCache();
+
 /** What every native tab on one connection shares: one watcher, one source, one model per pane. */
 export interface ConnectionNative {
 	watcher: SessionWatcher;
@@ -117,7 +125,11 @@ export interface NativeConnection {
  * connection. `home` is empty: a session is only ever read from the path its
  * label names, and this device has no home folder the host would know.
  */
-export function connectionNative(connection: NativeConnection, timers: HcTimers = WINDOW_TIMERS): ConnectionNative {
+export function connectionNative(
+	connection: NativeConnection,
+	timers: HcTimers = WINDOW_TIMERS,
+	cacheKey?: string,
+): ConnectionNative {
 	const { client, scope } = connection;
 	const watcher = hcSessionWatcher(scope, {
 		writeSeen: (address, turn) =>
@@ -125,6 +137,7 @@ export function connectionNative(connection: NativeConnection, timers: HcTimers 
 	});
 	const source = new HcTranscriptSource({ request: (method, params) => client.request(method, params) }, scope, {
 		timers,
+		...(cacheKey === undefined ? {} : { cache: TRANSCRIPT_CACHE, cacheKey }),
 	});
 	const models = new SessionModelRegistry({
 		watcher: () => watcher,
@@ -153,7 +166,7 @@ interface SharedNative {
 function sharedOf(connection: MobileConnection, app: App): SharedNative {
 	let entry = shared.get(connection);
 	if (!entry) {
-		const native = connectionNative(connection);
+		const native = connectionNative(connection, WINDOW_TIMERS, connection.runtime.id);
 		const senders = connectionSenders(() => connection.client, native, connection.runtime.id);
 		const queues = connectionQueues({
 			native,
@@ -292,6 +305,9 @@ export function connectionSenders(
 	});
 	const claudeCatalog: CommandCatalogSource = {
 		catalog: (cwd) => (client()?.state === 'connected' ? remoteCatalog.catalog(cwd) : builtinCatalog()),
+		prefetch: (cwd) => {
+			if (client()?.state === 'connected') remoteCatalog.prefetch(cwd);
+		},
 	};
 	// One per agent format, so a pane's change is locked across redraws.
 	const settings = new Map<string, SessionSettingsSender>();
@@ -743,6 +759,7 @@ export class MobileNativeSurface implements SessionSurface {
 		const prompt = this.options.prompt;
 		if (!prompt) return;
 		const suggest = new PromptSuggest(inputEl, { app: this.options.app, ...prompt });
+		suggest.prefetch();
 		return { close: () => suggest.close(), isShowing: () => suggest.isShowing() };
 	}
 

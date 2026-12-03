@@ -75,6 +75,9 @@ export class FakeElement {
 	/** `<button>`'s and `<textarea>`'s own property, not an attribute (#97). */
 	disabled = false;
 	focused = false;
+	/** `data-*` attributes, as the agent list's rows carry their pane id. */
+	readonly dataset: Record<string, string> = {};
+	tabIndex = -1;
 
 	constructor(readonly tag: string) {}
 

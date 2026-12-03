@@ -191,6 +191,22 @@ export interface StartedHcAgent {
  */
 const windowsCores = new WeakMap<object, Promise<boolean>>();
 
+/**
+ * Asks an SSH core whether it runs on Windows as its connection is primed,
+ * in the background, so the first agent start does not wait for the
+ * `machine.exec` before its `terminal.run` (0.11.0). Once per connection,
+ * keyed by its scope as {@link HcActions} looks it up; a later prime asks
+ * nothing more.
+ */
+export function primeCoreIsWindows(scope: object, send: Requester): Promise<boolean> {
+	let known = windowsCores.get(scope);
+	if (!known) {
+		known = hcCoreIsWindows(send);
+		windowsCores.set(scope, known);
+	}
+	return known;
+}
+
 export class HcActions implements RuntimeActions {
 	constructor(
 		private readonly host: ActionHost,
@@ -202,19 +218,14 @@ export class HcActions implements RuntimeActions {
 
 	/**
 	 * Whether this connection's core runs on Windows: this machine's OS for a
-	 * local core, never for WSL, asked once per connection over SSH.
+	 * local core, never for WSL, asked once per connection over SSH, usually
+	 * already while it was primed ({@link primeCoreIsWindows}).
 	 */
 	private coreIsWindows(send: Requester): Promise<boolean> {
 		const target = this.host.runtime().target;
 		if (target === 'local') return Promise.resolve(this.host.platform?.() === 'win32');
 		if (target !== 'ssh' || this.host.posixCore) return Promise.resolve(false);
-		const key = this.scope() ?? this;
-		let known = windowsCores.get(key);
-		if (!known) {
-			known = hcCoreIsWindows(send);
-			windowsCores.set(key, known);
-		}
-		return known;
+		return primeCoreIsWindows(this.scope() ?? this, send);
 	}
 
 	newTabHere(): Promise<null> {

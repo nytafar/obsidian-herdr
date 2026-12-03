@@ -120,6 +120,7 @@ import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { migrateDefaultAgents, normalizeIdList, normalizeUserProfiles } from './agents/catalog';
 import { storedContextReadout } from './native/composerLook';
 import { nodeOs } from './nodeOnDemand';
+import { AgentRowCache } from './views/rowCache';
 
 /** Delay after a connection setting changes before reconnecting (typing). */
 const RECONNECT_DEBOUNCE_MS = 800;
@@ -187,6 +188,8 @@ export default class HerdrPlugin extends Plugin {
 				if (current) this.agentCatalogs.connected(current);
 				this.primed = current !== null;
 				this.updateStatusBar();
+				// A list still saying "Connecting" learns it is over, rows or not.
+				this.refreshAgentList();
 			},
 		},
 	);
@@ -250,6 +253,7 @@ export default class HerdrPlugin extends Plugin {
 		settings: () => this.settings,
 		save: () => this.saveSettings(),
 		listActions: () => ({ endpointId: this.endpoint.id, actions: this.actions }),
+		changed: () => this.refreshAgentList(),
 	});
 	/**
 	 * "Get started" (ADR-0008): the card the agent list shows while no
@@ -285,6 +289,17 @@ export default class HerdrPlugin extends Plugin {
 			}),
 		);
 	}
+	/**
+	 * The agent list's last-known rows per runtime, on this device only
+	 * (ADR-0015's machine scope), painted while the connection is coming up.
+	 */
+	readonly rowCache = new AgentRowCache(
+		{
+			loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+		},
+		{ set: (callback, ms) => window.setTimeout(callback, ms), clear: (handle) => window.clearTimeout(handle as number) },
+	);
 	/** Actions per kind, built on first use over the one action host. */
 	private readonly kindActions = new Map<RuntimeKind, RuntimeActions>();
 	/** Null until the herdr binary and socket have been discovered. */
@@ -555,6 +570,7 @@ export default class HerdrPlugin extends Plugin {
 		// here on its own; `onunload` is synchronous.
 		this.connection.dispose();
 		this.localDictation.dispose();
+		this.rowCache.flush();
 		// A kind whose agents and shells are children of this plugin (ADR-0007)
 		// stops each in its own order, which runs on from here.
 		for (const kind of Object.values(this.kinds)) void kind.dispose?.();
@@ -745,6 +761,7 @@ export default class HerdrPlugin extends Plugin {
 	refreshRuntimes(): void {
 		// A removed runtime's own processes stop with it.
 		for (const kind of Object.values(this.kinds)) kind.registryChanged?.(this.settings.runtimes);
+		this.rowCache.retain(this.settings.runtimes.map((runtime) => runtime.id));
 		this.refreshAgentList();
 		this.updateStatusBar();
 	}
@@ -1469,6 +1486,13 @@ export default class HerdrPlugin extends Plugin {
 	 * (N4). The kind builds the scope; this is the plugin's half.
 	 */
 	private wireScope<S extends ConnectionScope>(scope: S, endpoint: Endpoint): S {
+		// What a live list shows, kept for the next start's first paint.
+		const remember = (): void => {
+			if (!scope.workspaceId) return;
+			const labels = this.endpoints.session(endpoint.id)?.tabLabels.labels() ?? new Map<string, string>();
+			this.rowCache.remember(endpoint.id, scope.list(), labels);
+		};
+		for (const type of ['added', 'removed', 'changed', 'workspaceResolved'] as const) scope.on(type, remember);
 		scope.on('changed', (_paneId, prev, next) => {
 			this.notifier.onChanged(prev, next, endpoint.id);
 			this.updateStatusBar();
@@ -1507,7 +1531,7 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	/** Whether the plugin is connected, connecting or not ({@link ConnectionState}). */
-	private connectionState(): ConnectionState {
+	connectionState(): ConnectionState {
 		if (this.connectError !== null) return 'not connected';
 		return this.connection.current && this.primed ? 'connected' : 'connecting';
 	}
