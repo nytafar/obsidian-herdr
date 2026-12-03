@@ -25,7 +25,7 @@
  */
 
 import { herdrVersionAtLeast } from '../herdr/version';
-import type { RuntimeConfig, RuntimeKind } from '../runtimes';
+import { RUNTIME_KIND_FACTS, RUNTIME_KINDS, type RuntimeConfig, type RuntimeKind } from '../runtimes';
 import { agentFormat, offersNativeView, type AgentFormat } from './format';
 
 /** One of herdr's agent kinds, as the catalog ships it. */
@@ -348,17 +348,18 @@ export function normalizeDefaultAgents(value: unknown): Record<string, string> {
  *   the built-in Claude profile.
  */
 export function kindIssue(profile: AgentProfile, kind: RuntimeKind): string | null {
-	if (kind === 'claude') {
+	const { agents, templates } = RUNTIME_KIND_FACTS[kind];
+	if (agents === 'claude') {
 		return profile.source === 'builtin' && profile.agent === 'claude'
 			? null
 			: 'Claude, run by Obsidian starts Claude Code only, with its own arguments';
 	}
 	if (profile.source === 'template') {
-		return kind === 'herdr-core' ? null : 'hc templates run on herdr-core only';
+		return templates ? null : 'hc templates run on herdr-core only';
 	}
 	const issue = commandIssue(profile.command) ?? profile.args.map(argIssue).find((found) => found !== null) ?? null;
 	if (issue) return issue;
-	if (kind === 'herdr' && profile.command !== programOf(profile.agent)) {
+	if (agents === 'kinds' && profile.command !== programOf(profile.agent)) {
 		return `herdr starts ${profile.agent} with its own program; clear the command to use it here`;
 	}
 	return null;
@@ -366,7 +367,7 @@ export function kindIssue(profile: AgentProfile, kind: RuntimeKind): string | nu
 
 /** The runtime kinds a profile can be started on. */
 export function profileKinds(profile: AgentProfile): RuntimeKind[] {
-	return (['herdr', 'herdr-core', 'claude'] as const).filter((kind) => kindIssue(profile, kind) === null);
+	return RUNTIME_KINDS.filter((kind) => kindIssue(profile, kind) === null);
 }
 
 /** Whether herdr at this version accepts the kind in `agent.start`. */
@@ -390,7 +391,7 @@ export interface AgentCatalogSettings {
  * `claude` kind probes nothing: its runtime found `claude` to connect at all.
  */
 export function programsToProbe(kind: RuntimeKind, settings: Pick<AgentCatalogSettings, 'agentProfiles'>): string[] {
-	if (kind === 'claude') return [];
+	if (RUNTIME_KIND_FACTS[kind].agents === 'claude') return [];
 	const programs: string[] = [];
 	const add = (program: string): void => {
 		if (!programs.includes(program) && commandIssue(program) === null) programs.push(program);
@@ -446,6 +447,7 @@ export interface BuildCatalogInput {
 export function buildCatalog(input: BuildCatalogInput): CatalogEntry[] {
 	const { runtime, settings, probe } = input;
 	const kind = runtime.kind;
+	const { agents, templates } = RUNTIME_KIND_FACTS[kind];
 	const reachable = input.nativeReachable !== false;
 	const hidden = new Set(settings.hiddenAgents);
 	const where = machinePhrase(runtime);
@@ -472,17 +474,17 @@ export function buildCatalog(input: BuildCatalogInput): CatalogEntry[] {
 
 	for (const profile of builtinProfiles()) {
 		if (kindIssue(profile, kind) !== null) continue;
-		if (kind === 'claude') {
+		if (agents === 'claude') {
 			push(profile, true, null, true);
 			continue;
 		}
-		if (kind === 'herdr' && probe && !herdrAcceptsKind(profile.agent, probe.herdrVersion)) continue;
+		if (agents === 'kinds' && probe && !herdrAcceptsKind(profile.agent, probe.herdrVersion)) continue;
 		const wasFound = lookup(profile.command);
 		if (wasFound === null) push(profile, true, probed === null ? unverified : null, null);
 		else if (wasFound) push(profile, true, null, true);
 	}
 
-	if (kind === 'herdr-core') {
+	if (templates) {
 		for (const template of probe?.templates ?? []) {
 			const profile = templateProfile(template);
 			const error = template.error?.trim();
@@ -497,7 +499,7 @@ export function buildCatalog(input: BuildCatalogInput): CatalogEntry[] {
 			push(profile, false, issue, null);
 			continue;
 		}
-		if (kind === 'herdr' && probe && !herdrAcceptsKind(profile.agent, probe.herdrVersion)) {
+		if (agents === 'kinds' && probe && !herdrAcceptsKind(profile.agent, probe.herdrVersion)) {
 			push(profile, false, `this herdr (${probe.herdrVersion ?? 'unknown version'}) cannot start ${profile.agent}`, null);
 			continue;
 		}

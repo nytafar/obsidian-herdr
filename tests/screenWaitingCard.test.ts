@@ -14,13 +14,10 @@ import { hostEl, type FakeElement } from './fixtures/dom';
 import { MarkdownRenderer } from './fixtures/obsidian';
 import { NativePaneSurface } from '../src/native/surface';
 import { parseClaudeScreen } from '../src/agents/claude/screenDialog';
-import { emptyTranscript, type TranscriptState } from '../src/agents/claude/transcript';
 import { REFUSAL_TEXT, ScreenAnswerer, type AnswerTiming } from '../src/native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../src/native/screenAnswerers';
 import { TRUST_CLAIMED_TEXT } from '../src/native/waitingCardView';
-import type { ToolEntry, Turn } from '../src/native/conversation';
-import type { BlockKind, SessionChange, SessionHandleOf, SessionModels, SessionModelView } from '../src/native/sessionModel';
-import type { AgentStatus } from '../src/herdr/types.gen';
+import type { SessionHandleOf, SessionModels, SessionModelView } from '../src/native/sessionModel';
 import {
 	bashDialog,
 	FakeClaudeScreen,
@@ -34,57 +31,9 @@ import {
 	type SimQuestion,
 	type SimResult,
 } from './fixtures/fakeClaudeScreen';
+import { CWD, entryFor, FakeModel } from './fixtures/fakeSessionModel';
 
-const CWD = '/tmp/oh-test-sim';
 const FAST: AnswerTiming = { pollMs: 1, stepMs: 300, confirmMs: 10, quietMs: 60, lateMs: 600, receiptMs: 300 };
-
-class FakeModel implements SessionModelView {
-	state: TranscriptState = emptyTranscript();
-	path: string | null = '/transcript.jsonl';
-	loaded = true;
-	agentSession = 'session-1';
-	agentStatus: AgentStatus = 'idle';
-	blockKind: BlockKind | null = null;
-	plan: string | null = null;
-	connected = true;
-	private readonly listeners = new Set<(change: SessionChange) => void>();
-
-	claimBlock(): boolean {
-		return true;
-	}
-
-	on(listener: (change: SessionChange) => void): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
-	}
-
-	setStatus(status: AgentStatus, blockKind: BlockKind | null = null): void {
-		this.agentStatus = status;
-		this.blockKind = status === 'blocked' ? blockKind : null;
-		this.emit();
-	}
-
-	/** Claude got past the trust prompt: the runtime names its session. */
-	start(): void {
-		this.agentSession = 'session-2';
-		this.emit();
-	}
-
-	/** A transcript line landed. */
-	add(entry: ToolEntry): void {
-		const turns = this.state.turns;
-		const last = turns[turns.length - 1];
-		const next: Turn = last
-			? { ...last, entries: [...last.entries, entry] }
-			: { id: 'u1', prompt: 'go', entries: [entry], headings: [] };
-		this.state = { ...this.state, turns: [...turns.slice(0, -1), next] };
-		this.emit();
-	}
-
-	private emit(): void {
-		for (const listener of [...this.listeners]) listener({ changedTurnIds: [], reset: false });
-	}
-}
 
 class FakeModels implements SessionModels {
 	constructor(readonly model: FakeModel) {}
@@ -105,22 +54,6 @@ const FRUIT: SimQuestion = {
 	options: ['Apple', 'Banana', 'Cherry', 'Durian'].map((label) => ({ label, description: label })),
 	multiSelect: true,
 };
-
-/** What the transcript writes for a result the fake screen sent: the call and its result together. */
-function entryFor(result: SimResult, dialogs: Map<string, SimDialog>): ToolEntry {
-	const dialog = dialogs.get(result.id);
-	const text = result.receipt.kind === 'result' ? result.receipt.text : '';
-	const base = { kind: 'tool' as const, id: result.id, result: text, notification: null, report: null };
-	const status = result.receipt.kind === 'result' && result.receipt.isError ? 'error' : 'done';
-	if (dialog?.kind === 'question') {
-		return { ...base, name: 'AskUserQuestion', input: { questions: dialog.questions }, status };
-	}
-	if (dialog?.kind === 'permission') {
-		const input = dialog.tool === 'Bash' ? { command: dialog.subject } : { file_path: `${CWD}/${dialog.subject}` };
-		return { ...base, name: dialog.tool, input, status };
-	}
-	return { ...base, name: 'ExitPlanMode', input: { plan: 'x' }, status };
-}
 
 interface Setup {
 	model: FakeModel;
@@ -165,9 +98,12 @@ async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage:
 		parse: parseClaudeScreen,
 		statusMessage: () => statusMessage,
 		cwd: () => CWD,
+		// The runtime's word on the pane, which the model follows.
+		pane: () => ({ paneId: 'w4:p1', cwd: CWD, agent: 'claude', agentSession: model.agentSession, agentStatus: model.agentStatus }),
 		claimTrust: () => claims.claimTrust(PANE_KEY),
 		releaseTrust: () => claims.releaseTrust(PANE_KEY),
 		retryMs: 1,
+		settleMs: 1,
 		nextReadMs: 60_000,
 	};
 	const { el, host } = hostEl();
@@ -526,15 +462,16 @@ describe('screen card: a view detached and attached again (#166 review)', () => 
 
 	it('cancels the reads it was waiting to make: none runs once the view is gone', async () => {
 		const s = await setup(trustDialog(CWD));
-		s.answering.retryMs = 40;
+		s.answering.retryMs = 200;
+		s.answering.settleMs = 200;
 		s.model.path = null;
 		s.model.agentSession = '';
 		s.model.setStatus('blocked');
-		// The first read showed the prompt; the card waits to read it again.
-		await vi.waitFor(() => expect(s.sim.reads).toBe(1));
+		// The prompt was read and matched; the card waits to read it again.
+		await vi.waitFor(() => expect(s.sim.reads).toBe(2));
 		await s.surface.detach();
-		await new Promise((resolve) => setTimeout(resolve, 120));
-		expect(s.sim.reads).toBe(1);
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		expect(s.sim.reads).toBe(2);
 		expect(s.sim.keys).toEqual([]);
 	});
 });
@@ -545,34 +482,6 @@ describe('screen card: the trust prompt, one press per prompt (#167 review)', ()
 		s.model.agentSession = '';
 		s.model.setStatus('blocked');
 	}
-
-	it('waits from the first read that shows the prompt, though a torn read came before it', async () => {
-		const trust = trustDialog(CWD);
-		const shown: number[] = [];
-		const s = await setup({ kind: 'composer' }, {
-			onRead: (sim) => {
-				if (sim.reads === 2) sim.dialog = trust;
-				if (sim.dialog === trust) shown.push(sim.reads);
-			},
-		});
-		atPrompt(s);
-		await ready(s.el, 'Claude is asking whether to trust this folder');
-		// A torn first read, then the prompt twice, the wait between them.
-		expect(shown.length).toBeGreaterThanOrEqual(3);
-	});
-
-	it('waits again when a read between showed no prompt', async () => {
-		const trust = trustDialog(CWD);
-		const s = await setup(trust, {
-			onRead: (sim) => {
-				sim.dialog = sim.reads === 2 ? { kind: 'composer' } : trust;
-			},
-		});
-		atPrompt(s);
-		await ready(s.el, 'Claude is asking whether to trust this folder');
-		// The prompt, a read without it, then the prompt on two reads.
-		expect(s.sim.reads).toBeGreaterThanOrEqual(4);
-	});
 
 	it('presses nothing when the prompt is already claimed by a press elsewhere, and says so', async () => {
 		const s = await setup(trustDialog(CWD));
@@ -587,25 +496,4 @@ describe('screen card: the trust prompt, one press per prompt (#167 review)', ()
 		expect(s.sim.keys).toEqual([]);
 	});
 
-	it('keeps the claim after a key that did not take, so nothing presses the prompt again', async () => {
-		const s = await setup(trustDialog(CWD), { drop: (key) => key === 'enter' });
-		atPrompt(s);
-		await ready(s.el, 'Claude is asking whether to trust this folder');
-		press(s.el, 'Yes, I trust this folder');
-		await outcome(s.el, /did not take/);
-		expect(s.claims.claimTrust(PANE_KEY)).toBe(false);
-		expect(s.sim.keys.filter((key) => key === 'enter')).toHaveLength(1);
-	});
-
-	it('gives the claim back when the press sent nothing', async () => {
-		const s = await setup(trustDialog(CWD));
-		atPrompt(s);
-		await ready(s.el, 'Claude is asking whether to trust this folder');
-		// The prompt went before the press: refused with nothing sent.
-		s.sim.dialog = { kind: 'composer' };
-		press(s.el, 'Yes, I trust this folder');
-		await vi.waitFor(() => expect(said(s.el)).toMatch(/different dialog|Could not read|Stopped/));
-		expect(s.sim.keys).toEqual([]);
-		expect(s.claims.claimTrust(PANE_KEY)).toBe(true);
-	});
 });

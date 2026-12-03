@@ -33,7 +33,7 @@ import type { PaneGlance, PaneSnapshot } from '../native/sessionWatcher';
 import { ScreenAnswerer } from '../native/screenAnswer';
 import type { ScreenAnswerers, ScreenAnswering } from '../native/screenAnswerers';
 import { TrustWatch } from '../native/trustWatch';
-import { imagesUnavailable, type PromptClient } from '../native/promptSender';
+import { imagesUnavailable, type PromptClient, type PromptSender } from '../native/promptSender';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import type { NativePaneSurfaceOptions } from '../native/surface';
 import type { SessionModels } from '../native/sessionModel';
@@ -134,7 +134,6 @@ export class PaneContext {
 			claimed: () => host.screenAnswerers.trustClaimed(this.trustKey()),
 			pane: () => this.glance(),
 			answering: (agent) => this.screenAnswering(agent),
-			claim: () => host.screenAnswerers.claimTrust(this.trustKey()),
 			release: () => host.screenAnswerers.releaseTrust(this.trustKey()),
 			notify: (message) => host.notify(message),
 		});
@@ -145,9 +144,10 @@ export class PaneContext {
 		return this.host.endpoints.endpoint(this.identity().endpointId);
 	}
 
-	/** The kind adapter of this tab's runtime; herdr's while the runtime is unknown. */
-	kind(): RuntimeKindAdapter {
-		return this.host.endpoints.kindOf(this.endpoint()?.runtime.kind ?? 'herdr');
+	/** The kind adapter of this tab's runtime, or null when the settings no longer hold it. */
+	kind(): RuntimeKindAdapter | null {
+		const endpoint = this.endpoint();
+		return endpoint ? this.host.endpoints.kindOf(endpoint.runtime.kind) : null;
 	}
 
 	/** The client the tab's senders go through, read per call. */
@@ -244,16 +244,21 @@ export class PaneContext {
 	 * agent, so every tab on the pane shares its one-answer guard, and it
 	 * reads the runtime's client per call. `agent` is the one the trust watch
 	 * saw running; the card's is its session's. Nothing here reads the pane
-	 * by `snapshot`, so the trust watch's use costs no process read.
+	 * by `snapshot`, so the trust watch's use costs no process read. It is this
+	 * pane's for good: a tab pointed at another one while an answer runs must
+	 * not judge it by, or give back the trust claim of, the other.
 	 */
 	screenAnswering(agent?: string): ScreenAnswering | null {
-		const endpointId = this.identity().endpointId;
+		const { paneId, endpointId } = this.identity();
+		const trustKey = this.trustKey();
+		const glance = (): PaneGlance | null =>
+			paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null;
 		const kind = this.kind();
-		const screen = kind.screen?.(() => this.host.endpoints.client(endpointId));
-		const running = agent ?? this.glance()?.agent ?? undefined;
+		const screen = kind?.screen?.(() => this.host.endpoints.client(endpointId));
+		const running = agent ?? glance()?.agent ?? undefined;
 		const format = running ? agentFormat(running) : defaultAgentFormat();
 		const parse = format?.screenDialog;
-		if (!screen || !format || !parse) return null;
+		if (!kind || !screen || !format || !parse) return null;
 		const answerers = this.host.screenAnswerers;
 		const answerer = answerers.answerer(
 			`${endpointId}\n${kind.kind}\n${format.agent}`,
@@ -263,10 +268,11 @@ export class PaneContext {
 			answerer,
 			screen,
 			parse,
-			statusMessage: () => this.glance()?.blockMessage ?? null,
-			cwd: () => this.glance()?.cwd ?? '',
-			claimTrust: () => answerers.claimTrust(this.trustKey()),
-			releaseTrust: () => answerers.releaseTrust(this.trustKey()),
+			statusMessage: () => glance()?.blockMessage ?? null,
+			cwd: () => glance()?.cwd ?? '',
+			pane: glance,
+			claimTrust: () => answerers.claimTrust(trustKey),
+			releaseTrust: () => answerers.releaseTrust(trustKey),
 		};
 	}
 
@@ -276,7 +282,9 @@ export class PaneContext {
 	 */
 	surfaceDependencies(): PaneSurfaceDependencies {
 		const client = () => this.client();
-		const prompts = () => this.kind().promptSender(client);
+		// A tab whose runtime was removed while it showed has nothing to send through.
+		const refuse = () => Promise.reject(new Error(NATIVE_UNKNOWN_RUNTIME_REASON));
+		const prompts = (): PromptSender => this.kind()?.promptSender(client) ?? { send: refuse };
 		const host = this.host;
 		const settings = () => host.settings();
 		return {
@@ -304,11 +312,11 @@ export class PaneContext {
 			},
 			// The waiting card's answers, for a kind whose agents' dialogs are its
 			// own requests (ADR-0007), over the same client.
-			...(this.kind().responder
+			...(this.kind()?.responder
 				? {
 						responder: {
 							respond: (paneId: string, requestId: string, answer: WaitingAnswer) => {
-								const responder = this.kind().responder?.(client);
+								const responder = this.kind()?.responder?.(client);
 								return responder
 									? responder.respond(paneId, requestId, answer)
 									: Promise.reject(new Error('this runtime does not answer requests'));
@@ -326,15 +334,15 @@ export class PaneContext {
 			sessionSettings: () => {
 				const agent = this.glance()?.agent;
 				const format = agent ? agentFormat(agent) : defaultAgentFormat();
-				return this.kind().sessionSettings?.(client, format ?? null) ?? null;
+				return this.kind()?.sessionSettings?.(client, format ?? null) ?? null;
 			},
 			// The readout's breakdown (#171), for a kind that asks without
 			// writing to the conversation; the others send `/context`.
-			contextUsage: () => this.kind().contextUsage?.(client) ?? null,
+			contextUsage: () => this.kind()?.contextUsage?.(client) ?? null,
 			// The waiting card's "Trust this folder" (#99), over the same client and
 			// only ever `Down Enter` on the workspace trust prompt.
 			keySender: {
-				sendKeys: (paneId, keys) => this.kind().keySender(client).sendKeys(paneId, keys),
+				sendKeys: (paneId, keys) => this.kind()?.keySender(client).sendKeys(paneId, keys) ?? refuse(),
 			},
 			// Read per block, so the setting reaches an open view (#99).
 			autoTrustFolders: () => settings().nativeAutoTrustFolders === true,

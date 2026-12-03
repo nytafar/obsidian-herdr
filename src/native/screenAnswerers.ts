@@ -9,6 +9,7 @@
 import type { ScreenDialog } from '../agents/screenDialog';
 import type { ScreenAccess } from './screenAccess';
 import { ScreenAnswerer } from './screenAnswer';
+import type { PaneGlance } from './sessionWatcher';
 
 /** What the waiting card and the trust watch need to read a pane's screen and answer on it. */
 export interface ScreenAnswering {
@@ -30,8 +31,12 @@ export interface ScreenAnswering {
 	claimTrust: () => boolean;
 	/** Gives the claim back after a press that sent nothing. */
 	releaseTrust: () => void;
+	/** The pane as its runtime last reported it, or null once it is not reported: the trust prompt's receipt. */
+	pane: () => PaneGlance | null;
 	/** Between reads of a screen that shows no dialog yet; tests shorten it. */
 	retryMs?: number;
+	/** How long the trust prompt must have shown before it is offered; tests shorten it. */
+	settleMs?: number;
 	/** After an answer went, before the card reads what is up next; tests shorten it. */
 	nextReadMs?: number;
 }

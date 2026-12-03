@@ -58,7 +58,7 @@ import { findOnPath, spawnCommand, type ShimFs } from '../platform';
 import { CLAUDE_PERMISSION_MODE_LABELS, normalizePermissionMode } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
 import { localClaudeDefaults, type StartDefaults } from './claudeDefaults';
-import { CLAUDE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
+import { CLAUDE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
 import { nodeChildProcess, nodeCrypto, nodeFs, nodePath } from '../nodeOnDemand';
 
 type PlatformPath = import('node:path').PlatformPath;
@@ -457,7 +457,7 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 		}),
 		createTabLabels: () => new NoTabLabels(),
 		statusLines: (connection, context) =>
-			connection ? withStatusError(claudeStatusLines(connection, terminalUnavailable), context.error) : null,
+			connection ? withStatusError(claudeStatusLines(connection, terminalUnavailable), context.error) : unconnectedStatusLines(context),
 	};
 }
 

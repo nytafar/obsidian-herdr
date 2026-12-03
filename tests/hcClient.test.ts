@@ -14,7 +14,7 @@ import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArg
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
-import { HERDR_CORE_CAPABILITIES } from '../src/runtime/kind';
+import { HERDR_CORE_CAPABILITIES, type StatusContext } from '../src/runtime/kind';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
 import type { ActionHost } from '../src/actions';
@@ -317,6 +317,37 @@ describe('the herdr-core kind', () => {
 		} as never);
 		expect(noVault.some((line) => /folder actions|vault path/i.test(line.text))).toBe(false);
 		coordinator.dispose();
+	});
+
+	it('says what it found and why it is not connected, in its own words (#187)', () => {
+		const kind = createHerdrCoreKind(kindHost(fakeSpawner().spawn, manualTimers().timers));
+		const binary = { path: '/home/u/.local/bin/hc', source: 'directory' as const };
+		const found = { binary, status: null, identity: null, socketPath: '', error: null };
+		const lines = (context: Partial<StatusContext>) =>
+			kind.statusLines(null, { runtime: LOCAL_HC, discovery: null, error: null, ...context });
+		expect(lines({})).toEqual([{ text: 'Not connected yet.' }]);
+		expect(lines({ discovery: found })).toEqual([
+			{ text: 'Binary: /home/u/.local/bin/hc (directory)' },
+			{ text: 'Not connected yet.' },
+		]);
+		expect(lines({ discovery: found, error: 'the runtime has no SSH host' })).toEqual([
+			{ text: 'Binary: /home/u/.local/bin/hc (directory)' },
+			{ text: 'Not connected.', warning: true },
+			{ text: 'The runtime has no SSH host.', warning: true },
+		]);
+	});
+
+	it('names the machine the Claude session hook goes on, through its own client (#187)', async () => {
+		const kind = createHerdrCoreKind(kindHost(fakeSpawner().spawn, manualTimers().timers));
+		const asked: string[] = [];
+		const client = {
+			request: (method: string) => {
+				asked.push(method);
+				return Promise.resolve({ code: 0, stdout: Buffer.from('/home/u\n\n').toString('base64'), stderr: '' });
+			},
+		};
+		await kind.sessionHookMachine?.({ client } as never).environment();
+		expect(asked).toEqual(['machine.exec']);
 	});
 
 	it('needs the hc binary locally and a host over ssh', () => {

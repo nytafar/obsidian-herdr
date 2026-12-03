@@ -50,8 +50,7 @@ function status(overrides: Partial<ConnectionStatus> = {}): ConnectionStatus {
 	return {
 		runtime: defaultLocalRuntime(),
 		unavailable: null,
-		details: null,
-		discovery: null,
+		details: [],
 		mismatch: false,
 		error: null,
 		state: 'connected',
@@ -125,35 +124,17 @@ describe('renderStatusLines', () => {
 });
 
 describe('connectionDetails', () => {
-	it('says nothing but "not connected" before discovery ran', () => {
-		expect(render(runtime(), status({ discovery: null }))).toEqual([
-			{ text: 'Not connected yet.', warning: false },
-		]);
-	});
-
-	it('does not name the runtime: the page is its own', () => {
-		const text = render(runtime({ host: 'xl', name: 'XL' }), status()).map((line) => line.text);
-		expect(text.some((line) => line.startsWith('Runtime: '))).toBe(false);
-	});
-
 	it('says a runtime of an unavailable kind is not connected, and leaves the reason to Problems', () => {
 		const core = { ...newRuntime('herdr-core', 'local', [], () => 0.5), name: 'Core' };
 		expect(
 			render(
 				core,
 				status({
-					discovery: null,
 					unavailable: 'herdr-core runtimes are not available yet',
 					error: 'herdr-core runtimes are not available yet',
 				}),
 			),
 		).toEqual([{ text: 'Not connected. Problems, below, says why.', warning: true }]);
-	});
-
-	it('reports a failure that came before discovery', () => {
-		expect(render(runtime(), status({ discovery: null, error: 'the runtime has no SSH host' }))).toEqual([
-			{ text: 'The runtime has no SSH host.', warning: true },
-		]);
 	});
 
 	it('passes a kind’s own lines through, the last error among them, and adds nothing', () => {
@@ -162,19 +143,6 @@ describe('connectionDetails', () => {
 			{ text: 'Transport: hc connect', warning: false },
 			{ text: 'Refused.', warning: true },
 		]);
-	});
-
-	it('shows the discovery layout for a kind with nothing of its own yet, as it always has (#185)', () => {
-		const core = { ...newRuntime('herdr-core', 'local', [], () => 0.5), name: 'Core' };
-		const discovery = {
-			binary: { path: '/usr/bin/hc', source: 'directory' },
-			socketPath: '',
-			status: null,
-			error: null,
-		} as unknown as ConnectionStatus['discovery'];
-		const text = render(core, status({ discovery })).map((line) => line.text);
-		expect(text).toContain('Binary: /usr/bin/hc (directory)');
-		expect(text).toContain('Workspace: no herdr workspace matches this vault yet.');
 	});
 });
 

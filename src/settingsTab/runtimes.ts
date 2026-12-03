@@ -46,13 +46,15 @@ import {
 	CLAUDE_PERMISSION_MODE_LABELS,
 	DEFAULT_HERDR_SOCKET,
 	issueSentence,
+	kindTargets,
 	newRuntime,
 	removeRuntime,
 	runtimeById,
 	runtimeDisplayName,
 	runtimeIssues,
 	runtimeSummary,
-	RUNTIME_KIND_LABELS,
+	RUNTIME_KIND_FACTS,
+	RUNTIME_KINDS,
 	RUNTIME_TARGET_LABELS,
 	type RuntimeConfig,
 	type RuntimeKind,
@@ -67,6 +69,11 @@ export function searchSentence(os: HostOs = process.platform): string {
 	return isWindows(os)
 		? 'Leave empty to search the usual install folders, then the PATH in the registry.'
 		: 'Leave empty to search Homebrew, /usr/local/bin, ~/.local/bin, a login-shell PATH and other usual install folders.';
+}
+
+/** The kinds the dropdown offers. */
+function kindOptions(): Record<string, string> {
+	return Object.fromEntries(RUNTIME_KINDS.map((kind) => [kind, RUNTIME_KIND_FACTS[kind].label]));
 }
 
 /** The targets the dropdown offers: WSL only where Obsidian runs on Windows. */
@@ -301,7 +308,7 @@ export function runtimePage(
 						'claude session hook',
 						'default agent',
 					],
-					control: { type: 'dropdown', key: runtimeKey(id, 'kind'), options: { ...RUNTIME_KIND_LABELS } },
+					control: { type: 'dropdown', key: runtimeKey(id, 'kind'), options: kindOptions() },
 				},
 				{
 					name: 'Target',
@@ -309,8 +316,8 @@ export function runtimePage(
 						? 'Where it runs: this machine, a host reached over SSH, or a WSL distribution (herdr-core only). herdr over SSH needs macOS or Linux here.'
 						: 'Where it runs: this machine, or a host reached over SSH.',
 					aliases: ['SSH', 'remote host', 'WSL'],
-					// Claude run by Obsidian runs here only (ADR-0007).
-					visible: when((r) => r.kind !== 'claude'),
+					// No choice to make for a kind that runs here only (ADR-0007).
+					visible: when((r) => kindTargets(r.kind).length > 1),
 					control: { type: 'dropdown', key: runtimeKey(id, 'target'), options: targetOptions() },
 				},
 			],
@@ -444,7 +451,7 @@ export function runtimePage(
 					name: 'Default agent',
 					desc: 'What the + button in the agent list and the folder menus start on this runtime.',
 					// Claude run by Obsidian has Claude only, so it has no choice to make.
-					visible: when((r) => r.kind !== 'claude'),
+					visible: when((r) => RUNTIME_KIND_FACTS[r.kind].agents !== 'claude'),
 					render: (setting) => {
 						const current = runtime();
 						if (current) host.drawDefaultAgent(blockOf(setting), current);
