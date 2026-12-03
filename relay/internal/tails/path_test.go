@@ -289,9 +289,30 @@ func TestSymlinksOutOfTheRootsAreRefused(t *testing.T) {
 	if _, err := e.s.List(filepath.Join(p, "reldir")); !errors.Is(err, ErrForbidden) {
 		t.Errorf("list through a relative folder link: %v", err)
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
-		// The handle's own path ends in .txt.
-		expectRefused(t, e.s, filepath.Join(p, "notes.jsonl"), ErrForbidden)
+	// The handle's own path ends in .txt: refused on every platform, since
+	// each names the handle (F_GETPATH on macOS) or refuses everything.
+	expectRefused(t, e.s, filepath.Join(p, "notes.jsonl"), ErrForbidden)
+	// The same for a file in a folder beside it, as an agent's memory is.
+	os.MkdirAll(filepath.Join(p, "memory"), 0o700)
+	os.WriteFile(filepath.Join(p, "memory", "MEMORY.md"), []byte("SECRET-MEMORY\n"), 0o600)
+	symlink(t, "memory/MEMORY.md", filepath.Join(p, "x.jsonl"))
+	expectRefused(t, e.s, filepath.Join(p, "x.jsonl"), ErrForbidden)
+}
+
+// A platform or a handle with no final path fails closed: os.Root alone lets
+// a ".jsonl" symlink to another file in the same root through.
+func TestNoFinalPathFailsClosed(t *testing.T) {
+	e := newEnv(t)
+	good := e.file("good.jsonl", "ok\n")
+	if err := e.s.Check(good); err != nil {
+		t.Fatalf("good file refused: %v", err)
+	}
+	old := finalPath
+	finalPath = func(*os.File) (string, error) { return "", errors.New("no path here") }
+	t.Cleanup(func() { finalPath = old })
+	expectRefused(t, e.s, good, ErrForbidden)
+	if _, err := e.s.List(filepath.Join(e.root, "p")); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("list without a final path: %v", err)
 	}
 }
 
@@ -393,9 +414,6 @@ func TestNoRootsRefusesEverything(t *testing.T) {
 // The second check on its own: a handle on a file outside the root fails
 // verifyFinal whatever opened it.
 func TestVerifyFinalRefusesAHandleOutside(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("no handle path here")
-	}
 	e := newEnv(t)
 	sec := filepath.Join(e.outside, "s.jsonl")
 	os.WriteFile(sec, []byte(secret), 0o600)

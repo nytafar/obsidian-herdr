@@ -8,14 +8,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// finalPath names an open handle's file with GetFinalPathNameByHandle, which
-// resolves symlinks, junctions, short names and the case on disk.
-func finalPath(f *os.File) (string, bool, error) {
+// finalPathOS names an open handle's file with GetFinalPathNameByHandle,
+// which resolves symlinks, junctions, short names and the case on disk.
+func finalPathOS(f *os.File) (string, error) {
 	var p string
 	var rerr error
 	sc, err := f.SyscallConn()
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
 	err = sc.Control(func(fd uintptr) {
 		buf := make([]uint16, 512)
@@ -33,7 +33,7 @@ func finalPath(f *os.File) (string, bool, error) {
 		}
 	})
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
-	return normalizeWindowsFinal(p), true, rerr
+	return normalizeWindowsFinal(p), rerr
 }

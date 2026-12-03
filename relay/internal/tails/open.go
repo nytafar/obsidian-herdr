@@ -135,10 +135,9 @@ const (
 //     symlinks but refuses any that lead out of the root, without a window
 //     between check and use (openat walk on Unix);
 //  3. on the handle: a regular file with one link (or a directory for
-//     dirKind); on
-//     platforms that can name an open handle's path (Linux, Windows), that
-//     path lies under the root's own path, read the same way, and for a file
-//     ends in ".jsonl".
+//     dirKind), and the path the system names for the handle (finalPath)
+//     lies under the root's own path, read the same way, and for a file ends
+//     in ".jsonl". A platform that cannot name it refuses everything.
 //
 // The open never blocks on a FIFO (O_NONBLOCK) and never takes a terminal.
 func (rs roots) open(p string, want kind) (*os.File, string, error) {
@@ -237,13 +236,15 @@ func (rs roots) list(p string) ([]Entry, error) {
 	return out, nil
 }
 
+// finalPath names the file an open handle is on: /proc/self/fd on Linux,
+// F_GETPATH on macOS, GetFinalPathNameByHandle on Windows; elsewhere it fails.
+// A variable so tests can make it fail.
+var finalPath = finalPathOS
+
 // verifyFinal checks the path the system gives for the open handle against
-// the root's, where the platform gives one.
+// the root's. A platform or a handle that gives no path fails the check.
 func verifyFinal(f *os.File, dir string, want kind, r rules) error {
-	got, ok, err := finalPath(f)
-	if !ok {
-		return nil
-	}
+	got, err := finalPath(f)
 	if err != nil {
 		return ErrForbidden
 	}
@@ -251,7 +252,7 @@ func verifyFinal(f *os.File, dir string, want kind, r rules) error {
 	if err != nil {
 		return classify(err)
 	}
-	rootPath, _, err := finalPath(d)
+	rootPath, err := finalPath(d)
 	d.Close()
 	if err != nil {
 		return ErrForbidden

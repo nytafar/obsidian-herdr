@@ -7,20 +7,20 @@ import (
 	"strconv"
 )
 
-// finalPath names an open handle's file through /proc/self/fd. Without /proc
-// the check fails closed.
-func finalPath(f *os.File) (string, bool, error) {
+// finalPathOS names an open handle's file through /proc/self/fd. Without
+// /proc the check fails closed.
+func finalPathOS(f *os.File) (string, error) {
 	var p string
 	var rerr error
 	sc, err := f.SyscallConn()
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
 	err = sc.Control(func(fd uintptr) {
 		p, rerr = os.Readlink("/proc/self/fd/" + strconv.FormatUint(uint64(fd), 10))
 	})
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
-	return p, true, rerr
+	return p, rerr
 }

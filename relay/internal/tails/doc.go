@@ -68,10 +68,12 @@
 // its components, naming a ".jsonl" file (List: a folder); opened through
 // os.Root, which follows symlinks only while they stay inside the root and
 // does so without a check-then-use window; the opened handle is a regular
-// file (List: a folder), opened without blocking on a FIFO; and, on Linux and
-// Windows, the path the system gives for the handle lies under the root's
-// own and ends in ".jsonl". Windows forms are refused before any file is
-// touched: UNC and device paths, drive-relative and rooted paths, alternate
+// file (List: a folder), opened without blocking on a FIFO; and the path the
+// system gives for the handle (/proc/self/fd on Linux, F_GETPATH on macOS,
+// GetFinalPathNameByHandle on Windows) lies under the root's own and ends in
+// ".jsonl". When the system gives no path the file is refused, and a platform
+// with no way to ask refuses every file. Windows forms are refused before any
+// file is touched: UNC and device paths, drive-relative and rooted paths, alternate
 // data streams, wildcards, components ending in a dot or space, and reserved
 // device names. Absolute symlinks are refused even when they point inside a
 // root (os.Root's rule). A hard link is not a path, and nothing on the way to
