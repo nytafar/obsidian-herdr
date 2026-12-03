@@ -187,6 +187,12 @@ export default class GjetrMobilePlugin extends Plugin {
 			legacy: () => this.synced.voiceProfiles,
 			localHost: () => relayHost(pairedRelay(this.app, this.runtime.id)?.url),
 			stopWhenHidden: true,
+			// Through the relay, over the API it already carries (#199).
+			dictationHost: () => {
+				const client = this.connection?.client;
+				if (client?.state !== 'connected') return null;
+				return { cwd: this.runtime.remoteVaultPath, request: (method, params) => client.request(method, params) };
+			},
 		});
 		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
 		this.addSettingTab(this.settingTab);

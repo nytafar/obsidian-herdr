@@ -31,6 +31,12 @@ export const LABEL_PINNED = 'herdr.pinned';
  * foreground it does not recognise never drops a row it started.
  */
 export const LABEL_AGENT = 'obsidian-herdr.agent';
+/**
+ * On the hidden terminal where Claude Code dictates (#199), the dictation
+ * language it was started with. It runs in the vault's folder and is no agent
+ * of the user's, so no list shows it.
+ */
+export const LABEL_DICTATION = 'gjetr.dictation';
 
 export interface HcForeground {
 	pid: number | null;
@@ -596,6 +602,7 @@ export function resolveHcScope(spaces: readonly HcSpace[], options: HcScopeOptio
 /** Whether a terminal belongs to a resolved scope (agent or not). */
 export function inHcScope(terminal: HcTerminal, resolution: HcScopeResolution): boolean {
 	if (isFederated(terminal.address)) return false;
+	if (terminal.labels[LABEL_DICTATION] !== undefined) return false;
 	if (resolution.kind === 'space') return terminal.labels[LABEL_SPACE] === resolution.id;
 	if (resolution.kind === 'cwd') return isUnder(cwdOf(terminal), resolution.root);
 	return false;

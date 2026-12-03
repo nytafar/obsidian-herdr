@@ -17,6 +17,7 @@
  */
 
 import type { App } from 'obsidian';
+import type { DictationHost } from './claudeVoice';
 import { voiceBackends, type VoiceBackends } from './backends';
 import { chainBackend } from './chain';
 import { pauseSplitBackend, type PauseSplitOptions } from './pauseSplit';
@@ -75,6 +76,8 @@ export interface VoiceServiceOptions {
 	http?: VoiceHttp;
 	/** Whether a take stops and is kept when the app is hidden: a phone, where nothing records in the background. */
 	stopWhenHidden: boolean;
+	/** The connected herdr-core, where Claude Code dictates (#199); left out, or null, for none. */
+	dictationHost?: () => DictationHost | null;
 	backends?: VoiceBackends;
 	/** A recorder per take; left out, the microphone of the window the mic is in. */
 	recorder?: () => VoiceRecorder;
@@ -172,7 +175,7 @@ export class VoiceService {
 	private readonly surfaceSet = new Set<VoiceSurface>();
 
 	constructor(private readonly options: VoiceServiceOptions) {
-		this.backends = options.backends ?? voiceBackends();
+		this.backends = options.backends ?? voiceBackends({}, {}, options.dictationHost ? { host: options.dictationHost } : {});
 		this.stopWhenHidden = options.stopWhenHidden;
 		this.recorder = options.recorder ?? null;
 		this.http = options.http ?? obsidianHttp;

@@ -446,6 +446,13 @@ export default class HerdrPlugin extends Plugin {
 				await this.saveSettings();
 			},
 			stopWhenHidden: false,
+			// Claude Code dictates on the connected herdr-core's machine (#199).
+			dictationHost: () => {
+				const current = this.connection.current;
+				if (current?.endpoint.runtime.kind !== 'herdr-core') return null;
+				const client = current.client;
+				return { cwd: this.herdrVaultPath(), request: (method, params) => client.request(method, params) };
+			},
 		});
 		this.settingTab = new HerdrSettingTab(this.app, this, this.connectionStatusSource());
 		this.addSettingTab(this.settingTab);
