@@ -51,7 +51,7 @@ import {
 import { createTerminalSurface } from './lazyTerminal';
 import { MobileToc } from './tocPane';
 import { sessionTitle } from './sessionTitle';
-import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
+import type { HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
 import {
 	base64urlEncode,
@@ -102,6 +102,41 @@ export const DEVICE_RUNTIME: RuntimeConfig = {
 /** Set once the agent list was shown on this tablet's first load. */
 const AGENT_PANE_SHOWN_KEY = 'gjetr-agent-pane-shown';
 
+/**
+ * The runtime this device last connected with, as `data.json` and this
+ * device's choice made it, so the next start can dial before `data.json` is
+ * read. Read after layout ready on a cold start, `loadData()` waited 8 s
+ * behind Obsidian's startup scan on a phone (Galaxy S22+, 2026-12-04); read
+ * from `onload` it took 40 ms there, but nothing promises that, while local
+ * storage answers at once.
+ */
+export const LAST_RUNTIME_KEY = 'gjetr-mobile-last-runtime';
+
+/** A runtime kept under {@link LAST_RUNTIME_KEY}, or null when there is none or it is not one. */
+function keptRuntime(value: unknown): RuntimeConfig | null {
+	if (typeof value !== 'string' || !value) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(value);
+	} catch {
+		return null;
+	}
+	if (typeof parsed !== 'object' || parsed === null) return null;
+	const record = parsed as Record<string, unknown>;
+	if (typeof record.id !== 'string' || !record.id || record.kind !== 'herdr-core') return null;
+	if (record.target !== 'ssh' && record.target !== 'local') return null;
+	const fields = ['name', 'host', 'binary', 'socketPath', 'remoteVaultPath', 'workspace'] as const;
+	if (!fields.every((key) => typeof record[key] === 'string')) return null;
+	// As it was kept, every field, so the runtime read later compares equal when nothing changed.
+	return record as unknown as RuntimeConfig;
+}
+
+/** A runtime as text with its keys in order, so two that say the same compare equal. */
+function runtimeKey(runtime: RuntimeConfig): string {
+	const record = runtime as unknown as Record<string, unknown>;
+	return JSON.stringify(Object.keys(record).sort().map((key) => [key, record[key]]));
+}
+
 /** How long a row drawn from last time waits for the connection before it gives up, as on desktop. */
 const OPEN_CACHED_ROW_MS = 15_000;
 
@@ -138,6 +173,12 @@ export default class GjetrMobilePlugin extends Plugin {
 	private readonly listeners = new Set<() => void>();
 	/** Set once the settings were read and the first connection made: before that, the phone is starting. */
 	private started = false;
+	/**
+	 * When this load reached each step of its start, in ms since the epoch:
+	 * loaded, Obsidian's layout ready, the first dial, `data.json` read and
+	 * reconciled. Nothing reads it but a timing harness, from outside.
+	 */
+	readonly timings: { onload?: number; layoutReady?: number; dial?: number; settled?: number } = {};
 	/** The agent list's rows from last time, per host, on this device (`./phoneRows.ts`). */
 	private readonly rows = new PhoneRows(
 		{
@@ -167,7 +208,7 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.tails,
 	);
 	/** The synced settings as read at load; the mobile half never writes them. */
-	private synced: HerdrSettings = DEFAULT_SETTINGS;
+	private synced: HerdrSettings = mobileSettings(null);
 	/** Whether a `data.json` was found: the vault syncs plugin settings to this phone. */
 	private hasSynced = false;
 	/**
@@ -232,6 +273,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	onload(): void {
+		this.timings.onload = Date.now();
 		// On a phone the ribbon is the menu behind the last button of the
 		// navigation bar; the user can make this item its quick access.
 		this.addRibbonIcon('bot', 'Show agents', () => this.showAgents());
@@ -329,9 +371,13 @@ export default class GjetrMobilePlugin extends Plugin {
 			}
 		});
 		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
+		// The dial and the kept turns need neither the vault nor the workspace:
+		// they start now, while Obsidian is still loading its layout (2 s on a
+		// phone), and the session tabs it restores paint from them as they open.
+		void this.tails.load();
+		void this.start();
 		this.app.workspace.onLayoutReady(() => {
-			// The kept turns, read beside the settings: the open tab paints from them.
-			void this.tails.load();
+			this.timings.layoutReady = Date.now();
 			this.agents.register(this);
 			if (Platform.isTablet) {
 				// Shown once, the first time Gjetr loads on this tablet, as the
@@ -343,7 +389,6 @@ export default class GjetrMobilePlugin extends Plugin {
 			} else {
 				void this.openAgentPane(false);
 			}
-			void this.start();
 		});
 	}
 
@@ -394,12 +439,44 @@ export default class GjetrMobilePlugin extends Plugin {
 		else this.phoneSettingsChanged();
 	}
 
-	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
+	/**
+	 * Connects to this device's runtime. Dials at once from what local storage
+	 * holds (the runtime connected with last time, and its pairing), since
+	 * `data.json` can take seconds to read on a cold start; once it is read,
+	 * the runtime it picks is compared with the one dialled: another runtime,
+	 * or the same one changed, dials again, and the same one leaves the
+	 * connection alone.
+	 */
 	private async start(): Promise<void> {
-		await this.readSettings();
+		const early = this.earlyRuntime();
+		if (early) {
+			this.runtime = early;
+			this.candidates = [early];
+			this.connect();
+		}
+		const stored = (await this.loadData()) as unknown;
 		if (this.unloaded) return;
+		const synced = JSON.stringify(this.synced);
+		this.applySettings(stored);
 		this.started = true;
-		this.connect();
+		if (!early || runtimeKey(this.runtime) !== runtimeKey(early)) this.connect();
+		else if (JSON.stringify(this.synced) !== synced) this.phoneSettingsChanged();
+		this.timings.settled = Date.now();
+	}
+
+	/**
+	 * The runtime to dial before `data.json` is read: the one connected with
+	 * last time while it is still this device's choice (or it made none), else
+	 * this device's own relay runtime when that is the choice; null when only
+	 * the synced settings can say, or when that runtime has no pairing here.
+	 */
+	private earlyRuntime(): RuntimeConfig | null {
+		const chosen = deviceActiveRuntime(this.app);
+		const last = keptRuntime(this.app.loadLocalStorage(LAST_RUNTIME_KEY));
+		let runtime: RuntimeConfig | null = null;
+		if (last && (!chosen || chosen === last.id)) runtime = last;
+		else if (!chosen || chosen === DEVICE_RUNTIME.id) runtime = this.deviceRuntime();
+		return runtime && pairedRelay(this.app, runtime.id) ? runtime : null;
 	}
 
 	/**
@@ -423,7 +500,11 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** Reads `data.json` and picks this device's runtime; connects nothing. */
 	private async readSettings(): Promise<void> {
-		const stored = (await this.loadData()) as unknown;
+		this.applySettings((await this.loadData()) as unknown);
+	}
+
+	/** Takes `data.json` as read (`stored`) and picks this device's runtime; connects nothing. */
+	private applySettings(stored: unknown): void {
 		// Whether this vault's settings reach the phone at all: they name what "same as desktop" is.
 		this.hasSynced = typeof stored === 'object' && stored !== null;
 		this.synced = mobileSettings(stored);
@@ -572,6 +653,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		// Paired: the relay's URL and keys. Revoked or never paired: nothing until a pairing.
 		const paired = pairedRelay(this.app, runtime.id);
 		if (paired) {
+			// What the next start dials before `data.json` is read.
+			this.app.saveLocalStorage(LAST_RUNTIME_KEY, JSON.stringify(this.runtime));
+			this.timings.dial ??= Date.now();
 			this.connection = new MobileConnection({
 				runtime,
 				url: paired.url,
