@@ -15,6 +15,8 @@
  *   node scripts/bench/phone-bench.mjs install DIR          push DIR's main.js, manifest.json, styles.css; reload
  *   node scripts/bench/phone-bench.mjs restore [MACDIR]     push the backup taken on the Mac; reload
  *   node scripts/bench/phone-bench.mjs q11                  does IndexedDB survive an app kill?
+ *   node scripts/bench/phone-bench.mjs kept                 the plugin's kept turns across kills, and the write on hidden
+ *   node scripts/bench/phone-bench.mjs page FILE.js         evaluate the expression in FILE in Obsidian's page
  *
  * Options:
  *   --mac TARGET      ssh target of the Mac the phone is plugged into
@@ -380,6 +382,14 @@ function rigInstall() {
 		const empty = el ? [...el.querySelectorAll('.herdr-native-empty, .herdr-mobile-session-empty')].find(visible) : null;
 		const status = el ? [...el.querySelectorAll('.herdr-mobile-native-status, .herdr-mobile-terminal-status')].find(visible) : null;
 		const rows = el?.querySelector('.herdr-mobile-terminal-host .xterm-rows');
+		// What the agent list would show now: last time's rows, the live ones, or none.
+		let list = '';
+		try {
+			const m = plugin()?.model?.();
+			if (m) list = `${m.cached ? 'cached' : m.connected ? 'live' : 'none'}:${m.agents.length}`;
+		} catch {
+			list = 'error';
+		}
 		return {
 			ready: !!w.app?.workspace?.layoutReady,
 			conn: c?.state ?? 'none',
@@ -391,6 +401,9 @@ function rigInstall() {
 			empty: (empty?.textContent ?? '').slice(0, 50),
 			status: (status?.textContent ?? '').slice(0, 70),
 			term: (rows?.textContent ?? '').trim().length,
+			// Painted from what the phone kept, not yet confirmed by the host.
+			stale: !!el?.querySelector('.herdr-mobile-native-stale'),
+			list,
 		};
 	};
 	rig.watch = (ms) => {
@@ -624,6 +637,9 @@ async function runCold(pane) {
 	const s = await waitScreen(cdp, (x) => x.conn === 'connected' && x.pane === pane && filled(x, pane), 30_000);
 	await sleep(2500);
 	const marks = await cdp.eval('__gjetrRig.take(0)');
+	// The plugin's own steps, where it records them (0.11.0): ms since the epoch.
+	const own = (await cdp.eval('app.plugins.plugins.gjetr?.timings ?? null')) ?? {};
+	const timings = Object.fromEntries(Object.entries(own).map(([k, v]) => [k, typeof v === 'number' ? v - t0 : null]));
 	const am = await phone('cat /data/local/tmp/gjetr-rig-am.txt; rm -f /data/local/tmp/gjetr-rig-am.txt', { allowFail: true });
 	const totalTime = Number(am.match(/TotalTime:\s*(\d+)/)?.[1] ?? NaN);
 	const installed = marks.find((m) => m.name === 'installed');
@@ -639,7 +655,12 @@ async function runCold(pane) {
 	const list = at((d) => d.conn === 'connected' && d.agents > 0);
 	const fsStart = marks.find((m) => m.name === 'fs>');
 	const fsEnd = marks.find((m) => m.name === 'fs<');
-	const turns = at((d) => d.conn === 'connected' && d.pane === pane && filled(d, pane));
+	// Live turns: connected, and not the dimmed ones kept from last time.
+	const turns = at((d) => d.conn === 'connected' && d.pane === pane && filled(d, pane) && !d.stale);
+	// What the phone kept, painted before the host answers.
+	const kept = at((d) => d.pane === pane && d.turns > 0);
+	const keptRows = at((d) => /^cached:[1-9]/.test(d.list ?? ''));
+	const since = (x) => (x.ms === null || ready.ms === null ? null : x.ms - ready.ms);
 	return {
 		t0,
 		activityTotalTime: totalTime,
@@ -653,6 +674,10 @@ async function runCold(pane) {
 		listBound: list.bound,
 		turns: turns.ms,
 		turnsBound: turns.bound,
+		kept: kept.ms,
+		keptRows: keptRows.ms,
+		timings,
+		fromReady: { keptRows: since(keptRows), kept: since(kept), connecting: since(connecting), list: since(list), turns: since(turns) },
 		ok: !!s,
 		screens: screens.map((m) => ({ ms: m.t - t0, ...m.data })),
 		marks,
@@ -790,7 +815,7 @@ async function bench() {
 				cdp = r.cdp;
 				delete r.cdp;
 				results.runs.cold.push(r);
-				log('cold', i, r, ['activityTotalTime', 'pageStart', 'attach', 'ready', 'fileCall', 'connecting', 'list', 'turns']);
+				log('cold', i, r, ['activityTotalTime', 'pageStart', 'attach', 'ready', 'fileCall', 'keptRows', 'kept', 'connecting', 'list', 'turns']);
 			}
 		}
 
@@ -840,6 +865,17 @@ async function bench() {
 		lines.push(row('cold start: plugin starts the dial', R.cold.map((r) => r.connecting)));
 		lines.push(row('cold start: agent list live', R.cold.map((r) => r.list), R.cold.some((r) => r.listBound) ? 'some only bounded by attach' : ''));
 		lines.push(row('cold start: latest turns on screen', R.cold.map((r) => r.turns), R.cold.some((r) => r.turnsBound) ? 'some only bounded by attach' : ''));
+		if (R.cold.some((r) => r.timings?.onload != null)) {
+			lines.push(row('cold start: plugin onload (its own clock)', R.cold.map((r) => r.timings?.onload)));
+			lines.push(row('cold start: layout ready (the plugin\'s callback)', R.cold.map((r) => r.timings?.layoutReady)));
+			lines.push(row('cold start: first dial (the plugin\'s own)', R.cold.map((r) => r.timings?.dial)));
+			lines.push(row('cold start: data.json read and reconciled', R.cold.map((r) => r.timings?.settled)));
+		}
+		lines.push(row('cold start: kept rows in the list (from layout ready)', R.cold.map((r) => r.fromReady?.keptRows)));
+		lines.push(row('cold start: kept turns on screen (from layout ready)', R.cold.map((r) => r.fromReady?.kept), 'dimmed until confirmed'));
+		lines.push(row('cold start: dial (from layout ready)', R.cold.map((r) => r.fromReady?.connecting)));
+		lines.push(row('cold start: list live (from layout ready)', R.cold.map((r) => r.fromReady?.list)));
+		lines.push(row('cold start: turns confirmed (from layout ready)', R.cold.map((r) => r.fromReady?.turns)));
 	}
 	if (R.open) {
 		lines.push(row(`open other session: tab shown`, R.open.map((r) => r.tab), tally(R.open.map((r) => r.before))));
@@ -1009,6 +1045,111 @@ async function q11() {
 	}
 }
 
+/**
+ * The plugin's kept turns (IndexedDB `gjetr-turns`) across an app kill, and
+ * whether the write on going to the background lands before the app is
+ * ended. Reads the store, never writes it; opens one session tab and puts
+ * the one on screen back.
+ */
+async function kept() {
+	const list = `(async () => {
+		const db = await new Promise((res, rej) => { const r = indexedDB.open('gjetr-turns'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+		if (!db.objectStoreNames.contains('tails')) { db.close(); return []; }
+		const all = await new Promise((res) => { const g = db.transaction('tails').objectStore('tails').getAll(); g.onsuccess = () => res(g.result ?? []); g.onerror = () => res([]); });
+		db.close();
+		return all.map((t) => ({ file: String(t.key).split('/').pop(), used: t.used, first: t.first, lines: t.lines.length }));
+	})()`;
+	const relaunch = async () => {
+		await phone(`am start -W -n ${ACTIVITY}`);
+		await forwardDevtools();
+		const cdp = await Cdp.attach();
+		await waitPlugin(cdp);
+		await cdp.eval(RIG);
+		await cdp.eval('__gjetrRig.watch(15000)');
+		return cdp;
+	};
+	/** The first screens after a relaunch: when the kept turns showed, dimmed, against the connection. */
+	const firstPaint = async (cdp) => {
+		await waitScreen(cdp, (s) => s.conn === 'connected' && s.turns > 0 && !s.stale, 20_000);
+		const marks = await cdp.eval('__gjetrRig.take(0)');
+		const screens = marks.filter((m) => m.name === 'screen' || m.name === 'installed');
+		const keptAt = screens.find((m) => m.data.turns > 0 && m.data.conn !== 'connected');
+		const dimmed = screens.find((m) => m.data.turns > 0 && m.data.stale);
+		return { keptBeforeLive: !!keptAt, dimmedSeen: !!dimmed, firstScreen: screens[0]?.data ?? null };
+	};
+	await pickSerial();
+	await mac(`mkdir -p ${RIG_DIR} && touch ${RIG_DIR}/pause-foreground`);
+	const report = {};
+	let cdp = null;
+	try {
+		await foreground();
+		await forwardDevtools();
+		cdp = await Cdp.attach();
+		await waitPlugin(cdp);
+		await cdp.eval(RIG);
+		const start = await cdp.eval(`(() => { const l = __gjetrRig.leaf(); return l ? l.getViewState().state : null; })()`);
+		report.version = await cdp.eval('app.plugins.manifests.gjetr?.version');
+		report.before = await cdp.eval(list);
+		for (const how of ['am kill (in the background)', 'am force-stop']) {
+			const before = await cdp.eval(list);
+			if (how.startsWith('am kill')) {
+				await phone('input keyevent KEYCODE_HOME');
+				await sleep(2000);
+				await phone(`am kill ${PKG}`);
+			} else {
+				await phone(`am force-stop ${PKG}`);
+			}
+			await sleep(1500);
+			const ended = !(await obsidianPid());
+			cdp.close();
+			cdp = await relaunch();
+			const after = await cdp.eval(list);
+			const same = JSON.stringify(before.map((t) => [t.file, t.used]).sort()) === JSON.stringify(after.map((t) => [t.file, t.used]).sort());
+			report[how] = { ended, before: before.length, after: after.length, same, paint: await firstPaint(cdp) };
+			console.error(`${how}: process ended ${ended}, ${before.length} kept before, ${after.length} after, unchanged ${same}`);
+		}
+		// The write on hidden: a session whose turns are not kept yet is opened,
+		// and the app goes to the background before the 2 s quiet-time write.
+		const stored = new Set((await cdp.eval(list)).map((t) => t.file));
+		const agents = await cdp.eval(`app.plugins.plugins.gjetr.connection.agents().map((a) => [a.paneId, __gjetrRig.transcript(a.paneId)])`);
+		// Up to two sessions not kept yet: one per way of ending the app.
+		const fresh = agents.filter(([, file]) => file && !stored.has(file)).slice(0, 2);
+		if (!fresh.length) {
+			report.flush = 'skipped: every session with a transcript is kept already';
+		} else {
+			for (const [i, gap] of [1000, 0].entries()) {
+				const target = fresh[i];
+				if (!target) break;
+				const [pane, file] = target;
+				await cdp.eval(`(async () => { await app.plugins.plugins.gjetr.openAgent(${JSON.stringify(pane)}); })()`);
+				await waitScreen(cdp, (s) => s.pane === pane && (s.turns > 0 || !!s.empty), 15_000);
+				const t0 = await phoneNow();
+				await phone('input keyevent KEYCODE_HOME');
+				await sleep(gap);
+				await phone(gap ? `am kill ${PKG}` : `am force-stop ${PKG}`);
+				await sleep(1500);
+				cdp.close();
+				cdp = await relaunch();
+				const after = await cdp.eval(list);
+				const got = after.find((t) => t.file === file);
+				report[`flush ${gap ? 'then am kill 1 s later' : 'then force-stop at once'}`] = { pane, file, kept: !!got, used: got ? got.used - t0 : null };
+				console.error(`flush on hidden, ${gap ? 'am kill after 1 s' : 'force-stop at once'}: ${pane} ${got ? `kept (written ${got.used - t0} ms after home)` : 'NOT kept'}`);
+			}
+		}
+		if (start?.paneId) await showPane(cdp, start.paneId, start.surface ?? 'native');
+		report.after = await cdp.eval(list);
+	} finally {
+		try {
+			await cdp?.eval('window.__gjetrRig?.remove()');
+		} catch {
+			/* gone */
+		}
+		cdp?.close();
+		await mac(`rm -f ${RIG_DIR}/pause-foreground`, { allowFail: true });
+	}
+	console.log(JSON.stringify(report, null, 1));
+}
+
 async function status() {
 	await pickSerial();
 	await withPage(async (cdp) => {
@@ -1038,6 +1179,12 @@ async function main() {
 			return status();
 		case 'eval':
 			return withPage(async (cdp) => console.log(JSON.stringify(await cdp.eval(opts.rest.join(' ')), null, 1)));
+		case 'page': {
+			// The same, with the expression read from a file: no shell quoting of page code.
+			if (!opts.rest[0]) throw new Error('page FILE (a file holding one JavaScript expression)');
+			const code = readFileSync(resolve(opts.rest[0]), 'utf8');
+			return withPage(async (cdp) => console.log(JSON.stringify(await cdp.eval(code), null, 1)));
+		}
 		case 'shot': {
 			await pickSerial();
 			const file = resolve(opts.rest[0] ?? 'phone.png');
@@ -1064,6 +1211,8 @@ async function main() {
 			return pushFrom(opts.rest[0] ?? (await mac(`cd ${RIG_DIR}/backup/0.10.2-beta.3 && pwd`)).trim());
 		case 'q11':
 			return q11();
+		case 'kept':
+			return kept();
 		default:
 			throw new Error(`unknown command ${opts.cmd}`);
 	}
