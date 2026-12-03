@@ -315,6 +315,15 @@ export class HcTerminalSession {
 		return this.options.mode;
 	}
 
+	/**
+	 * `dispose()` sends CLOSE on the attach and the subscription before it
+	 * returns. On a shared link the writes keep their order, so the next
+	 * session's attach never overtakes it; a link of the session's own goes
+	 * in its own time, which at worst leaves the new attach holding the size.
+	 * Either way a restart need not wait for this session to finish going.
+	 */
+	readonly releasesAtOnce = true;
+
 	get size(): { cols: number; rows: number } {
 		return { cols: this.lastCols, rows: this.lastRows };
 	}

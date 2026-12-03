@@ -649,6 +649,33 @@ describe('PaneTerminal mount and dispose races', () => {
 		});
 	});
 
+	it('does not wait for a session that lets go at once before starting the next', async () => {
+		const h = harness();
+		await h.terminal.attach(h.hostEl);
+		const first = h.session(0);
+		Object.assign(first, { releasesAtOnce: true });
+		first.holdDispose();
+		await h.terminal.setIdentity({ paneId: 'w4:p2', mode: 'control', endpointId: 'local' });
+		// The old one is still going; the new one started anyway.
+		expect(first.disposed).toBe(1);
+		expect(h.sessions).toHaveLength(2);
+		expect(h.session(1).options.target).toBe('w4:p2');
+		expect(h.session(1).started).toBe(1);
+		first.finishDispose();
+	});
+
+	it('waits for a session that does not say it lets go at once (herdr’s bridge)', async () => {
+		const h = harness();
+		await h.terminal.attach(h.hostEl);
+		h.session(0).holdDispose();
+		const switching = h.terminal.setIdentity({ paneId: 'w4:p2', mode: 'control', endpointId: 'local' });
+		await settle();
+		expect(h.sessions).toHaveLength(1);
+		h.session(0).finishDispose();
+		await switching;
+		expect(h.sessions).toHaveLength(2);
+	});
+
 	it('rapid pane switching leaves one bridge, on the pane switched to last', async () => {
 		const h = harness();
 		await h.terminal.attach(h.hostEl);
