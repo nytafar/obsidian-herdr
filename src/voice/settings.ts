@@ -16,7 +16,7 @@
  * Shared by both halves: Obsidian's UI only, nothing that needs Node.
  */
 
-import { Modal, Notice, SecretComponent, Setting, type App } from 'obsidian';
+import { Modal, Notice, SecretComponent, Setting, type App, type TextComponent } from 'obsidian';
 import { VOICE_ROUTE_LABELS } from './backends';
 import type { ProfileOrigin } from './profiles';
 import {
@@ -27,6 +27,7 @@ import {
 	defaultProviderWarmupUrl,
 	newId,
 	normalizeSpeed,
+	providerBase,
 	providerName,
 	speechProfileName,
 	type Dialect,
@@ -36,6 +37,7 @@ import {
 	type SttProfile,
 	type TtsProfile,
 } from './providers';
+import type { ProviderVoice } from './elevenlabs';
 import { formatExtraFields, parseExtraFields } from './profiles';
 import type { VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
@@ -64,7 +66,7 @@ export function providerSummary(voice: VoiceService, provider: Provider, origin:
 	const dialect = DIALECTS[provider.dialect];
 	const parts = [dialect.needsUrl && provider.baseUrl.trim() ? `${dialect.label}, ${provider.baseUrl.trim()}.` : `${dialect.label}.`, ORIGIN_WORDS[origin]];
 	const reached = voice.baseUrlOf(provider);
-	if (reached !== provider.baseUrl) parts.push(`Reached at ${reached} from here.`);
+	if (reached !== providerBase(provider)) parts.push(`Reached at ${reached} from here.`);
 	if (provider.secretId && voice.secret(provider) === null) parts.push(`The key “${provider.secretId}” is not set on this device: Edit to set it.`);
 	if (provider.warmup) parts.push(`Warmed up at ${provider.warmupUrl.trim() || defaultProviderWarmupUrl(provider.baseUrl)} while recording.`);
 	const users = voice.usersOf(provider.id);
@@ -76,6 +78,7 @@ const LIVE_WORDS: Record<LiveProtocol, string> = {
 	pauses: 'Live: sent at each pause while recording.',
 	opper: 'Live: Opper realtime.',
 	openai: 'Live: OpenAI Realtime transcription.',
+	elevenlabs: 'Live: ElevenLabs realtime.',
 };
 
 /** One line about a profile: its provider and model, where it is kept, and what stops it. */
@@ -302,28 +305,31 @@ export class ProviderModal extends Modal {
 							draft.label = value;
 						}),
 				);
+			let baseInput: TextComponent | null = null;
 			new Setting(contentEl)
 				.setName('API shape')
-				.setDesc('How the service is spoken to. OpenAI-compatible covers OpenAI, Opper’s compat API, Mistral, and local servers such as Speaches, Kokoro-FastAPI and Parakeet.')
+				.setDesc('How the service is spoken to. OpenAI-compatible covers OpenAI, Opper’s compat API, Mistral, and local servers such as Speaches, Kokoro-FastAPI and Parakeet. ElevenLabs is its own API, with exact word timing for read aloud.')
 				.addDropdown((dropdown) => {
 					for (const id of Object.keys(DIALECTS) as Dialect[]) dropdown.addOption(id, DIALECTS[id].label);
 					dropdown.setValue(draft.dialect).onChange((value) => {
 						draft.dialect = value as Dialect;
+						baseInput?.setPlaceholder(basePlaceholder(draft.dialect));
 					});
 				});
 			new Setting(contentEl)
 				.setName('Base URL')
 				.setDesc(
-					'The API’s base, usually ending in /v1; for Opper, the one ending in /v3/compat. Requests go to its /audio/transcriptions, /audio/speech and /models. On a phone, localhost is reached at the paired relay’s host.',
+					'The API’s base, usually ending in /v1; for Opper, the one ending in /v3/compat. Requests go to its /audio/transcriptions, /audio/speech and /models. On a phone, localhost is reached at the paired relay’s host. Leave it empty for ElevenLabs.',
 				)
-				.addText((input) =>
+				.addText((input) => {
+					baseInput = input;
 					input
-						.setPlaceholder('https://api.example.com/v1')
+						.setPlaceholder(basePlaceholder(draft.dialect))
 						.setValue(draft.baseUrl)
 						.onChange((value) => {
 							draft.baseUrl = value;
-						}),
-				);
+						});
+				});
 		}
 		new Setting(contentEl)
 			.setName('API key')
@@ -378,9 +384,15 @@ const LIVE_CHOICES: Record<'off' | LiveProtocol, string> = {
 	pauses: 'Cut at pauses',
 	opper: 'Opper realtime',
 	openai: 'OpenAI Realtime transcription',
+	elevenlabs: 'ElevenLabs realtime',
 };
 
 let datalistCount = 0;
+
+/** What an empty base URL field shows: the dialect's own base, where it has one. */
+function basePlaceholder(dialect: Dialect): string {
+	return DIALECTS[dialect].defaultUrl || 'https://api.example.com/v1';
+}
 
 /** Edits one profile on a copy; Save writes it where it is kept. */
 export class SpeechProfileModal extends Modal {
@@ -388,6 +400,9 @@ export class SpeechProfileModal extends Modal {
 	private fallbacksEl: HTMLElement | null = null;
 	private modelList: HTMLDataListElement | null = null;
 	private modelNote: HTMLElement | null = null;
+	private voiceList: HTMLElement | null = null;
+	private voiceNote: HTMLElement | null = null;
+	private voices: ProviderVoice[] = [];
 
 	constructor(
 		app: App,
@@ -468,6 +483,7 @@ export class SpeechProfileModal extends Modal {
 				dropdown.setValue(draft.providerId).onChange((value) => {
 					draft.providerId = value;
 					void this.loadModels();
+					void this.loadVoices();
 				});
 			});
 	}
@@ -500,10 +516,34 @@ export class SpeechProfileModal extends Modal {
 		const provider = this.voice.provider(this.draft.providerId);
 		if (!provider) return;
 		const asked = provider.id;
-		const models = await this.voice.models(provider);
+		const models = await this.voice.models(provider, this.draft.kind);
 		if (this.modelList !== list || this.draft.providerId !== asked) return;
 		for (const model of models) list.createEl('option', { attr: { value: model } });
 		note.setText(models.length > 0 ? `${models.length} models from the provider; any name works.` : 'The provider gave no model list; type the name.');
+	}
+
+	/** The voices the provider's key may use, suggested by name; their IDs say nothing. */
+	private async loadVoices(): Promise<void> {
+		const list = this.voiceList;
+		if (!list) return;
+		list.empty();
+		this.voices = [];
+		this.nameVoice();
+		const provider = this.voice.provider(this.draft.providerId);
+		if (!provider) return;
+		const voices = await this.voice.voices(provider);
+		if (this.voiceList !== list || this.draft.providerId !== provider.id) return;
+		this.voices = voices;
+		for (const { id, name } of voices) list.createEl('option', { text: name, attr: { value: id } });
+		this.nameVoice();
+	}
+
+	/** Says which voice the ID in the field is. */
+	private nameVoice(): void {
+		if (this.draft.kind !== 'tts') return;
+		const chosen = this.draft.voice.trim();
+		const name = this.voices.find((voice) => voice.id === chosen)?.name;
+		this.voiceNote?.setText(name ?? (this.voices.length > 0 ? `${this.voices.length} voices from the provider.` : ''));
 	}
 
 	private sttRows(draft: SttProfile): void {
@@ -550,7 +590,7 @@ export class SpeechProfileModal extends Modal {
 			});
 		new Setting(contentEl)
 			.setName('Extra fields')
-			.setDesc('More form fields the endpoint takes, one name=value per line, such as hotwords. A field with no value is not sent.')
+			.setDesc('More form fields the endpoint takes, one name=value per line, such as hotwords, or keyterms with commas between for ElevenLabs. A field with no value is not sent.')
 			.addTextArea((area) =>
 				area.setValue(formatExtraFields(draft.extraFields)).onChange((value) => {
 					draft.extraFields = parseExtraFields(value);
@@ -560,14 +600,21 @@ export class SpeechProfileModal extends Modal {
 
 	private ttsRows(draft: TtsProfile): void {
 		const { contentEl } = this;
-		new Setting(contentEl)
+		datalistCount += 1;
+		const listId = `herdr-voice-voices-${datalistCount}`;
+		const row = new Setting(contentEl)
 			.setName('Voice')
-			.setDesc('Sent as the voice field: a name such as alloy, or the provider’s voice ID. Empty sends none.')
-			.addText((input) =>
+			.setDesc('Sent as the voice field: a name such as alloy, or the provider’s voice ID. Empty sends none; ElevenLabs needs one.')
+			.addText((input) => {
+				input.inputEl.setAttribute('list', listId);
 				input.setValue(draft.voice).onChange((value) => {
 					draft.voice = value;
-				}),
-			);
+					this.nameVoice();
+				});
+			});
+		this.voiceList = row.controlEl.createEl('datalist', { attr: { id: listId } });
+		this.voiceNote = row.descEl.createDiv();
+		void this.loadVoices();
 		new Setting(contentEl)
 			.setName('Speed')
 			.setDesc('From 0.25 to 4. Empty is the provider’s own.')
@@ -581,7 +628,7 @@ export class SpeechProfileModal extends Modal {
 			);
 		new Setting(contentEl)
 			.setName('Instructions')
-			.setDesc('How to speak, for models that take it, such as calm and clear. Empty sends none.')
+			.setDesc('How to speak, for models that take it, such as calm and clear. Empty sends none; ElevenLabs takes none.')
 			.addTextArea((area) =>
 				area.setValue(draft.instructions).onChange((value) => {
 					draft.instructions = value;

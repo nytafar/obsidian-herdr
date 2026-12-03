@@ -18,6 +18,12 @@
 
 import { positionAt, type Scheduled, type ScriptPosition } from './timeline';
 
+/** One piece as it came back: its audio and, where the provider says, when each character of its text starts. */
+export interface Spoken {
+	data: ArrayBuffer;
+	times?: readonly number[];
+}
+
 /** A sound set to play, which can be stopped. */
 export interface Sound {
 	stop(): void;
@@ -50,7 +56,7 @@ export class Reading<B = unknown> {
 	private readonly scheduled: Scheduled[] = [];
 	private readonly sounds: Sound[] = [];
 	/** What came back, in order: pieces are asked for one at a time, in order. */
-	private readonly audio: ArrayBuffer[] = [];
+	private readonly audio: Spoken[] = [];
 	private fetching = false;
 	private decoding = false;
 	private paused = false;
@@ -59,9 +65,9 @@ export class Reading<B = unknown> {
 
 	constructor(
 		private readonly texts: readonly string[],
-		private readonly speak: (text: string) => Promise<ArrayBuffer>,
+		private readonly speak: (text: string) => Promise<Spoken>,
 		private readonly output: AudioOutput<B>,
-		private readonly store: Map<string, ArrayBuffer>,
+		private readonly store: Map<string, Spoken>,
 		private readonly hooks: ReadingHooks,
 	) {
 		this.limit = texts.length;
@@ -154,12 +160,12 @@ export class Reading<B = unknown> {
 		}
 		this.fetching = true;
 		this.speak(text).then(
-			(data) => {
+			(spoken) => {
 				this.fetching = false;
 				// Paid for either way: kept for the next time this is read.
-				this.store.set(text, data);
+				this.store.set(text, spoken);
 				if (this.done) return;
-				this.audio.push(data);
+				this.audio.push(spoken);
 				this.pump();
 				this.hooks.changed();
 			},
@@ -173,14 +179,15 @@ export class Reading<B = unknown> {
 
 	private decode(index: number): void {
 		this.decoding = true;
-		this.output.decode(this.audio[index] as ArrayBuffer).then(
+		const { data, times } = this.audio[index] as Spoken;
+		this.output.decode(data).then(
 			(buffer) => {
 				this.decoding = false;
 				if (this.done) return;
 				const now = this.output.now();
 				const last = this.scheduled[this.scheduled.length - 1];
 				const when = Math.max(now, last ? last.when + last.duration : now);
-				this.scheduled.push({ when, duration: this.output.duration(buffer) });
+				this.scheduled.push({ when, duration: this.output.duration(buffer), ...(times ? { times } : {}) });
 				this.sounds.push(this.output.play(buffer, when));
 				if (!this.paused) this.current = 'playing';
 				this.pump();

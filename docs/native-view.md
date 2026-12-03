@@ -221,8 +221,9 @@ for only once the one before is playing, so audio starts after the first
 sentence (kept short) and stopping early stops the requests and the
 spending. While it reads, the button is pause, then resume; stop sits beside
 it, and a thin bar under them shows how far the reading is. The sentence
-being read is marked in the answer, and the word in it estimated by its
-share of characters, with the CSS Custom Highlight API, so the rendered
+being read is marked in the answer, and the word in it: exactly with an
+ElevenLabs provider, which times every character, and estimated by its
+share of characters with any other. It uses the CSS Custom Highlight API, so the rendered
 Markdown is never changed; where that API is missing, nothing is marked.
 
 One reading at a time across Obsidian: a play anywhere stops the one before.

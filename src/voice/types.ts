@@ -15,10 +15,10 @@
  */
 
 /** The backends a profile may name. */
-export type VoiceBackendId = 'openai' | 'realtime' | 'claude-voice';
+export type VoiceBackendId = 'openai' | 'elevenlabs' | 'realtime' | 'claude-voice';
 
 /** The realtime protocols the `realtime` backend speaks (issue #201). */
-export type RealtimeProtocol = 'openai' | 'opper';
+export type RealtimeProtocol = 'openai' | 'opper' | 'elevenlabs';
 
 /**
  * How the audio reaches the backend: straight from this device, or through

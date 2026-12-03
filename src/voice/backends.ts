@@ -5,6 +5,8 @@
  * - `openai`: `./openai.ts`, for cloud and local endpoints alike; with a
  *   profile's live mode on, wrapped in pause-split (`./pauseSplit.ts`) by
  *   the service.
+ * - `elevenlabs`: `./elevenlabs.ts`, ElevenLabs' Scribe for finished
+ *   recordings; pause-split wraps it the same way.
  * - `realtime`: `./realtime.ts`, words over a WebSocket while recording
  *   (issue #201).
  * - `claude-voice`: Claude Code's own `/voice` dictation
@@ -17,6 +19,7 @@
  *   through {@link TakeReport.partial} on the way.
  */
 
+import { elevenLabsBackend } from './elevenlabs';
 import { openAiBackend, type OpenAiBackendOptions } from './openai';
 import { CLAUDE_CODE_NOT_BUILT } from './providers';
 import { realtimeBackend, type RealtimeBackendOptions } from './realtime';
@@ -48,6 +51,7 @@ export type VoiceBackends = Readonly<Record<VoiceBackendId, VoiceBackend>>;
 export function voiceBackends(openai: OpenAiBackendOptions = {}, realtime: RealtimeBackendOptions = {}): VoiceBackends {
 	return {
 		openai: openAiBackend(openai),
+		elevenlabs: elevenLabsBackend(openai),
 		realtime: realtimeBackend({ ...(openai.http ? { http: openai.http } : {}), ...realtime }),
 		'claude-voice': claudeVoiceBackend(),
 	};

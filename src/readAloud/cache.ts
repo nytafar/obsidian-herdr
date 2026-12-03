@@ -12,11 +12,13 @@
  * Shared by both halves.
  */
 
+import type { Spoken } from './reading';
+
 /** One source's audio under one chain. */
 export interface CacheEntry {
 	/** The profile that spoke it, once one has. */
 	pinned: string | null;
-	pieces: Map<string, ArrayBuffer>;
+	pieces: Map<string, Spoken>;
 }
 
 export class AudioCache {
