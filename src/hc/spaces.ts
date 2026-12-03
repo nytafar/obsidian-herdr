@@ -3,10 +3,17 @@
  * no Node in it, because both halves of the plugin prime a scope this way
  * (ADR-0012): the herdr-core kind on desktop and the mobile connection.
  */
-import type { HcClient } from './client';
+import type { HcClient, HcPrimeRequest } from './client';
 import { HcError } from './connection';
 import { HERDR_APP_DOC, parseSpaces } from './model';
 import type { HcScope } from './scope';
+
+/**
+ * The call {@link loadSpaces} makes, for `HcClient`'s `primeRequests`: sent
+ * with `events.subscribe` on every connection, so the prime on the
+ * `connected` edge finds its answer there instead of asking afterwards.
+ */
+export const SPACES_REQUEST: HcPrimeRequest = { method: 'doc.get', params: { name: HERDR_APP_DOC } };
 
 /**
  * Reads the `herdr-app` document into the scope. A core without the document,
@@ -20,7 +27,7 @@ export async function loadSpaces(
 ): Promise<void> {
 	let value: unknown = null;
 	try {
-		const doc = await client.request<{ value?: unknown } | null>('doc.get', { name: HERDR_APP_DOC });
+		const doc = await client.request<{ value?: unknown } | null>(SPACES_REQUEST.method, SPACES_REQUEST.params);
 		value = doc?.value ?? null;
 	} catch (error) {
 		if (!(error instanceof HcError)) throw error;

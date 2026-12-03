@@ -791,6 +791,11 @@ svg.svg-icon[class*='herdr-kind-'] text {
 	color: var(--text-muted);
 }
 
+/* A prompt sent and not in the transcript yet: the user's words, not a turn. */
+.herdr-native-queue-row.herdr-is-pending {
+	border-style: dashed;
+}
+
 .herdr-native-queue-row.herdr-is-failed {
 	border-color: var(--text-error);
 }

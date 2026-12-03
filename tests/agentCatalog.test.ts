@@ -39,6 +39,7 @@ import {
 	sshProbeArgs,
 } from '../src/agents/probe';
 import { AgentCatalogs, PROBE_WAIT_NOTICE_MS } from '../src/agents/catalogs';
+import { parseWhereOutput } from '../src/agents/hcProbe';
 import { startButtonLabel, startMenuItems } from '../src/views/startMenu';
 import { agentLaunchLine, HcActions } from '../src/hc/actions';
 import { HerdrActions, type ActionHost } from '../src/actions';
@@ -424,6 +425,55 @@ describe('the probe commands', () => {
 		shells.length = 0;
 		await probeLocal(['claude'], {}, deps);
 		expect(shells).toEqual([]);
+	});
+
+	it('asks a Windows core, which has no sh, with where.exe, and so answers', async () => {
+		const asked: unknown[] = [];
+		// What hc 0.1.22 on Windows answered (2026-12-03): sh cannot start; where.exe lists what it found.
+		const requester = {
+			request: <T,>(_method: string, params: unknown): Promise<T> => {
+				const argv = (params as { argv: string[] }).argv;
+				asked.push(argv);
+				if (argv[0] === 'sh') {
+					return Promise.reject(Object.assign(new Error('cannot start sh: program not found'), { kind: 'spawn_failed' }));
+				}
+				if (argv[1] === '/Q') return Promise.resolve({ code: argv[2] === 'C:\\tools:agent.exe' ? 0 : 1, stdout: '' } as T);
+				const stdout = 'C:\\Users\\marti\\AppData\\Roaming\\npm\\codex\r\nC:\\Users\\marti\\AppData\\Roaming\\npm\\codex.cmd\r\nC:\\Users\\marti\\AppData\\Roaming\\npm\\pi\r\n';
+				return Promise.resolve({ code: 0, stdout: Buffer.from(stdout).toString('base64'), truncated: false, timed_out: false } as T);
+			},
+		};
+		const probe = await probeOverHc(requester, ['claude', 'codex', 'pi', 'C:\\tools\\agent.exe', 'C:\\tools\\other.exe', '~/bin/x']);
+		// pi has only the extensionless file sh would run, which Windows does not.
+		expect(probe).toEqual({ found: new Set(['codex', 'C:\\tools\\agent.exe']) });
+		expect(asked).toEqual([
+			expect.arrayContaining(['sh']),
+			['where.exe', 'claude', 'codex', 'pi'],
+			['where.exe', '/Q', 'C:\\tools:agent.exe'],
+			['where.exe', '/Q', 'C:\\tools:other.exe'],
+		]);
+		expect(parseWhereOutput('C:\\x\\Claude.EXE\r\n', ['claude', 'claude.exe', 'codex'])).toEqual(new Set(['claude', 'claude.exe']));
+	});
+
+	it('skips the sh that fails when the prime already knows the core is Windows, and never waits for it to know', async () => {
+		const asked: string[][] = [];
+		const requester = {
+			request: <T,>(_method: string, params: unknown): Promise<T> => {
+				const argv = (params as { argv: string[] }).argv;
+				asked.push(argv);
+				const stdout = argv[0] === 'sh' ? '1\nok\n' : 'C:\\npm\\claude.cmd\r\n';
+				return Promise.resolve({ code: 0, stdout: Buffer.from(stdout).toString('base64') } as T);
+			},
+		};
+		expect(await probeOverHc(requester, ['claude'], '', Promise.resolve(true))).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv[0])).toEqual(['where.exe']);
+		asked.length = 0;
+		// Still asking: the POSIX probe goes ahead rather than wait a round trip.
+		const pending = new Promise<boolean>(() => undefined);
+		expect(await probeOverHc(requester, ['claude'], '', pending)).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv[0])).toEqual(['sh']);
+		asked.length = 0;
+		expect(await probeOverHc(requester, ['claude'], '', Promise.resolve(false))).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv[0])).toEqual(['sh']);
 	});
 
 	it('asks herdr-core in one machine.exec, and reads its templates', async () => {

@@ -474,6 +474,46 @@ describe('herdr-core: images put beside the terminal (#144)', () => {
 		]);
 	});
 
+	it('puts the images at once, not one after another, and pastes the paths in their order', async () => {
+		const client = hcClient();
+		const answers: { name: string; answer: (value: unknown) => void; refuse: (error: Error) => void }[] = [];
+		const request = client.request;
+		client.request = <T,>(method: string, params: unknown): Promise<T> => {
+			if (method !== 'terminal.put') return request<T>(method, params);
+			client.calls.push({ method, params });
+			const name = (params as { name: string }).name;
+			return new Promise<T>((answer, refuse) => answers.push({ name, answer: answer as (value: unknown) => void, refuse }));
+		};
+		const three = [IMAGE, { ...IMAGE, mediaType: 'image/jpeg' }, { ...IMAGE, mediaType: 'image/gif' }];
+
+		const sent = hcPromptSender(() => client, () => 1700).send('t7', 'Which?', three);
+		await Promise.resolve();
+		expect(answers.map(({ name }) => name)).toEqual(['image-1700-1.png', 'image-1700-2.jpg', 'image-1700-3.gif']);
+		for (const { name, answer } of [...answers].reverse()) answer({ path: `/state/files/t7/${name}` });
+		await sent;
+
+		expect(client.typed).toEqual([
+			{
+				terminal: 't7',
+				text: '\u001b[200~/state/files/t7/image-1700-1.png /state/files/t7/image-1700-2.jpg /state/files/t7/image-1700-3.gif\u001b[201~',
+			},
+		]);
+		expect(client.calls.at(-1)).toEqual({ method: 'terminal.send', params: { terminal: 't7', text: 'Which?' } });
+
+		// One put refused: the send fails, and nothing is typed or sent.
+		answers.length = 0;
+		const failed = hcPromptSender(() => client, () => 1800).send('t7', 'Again', three);
+		await Promise.resolve();
+		expect(answers).toHaveLength(3);
+		const [first, second, third] = answers as [(typeof answers)[0], (typeof answers)[0], (typeof answers)[0]];
+		first.answer({ path: '/state/files/t7/a.png' });
+		second.refuse(new Error('disk full'));
+		third.answer({ path: '/state/files/t7/c.gif' });
+		await expect(failed).rejects.toThrow('disk full');
+		expect(client.typed).toHaveLength(1);
+		expect(client.calls.filter(({ method }) => method === 'terminal.send')).toHaveLength(1);
+	});
+
 	it('sends a picture alone with an empty send, which presses Enter', async () => {
 		const client = hcClient();
 
