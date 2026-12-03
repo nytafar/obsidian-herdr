@@ -46,6 +46,7 @@ import {
 	type SessionViewState,
 } from './sessionView';
 import { createTerminalSurface } from './lazyTerminal';
+import { MobileToc } from './tocPane';
 import { sessionTitle } from './sessionTitle';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
@@ -225,6 +226,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.navbar = addNavbarAgentsButton(this, () => this.showAgents());
 		// The + in the navigation bar opens an empty tab; New agent starts in it.
 		addNewTabAgentAction(this, (leaf) => void this.startDefaultAgent(leaf));
+		const toc = new MobileToc(this.app.workspace);
+		toc.register(this);
 		this.registerView(
 			MOBILE_SESSION_VIEW_TYPE,
 			(leaf) =>
@@ -233,6 +236,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					onChange: (listener) => this.onChange(listener),
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
 					showAgents: () => this.showAgents(),
+					conversationChanged: () => toc.changed(),
 					notConnected: () => this.notConnected(),
 					elsewhere: (host) => this.elsewhere(host),
 					phone: () => this.phone(),
