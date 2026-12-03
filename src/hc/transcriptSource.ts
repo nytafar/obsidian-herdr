@@ -60,6 +60,10 @@
  *   file that no longer says it restarts the tail, which drops the entry.
  *   A tail from line 1 of a remembered file (the read of earlier turns)
  *   reads only the lines before what is held, and takes the rest from it.
+ *   The cache's position for a file is the count of lines up to the end of
+ *   what it holds, and its identity line 1. Until its first answered look,
+ *   a tail that painted from memory is {@link HcTranscriptSource.unconfirmed},
+ *   which a phone shows as not yet live.
  * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
  *   one read at once on `resume`.
  */
@@ -229,6 +233,9 @@ export class HcTranscriptSource implements TranscriptSource {
 	readonly tailPageLines: number;
 	readonly cache: HcTranscriptCache;
 	private readonly cachePrefix: string;
+	/** Paths whose tail painted what memory held and has not looked at the file since, by that tail. */
+	private readonly unchecked = new Map<string, object>();
+	private readonly confirmListeners = new Set<(path: string) => void>();
 
 	constructor(
 		private readonly reader: HcFileReader,
@@ -246,6 +253,33 @@ export class HcTranscriptSource implements TranscriptSource {
 		this.tailPageLines = Math.max(1, options.tailPageLines ?? DEFAULT_TAIL_PAGE_LINES);
 		this.cache = options.cache ?? new HcTranscriptCache();
 		this.cachePrefix = options.cacheKey ?? '';
+	}
+
+	/**
+	 * Whether `path`'s tail shows what memory held of the file (after a
+	 * reconnect, or the phone's own copy after an app kill) and has not yet
+	 * had an answer from the file that confirms or replaces it.
+	 */
+	unconfirmed(path: string): boolean {
+		return this.unchecked.has(path);
+	}
+
+	/** Calls `listener` with a path once its tail's first look answered; returns the release. */
+	onConfirmed(listener: (path: string) => void): () => void {
+		this.confirmListeners.add(listener);
+		return () => this.confirmListeners.delete(listener);
+	}
+
+	/** A tail painted from memory: unconfirmed until {@link confirmed}. */
+	markUnchecked(path: string, tail: object): void {
+		this.unchecked.set(path, tail);
+	}
+
+	/** The tail's look answered, or it closed: what it shows is the file's now. */
+	confirmed(path: string, tail: object): void {
+		if (this.unchecked.get(path) !== tail) return;
+		this.unchecked.delete(path);
+		for (const listener of [...this.confirmListeners]) listener(path);
 	}
 
 	/** The cache key of `path` on this source's runtime; a newline is in neither. */
@@ -402,6 +436,7 @@ class HcTranscriptTail implements TranscriptStream {
 		const timers = this.source.timers;
 		for (const handle of [this.debounce, this.settle, this.poll]) if (handle !== null) timers.clear(handle);
 		this.debounce = this.settle = this.poll = null;
+		this.source.confirmed(this.path, this);
 		this.onClose();
 	}
 
@@ -570,6 +605,8 @@ class HcTranscriptTail implements TranscriptStream {
 					// Nothing to read and nothing to tell apart: say so, and look
 					// again on the next kick or poll, in case the file changed.
 					this.sayProblem(HC_TRANSCRIPT_UNREADABLE);
+					// Nothing can confirm it: what is shown stands as the last word.
+					this.source.confirmed(this.path, this);
 					break;
 				}
 				if (verdict === 'restart') {
@@ -589,7 +626,10 @@ class HcTranscriptTail implements TranscriptStream {
 					continue;
 				}
 				// Nothing past the last line: the file as it was.
-				if (verdict === 'idle') this.sayProblem(null);
+				if (verdict === 'idle') {
+					this.sayProblem(null);
+					this.source.confirmed(this.path, this);
+				}
 				break;
 			}
 			const page = readAnswer.value;
@@ -611,6 +651,7 @@ class HcTranscriptTail implements TranscriptStream {
 			// What this read returned is the file as it is; the next page
 			// starts right after it, at a line `page.last < page.lines` says exists.
 			verified = true;
+			this.source.confirmed(this.path, this);
 			const whole = lines.filter((line) => line.endsWith('\n'));
 			if (whole.length === 0) {
 				// Only the anchor fitted beside a line too big for one answer, or
@@ -710,6 +751,7 @@ class HcTranscriptTail implements TranscriptStream {
 		this.skippedPending = start - 1;
 		this.remember(start, whole);
 		this.deliverWhole(whole);
+		this.source.confirmed(this.path, this);
 		return latest === this.complete ? 'read' : 'done';
 	}
 
@@ -763,7 +805,7 @@ class HcTranscriptTail implements TranscriptStream {
 	 */
 	private takeHeld(count: number): 'end' | 'read' {
 		const held = this.source.cache.get(this.cacheKey);
-		if (!held || held.head !== this.head || held.first > this.complete + 1) return 'read';
+		if (!held || held.identity !== this.head || held.first > this.complete + 1) return 'read';
 		const end = held.first - 1 + held.lines.length;
 		if (end <= this.complete || count < end) return 'read';
 		const lines = held.lines.slice(this.complete + 1 - held.first);
@@ -792,17 +834,21 @@ class HcTranscriptTail implements TranscriptStream {
 		const cached = this.source.cache.get(this.cacheKey);
 		if (!cached) return false;
 		this.nearEnd = false;
-		this.head = cached.head;
-		this.complete = cached.first - 1 + cached.lines.length;
+		this.head = cached.identity;
+		// This source's position is the count of lines read; the cache only keeps it.
+		this.complete = typeof cached.position === 'number' ? cached.position : cached.first - 1 + cached.lines.length;
 		this.anchor = cached.lines[cached.lines.length - 1] ?? null;
 		this.skippedPending += cached.first - 1;
+		this.source.markUnchecked(this.path, this);
 		this.deliverWhole(cached.lines);
 		return true;
 	}
 
 	/** Lines `first..` as delivered, kept for the next view of the file (`./transcriptCache.ts`). */
 	private remember(first: number, whole: readonly string[]): void {
-		if (this.caching && this.head !== null) this.source.cache.record(this.cacheKey, first, whole, this.head);
+		if (this.caching && this.head !== null) {
+			this.source.cache.record(this.cacheKey, first, whole, this.head, first - 1 + whole.length);
+		}
 	}
 
 	/** Starts over at line 1, or at the end for a `startNearEnd` tail; the next delivery says so. */

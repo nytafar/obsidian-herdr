@@ -172,6 +172,12 @@ export class AgentRowCache {
 		if (changed) this.schedule();
 	}
 
+	/** Drops the rows of every list whose id passes `test` (a phone's forgotten relay). */
+	dropWhere(test: (id: string) => boolean): void {
+		const lists = this.loaded();
+		this.retain([...lists.keys()].filter((id) => !test(id)));
+	}
+
 	/** Writes now whatever is waiting; unload calls it. */
 	flush(): void {
 		if (this.timer === null) return;

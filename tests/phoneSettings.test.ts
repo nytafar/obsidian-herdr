@@ -63,6 +63,8 @@ describe('phone settings', () => {
 			returnKey: 'auto',
 			agentListSide: 'right',
 			agentListPlace: 'sheet',
+			// This phone's own, on until it says otherwise.
+			keepTurns: true,
 			terminalFontSize: 13,
 			terminalTheme: 'nord',
 			// Shared taste with no phone choice follows the desktop (ADR-0015).

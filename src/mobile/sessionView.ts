@@ -17,6 +17,7 @@ import { layoutLines } from './layoutProbe';
 import { followSoftKeyboard } from './softKeyboard';
 import type { MobileTocOptions } from './tocModal';
 import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
+import type { PhoneMemory } from './phoneMemory';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
 
@@ -58,6 +59,8 @@ export interface SessionSurfaceContext {
 	phone?: () => PhoneSettings;
 	/** The conversation came up or went: {@link SessionSurface.toc} answers otherwise now. */
 	conversationChanged?: () => void;
+	/** What this phone kept from last time (`./phoneMemory.ts`); absent, nothing is kept. */
+	memory?: PhoneMemory;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -87,10 +90,13 @@ function surfaceSettingsKey(phone: PhoneSettings | undefined): string {
 
 /**
  * Where the reader was in each agent's conversation when its tab last
- * showed it, for as long as the plugin runs (ovis item 8). A phone shows one
- * tab at a time: opening a note in the tab, or the terminal, puts the native
- * view away, and coming back should not jump to the end. Obsidian's history
- * carries the same through the tab's ephemeral state on Back.
+ * showed it (ovis item 8). A phone shows one tab at a time: opening a note
+ * in the tab, or the terminal, puts the native view away, and coming back
+ * should not jump to the end. Obsidian's history carries the same through
+ * the tab's ephemeral state on Back. Kept on the device by the phone's
+ * memory (`./tabMemory.ts`) when the host gives one, so it survives the app
+ * being ended in the background (0.11.0); here, for as long as the plugin
+ * runs, when it does not.
  */
 const readingPositions = new Map<string, ReadingPosition>();
 
@@ -149,6 +155,10 @@ export interface SessionViewHost {
 	 * with the switch to that host's runtime when this phone has it.
 	 */
 	elsewhere?(host: string): { text: string; switchTo: (() => void) | null };
+	/** Whether the plugin is dialling, or about to: the tab says so rather than "Not connected." */
+	starting?(): boolean;
+	/** What this phone kept from last time, handed to each surface. */
+	memory?: PhoneMemory;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -174,6 +184,8 @@ export class MobileSessionView extends ItemView {
 	private mountedSettings = '';
 	/** Runtime and pane of the mounted surface, which its reading position is kept under. */
 	private mountedKey: string | null = null;
+	/** The host and pane of the mounted surface, for its reading position. */
+	private mountedAgent: { host: string; paneId: string } | null = null;
 	private switchButton: HTMLElement | null = null;
 	/** The layout numbers over the tab, while they are asked for (`layoutProbe.ts`). */
 	private probeEl: HTMLElement | null = null;
@@ -265,13 +277,35 @@ export class MobileSessionView extends ItemView {
 		// surface holds; a state change on the same one is the surface's own.
 		this.register(
 			this.host.onChange(() => {
-				if (this.host.connection() !== this.mountedOn) this.remount();
+				// Nothing mounted yet: what the tab says may have moved on ("Connecting…").
+				if (this.host.connection() !== this.mountedOn || (!this.mountedOn && this.state.paneId)) this.remount();
 				this.refreshTitle();
 			}),
 		);
 		this.guardScroll();
+		// Hidden is the last a phone hears before it may end the app: keep the place now.
+		this.registerDomEvent(this.contentEl.doc, 'visibilitychange', () => {
+			if (this.contentEl.doc.visibilityState === 'hidden') this.keepReading();
+		});
 		this.remount();
 		return Promise.resolve();
+	}
+
+	/** Where the reader is now, kept for the mounted agent; nothing while nothing is mounted. */
+	private keepReading(): void {
+		const mounted = this.mountedAgent;
+		if (!mounted || !this.surface?.readingPosition) return;
+		const reading = this.surface.readingPosition();
+		const memory = this.host.memory;
+		if (memory) memory.rememberReading(mounted.host, mounted.paneId, reading);
+		else if (reading) readingPositions.set(`${mounted.host}\n${mounted.paneId}`, reading);
+		else readingPositions.delete(`${mounted.host}\n${mounted.paneId}`);
+	}
+
+	/** Where the reader was in the agent's conversation, as {@link keepReading} kept it. */
+	private keptReading(host: string, paneId: string): ReadingPosition | null {
+		const memory = this.host.memory;
+		return memory ? memory.reading(host, paneId) : (readingPositions.get(`${host}\n${paneId}`) ?? null);
 	}
 
 	onClose(): Promise<void> {
@@ -466,11 +500,8 @@ export class MobileSessionView extends ItemView {
 			const draft = this.surface.draft();
 			this.keptDraft = draft ? { key, draft } : null;
 		}
-		if (key && this.surface?.readingPosition) {
-			const reading = this.surface.readingPosition();
-			if (reading) readingPositions.set(key, reading);
-			else readingPositions.delete(key);
-		}
+		this.keepReading();
+		this.mountedAgent = null;
 		this.surface?.unmount();
 		this.surface = null;
 		this.mountedOn = null;
@@ -487,7 +518,7 @@ export class MobileSessionView extends ItemView {
 			const why = paneId ? this.host.notConnected?.() ?? null : null;
 			const empty = this.contentEl.createDiv({
 				cls: 'herdr-mobile-session-empty',
-				text: why?.text ?? (paneId ? 'Not connected.' : 'No agent is chosen.'),
+				text: why?.text ?? (paneId ? (this.host.starting?.() ? 'Connecting…' : 'Not connected.') : 'No agent is chosen.'),
 			});
 			const pairAgain = why?.pairAgain;
 			if (pairAgain) {
@@ -517,11 +548,13 @@ export class MobileSessionView extends ItemView {
 			switchSurface: () => this.switchTo(),
 			conversationChanged: () => this.host.conversationChanged?.(),
 			...(this.host.phone ? { phone: this.host.phone } : {}),
+			...(this.host.memory ? { memory: this.host.memory } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 		const key = `${connection.hostId}\n${paneId}`;
 		this.mountedKey = key;
-		const reading = readingPositions.get(key);
+		this.mountedAgent = { host: connection.hostId, paneId };
+		const reading = this.keptReading(connection.hostId, paneId);
 		if (reading) this.surface.restoreReadingPosition?.(reading);
 		const kept = this.keptDraft;
 		if (kept?.key === key && this.surface.restoreDraft) {

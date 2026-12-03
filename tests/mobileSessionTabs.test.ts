@@ -16,11 +16,17 @@ import {
 	type SessionViewHost,
 } from '../src/mobile/sessionView';
 import type { PromptDraft } from '../src/native/promptBox';
+import type { ReadingPosition } from '../src/native/surface';
+import { HcTranscriptCache } from '../src/hc/transcriptCache';
+import { DevicePhoneMemory } from '../src/mobile/phoneMemory';
+import { TabMemory } from '../src/mobile/tabMemory';
+import type { TailStore } from '../src/mobile/tailStore';
+import { fakeLocalStorage } from './fixtures/localStorage';
 
 const A = { hostId: 'device-relay#KA', runtime: { id: 'device-relay' } } as unknown as MobileConnection;
 const B = { hostId: 'device-relay#KB', runtime: { id: 'device-relay' } } as unknown as MobileConnection;
 
-function rig(connection: MobileConnection) {
+function rig(connection: MobileConnection | null, extra: Partial<SessionViewHost> = {}) {
 	let current: MobileConnection | null = connection;
 	const mounted: { kind: string; paneId: string; host: string }[] = [];
 	/** The draft in the last native surface's prompt box. */
@@ -49,6 +55,7 @@ function rig(connection: MobileConnection) {
 		agentName: (paneId) => `agent ${paneId}`,
 		showAgents: () => undefined,
 		elsewhere: (on) => ({ text: `On ${on}.`, switchTo: null }),
+		...extra,
 	};
 	const view = new MobileSessionView({} as WorkspaceLeaf, host);
 	const contentEl = new FakeElement('div');
@@ -121,5 +128,58 @@ describe('the prompt being written', () => {
 		r.box.draft = { text: 'for t1', images: [] };
 		await r.view.setState({ paneId: 't2', surface: 'native', host: A.hostId }, { history: false });
 		expect(r.box.draft).toBeNull();
+	});
+});
+
+describe('a tab before its connection', () => {
+	it('says it is connecting while the phone dials, and not connected once it is not', async () => {
+		let starting = true;
+		const r = rig(null, { starting: () => starting });
+		await r.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		expect(r.contentEl.textContent).toBe('Connecting…');
+		starting = false;
+		r.connectTo(null);
+		expect(r.contentEl.textContent).toBe('Not connected.');
+		r.connectTo(A);
+		expect(r.mounted).toEqual([{ kind: 'native', paneId: 't1', host: A.hostId }]);
+	});
+});
+
+describe('the reading position', () => {
+	const memoryOver = (local: ReturnType<typeof fakeLocalStorage>) =>
+		new DevicePhoneMemory(new HcTranscriptCache(), new TabMemory(local), {} as TailStore);
+
+	it('survives the app being ended: kept when the app is hidden, put back when the tab comes back', async () => {
+		const local = fakeLocalStorage();
+		const restored: ReadingPosition[] = [];
+		let reading: ReadingPosition | null = { turnId: 'u7', offset: 120 };
+		const make = (): SessionSurface => ({
+			mount: () => undefined,
+			unmount: () => undefined,
+			readingPosition: () => reading,
+			restoreReadingPosition: (position) => restored.push(position),
+		});
+		const surfaces = { native: make, terminal: make };
+		const keep = (view: MobileSessionView): void => (view as unknown as { keepReading(): void }).keepReading();
+		const first = rig(A, { memory: memoryOver(local), surfaces });
+		await first.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		// The app goes to the background; the system ends it there, so nothing unmounts.
+		keep(first.view);
+
+		// The next start: a new view, a new memory over the same storage.
+		const second = rig(A, { memory: memoryOver(local), surfaces });
+		await second.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		expect(restored).toEqual([{ turnId: 'u7', offset: 120 }]);
+		// Another host's pane at the same address starts at its end.
+		const other = rig(B, { memory: memoryOver(local), surfaces });
+		await other.view.setState({ paneId: 't1', surface: 'native', host: B.hostId }, { history: false });
+		expect(restored).toHaveLength(1);
+
+		// Following the end again: nothing is kept, and the next start follows it.
+		reading = null;
+		keep(second.view);
+		const third = rig(A, { memory: memoryOver(local), surfaces });
+		await third.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		expect(restored).toHaveLength(1);
 	});
 });

@@ -53,6 +53,12 @@ export interface PhoneChoices {
 	agentListSide: 'left' | 'right';
 	/** Where the agent list is on a phone: a sheet over what is on screen, or a sidebar, a swipe away. */
 	agentListPlace: 'sheet' | 'left' | 'right';
+	/**
+	 * Whether the last turns of recent conversations are kept on this device
+	 * across Obsidian being ended (`./tailStore.ts`). A machine fact more than
+	 * a taste (ADR-0015): it has a phone default and no shared value.
+	 */
+	keepTurns: boolean;
 }
 
 /**
@@ -179,6 +185,12 @@ export const PHONE_SETTINGS: { readonly [K in PhoneSettingKey]: PhoneSettingSpec
 		],
 		phoneDefault: 'sheet',
 		phoneOnly: true,
+	},
+	keepTurns: {
+		name: 'Keep recent turns on this phone',
+		desc: 'The last turns of your six most recent conversations, up to 256 KB each, are kept in Obsidian’s own storage on this phone, so a conversation shows at once when Obsidian starts again. They may hold tool output and file contents. Never written to the vault or its settings, and never synced. Turning this off deletes them, and so does forgetting the relay.',
+		options: ON_OFF,
+		phoneDefault: true,
 	},
 };
 
