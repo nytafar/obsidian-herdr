@@ -152,7 +152,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	private readonly tails = new TailStore({
 		cache: DEVICE_TRANSCRIPTS,
 		backend: () => indexedDbTails(typeof indexedDB === 'undefined' ? null : indexedDB),
-		enabled: () => true,
+		// The phone's setting; off, nothing is written or read, and what was kept is deleted.
+		enabled: () => this.phone().keepTurns,
 		timers: PHONE_TIMERS,
 		persist: () => askPersistentStorage(),
 	});
@@ -370,6 +371,8 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
 	phoneSettingsChanged(): void {
+		// "Keep recent turns on this phone" turned off: what was kept goes now.
+		if (!this.phone().keepTurns) void this.tails.clear();
 		// Where the agent list is may have changed.
 		void this.openAgentPane(false);
 		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
