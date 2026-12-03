@@ -55,9 +55,7 @@ export interface TrustWatchOptions {
 	pane(): PaneGlance | null;
 	/** Reading and answering the screen of a pane running `agent`, or null for a kind or agent without. */
 	answering(agent: string): ScreenAnswering | null;
-	/** Claims this pane's trust prompt plugin-wide: true for the first caller only. */
-	claim(): boolean;
-	/** Gives the claim back: the session started, the agent is gone, or nothing was sent. */
+	/** Gives the pane's claim back: the session started, or the agent is gone. */
 	release(): void;
 	/** A key that went and did not do what it should. */
 	notify(message: string): void;
@@ -129,22 +127,22 @@ export class TrustWatch {
 		const inspection = await answering.answerer.inspect(pane.paneId, expectation, answering.statusMessage);
 		// Only a prompt that has stayed up: Claude draws it twice at startup.
 		if (!this.settled.saw(inspection.ok)) return;
-		if (!this.options.claim()) return;
+		if (!answering.claimTrust()) return;
 		const run = answering.answerer.answer({
 			paneId: pane.paneId,
 			expectation,
 			answer: { kind: 'trust' },
 			statusMessage: answering.statusMessage,
-			receipt: (signal) => trustReceipt(() => this.options.pane(), signal),
+			receipt: (signal) => trustReceipt(answering.pane, signal),
 		});
-		this.settle(await run.done, pane.cwd);
+		this.settle(await run.done, pane.cwd, answering);
 	}
 
 	/** What a run's end means for the claim, and what the user is told. */
-	private settle(outcome: AnswerOutcome, folder: string): void {
+	private settle(outcome: AnswerOutcome, folder: string, answering: ScreenAnswering): void {
 		if (sentNothing(outcome)) {
 			// Nothing reached the terminal: the next tick may look again.
-			this.options.release();
+			answering.releaseTrust();
 			return;
 		}
 		if (outcome.kind === 'answered' || (outcome.kind === 'moved-on' && outcome.final)) return;

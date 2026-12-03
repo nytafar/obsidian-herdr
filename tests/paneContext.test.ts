@@ -195,6 +195,21 @@ describe('the cwd mapping', () => {
 });
 
 describe('screen answering', () => {
+	it('stays with the pane it was made for when the tab is pointed at another (#186 review)', () => {
+		const { context, identity } = harness({
+			panes: { 'w1:p1': { glance: { agent: 'claude', cwd: '/a' } }, 'w1:p2': { glance: { agent: 'claude', cwd: '/b' } } },
+		});
+		const first = context.screenAnswering();
+		expect(first?.claimTrust()).toBe(true);
+		identity.paneId = 'w1:p2';
+		const second = context.screenAnswering();
+		expect(second?.claimTrust()).toBe(true);
+		first?.releaseTrust();
+		expect(first?.pane()?.cwd).toBe('/a');
+		// The other pane's claim is still held.
+		expect(second?.claimTrust()).toBe(false);
+	});
+
 	it('is null for a kind with no screen (the `claude` kind)', () => {
 		const { context } = harness({ identity: { paneId: 'a-1', endpointId: CLAUDE.id } });
 		expect(context.screenAnswering('claude')).toBeNull();

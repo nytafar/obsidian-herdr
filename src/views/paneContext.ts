@@ -134,7 +134,6 @@ export class PaneContext {
 			claimed: () => host.screenAnswerers.trustClaimed(this.trustKey()),
 			pane: () => this.glance(),
 			answering: (agent) => this.screenAnswering(agent),
-			claim: () => host.screenAnswerers.claimTrust(this.trustKey()),
 			release: () => host.screenAnswerers.releaseTrust(this.trustKey()),
 			notify: (message) => host.notify(message),
 		});
@@ -245,13 +244,18 @@ export class PaneContext {
 	 * agent, so every tab on the pane shares its one-answer guard, and it
 	 * reads the runtime's client per call. `agent` is the one the trust watch
 	 * saw running; the card's is its session's. Nothing here reads the pane
-	 * by `snapshot`, so the trust watch's use costs no process read.
+	 * by `snapshot`, so the trust watch's use costs no process read. It is this
+	 * pane's for good: a tab pointed at another one while an answer runs must
+	 * not judge it by, or give back the trust claim of, the other.
 	 */
 	screenAnswering(agent?: string): ScreenAnswering | null {
-		const endpointId = this.identity().endpointId;
+		const { paneId, endpointId } = this.identity();
+		const trustKey = this.trustKey();
+		const glance = (): PaneGlance | null =>
+			paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null;
 		const kind = this.kind();
 		const screen = kind?.screen?.(() => this.host.endpoints.client(endpointId));
-		const running = agent ?? this.glance()?.agent ?? undefined;
+		const running = agent ?? glance()?.agent ?? undefined;
 		const format = running ? agentFormat(running) : defaultAgentFormat();
 		const parse = format?.screenDialog;
 		if (!kind || !screen || !format || !parse) return null;
@@ -264,11 +268,11 @@ export class PaneContext {
 			answerer,
 			screen,
 			parse,
-			statusMessage: () => this.glance()?.blockMessage ?? null,
-			cwd: () => this.glance()?.cwd ?? '',
-			pane: () => this.glance(),
-			claimTrust: () => answerers.claimTrust(this.trustKey()),
-			releaseTrust: () => answerers.releaseTrust(this.trustKey()),
+			statusMessage: () => glance()?.blockMessage ?? null,
+			cwd: () => glance()?.cwd ?? '',
+			pane: glance,
+			claimTrust: () => answerers.claimTrust(trustKey),
+			releaseTrust: () => answerers.releaseTrust(trustKey),
 		};
 	}
 

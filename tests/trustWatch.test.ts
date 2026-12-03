@@ -68,7 +68,6 @@ function setup(folder = CWD, options: SimOptions = {}, enabled = true): Setup {
 				return pane;
 			},
 			answering: (agent) => (agent === 'claude' ? answering : null),
-			claim: () => shared.claimTrust('local\nt1'),
 			release: () => shared.releaseTrust('local\nt1'),
 			notify: (message) => notices.push(message),
 			maxReads: 4,
@@ -273,7 +272,6 @@ describe('trust watch: what it reads, and one press per prompt (#167 review)', (
 			claimed: () => claims.trustClaimed('k'),
 			pane: () => null,
 			answering: () => null,
-			claim: () => claims.claimTrust('k'),
 			release: () => claims.releaseTrust('k'),
 			notify: () => {},
 		});
