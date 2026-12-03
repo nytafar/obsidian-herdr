@@ -31,6 +31,20 @@ const (
 	// Pager's Next, ReadRange, List, Check, Open's check) run at once; more
 	// wait their turn. It bounds open descriptors and scans in flight.
 	DefaultMaxConcurrent = 16
+	// DefaultMaxFileSize is the largest transcript a tail follows or pages
+	// through; past it Next and Before answer ErrTooLarge (kind
+	// "too_large"). The spec sets no size limit of its own; this bounds the
+	// first scan and the index of a planted (possibly sparse) file. Real
+	// transcripts are far below it: the largest of 1,539 on the build host
+	// was 46 MB, the spec benchmarks 50 MB, and 1 GiB is twenty times that.
+	// Its index is 1 MiB, its first scan a fraction of a second when cached.
+	DefaultMaxFileSize = 1 << 30
+	// DefaultMaxIndexBytes is what all indexes together may take, of files
+	// followed or idle: thirty-two of the largest files, or hundreds of
+	// real ones. Idle indexes are dropped to make room, oldest first; when
+	// the followed ones alone fill it, the read that would grow an index
+	// answers ErrLimit.
+	DefaultMaxIndexBytes = 32 << 20
 )
 
 // Config configures a Service.
@@ -50,6 +64,12 @@ type Config struct {
 	// and give up with ErrClosed when their tail or the service closes.
 	// DefaultMaxConcurrent when 0.
 	MaxConcurrent int
+	// MaxFileSize is the largest file a tail scans; DefaultMaxFileSize when
+	// 0.
+	MaxFileSize int64
+	// MaxIndexBytes bounds the memory of all indexes together;
+	// DefaultMaxIndexBytes when 0.
+	MaxIndexBytes int64
 }
 
 // DefaultRoots are the folders the agents keep their transcripts in:
@@ -73,12 +93,15 @@ type Service struct {
 	poll     time.Duration
 	maxFiles int
 	maxTails int
+	maxSize  int64
+	maxIndex int64
 	work     chan struct{} // a slot per file operation running
 
 	mu      sync.Mutex
 	closed  bool
 	entries map[string]*entry
 	idle    *list.List // of *entry with no tail, most recent at the front
+	ixBytes int64      // what all entries' indexes are charged, at most maxIndex
 	watch   map[string]*watched
 	tails   map[*Tail]struct{}
 
@@ -124,6 +147,14 @@ func newService(cfg Config, r rules) (*Service, error) {
 		conc = DefaultMaxConcurrent
 	}
 	s.work = make(chan struct{}, conc)
+	s.maxSize = cfg.MaxFileSize
+	if s.maxSize <= 0 {
+		s.maxSize = DefaultMaxFileSize
+	}
+	s.maxIndex = cfg.MaxIndexBytes
+	if s.maxIndex <= 0 {
+		s.maxIndex = DefaultMaxIndexBytes
+	}
 	s.wg.Add(1)
 	go s.loop()
 	return s, nil
@@ -202,21 +233,64 @@ func (s *Service) Check(path string) error {
 type entry struct {
 	key string
 
-	mu    sync.Mutex
+	// lk is the entry's lock, a channel so a wait for it can give up when
+	// the tail or the service closes (lock).
+	lk    chan struct{}
 	epoch string
 	ident os.FileInfo
 	ix    index
 	gen   uint64 // counts resets of the index
 
 	// guarded by Service.mu
-	refs int
-	elem *list.Element
+	refs    int
+	elem    *list.Element
+	charged int64 // what ix is counted for in Service.ixBytes
 }
+
+// stopper ends a wait or a scan when its tail (nil: none) or the service
+// closes.
+type stopper struct {
+	tail, svc <-chan struct{}
+}
+
+func (st stopper) err() error {
+	select {
+	case <-st.tail:
+		return ErrClosed
+	case <-st.svc:
+		return ErrClosed
+	default:
+		return nil
+	}
+}
+
+// lock takes the entry's lock, or gives up with ErrClosed when st fires.
+func (e *entry) lock(st stopper) error {
+	if err := st.err(); err != nil {
+		return err
+	}
+	select {
+	case e.lk <- struct{}{}:
+		return nil
+	case <-st.tail:
+		return ErrClosed
+	case <-st.svc:
+		return ErrClosed
+	}
+}
+
+func (e *entry) unlock() { <-e.lk }
 
 // sync brings the entry up to the open file f with stat fi. It resets the
 // index when the file is not the one indexed: another identity, another
-// epoch, or shorter than what was scanned. e.mu is held.
-func (e *entry) sync(f *os.File, fi os.FileInfo) error {
+// epoch, or shorter than what was scanned. A file over the size limit is
+// ErrTooLarge and is not read. The scan stops between reads when st fires,
+// keeping what it has scanned, and grows the index only as far as the
+// service's budget allows (ErrLimit). The entry's lock is held.
+func (s *Service) sync(e *entry, f *os.File, fi os.FileInfo, st stopper) error {
+	if fi.Size() > s.maxSize {
+		return ErrTooLarge
+	}
 	ep, err := epochOf(f, fi.Size())
 	if err != nil {
 		e.ident = nil
@@ -226,13 +300,48 @@ func (e *entry) sync(f *os.File, fi os.FileInfo) error {
 		e.ix = index{}
 		e.epoch = ep
 		e.gen++
+		s.charge(e, 0)
 	}
 	e.ident = fi
-	if err := e.ix.extend(f, fi.Size()); err != nil {
+	err = e.ix.scan(f, fi.Size(), scanHooks{
+		stop: st.err,
+		grow: func(bytes int64) error { return s.charge(e, bytes) },
+	})
+	if errors.Is(err, ErrClosed) || errors.Is(err, ErrLimit) {
+		// Stopped or refused room: what was scanned holds for this file.
+		return err
+	}
+	if err != nil {
 		e.ident = nil
 		return err
 	}
 	return nil
+}
+
+// charge counts e's index at bytes. To make room it drops idle indexes, the
+// least recently used first; when the followed ones alone leave no room it
+// answers ErrLimit and charges nothing. Shrinking always succeeds.
+func (s *Service) charge(e *entry, bytes int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.ixBytes-e.charged+bytes > s.maxIndex {
+		back := s.idle.Back()
+		if back == nil || back.Value.(*entry) == e {
+			return ErrLimit
+		}
+		s.drop(s.idle.Remove(back).(*entry))
+	}
+	s.ixBytes += bytes - e.charged
+	e.charged = bytes
+	return nil
+}
+
+// drop forgets an idle entry and its index. s.mu is held.
+func (s *Service) drop(old *entry) {
+	old.elem = nil
+	delete(s.entries, old.key)
+	s.ixBytes -= old.charged
+	old.charged = 0
 }
 
 // ref takes the entry for a path, creating it, and keeps it out of the LRU
@@ -242,7 +351,7 @@ func (s *Service) ref(key string) *entry {
 	defer s.mu.Unlock()
 	e := s.entries[key]
 	if e == nil {
-		e = &entry{key: key}
+		e = &entry{key: key, lk: make(chan struct{}, 1)}
 		s.entries[key] = e
 	}
 	if e.elem != nil {
@@ -264,9 +373,7 @@ func (s *Service) unref(e *entry) {
 	}
 	e.elem = s.idle.PushFront(e)
 	for s.idle.Len() > s.maxFiles {
-		old := s.idle.Remove(s.idle.Back()).(*entry)
-		old.elem = nil
-		delete(s.entries, old.key)
+		s.drop(s.idle.Remove(s.idle.Back()).(*entry))
 	}
 }
 

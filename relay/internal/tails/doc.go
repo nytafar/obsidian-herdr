@@ -96,5 +96,11 @@
 // The package keeps its own limits, whatever the session does: at most
 // Config.MaxTails tails are open (Open answers ErrLimit, kind "limit"), and at
 // most Config.MaxConcurrent file operations run at once while the rest wait
-// their turn; a tail's wait ends when it is closed.
+// their turn; a tail's wait ends when it is closed. A file over
+// Config.MaxFileSize (1 GiB) is not scanned: its tail and pages answer
+// ErrTooLarge. All indexes together, followed and idle, stay within
+// Config.MaxIndexBytes (32 MiB): idle ones are dropped to make room, and an
+// index that finds none answers ErrLimit. A scan looks between reads (every
+// 256 KiB) for its tail's or the service's Close and stops there, keeping
+// what it scanned, so Close never waits for a whole file.
 package tails

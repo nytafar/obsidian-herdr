@@ -75,15 +75,56 @@ const scanBufSize = 256 << 10
 
 var scanBufs = sync.Pool{New: func() any { b := make([]byte, scanBufSize); return &b }}
 
+// markSize is what one mark takes in memory.
+const markSize = 16
+
+// scanHooks let the service stop a scan and account for an index's memory.
+type scanHooks struct {
+	// stop is asked before every read; an error ends the scan with what was
+	// scanned kept. nil: never.
+	stop func() error
+	// grow is asked before the marks grow to hold bytes in all; an error
+	// ends the scan before it reads. nil: always allowed.
+	grow func(bytes int64) error
+}
+
+// betweenReads runs before every read of a scan; tests slow scans with it.
+var betweenReads = func() {}
+
 // extend scans [scanned, size). It reads with r and never past size.
 func (ix *index) extend(r io.ReaderAt, size int64) error {
+	return ix.scan(r, size, scanHooks{})
+}
+
+// scan is extend with hooks. The marks are grown once, to what size needs
+// (a quarter more when they grow again, for a file that keeps growing),
+// before anything is read, so what the index will take is known up front.
+// Stopped, the index stays consistent and the next scan carries on.
+func (ix *index) scan(r io.ReaderAt, size int64, h scanHooks) error {
 	if size <= ix.scanned {
 		return nil
+	}
+	if need := int(size / blockSize); need > cap(ix.marks) {
+		c := max(need, cap(ix.marks)+cap(ix.marks)/4)
+		if h.grow != nil {
+			if err := h.grow(int64(c) * markSize); err != nil {
+				return err
+			}
+		}
+		m := make([]mark, len(ix.marks), c)
+		copy(m, ix.marks)
+		ix.marks = m
 	}
 	bp := scanBufs.Get().(*[]byte)
 	defer scanBufs.Put(bp)
 	buf := *bp
 	for ix.scanned < size {
+		betweenReads()
+		if h.stop != nil {
+			if err := h.stop(); err != nil {
+				return err
+			}
+		}
 		n := min(int64(len(buf)), size-ix.scanned)
 		got, err := r.ReadAt(buf[:n], ix.scanned)
 		if int64(got) < n {
@@ -159,4 +200,4 @@ func (ix *index) isLineStart(r io.ReaderAt, x int64) (bool, error) {
 }
 
 // memory is the index's size in bytes, roughly.
-func (ix *index) memory() int64 { return int64(cap(ix.marks)) * 16 }
+func (ix *index) memory() int64 { return int64(cap(ix.marks)) * markSize }

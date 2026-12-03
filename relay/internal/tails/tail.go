@@ -158,6 +158,9 @@ func (t *Tail) signal() {
 	}
 }
 
+// stopper fires when the tail or the service closes.
+func (t *Tail) stopper() stopper { return stopper{tail: t.done, svc: t.s.done} }
+
 // closeReady closes Ready, once.
 func (t *Tail) closeReady() {
 	t.sigMu.Lock()
@@ -225,9 +228,12 @@ func (t *Tail) Cursor() (epoch string, offset int64) {
 // A partial line is never sent as complete.
 //
 // A file that was replaced, truncated or rotated is answered with Restart
-// and the newest window. Errors: ErrClosed, ErrForbidden and ErrNotFound
-// when the path no longer passes the check or is gone, or an I/O error. The
-// tail stays usable after an error; the session decides whether to close it.
+// and the newest window. Errors: ErrClosed (also when the tail closes while
+// Next waits or scans), ErrForbidden and ErrNotFound when the path no longer
+// passes the check or is gone, ErrTooLarge for a file over
+// Config.MaxFileSize, ErrLimit when its index finds no room in
+// Config.MaxIndexBytes, or an I/O error. The tail stays usable after an
+// error; the session decides whether to close it.
 func (t *Tail) Next(buf []byte) (Chunk, bool, error) {
 	if len(buf) == 0 {
 		return Chunk{}, false, fmt.Errorf("tails: empty buffer")
@@ -267,9 +273,12 @@ func (t *Tail) next(buf []byte) (Chunk, bool, error) {
 		return Chunk{}, false, err
 	}
 	e := t.e
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.sync(f, fi); err != nil {
+	st := t.stopper()
+	if err := e.lock(st); err != nil {
+		return Chunk{}, false, err
+	}
+	defer e.unlock()
+	if err := t.s.sync(e, f, fi, st); err != nil {
 		return Chunk{}, false, err
 	}
 	ix := &e.ix
@@ -461,7 +470,8 @@ func verify(f *os.File, epoch string, end int64) error {
 // Before pages backwards from a line start of the tail's file: whole lines
 // ending at before, at least bytes of them (DefaultBefore when 0, at most
 // MaxBefore), starting at a line start. ErrGone when the file is not the one
-// the tail has sent from, ErrBadOffset when before is not a line start.
+// the tail has sent from, ErrBadOffset when before is not a line start;
+// ErrTooLarge and ErrLimit as for Next.
 func (t *Tail) Before(before, nbytes int64) (*Pager, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -496,9 +506,12 @@ func (t *Tail) before(before, nbytes int64) (*Pager, error) {
 		return nil, err
 	}
 	e := t.e
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.sync(f, fi); err != nil {
+	st := t.stopper()
+	if err := e.lock(st); err != nil {
+		return nil, err
+	}
+	defer e.unlock()
+	if err := t.s.sync(e, f, fi, st); err != nil {
 		return nil, err
 	}
 	if !t.answered || e.epoch == "" || e.epoch != t.epoch {

@@ -25,11 +25,13 @@ var (
 	ErrGone = errors.New("tails: file changed")
 	// ErrBadOffset: an offset that is not a line start of the file as it is.
 	ErrBadOffset = errors.New("tails: not a line start")
-	// ErrTooLarge: a read longer than MaxRead.
+	// ErrTooLarge: a read longer than MaxRead, or a tail or page of a file
+	// larger than Config.MaxFileSize.
 	ErrTooLarge = errors.New("tails: read too large")
 	// ErrClosed: the tail or the service is closed.
 	ErrClosed = errors.New("tails: closed")
-	// ErrLimit: the service is at one of its own limits (Config.MaxTails).
+	// ErrLimit: the service is at one of its own limits: Config.MaxTails
+	// tails open, or no room for another index in Config.MaxIndexBytes.
 	ErrLimit = errors.New("tails: limit reached")
 )
 

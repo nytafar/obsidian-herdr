@@ -184,9 +184,9 @@ func BenchmarkBeforePage(b *testing.B) {
 			tl, _ := s.Open(OpenOptions{Path: be.paths[mb]})
 			drainB(b, tl, buf)
 			defer tl.Close()
-			tl.e.mu.Lock()
+			tl.e.lock(stopper{})
 			mid, _, _ := tl.e.ix.locate(mustOpen(b, be.paths[mb]), tl.e.ix.complete/2)
-			tl.e.mu.Unlock()
+			tl.e.unlock()
 			for b.Loop() {
 				pg, err := tl.Before(mid, 0)
 				if err != nil {
