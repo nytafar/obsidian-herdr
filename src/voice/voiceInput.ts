@@ -195,10 +195,11 @@ export class VoiceInput {
 		});
 		this.component.load();
 		this.unsubscribe.push(this.controller.subscribe((state) => this.render(state)));
-		// The one-take slot goes back once nothing runs or waits here.
+		// The one-take slot goes back once nothing runs here. A failed take
+		// waiting on Retry needs no microphone, so it locks no other mic.
 		this.unsubscribe.push(
-			this.controller.subscribe(() => {
-				if (!this.controller.busy) this.boundVoice?.release(this);
+			this.controller.subscribe((state) => {
+				if (!this.controller.busy || state.phase === 'failed') this.boundVoice?.release(this);
 			}),
 		);
 		this.unsubscribe.push(this.controller.onResult((result, intent) => this.land(result, intent)));
@@ -349,13 +350,22 @@ export class VoiceInput {
 			this.controller.cancel();
 			return;
 		}
-		if (this.controller.busy || !this.enabled) return;
+		if (!this.enabled || this.blocked) return;
+		// Another profile was chosen after the failure, and is now used.
+		if (this.movedOn) this.controller.cancel();
+		if (this.controller.busy) return;
 		const voice = this.options.voice();
 		if (voice && !voice.claim(this)) return;
 		this.controller.dismiss();
 		void this.controller.start().then(() => {
 			if (!this.controller.busy) voice?.release(this);
 		});
+	}
+
+	/** A failed take can give way: nothing of it can be retried, or the user has since chosen another profile. */
+	private get movedOn(): boolean {
+		const { phase, retryable } = this.controller.state;
+		return phase === 'failed' && (!retryable || this.controller.profileId !== (this.options.voice()?.activeId() ?? null));
 	}
 
 	/** Whether a take elsewhere in Obsidian holds the one-take slot. */
@@ -465,7 +475,7 @@ export class VoiceInput {
 						? (this.options.stopLabel ?? 'Stop and put the text in the box')
 						: 'Start voice input',
 			);
-			buttonEl.disabled = !running && (!this.enabled || this.controller.busy || this.blocked);
+			buttonEl.disabled = !running && (!this.enabled || (this.controller.busy && !this.movedOn) || this.blocked);
 		}
 		this.renderBar(state);
 	}
@@ -561,6 +571,8 @@ export class VoiceInput {
 		this.dismissTimer = null;
 		for (const off of this.unsubscribe.splice(0)) off();
 		this.controller.dispose();
+		// The listener that does this is gone already.
+		this.boundVoice?.release(this);
 		this.barComponent?.unload();
 		this.barComponent = null;
 		this.component.unload();

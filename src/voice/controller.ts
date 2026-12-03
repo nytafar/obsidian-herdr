@@ -167,6 +167,11 @@ export class VoiceController {
 		return phase !== 'idle' && phase !== 'done';
 	}
 
+	/** The profile the current take runs on; null without one. */
+	get profileId(): string | null {
+		return this.source?.profile.id ?? null;
+	}
+
 	/** Whether the recording is being kept for a Retry or a Transcribe. */
 	get keepsAudio(): boolean {
 		return this.audio !== null;
@@ -205,6 +210,7 @@ export class VoiceController {
 		const id = nextTakeId++;
 		this.takeId = id;
 		this.source = source;
+		this.take = null;
 		this.audio = null;
 		this.intent = 'insert';
 		this.holdOnStart = false;
