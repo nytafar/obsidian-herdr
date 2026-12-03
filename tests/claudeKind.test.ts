@@ -212,6 +212,22 @@ function lastResponse(h: Harness): Record<string, unknown> | undefined {
 }
 
 describe('the claude kind over a fake claude', () => {
+	it('says it is not connected in its own words, not herdr’s (#187)', () => {
+		const h = harness();
+		const { runtime } = h.connection.endpoint;
+		const discovery: DiscoveryResult = {
+			binary: { path: '/opt/fake/claude', source: 'setting' },
+			status: null,
+			identity: null,
+			socketPath: '',
+			error: null,
+		};
+		expect(h.kind.statusLines(null, { runtime, discovery, error: null })).toEqual([
+			{ text: 'Binary: /opt/fake/claude (setting)' },
+			{ text: 'Not connected yet.' },
+		]);
+	});
+
 	it('starts a stored session with the plugin-generated id, in its cwd, with every stream flag', async () => {
 		const h = harness();
 		const paneId = await started(h);

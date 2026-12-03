@@ -22,7 +22,7 @@ const DISCOVERY = {
 	socketPath: '/tmp/herdr.sock',
 	status: { status: 'running', version: '0.9.5', protocol: 22 },
 	error: null,
-} as unknown as ConnectionStatus['discovery'];
+} as unknown as HerdrStatus['discovery'];
 
 /** The local herdr's status lines, with this workspace or none. */
 export function herdrLines(workspace: HerdrStatus['workspace']): ConnectionStatus['details'] {
@@ -44,7 +44,6 @@ export function fakeConnection(overrides: Partial<ConnectionStatus> = {}): FakeC
 		current: {
 			runtime: defaultLocalRuntime(),
 			unavailable: null,
-			discovery: DISCOVERY,
 			// What the herdr adapter says of this connection (`herdr/status.ts`).
 			details: herdrLines({ id: 'w4', label: 'hvelv', method: 'label', agentCount: 3 }),
 			mismatch: false,

@@ -58,7 +58,7 @@ import type { SessionWatcher } from '../native/sessionWatcher';
 import { isRemoteTarget, runtimeVaultPath, type RuntimeConfig } from '../runtimes';
 import type { HostOs } from '../platform';
 import { wslConnectArgv, wslUnavailable } from '../hc/wsl';
-import { HERDR_CORE_CAPABILITIES, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
+import { HERDR_CORE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
 
 export { HERDR_APP_DOC, loadSpaces };
 
@@ -350,7 +350,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		statusLines: (connection, context) =>
-			connection ? withStatusError(hcStatusLines(connection), context.error) : null,
+			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
 	};
 }
 

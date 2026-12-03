@@ -1473,7 +1473,6 @@ export default class HerdrPlugin extends Plugin {
 			runtime,
 			unavailable: kind.unavailable,
 			details: kind.statusLines(current, { runtime, discovery, error }),
-			discovery,
 			mismatch: kind.mismatched?.(current) ?? false,
 			error,
 			state: this.connectionState(),

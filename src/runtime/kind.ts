@@ -279,6 +279,21 @@ export function withStatusError(lines: StatusLine[], error: string | null): Stat
 	return error ? [...lines, { text: issueSentence(error), warning: true }] : lines;
 }
 
+/**
+ * The status lines of a runtime that is not connected, for a kind with no
+ * more to say: the program found on this machine, the state, the last failure.
+ */
+export function unconnectedStatusLines({ discovery, error }: Pick<StatusContext, 'discovery' | 'error'>): StatusLine[] {
+	const binary = discovery?.binary;
+	return withStatusError(
+		[
+			...(binary ? [{ text: `Binary: ${binary.path} (${binary.source})` }] : []),
+			error ? { text: 'Not connected.', warning: true } : { text: 'Not connected yet.' },
+		],
+		error,
+	);
+}
+
 /** What every kind's `startAgentHere` answers at least: the pane the agent runs in. */
 export interface StartedPane {
 	paneId: string;
@@ -526,10 +541,9 @@ export interface RuntimeKindAdapter<
 	createTabLabels(connection: Connection<C, S, T>, alive: () => boolean): TabLabels;
 	/**
 	 * The settings tab's status lines for this kind, below the runtime line,
-	 * the last error included, or null while it has none of its own (no
-	 * connection yet; the tab then shows the discovery layout).
+	 * the last error included. Without a connection it says so itself.
 	 */
-	statusLines(connection: Connection<C, S, T> | null, context: StatusContext): StatusLine[] | null;
+	statusLines(connection: Connection<C, S, T> | null, context: StatusContext): StatusLine[];
 	/**
 	 * The machine the Claude session hook goes on for this connection
 	 * (ADR-0006). Absent for a kind whose native view needs no hook.
@@ -591,7 +605,7 @@ export function unavailableKind(
 		createTabLabels: () => {
 			throw refuse();
 		},
-		statusLines: () => null,
+		statusLines: (_connection, context) => unconnectedStatusLines(context),
 	};
 }
 
