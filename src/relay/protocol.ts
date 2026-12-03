@@ -320,7 +320,11 @@ export interface RelayTailRequest {
 export interface RelayEarly {
 	calls?: readonly RelayEarlyCall[];
 	tails?: readonly RelayTailRequest[];
-	/** How many `hc connect` children to start now, so the spawn overlaps the round trip. */
+	/**
+	 * A hint to start that many `hc connect` children at once. The relay
+	 * ignores it since the spawn was measured at under 2 ms; this build never
+	 * sends it.
+	 */
 	pipes?: number;
 }
 
@@ -347,6 +351,8 @@ export interface RelayLimits {
 export interface RelayHello2 extends RelayHello {
 	caps: readonly string[];
 	early: RelayEarlyStatus;
+	/** With `stale`: the greatest `ts` the relay has accepted from this device; 0 otherwise. */
+	ts: number;
 	limits: RelayLimits;
 }
 
@@ -356,8 +362,11 @@ export const RELAY_DEFAULT_LIMITS: RelayLimits = { pipes: 4, tails: 8, chunk: 32
 /** The capabilities of protocol 2 this client knows (section 3: everything inside it is by capability). */
 export const RELAY_CAP = {
 	pipes: 'pipes',
+	/** `tail.*`, `file.read` and `file.list`. */
 	tail: 'tail',
 	early: 'early',
+	/** A read-only core call outside message 1 (`call`). */
+	call: 'call',
 	deflate: 'z.deflate-raw',
 } as const;
 
@@ -378,6 +387,15 @@ let lastTs = 0;
 export function nextRelayTs(now: number = Date.now(), previous: number = 0): number {
 	lastTs = Math.max(Math.floor(now), lastTs + 1, Math.floor(previous) + 1);
 	return lastTs;
+}
+
+/**
+ * The relay said where its counter is (a `stale` answer carries it): the
+ * next `ts` is greater, so a phone whose clock went backwards, or whose
+ * storage was wiped, is stale once and not for ever.
+ */
+export function noteRelayTs(accepted: number): void {
+	if (Number.isFinite(accepted) && accepted > lastTs) lastTs = Math.floor(accepted);
 }
 
 export interface ClientHandshakeOptions {
@@ -491,6 +509,7 @@ function readHello2(hello: RelayHello, payload: Record<string, unknown>): RelayH
 		...hello,
 		caps,
 		early,
+		ts: typeof payload.ts === 'number' && Number.isFinite(payload.ts) ? payload.ts : 0,
 		limits: {
 			pipes: Math.min(positive(raw.pipes, RELAY_DEFAULT_LIMITS.pipes), RELAY_PIPE_MAX),
 			tails: positive(raw.tails, RELAY_DEFAULT_LIMITS.tails),

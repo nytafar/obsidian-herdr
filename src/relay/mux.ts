@@ -6,12 +6,15 @@
  *   ride them unchanged: a pipe is one `hc connect` on the host, its bytes
  *   untouched. Opening one costs no dial, and its end leaves the link up.
  * - **Requests** on the control channel (`tail.before`, `file.read`,
- *   `file.list`) are answered by `rid`.
+ *   `file.list`) are answered by `rid`, in one message or in several that
+ *   each stand alone; the caller gets the whole.
  * - **Tails** are the relay following a transcript for this phone and
  *   pushing what is appended. The ones named in message 1 are already
  *   running when the mux is made; their data waits for whoever adopts them.
- * - **Early calls** are the read-only core calls of message 1, answered
- *   right behind the handshake.
+ * - **Calls** are read-only core calls the relay makes for the phone. The
+ *   ones in message 1 are answered right behind the handshake; when the
+ *   relay did not run them (a `ts` it had seen, or early data turned off)
+ *   they are asked again here in the first flight, one round trip later.
  *
  * One writer, four classes (4.7): pipe opens, closes and pongs first, then
  * pipe data taken round robin in pieces of 16 KiB, then tail control, then
@@ -106,7 +109,13 @@ export interface RelayTailData {
 	cont: boolean;
 	/** This message reached the end of the file as it was. */
 	eof: boolean;
-	/** Every field as sent, for the ones this build does not name (`partial`). */
+	/**
+	 * Not file content to keep: the body is the unterminated last line as it
+	 * stands (its first 16 KiB), from byte `start`. It does not move the
+	 * cursor, replaces the one before, and an empty body clears it.
+	 */
+	partial: boolean;
+	/** Every field as sent, for the ones this build does not name. */
 	header: RelayHeader;
 }
 
@@ -141,6 +150,8 @@ export const MUX_PONG_MS = 1500;
 export const MUX_PIPE_CLOSE_WAIT_MS = 5000;
 /** How long an early tail nobody adopted is kept before it is closed. */
 export const MUX_EARLY_TAIL_WAIT_MS = 15_000;
+/** Requests sent and not yet answered at one time; the relay refuses a seventeenth. */
+export const MUX_REQUESTS_MAX = 12;
 
 type PipePhase = 'waiting' | 'open' | 'closing' | 'done';
 
@@ -170,6 +181,16 @@ interface TailEntry {
 interface Pending {
 	t: string;
 	resolve: (reply: RelayReply) => void;
+	reject: (error: Error) => void;
+	/** The first message's header and the bodies so far, of an answer that comes in several. */
+	first: RelayHeader | null;
+	chunks: Uint8Array[];
+	total: number;
+}
+
+interface Call {
+	promise: Promise<unknown>;
+	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
 }
 
@@ -234,7 +255,11 @@ export class RelayMux {
 	private readonly pending = new Map<number, Pending>();
 	private readonly tails = new Map<number, TailEntry>();
 	private nextTail = 1;
-	private readonly calls = new Map<string, { promise: Promise<unknown>; resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+	private readonly calls = new Map<string, Call>();
+	private nextCall = 1;
+	/** Requests held back while {@link MUX_REQUESTS_MAX} are out. */
+	private readonly held: (() => void)[] = [];
+	private out = 0;
 	private readonly parts = new Map<string, Part>();
 	/** The control messages being handled in order behind an inflate; null when none is. */
 	private chain: Promise<void> | null = null;
@@ -663,9 +688,25 @@ export class RelayMux {
 		if (this.over) return Promise.reject(new RelayRequestError('closed', 'the relay link has ended'));
 		const rid = this.nextRid++;
 		return new Promise((resolve, reject) => {
-			this.pending.set(rid, { t, resolve, reject });
-			this.enqueue(bulk ? this.bulk : this.control, { ...fields, t, rid });
+			const send = (): void => {
+				if (this.over) {
+					reject(new RelayRequestError('closed', 'the relay link ended'));
+					return;
+				}
+				this.out++;
+				this.pending.set(rid, { t, resolve, reject, first: null, chunks: [], total: 0 });
+				this.enqueue(bulk ? this.bulk : this.control, { ...fields, t, rid });
+			};
+			if (this.out < MUX_REQUESTS_MAX) send();
+			else this.held.push(send);
 		});
+	}
+
+	/** A request was answered: the next one held back goes out. */
+	private settled(rid: number): void {
+		if (!this.pending.delete(rid)) return;
+		this.out--;
+		this.held.shift()?.();
 	}
 
 	/** A byte range of a file under the relay's transcript roots (`file.read`). */
@@ -694,9 +735,31 @@ export class RelayMux {
 			}
 			return;
 		}
-		this.pending.delete(rid);
-		if (header.t.endsWith('.error')) pending.reject(new RelayRequestError(str(header.kind) || 'io', str(header.message)));
-		else pending.resolve({ header, body });
+		if (header.t.endsWith('.error')) {
+			this.settled(rid);
+			pending.reject(new RelayRequestError(str(header.kind) || 'io', str(header.message)));
+			return;
+		}
+		// A range of a file comes cut at the relay's chunk, each message on its own; `eof` marks the last.
+		if (header.eof === false || pending.first) {
+			pending.first ??= header;
+			pending.chunks.push(body);
+			pending.total += body.length;
+			if (pending.total > RELAY_BODY_LIMIT) {
+				this.settled(rid);
+				pending.reject(new RelayRequestError('too_large', `a ${pending.t} answer past ${RELAY_BODY_LIMIT} bytes`));
+				return;
+			}
+			if (header.eof === false) return;
+			this.settled(rid);
+			pending.resolve({
+				header: { ...pending.first, end: header.end, eof: true, cont: false },
+				body: concat(pending.chunks, pending.total),
+			});
+			return;
+		}
+		this.settled(rid);
+		pending.resolve({ header, body });
 	}
 
 	/** The relay does not know a message this build sent: whatever waits on it fails as `unsupported`. */
@@ -705,40 +768,61 @@ export class RelayMux {
 		if (typeof header.rid === 'number') {
 			const pending = this.pending.get(header.rid);
 			if (pending) {
-				this.pending.delete(header.rid);
+				this.settled(header.rid);
 				pending.reject(new RelayRequestError('unsupported'));
 			}
 			return;
 		}
-		if (typeof header.id === 'number' && of.startsWith('tail.')) {
-			this.tailError(header.id, 'unsupported');
+		if (of === 'call') {
+			this.calls.get(str(header.id))?.reject(new RelayRequestError('unsupported'));
 			return;
 		}
-		for (const [rid, pending] of [...this.pending]) {
-			if (pending.t !== of) continue;
-			this.pending.delete(rid);
-			pending.reject(new RelayRequestError('unsupported'));
-		}
-		if (of === 'tail.open') for (const id of [...this.tails.keys()]) this.tailError(id, 'unsupported');
+		// `tail.pause` and the like are hints: only an open the relay does not know ends the tail.
+		if (of === 'tail.open' && typeof header.id === 'number') this.tailError(header.id, 'unsupported');
 	}
 
 	// ------------------------------------------------------------ early block
 
+	private newCall(id: string): Call {
+		let resolve: (value: unknown) => void = () => undefined;
+		let reject: (error: Error) => void = () => undefined;
+		const promise = new Promise<unknown>((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
+		// Nobody may ever ask for it; a refusal must not then count as unhandled.
+		promise.catch(() => undefined);
+		const call: Call = { promise, resolve, reject };
+		this.calls.set(id, call);
+		return call;
+	}
+
+	/**
+	 * A read-only core call made by the relay (`terminal.list`, `doc.get`,
+	 * `server.status`): the core's `result`. Rejects with the relay's error
+	 * kind, `unsupported` when the relay has no `call`.
+	 */
+	call(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+		if (this.over) return Promise.reject(new RelayRequestError('closed', 'the relay link has ended'));
+		if (!this.has(RELAY_CAP.call)) return Promise.reject(new RelayRequestError('unsupported'));
+		const id = `c${this.nextCall++}`;
+		const call = this.newCall(id);
+		this.enqueue(this.control, { t: 'call', id, method, params });
+		return call.promise.finally(() => this.calls.delete(id));
+	}
+
 	private startEarly(early: RelayEarly | null): void {
 		if (!early) return;
 		const status = this.hello.early;
-		for (const call of early.calls ?? []) {
-			let resolve: (value: unknown) => void = () => undefined;
-			let reject: (error: Error) => void = () => undefined;
-			const promise = new Promise<unknown>((res, rej) => {
-				resolve = res;
-				reject = rej;
-			});
-			// Nobody may ever ask for it; a refusal must not then count as unhandled.
-			promise.catch(() => undefined);
-			this.calls.set(call.id, { promise, resolve, reject });
-			// A relay that did not run the block answers nothing: the list comes through the pipe as it always did.
-			if (status !== 'ok') reject(new RelayRequestError(status, `the relay did not run the early calls (${status})`));
+		for (const asked of early.calls ?? []) {
+			const call = this.newCall(asked.id);
+			if (status === 'ok') continue;
+			// Not run (a `ts` the relay had seen, or early data is off): asked again in the first flight.
+			if (this.has(RELAY_CAP.call)) {
+				this.enqueue(this.control, { t: 'call', id: asked.id, method: asked.method, params: asked.params ?? {} });
+			} else {
+				call.reject(new RelayRequestError(status, `the relay did not run the early calls (${status})`));
+			}
 		}
 		for (const request of early.tails ?? []) {
 			const entry = this.tailEntry(request.id);
@@ -755,9 +839,10 @@ export class RelayMux {
 
 	/**
 	 * The answer to an early call of message 1, by its `id`: the core's
-	 * `result`. Rejects with `stale` or `off` when the relay did not run the
-	 * block, with the relay's error kind otherwise; undefined when message 1
-	 * carried no such call.
+	 * `result`, whether it came with the handshake or was asked again after
+	 * it. Rejects with the relay's error kind, or with `stale` or `off` when
+	 * the relay neither ran the block nor takes a `call`; undefined when
+	 * message 1 carried no such call.
 	 */
 	earlyCall(id: string): Promise<unknown> | undefined {
 		return this.calls.get(id)?.promise;
@@ -853,6 +938,7 @@ export class RelayMux {
 			restart: header.restart === true,
 			cont: header.cont === true,
 			eof: header.eof === true,
+			partial: header.partial === true,
 			header,
 		};
 		if (entry.handlers) entry.handlers.onData(data, bytes);
@@ -907,6 +993,7 @@ export class RelayMux {
 		const ended = new RelayRequestError('closed', 'the relay link ended');
 		for (const pending of [...this.pending.values()]) pending.reject(ended);
 		this.pending.clear();
+		for (const send of this.held.splice(0)) send();
 		for (const call of this.calls.values()) call.reject(ended);
 		for (const entry of [...this.tails.values()]) {
 			clearTimer(entry.timer);
