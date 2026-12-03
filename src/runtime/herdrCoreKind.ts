@@ -37,6 +37,7 @@ import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { screenSettingsSender } from '../native/screenSettings';
 import { hcClaudeDefaults } from './claudeDefaults';
+import { hcHookMachine } from '../sessionHook/installer';
 import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { type HcMismatch, type HcSpawn } from '../hc/connection';
@@ -347,6 +348,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					})
 				: null,
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
+		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		statusLines: (connection, context) =>
 			connection ? withStatusError(hcStatusLines(connection), context.error) : null,
 	};

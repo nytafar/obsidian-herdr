@@ -40,6 +40,7 @@ import {
 	newRuntime,
 	type ClaudePermissionMode,
 	type RuntimeConfig,
+	type RuntimeKind,
 	type RuntimeSettings,
 } from '../runtimes';
 
@@ -242,8 +243,8 @@ export interface GetStartedHost {
 	settings(): RuntimeSettings;
 	/** This vault's absolute path. */
 	vaultPath(): string;
-	/** A binary on this machine by name, or null. May spawn the login shell. */
-	findBinary(name: 'claude' | 'hc'): Promise<string | null>;
+	/** A kind's binary on this machine by name, or null. May spawn the login shell. */
+	findBinary(kind: RuntimeKind, name: string): Promise<string | null>;
 	/** This machine can open shell tabs. */
 	shellsAvailable(): boolean;
 	/** Adds a runtime to the registry and saves; does not switch to it. */
@@ -340,7 +341,7 @@ export class GetStartedFlow {
 		if (this.scanning) return this.scanning;
 		this.scanning = (async () => {
 			try {
-				const [claude, hc] = await Promise.all([this.host.findBinary('claude'), this.host.findBinary('hc')]);
+				const [claude, hc] = await Promise.all([this.host.findBinary('claude', 'claude'), this.host.findBinary('herdr-core', 'hc')]);
 				this.scan = { claude, hc };
 			} catch {
 				this.scan = { claude: null, hc: null };
