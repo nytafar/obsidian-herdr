@@ -58,6 +58,8 @@
  *   the file (a view reopened, an agent switched back to) paints it at once
  *   with no round trip and then looks as any tail does, from its anchor; a
  *   file that no longer says it restarts the tail, which drops the entry.
+ *   A tail from line 1 of a remembered file (the read of earlier turns)
+ *   reads only the lines before what is held, and takes the rest from it.
  * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
  *   one read at once on `resume`.
  */
@@ -504,7 +506,19 @@ class HcTranscriptTail implements TranscriptStream {
 		// What this pump may still deliver (#147); a page that crosses it is the
 		// last, and the rest waits for the next kick or poll.
 		let budget = this.options.budgetBytes ? Math.max(1, this.options.budgetBytes) : Infinity;
+		// A tail from line 1 of a file the cache holds the end of (a read of
+		// earlier turns beside the session's own tail) reads up to what it
+		// holds and takes the rest from memory.
+		const held = this.complete === 0 && !this.nearEnd && this.caching ? this.source.cache.get(this.cacheKey) : undefined;
+		const heldFrom = held && held.first > 1 ? held.first : 0;
+		// The file's line count as the newest answer gave it.
+		let count = 0;
+		let heldTaken = false;
 		while (!this.closedFlag && budget > 0) {
+			if (heldFrom && !heldTaken && verified && this.complete >= heldFrom - 1) {
+				heldTaken = true;
+				if (this.takeHeld(count) === 'end') break;
+			}
 			const anchored: boolean = !verified && this.anchorDue();
 			const offset = anchored ? this.complete : this.complete + 1;
 			const probing: boolean =
@@ -517,7 +531,12 @@ class HcTranscriptTail implements TranscriptStream {
 			if (probing) this.looksSinceHead = 0;
 			const [probeAnswer, readAnswer] = await Promise.allSettled([
 				probing ? this.source.readLines(this.path, 1, 1) : Promise.resolve(null),
-				this.source.readLines(this.path, offset, this.source.pageLines),
+				this.source.readLines(
+					this.path,
+					offset,
+					// Up to what memory holds, as one answer as far as hc's cap allows.
+					heldFrom > offset ? heldFrom - offset : this.source.pageLines,
+				),
 			]);
 			if (this.closedFlag) return;
 			// A refusal of line 1 is left to the read's own diagnosis; no
@@ -560,6 +579,7 @@ class HcTranscriptTail implements TranscriptStream {
 				break;
 			}
 			const page = readAnswer.value;
+			count = page.lines;
 			this.sayProblem(null);
 			if (page.lines < this.complete) {
 				if (this.startOver()) break;
@@ -718,6 +738,26 @@ class HcTranscriptTail implements TranscriptStream {
 	private anchorDue(): boolean {
 		if (this.anchor === null) return false;
 		return this.anchor.length <= ANCHOR_INLINE_CHARS || this.looksSinceAnchor >= ANCHOR_CHECK_LOOKS;
+	}
+
+	/**
+	 * Delivers what the cache holds past the lines read so far, when the file
+	 * as read so far is the one it holds (the same line 1, and at least as
+	 * many lines, `count`, as the newest answer gave). `end` when that was
+	 * the file's end as that answer counted it, so the look is over; `read`
+	 * to read on.
+	 */
+	private takeHeld(count: number): 'end' | 'read' {
+		const held = this.source.cache.get(this.cacheKey);
+		if (!held || held.head !== this.head || held.first > this.complete + 1) return 'read';
+		const end = held.first - 1 + held.lines.length;
+		if (end <= this.complete || count < end) return 'read';
+		const lines = held.lines.slice(this.complete + 1 - held.first);
+		this.complete = end;
+		this.anchor = lines[lines.length - 1] ?? null;
+		this.looksSinceAnchor = 0;
+		this.deliverWhole(lines);
+		return count === end ? 'end' : 'read';
 	}
 
 	/**

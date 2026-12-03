@@ -846,7 +846,10 @@ session model never reopens a tail for a source that did not change.
     worst case the first page's 160 lines whatever their size (one session's
     last 160 here are 10.7 MB, which hc's 8 MB cap cuts into two reads). The model folds
     that suffix with its line count starting at `skipped`, marks the window
-    `unread`, and "Load earlier turns" reads from line 1 into one page. The
+    `unread`, and "Load earlier turns" reads from line 1 into one page:
+    only the lines before what the cache holds (below), in one request as
+    far as hc's 8 MB cap allows, then the held lines from memory, checked by
+    line 1 and the line count, and on from there as the tail. The
     first turn shown may have begun before the cut (no prompt, an id of its
     assistant message); the load brings it whole. Measured on this machine's
     transcripts through the fake `file.read` (`tests/fixtures/fakeHc.ts`),

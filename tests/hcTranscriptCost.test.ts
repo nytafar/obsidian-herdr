@@ -5,7 +5,7 @@
  * through `fileReadRig` (`./fixtures/fakeHc.ts`), which counts what goes
  * out together as one round trip, so a regression shows up as a number.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HcTimers } from '../src/hc/client';
 import type { HcTerminal } from '../src/hc/model';
 import { HcTranscriptSource, type HcTranscriptOptions } from '../src/hc/transcriptSource';
@@ -327,6 +327,34 @@ describe('the session model over the remote path, counted', () => {
 		expect(handle.model.state.turns).toHaveLength(3);
 		await rig.idle();
 		expect(look.rounds()).toBe(1);
+		handle.release();
+	});
+
+	it('loads earlier turns by reading only the lines it skipped, folding the rest from memory', async () => {
+		const files = new Map([[PATH, claudeSession(200)]]);
+		const { rig, registry, fire } = modelOn(files);
+		const handle = registry.acquire('asher', 't1');
+		await rig.idle();
+		const skipped = rig.calls[1]?.offset as number;
+		expect(skipped).toBeGreaterThan(1);
+		const look = rig.mark();
+		handle.model.loadEarlier();
+		await rig.idle();
+		await vi.waitFor(() => expect(handle.model.loadingEarlier).toBe(false));
+		// Before: the whole file again, 1,310,778 characters.
+		expect(look.calls().map(({ offset, limit }) => [offset, limit])).toEqual([[1, skipped - 1]]);
+		const text = files.get(PATH) as string;
+		const before = text.split('\n').slice(0, skipped - 1).join('\n').length + 1;
+		expect(look.chars()).toBe(before);
+		expect(look.rounds()).toBe(1);
+		// What it holds is the page a read of the whole file holds.
+		const ids = handle.model.state.turns.map((turn) => turn.id);
+		expect(ids).toEqual(Array.from({ length: 100 }, (_, i) => `u${101 + i}`));
+		// And it follows on as the tail.
+		files.set(PATH, `${text}{"type":"user","message":{"role":"user","content":"Question 201"},"uuid":"u201","parentUuid":"a200-3"}\n`);
+		fire(15_000);
+		await rig.idle();
+		expect(handle.model.state.turns.at(-1)?.id).toBe('u201');
 		handle.release();
 	});
 });
