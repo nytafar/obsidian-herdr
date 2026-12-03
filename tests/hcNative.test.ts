@@ -665,18 +665,17 @@ describe('the herdr-core transcript source: newest lines first, and paused', () 
 		const files = new Map([[PATH_1, file(1000)]]);
 		const tail = openNearEnd(files);
 		await vi.waitFor(() => expect(tail.batches).toHaveLength(1));
-		// Pages of 8: 24 lines of about 100 characters pass 2000.
-		expect(tail.calls.slice(0, 4)).toEqual([
+		// A first page of 8, then one sized from its 110 characters a line
+		// to pass 2000 with a margin: 13 lines, 21 in all, and the look ends
+		// there, at the line count the newest answer gave.
+		expect(tail.calls).toEqual([
 			{ offset: 1, limit: 1 },
 			{ offset: 993, limit: 8 },
-			{ offset: 985, limit: 8 },
-			{ offset: 977, limit: 8 },
+			{ offset: 980, limit: 13 },
 		]);
-		expect(tail.batches[0]?.skipped).toBe(976);
+		expect(tail.batches[0]?.skipped).toBe(979);
 		expect(tail.batches[0]?.restart).toBe(false);
-		expect(tail.delivered()).toEqual(Array.from({ length: 24 }, (_, i) => padded(977 + i)));
-		// Nothing before line 977 is asked for but line 1; the rest is the anchor.
-		expect(tail.calls.every((call) => call.offset === 1 || call.offset >= 977)).toBe(true);
+		expect(tail.delivered()).toEqual(Array.from({ length: 21 }, (_, i) => padded(980 + i)));
 
 		// From there it follows the file as any tail does.
 		files.set(PATH_1, file(1001));

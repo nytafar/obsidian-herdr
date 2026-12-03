@@ -827,18 +827,28 @@ session model never reopens a tail for a source that did not change.
   - Pages follow `last` to `lines`, 4000 lines at most per read.
   - **The session's own tail opens at the end** (`TailOptions.startNearEnd`,
     set by the session model; a local source ignores it): one read of line 1
-    (head and line count), then pages of 32 lines back from the end until
+    (head and line count), then a page of 160 lines back from the end, and
+    while that holds less than 256 KB, pages sized from the characters per
+    line read so far (with a margin of a quarter, at most 320 lines), until
     they hold 256 KB or reach line 2, delivered with `skipped`, the lines
-    before them. From there it is an ordinary anchored tail. The model folds
+    before them (blank lines among them counted too). When the newest answer's
+    line count is what was delivered, the look ends there; otherwise it
+    follows on as an ordinary anchored tail. Two round trips for 82% of the
+    394 sessions over 256 KB on this machine (2026-12-03; 125 lines hold
+    256 KB at the median, 175 at p90), where pages of 32 took five at the
+    median; it costs bytes, 333 KB at the median against 299 KB, and in the
+    worst case the first page's 160 lines whatever their size (one session's
+    last 160 here are 10.7 MB, which hc's 8 MB cap cuts into two reads). The model folds
     that suffix with its line count starting at `skipped`, marks the window
     `unread`, and "Load earlier turns" reads from line 1 into one page. The
     first turn shown may have begun before the cut (no prompt, an id of its
     assistant message); the load brings it whole. Measured on this machine's
     transcripts through the fake `file.read` (`tests/fixtures/fakeHc.ts`),
-    characters sent on open, before and after: 1,099,898 to 299,778 (t8v's
-    session, 8 reads), 7,460,488 to 1,461,679 (one 1.3 MB line among the last
-    64), 33,419,164 to 1,496,729. One line can be over a megabyte, so pages
-    stay small rather than doubling.
+    characters sent on open with 32-line pages, against the whole file:
+    1,099,898 to 299,778 (t8v's session, 8 reads), 7,460,488 to 1,461,679
+    (one 1.3 MB line among the last 64), 33,419,164 to 1,496,729. One line
+    can be over a megabyte, so pages never double; `tests/hcTranscriptCost.test.ts`
+    pins the round trips and characters of each look.
   - **A paused tail** (`TranscriptStream.pause`, the registry once every
     holder of the model said it looks away) clears its timers, ignores kicks
     and reads once at once on `resume`. Only the mobile native view pauses,

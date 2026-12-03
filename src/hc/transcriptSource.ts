@@ -42,11 +42,12 @@
  *   session model's own): every byte of a transcript crosses the connection,
  *   on a phone over mobile data, and a session runs to megabytes. The first
  *   look reads line 1 (the head, and the file's line count), then pages
- *   backwards from the end, a few lines at a time, until it holds
- *   {@link DEFAULT_TAIL_BYTES} or reaches line 2, and delivers that with the
- *   number of lines it skipped. From there it follows as any tail does. A
- *   file with few lines, or one that will not be read this way, is read from
- *   line 1 as before.
+ *   backwards from the end, {@link DEFAULT_TAIL_PAGE_LINES} lines first and
+ *   then as many as the characters per line so far say are still wanted,
+ *   until it holds {@link DEFAULT_TAIL_BYTES} or reaches line 2, and
+ *   delivers that with the number of lines it skipped. From there it
+ *   follows as any tail does. A file of one line, or one that will not be
+ *   read this way, is read from line 1 as before.
  * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
  *   one read at once on `resume`.
  */
@@ -105,7 +106,10 @@ export interface HcTranscriptOptions {
 	pageLines?: number;
 	/** How much of a file's end a `startNearEnd` tail reads first, in characters. */
 	tailBytes?: number;
-	/** The lines of each page a `startNearEnd` tail reads back from the end. */
+	/**
+	 * The lines of the first page a `startNearEnd` tail reads back from the
+	 * end; the pages after it are sized from what it held, at most twice this.
+	 */
 	tailPageLines?: number;
 }
 
@@ -122,13 +126,22 @@ export const DEFAULT_PAGE_LINES = 4000;
  */
 export const DEFAULT_TAIL_BYTES = 256 * 1024;
 /**
- * Each page back from the end, in lines. Small and constant rather than
- * doubling: one line of a real session can be over a megabyte (an image, a
- * long tool result), and a page that doubled past one read it for nothing.
- * Measured on a 7.4 MB session whose last 64 lines are 1.4 MB: pages of 32
- * stop at 1.4 MB, where doubling from 16 read 2.5 MB.
+ * The first page back from the end, in lines: sized so the usual tail is
+ * one read after the probe of line 1, two round trips in all. Measured on
+ * the 394 sessions over 256 KB on this machine (2026-12-03): 125 lines hold
+ * 256 KB at the median and 175 at p90; a first page of 160 opens 82% of
+ * them in two round trips (32-line pages took five at the median), for 333
+ * KB at the median rather than 299. A count of lines, not bytes, because
+ * hc only pages by line: one line of a real session can be over a megabyte,
+ * and the page is capped by count so a few of those cannot make it more.
  */
-export const DEFAULT_TAIL_PAGE_LINES = 32;
+export const DEFAULT_TAIL_PAGE_LINES = 160;
+/**
+ * How far past its estimate a page after the first reaches, so one more
+ * read is rarely needed: the characters per line of the pages so far are
+ * only a guess at the lines before them.
+ */
+const TAIL_PAGE_MARGIN = 1.25;
 
 const defaultTimers: HcTimers = {
 	set: (callback, ms) => setTimer(callback, ms),
@@ -384,8 +397,9 @@ class HcTranscriptTail implements TranscriptStream {
 
 	private async readNew(): Promise<void> {
 		if (this.nearEnd && this.complete === 0 && this.anchor === null && !this.restartPending) {
-			if ((await this.readNearEnd()) === 'later') return;
-			if (this.closedFlag) return;
+			const read = await this.readNearEnd();
+			// Read to the file's end as its last answer counted it: nothing to follow on with yet.
+			if (read !== 'done' || this.closedFlag) return;
 		}
 		// Only this pump's first read checks the anchor; the pages after it
 		// continue from what it verified.
@@ -469,10 +483,7 @@ class HcTranscriptTail implements TranscriptStream {
 			if (this.complete === 0) this.head = whole[0] ?? null;
 			this.complete += whole.length;
 			this.anchor = whole[whole.length - 1] ?? null;
-			const kept = whole.map((line) => line.slice(0, -1)).filter((line) => line !== '');
-			// A blank line is not delivered, and counted as skipped.
-			this.skippedPending += whole.length - kept.length;
-			this.deliver(kept);
+			this.deliverWhole(whole);
 			for (const line of whole) budget -= line.length;
 			if (page.last >= page.lines) break;
 		}
@@ -485,11 +496,12 @@ class HcTranscriptTail implements TranscriptStream {
 	 * `tailBytes` or reach line 2, delivered with the lines before them as
 	 * skipped. `done` leaves the rest to the ordinary read, which follows on
 	 * from what this delivered, or reads from line 1 when this delivered
-	 * nothing (a short file, or one that would not be read this way);
-	 * `later` is no answer at all (no connection), to try again on the next
-	 * kick or poll.
+	 * nothing (a short file, or one that would not be read this way); `read`
+	 * is the file read to the end its newest answer counted, so the look is
+	 * over; `later` is no answer at all (no connection), to try again on the
+	 * next kick or poll.
 	 */
-	private async readNearEnd(): Promise<'done' | 'later'> {
+	private async readNearEnd(): Promise<'done' | 'read' | 'later'> {
 		const path = this.path;
 		let probe: HcFileLines;
 		try {
@@ -503,11 +515,15 @@ class HcTranscriptTail implements TranscriptStream {
 		this.nearEnd = false;
 		const total = probe.lines;
 		const head = splitLines(probe.text)[0] ?? '';
-		// A file this short costs no more read whole.
-		if (!head.endsWith('\n') || total <= this.source.tailPageLines) return 'done';
+		// Not a whole line yet, or nothing but it: the ordinary read.
+		if (!head.endsWith('\n') || total < 2) return 'done';
 		let start = total + 1;
 		let text = '';
-		const size = this.source.tailPageLines;
+		// The first page is sized to hold the usual tail at once; each one
+		// after it from the characters per line the pages so far held.
+		let size = this.source.tailPageLines;
+		// The file's line count as the newest answer gave it.
+		let latest = total;
 		while (start > 2 && text.length < this.source.tailBytes) {
 			const from = Math.max(2, start - size);
 			let page: HcFileLines;
@@ -522,6 +538,7 @@ class HcTranscriptTail implements TranscriptStream {
 			if (this.closedFlag) return 'later';
 			// Shorter than it said a moment ago: replaced or truncated, so from line 1.
 			if (page.lines < total) return 'done';
+			latest = page.lines;
 			if (page.last < start - 1) {
 				// hc's 8 MB cap cut the page short: more than enough already,
 				// and the lines after it are the ordinary read's.
@@ -533,6 +550,11 @@ class HcTranscriptTail implements TranscriptStream {
 			}
 			text = page.text + text;
 			start = from;
+			const perLine = text.length / (total + 1 - start);
+			size = Math.min(
+				2 * this.source.tailPageLines,
+				Math.max(1, Math.ceil(((this.source.tailBytes - text.length) / Math.max(1, perLine)) * TAIL_PAGE_MARGIN)),
+			);
 		}
 		// Nothing read past line 1 (refused at once): the ordinary read, from line 1.
 		if (start > total) return 'done';
@@ -545,8 +567,8 @@ class HcTranscriptTail implements TranscriptStream {
 		this.complete = start - 1 + whole.length;
 		this.anchor = whole[whole.length - 1] ?? null;
 		this.skippedPending = start - 1;
-		this.deliver(whole.map((line) => line.slice(0, -1)).filter((line) => line !== ''));
-		return 'done';
+		this.deliverWhole(whole);
+		return latest === this.complete ? 'read' : 'done';
 	}
 
 	/**
@@ -576,6 +598,13 @@ class HcTranscriptTail implements TranscriptStream {
 		this.anchor = null;
 		this.head = null;
 		this.restartPending = true;
+	}
+
+	/** Whole lines, newline and all: a blank one is not delivered, and counted as skipped. */
+	private deliverWhole(whole: readonly string[]): void {
+		const kept = whole.map((line) => line.slice(0, -1)).filter((line) => line !== '');
+		this.skippedPending += whole.length - kept.length;
+		this.deliver(kept);
 	}
 
 	private deliver(lines: string[]): void {
