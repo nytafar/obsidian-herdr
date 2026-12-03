@@ -888,6 +888,14 @@ session model never reopens a tail for a source that did not change.
     every 15 s otherwise.
   - `read(path)` (a subagent's `outputFile`, `subagents/agent-<id>.jsonl`)
     pages the whole file.
+  - `readLine(path, n)` is one line: from the cache when it holds it, else
+    `file.read {offset: n, limit: 1}`. An image's bytes (#144) are read
+    this way: the session model notes the line each image's record was
+    folded from (`"uuid":` and its id, the batch's line numbers being the
+    file's), and reads the whole file as before only when that line is not
+    the record (a blank line in the same batch shifts the count). Before, a
+    thumbnail read the whole transcript; now none for an image in the tail
+    the cache holds, one line otherwise.
   - A subagent followed while it works (#147) is a tail of its own, with
     `pollMs` (1 s) in place of the working/idle poll and `budgetBytes`: a
     look stops after the page that crosses the budget. There is no listing,

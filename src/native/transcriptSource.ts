@@ -38,6 +38,13 @@ export interface TranscriptSource {
 	 */
 	list?(folder: string): Promise<string[] | null>;
 	/**
+	 * Line `line` of the file (from 1, blank lines counted), without its
+	 * newline, or null when it cannot be read. Optional: for a source whose
+	 * every byte crosses a connection (herdr-core's `file.read`), so one
+	 * record is read rather than the file; without it, `read` serves.
+	 */
+	readLine?(path: string, line: number): Promise<string | null>;
+	/**
 	 * Follows `path`, delivering whole lines: what the file already holds first,
 	 * then every line appended to it, in order. A trailing partial line is held
 	 * until its newline arrives. The file need not exist yet.

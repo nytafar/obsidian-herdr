@@ -247,7 +247,7 @@ const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQD
 function claudeSession(count: number, imageAt = 0): string {
 	const lines: string[] = [];
 	for (let n = 1; n <= count; n++) {
-		const parent = n === 1 ? 'null' : `"a${n}-3"`;
+		const parent = n === 1 ? 'null' : `"a${n - 1}-3"`;
 		if (n === imageAt) {
 			lines.push(
 				`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"What is this? [Image #1]"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"${PIXEL}"}}]},"uuid":"u${n}","parentUuid":${parent}}`,
@@ -355,6 +355,52 @@ describe('the session model over the remote path, counted', () => {
 		fire(15_000);
 		await rig.idle();
 		expect(handle.model.state.turns.at(-1)?.id).toBe('u201');
+		handle.release();
+	});
+
+	it('reads an image from the one record that holds it: from memory in the tail, one line before it', async () => {
+		const files = new Map([[PATH, claudeSession(200, 195)]]);
+		const { rig, registry } = modelOn(files);
+		const handle = registry.acquire('asher', 't1');
+		await rig.idle();
+		let image = imagesOf(handle.model)[0] as ImageEntry;
+		let look = rig.mark();
+		// Before: the whole file, in one round trip.
+		await expect(handle.model.readImage(image)).resolves.toEqual({ mediaType: 'image/png', data: PIXEL });
+		expect(look.calls()).toEqual([]);
+		handle.release();
+
+		const early = modelOn(new Map([[PATH, claudeSession(100, 3)]]));
+		const other = early.registry.acquire('asher', 't1');
+		await early.rig.idle();
+		other.model.loadEarlier();
+		await early.rig.idle();
+		await vi.waitFor(() => expect(imagesOf(other.model)).toHaveLength(1));
+		image = imagesOf(other.model)[0] as ImageEntry;
+		look = early.rig.mark();
+		await expect(other.model.readImage(image)).resolves.toEqual({ mediaType: 'image/png', data: PIXEL });
+		const text = claudeSession(100, 3);
+		const record = text.split('\n')[8] as string;
+		expect(record).toContain('"uuid":"u3"');
+		expect(look.calls().map(({ offset, limit }) => [offset, limit])).toEqual([[9, 1]]);
+		expect([look.rounds(), look.chars()]).toEqual([1, record.length + 1]);
+		other.release();
+	});
+
+	it('reads the whole file for an image whose line it placed wrong', async () => {
+		// A blank line after the record, in the same batch, is counted before
+		// it, so the line noted is one past the record's.
+		const text = claudeSession(20, 18).replace('"uuid":"u18","parentUuid":"a17-3"}\n', '"uuid":"u18","parentUuid":"a17-3"}\n\n');
+		expect(text).toContain('}\n\n');
+		const files = new Map([[PATH, text]]);
+		const { rig, registry } = modelOn(files);
+		const handle = registry.acquire('asher', 't1');
+		await rig.idle();
+		const image = imagesOf(handle.model)[0] as ImageEntry;
+		const look = rig.mark();
+		await expect(handle.model.readImage(image)).resolves.toEqual({ mediaType: 'image/png', data: PIXEL });
+		expect(look.calls().map(({ offset }) => offset)).toEqual([1]);
+		expect(look.chars()).toBe(text.length);
 		handle.release();
 	});
 });

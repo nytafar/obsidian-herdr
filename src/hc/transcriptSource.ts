@@ -257,6 +257,19 @@ export class HcTranscriptSource implements TranscriptSource {
 		return this.reader.request<HcFileLines>('file.read', { path, offset, limit });
 	}
 
+	/** One line, from what the cache holds of the file when it holds it, else one `file.read`. */
+	async readLine(path: string, line: number): Promise<string | null> {
+		const held = this.cache.line(this.cacheKeyOf(path), line);
+		if (held !== undefined) return held.slice(0, -1);
+		try {
+			const page = await this.readLines(path, line, 1);
+			const text = splitLines(page.text)[0] ?? '';
+			return page.first === line && text.endsWith('\n') ? text.slice(0, -1) : null;
+		} catch {
+			return null;
+		}
+	}
+
 	/** The whole file, page by page; null when it is not there or not text. */
 	async read(path: string): Promise<string | null> {
 		try {
