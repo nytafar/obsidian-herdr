@@ -55,11 +55,37 @@ export interface EndpointResolverDeps {
 	 * pin a kind keeps on the runtime itself can only be written through them.
 	 */
 	listActions(): { endpointId: string; actions: RuntimeActions };
+	/**
+	 * A pin changed ahead of the runtime's answer, or went back after a
+	 * refusal: the lists repaint. Absent, nothing is told.
+	 */
+	changed?(): void;
+	/** The clock a pending pin expires by; `Date.now` when absent. */
+	now?(): number;
+}
+
+/**
+ * How long a pin set ahead of the runtime's answer shows before the runtime's
+ * own label rules again, if its event never says the same. The answer and
+ * the label event usually land within a round trip.
+ */
+export const PIN_SETTLE_MS = 10_000;
+
+interface PendingPin {
+	pinned: boolean;
+	until: number;
 }
 
 export class EndpointResolver {
 	/** The tab-label cache's lifetime and the endpoint-match rule (issue #81). */
 	private readonly sessions: EndpointSessions<ConnectionClient, ConnectionScope, TabLabels>;
+	/**
+	 * Pins written to a runtime that keeps them (herdr-core's label) and shown
+	 * before its answer, by endpoint and pane. One goes when the runtime's rows
+	 * agree, when the runtime refuses (the row flips back), or after
+	 * {@link PIN_SETTLE_MS}.
+	 */
+	private readonly pendingPins = new Map<string, PendingPin>();
 
 	constructor(private readonly deps: EndpointResolverDeps) {
 		this.sessions = new EndpointSessions<ConnectionClient, ConnectionScope, TabLabels>({
@@ -184,28 +210,61 @@ export class EndpointResolver {
 	pinnedPaneIds(endpointId: string): string[] {
 		if (!this.sharedPins(endpointId)) return pinnedPaneIds(this.deps.settings(), endpointId);
 		return (this.session(endpointId)?.scope.list() ?? [])
-			.filter((pane) => pane.pinned === true)
+			.filter((pane) => this.sharedPinned(endpointId, pane.paneId, pane.pinned === true))
 			.map((pane) => pane.paneId);
 	}
 
 	isPanePinned(endpointId: string, paneId: string): boolean {
 		if (!this.sharedPins(endpointId)) return isPanePinned(this.deps.settings(), endpointId, paneId);
-		return this.session(endpointId)?.scope.get(paneId)?.pinned === true;
+		return this.sharedPinned(endpointId, paneId, this.session(endpointId)?.scope.get(paneId)?.pinned === true);
 	}
 
-	/** Pins or unpins where that endpoint's kind keeps pins. */
-	async setPanePinned(endpointId: string, paneId: string, pinned: boolean): Promise<void> {
+	/**
+	 * Pins or unpins where that endpoint's kind keeps pins. The row shows the
+	 * new state at once (0.11.0); on a runtime that keeps the pin, a refusal
+	 * puts it back, and the runtime's actions say why. True when it held.
+	 */
+	async setPanePinned(endpointId: string, paneId: string, pinned: boolean): Promise<boolean> {
 		if (this.sharedPins(endpointId)) {
-			// Only the list's runtime can write the label; the row repaints when
-			// the core's `labels` event comes back.
+			// Only the list's runtime can write the label.
 			const list = this.deps.listActions();
-			if (list.endpointId !== endpointId) return;
-			await list.actions.setPinned?.(paneId, pinned);
-			return;
+			if (list.endpointId !== endpointId) return false;
+			const key = pinKey(endpointId, paneId);
+			const pending: PendingPin = { pinned, until: this.now() + PIN_SETTLE_MS };
+			this.pendingPins.set(key, pending);
+			this.deps.changed?.();
+			const held = (await list.actions.setPinned?.(paneId, pinned)) === true;
+			if (!held && this.pendingPins.get(key) === pending) {
+				this.pendingPins.delete(key);
+				this.deps.changed?.();
+			}
+			return held;
 		}
 		const settings = this.deps.settings();
 		if (isPanePinned(settings, endpointId, paneId) !== pinned) togglePanePin(settings, endpointId, paneId);
+		this.deps.changed?.();
 		await this.deps.save();
+		return true;
+	}
+
+	/**
+	 * A shared pin as shown: the one set ahead of the runtime's answer while it
+	 * is pending, else the runtime's own. A pending one the runtime now agrees
+	 * with, or one past its time, is let go here.
+	 */
+	private sharedPinned(endpointId: string, paneId: string, live: boolean): boolean {
+		const key = pinKey(endpointId, paneId);
+		const pending = this.pendingPins.get(key);
+		if (!pending) return live;
+		if (pending.pinned === live || this.now() >= pending.until) {
+			this.pendingPins.delete(key);
+			return live;
+		}
+		return pending.pinned;
+	}
+
+	private now(): number {
+		return this.deps.now?.() ?? Date.now();
 	}
 
 	private sharedPins(endpointId: string): boolean {
@@ -224,4 +283,8 @@ export class EndpointResolver {
 	dispose(): void {
 		this.sessions.dispose();
 	}
+}
+
+function pinKey(endpointId: string, paneId: string): string {
+	return `${endpointId}\u0000${paneId}`;
 }

@@ -45,10 +45,14 @@
  * path the script skipped is a plugin with nothing in it, never a wrong one.
  *
  * **Caching and failure** ({@link HcCommandCatalog}): per connection and per
- * cwd, for the local catalog's TTL, with one read in flight per cwd. A read
- * that has not answered within {@link CATALOG_DEADLINE_MS} gives the last
- * catalog this cwd had, or the built-ins, and is kept when it lands. A read
- * that fails gives the built-ins for the TTL. Never this machine's commands:
+ * cwd, with one read in flight per cwd. A catalog this cwd already had is
+ * given at once, however old: past the local catalog's TTL it is read again
+ * behind it, and the next `/` gets the fresh one (0.11.0; the popover used to
+ * wait up to {@link CATALOG_DEADLINE_MS} for that read over SSH). Only a cwd
+ * with nothing yet waits, up to that deadline, for the built-ins otherwise;
+ * the read is kept when it lands. A native view prefetches its pane's cwd
+ * when it opens, so the first `/` is usually known too. A read that fails
+ * gives the built-ins until the next refresh. Never this machine's commands:
  * they are another machine's.
  */
 
@@ -423,9 +427,13 @@ export class HcCommandCatalog implements CommandCatalogSource {
 	catalog(cwd: string): CatalogEntry[] | Promise<CatalogEntry[]> {
 		const key = catalogCwd(cwd);
 		const cached = this.cache.get(key);
-		if (cached?.entries && this.now() - cached.at < this.ttlMs) return cached.entries;
+		if (cached?.entries) {
+			// Stale while it is read again: what this cwd had is at hand now.
+			if (!cached.pending && this.now() - cached.at >= this.ttlMs) void this.load(key);
+			return cached.entries;
+		}
 		const pending = cached?.pending ?? this.load(key);
-		const fallback = cached?.entries ?? builtinCatalog();
+		const fallback = builtinCatalog();
 		return new Promise((resolve) => {
 			const timer = this.timers.set(() => resolve(fallback), this.deadlineMs);
 			void pending.then((entries) => {
@@ -433,6 +441,18 @@ export class HcCommandCatalog implements CommandCatalogSource {
 				resolve(entries);
 			});
 		});
+	}
+
+	/**
+	 * Starts a read for `cwd` unless a fresh catalog or a read is there
+	 * already: a native view calls it as it opens, so its first `/` is known.
+	 */
+	prefetch(cwd: string): void {
+		const key = catalogCwd(cwd);
+		const cached = this.cache.get(key);
+		if (cached?.pending) return;
+		if (cached?.entries && this.now() - cached.at < this.ttlMs) return;
+		void this.load(key);
 	}
 
 	/** One read for `key`, remembered when it lands; never rejects. */

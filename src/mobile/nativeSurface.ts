@@ -292,6 +292,9 @@ export function connectionSenders(
 	});
 	const claudeCatalog: CommandCatalogSource = {
 		catalog: (cwd) => (client()?.state === 'connected' ? remoteCatalog.catalog(cwd) : builtinCatalog()),
+		prefetch: (cwd) => {
+			if (client()?.state === 'connected') remoteCatalog.prefetch(cwd);
+		},
 	};
 	// One per agent format, so a pane's change is locked across redraws.
 	const settings = new Map<string, SessionSettingsSender>();
@@ -743,6 +746,7 @@ export class MobileNativeSurface implements SessionSurface {
 		const prompt = this.options.prompt;
 		if (!prompt) return;
 		const suggest = new PromptSuggest(inputEl, { app: this.options.app, ...prompt });
+		suggest.prefetch();
 		return { close: () => suggest.close(), isShowing: () => suggest.isShowing() };
 	}
 

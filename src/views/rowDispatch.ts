@@ -105,8 +105,17 @@ export interface RowDispatchHost<E extends RowPointerEvent = MouseEvent> {
 	capabilities?(): RowCapabilities;
 	/** Whether the pane is pinned to the top of its group on that endpoint. */
 	pinned(ref: PaneRef): boolean;
-	/** Writes the pin state and persists it. No repaint: the caller decides. */
+	/**
+	 * Writes the pin state and persists it. The row may show it before the
+	 * runtime answers; the caller repaints once it has.
+	 */
 	setPinned(ref: PaneRef, pinned: boolean): Promise<void>;
+	/**
+	 * Takes a row out of the list ahead of the runtime's answer, or puts it
+	 * back (0.11.0): a close hides its row at once and shows it again if the
+	 * runtime refuses. Absent, rows wait for the runtime.
+	 */
+	setRowHidden?(ref: PaneRef, hidden: boolean): void;
 	/** Opens the pane as a terminal in Obsidian, or reveals the open one. */
 	openTerminal(ref: PaneRef): void;
 	/** `pane.focus`, the one source of truth for "seen" (PRD M9). */
@@ -142,6 +151,11 @@ export interface RowDispatchHost<E extends RowPointerEvent = MouseEvent> {
 /** The slice of a runtime's capabilities the rows read. */
 export interface RowCapabilities extends RowMenuCapabilities {
 	focus: boolean;
+	/**
+	 * Pins live on the runtime's terminal (herdr-core's label) and go with it,
+	 * so a closed row has no pin to clear.
+	 */
+	sharedPins?: boolean;
 }
 
 const EVERYTHING: RowCapabilities = { rename: true, close: true, focus: true };
@@ -251,11 +265,22 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 				const confirmed = await this.host.confirmClose(closeConfirmation(row, this.can().resumable === true));
 				if (!confirmed) return;
 				if (!this.stillCurrent(target)) return;
-				if (!(await this.host.closePane(ref))) return;
+				// The row goes now, not after the runtime's answer; a refusal,
+				// which the host reports, brings it back.
+				this.host.setRowHidden?.(ref, true);
+				let closed = false;
+				try {
+					closed = await this.host.closePane(ref);
+				} finally {
+					// Closed, the pane has left the scope already.
+					this.host.setRowHidden?.(ref, false);
+				}
+				if (!closed) return;
 				// A closed pane's id is gone for good; keep the pin list honest.
 				// Keyed by the captured endpoint, so this is right even if the list
-				// has moved on while herdr was closing the pane.
-				if (row.pinned) await this.host.setPinned(ref, false);
+				// has moved on while herdr was closing the pane. A pin kept on the
+				// terminal went with it, and writing it would only fail.
+				if (row.pinned && !this.can().sharedPins) await this.host.setPinned(ref, false);
 				return;
 			}
 		}

@@ -96,6 +96,20 @@
 	padding: var(--size-4-2);
 }
 
+/* Last time's rows while the connection comes up: there, but not yet live. */
+.herdr-agent-list-cached {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	opacity: 0.6;
+}
+
+/* A cached row clicked before the connection was up: it opens once it is. */
+.herdr-agent-row.is-waiting {
+	cursor: progress;
+	opacity: 0.5;
+}
+
 /* "Get started" (ADR-0008): in the agent list and in its command's modal. */
 .herdr-get-started {
 	display: flex;

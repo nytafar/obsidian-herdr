@@ -181,6 +181,16 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 		super.close();
 	}
 
+	/**
+	 * Starts reading the pane's `/` list before the first `/` (0.11.0), where
+	 * the source reads slowly (another machine's). Nothing without a cwd yet.
+	 */
+	prefetch(): void {
+		const cwd = this.options.cwd();
+		if (!cwd) return;
+		this.catalogSource().prefetch?.(cwd, this.options.paneId?.());
+	}
+
 	/** A text area keeps its text in `value`, which the base class cannot know. */
 	getValue(): string {
 		return this.textEl.value;
