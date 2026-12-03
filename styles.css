@@ -3198,6 +3198,12 @@ button.herdr-agent-sheet-runtime {
 	font-weight: var(--font-semibold);
 }
 
+/* A conversation painted from what the phone kept, until the host confirms or replaces it. */
+.herdr-mobile-native-stale .herdr-native-turns {
+	opacity: 0.6;
+	transition: opacity 150ms ease-out;
+}
+
 /* Last time's rows while the relay is not live yet (0.11.0): there, but not live. */
 .herdr-agent-sheet-list.is-cached .herdr-agent-sheet-row {
 	opacity: 0.6;

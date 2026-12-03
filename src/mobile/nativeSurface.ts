@@ -88,6 +88,8 @@ import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
 import type { ConversationMoves, SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
 import { tabConnectionStatus, type TabConnectionStatus } from './connectionStatus';
+import { seededWatcher, type PhoneMemory, type SessionSeeds } from './phoneMemory';
+import type { TabSession } from './tabMemory';
 
 /** Timers on the window: this is view code, with no Node behind it. */
 const WINDOW_TIMERS: HcTimers = {
@@ -104,14 +106,30 @@ const HOST_TIMERS: HcTimers = {
 /**
  * The newest lines of the transcripts read on this device, by runtime, kept
  * across connections: a reconnect after the app was in the background paints
- * an agent at once. Memory only.
+ * an agent at once. In memory; the plugin keeps a copy across an app kill
+ * (`./tailStore.ts`) when the phone's setting allows.
  */
-const TRANSCRIPT_CACHE = new HcTranscriptCache();
+export const DEVICE_TRANSCRIPTS = new HcTranscriptCache();
+
+/**
+ * Whether what a pane's native view shows is last time's, not yet
+ * confirmed by the host: the session remembered from before the scope
+ * resolved, or kept turns its tail has not checked against the file yet.
+ */
+export interface NativeFreshness {
+	stale(paneId: string): boolean;
+	/** Whether the pane's session is the one remembered, the scope not having resolved yet. */
+	fromMemory(paneId: string): boolean;
+	/** Calls `listener` whenever {@link stale} may answer otherwise; returns the release. */
+	onChange(listener: () => void): () => void;
+}
 
 /** What every native tab on one connection shares: one watcher, one source, one model per pane. */
 export interface ConnectionNative {
 	watcher: SessionWatcher;
 	models: SessionModels;
+	/** Present on a connection built with remembered sessions or a shared cache. */
+	freshness?: NativeFreshness;
 }
 
 /** The parts of a connection the native view reads. */
@@ -129,15 +147,20 @@ export function connectionNative(
 	connection: NativeConnection,
 	timers: HcTimers = WINDOW_TIMERS,
 	cacheKey?: string,
+	memory: { cache?: HcTranscriptCache; seeds?: SessionSeeds } = {},
 ): ConnectionNative {
 	const { client, scope } = connection;
-	const watcher = hcSessionWatcher(scope, {
+	const live = hcSessionWatcher(scope, {
 		writeSeen: (address, turn) =>
 			client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 	});
+	// Before the scope resolves, the panes this phone remembers answer from memory.
+	const seeds = memory.seeds;
+	const seeded = seeds ? seededWatcher(live, scope, seeds) : null;
+	const watcher: SessionWatcher = seeded ?? live;
 	const source = new HcTranscriptSource({ request: (method, params) => client.request(method, params) }, scope, {
 		timers,
-		...(cacheKey === undefined ? {} : { cache: TRANSCRIPT_CACHE, cacheKey }),
+		...(cacheKey === undefined ? {} : { cache: memory.cache ?? DEVICE_TRANSCRIPTS, cacheKey }),
 	});
 	const models = new SessionModelRegistry({
 		watcher: () => watcher,
@@ -147,7 +170,22 @@ export function connectionNative(
 		// A switch to the terminal and back, or a look at a note, reads nothing again.
 		timers,
 	});
-	return { watcher, models };
+	const freshness: NativeFreshness = {
+		fromMemory: (paneId) => seeded?.seeded(paneId) === true,
+		stale: (paneId) => {
+			if (seeded?.seeded(paneId)) return true;
+			const path = watcher.snapshot(paneId)?.transcriptPath;
+			return path !== undefined && source.unconfirmed(path);
+		},
+		onChange: (listener) => {
+			const offs = [source.onConfirmed(() => listener()), scope.onIngested(() => listener())];
+			if (seeds) offs.push(seeds.onReady(listener), scope.on('workspaceResolved', () => listener()), scope.on('added', () => listener()));
+			return () => {
+				for (const off of offs) off();
+			};
+		},
+	};
+	return { watcher, models, freshness };
 }
 
 /**
@@ -163,10 +201,15 @@ interface SharedNative {
 	queues: PromptQueues;
 }
 
-function sharedOf(connection: MobileConnection, app: App): SharedNative {
+function sharedOf(connection: MobileConnection, app: App, memory?: PhoneMemory): SharedNative {
 	let entry = shared.get(connection);
 	if (!entry) {
-		const native = connectionNative(connection, WINDOW_TIMERS, connection.runtime.id);
+		const native = connectionNative(
+			connection,
+			WINDOW_TIMERS,
+			connection.runtime.id,
+			memory ? { cache: memory.transcripts, seeds: memory.seeds(connection.hostId) } : {},
+		);
 		const senders = connectionSenders(() => connection.client, native, connection.runtime.id);
 		const queues = connectionQueues({
 			native,
@@ -407,6 +450,8 @@ export interface MobileNativeOptions {
 	};
 	/** What the wait before pausing a tab nobody looks at runs on; the window's when left out. */
 	timers?: HcTimers;
+	/** Keeps the pane's live session on the device, so the next start paints it before the relay answers. */
+	rememberSession?: (session: TabSession) => void;
 }
 
 /**
@@ -502,11 +547,12 @@ export class MobileNativeSurface implements SessionSurface {
 			this.offs.push(link.onChange(() => this.drawStatus()));
 			this.drawStatus();
 		}
-		const { watcher } = this.options.native;
+		const { watcher, freshness } = this.options.native;
 		const mine = (paneId: string): void => {
 			if (paneId === this.options.paneId) this.update();
 		};
 		this.offs.push(watcher.onAvailability?.(mine) ?? (() => undefined), watcher.onMembership(mine));
+		if (freshness) this.offs.push(freshness.onChange(() => this.drawFreshness()));
 		const presence = this.options.presence;
 		if (presence) {
 			// Seen as on desktop: the core's `herdr.seen` label is raised to the
@@ -534,6 +580,8 @@ export class MobileNativeSurface implements SessionSurface {
 		this.statusEl?.remove();
 		this.statusEl = null;
 		this.shownStatus = '';
+		this.container?.removeClass('herdr-mobile-native-stale');
+		this.stale = false;
 		this.container = null;
 	}
 
@@ -690,6 +738,32 @@ export class MobileNativeSurface implements SessionSurface {
 		}
 		this.showMessage(null);
 		if (!this.surface) this.attachSurface(container);
+		this.drawFreshness();
+	}
+
+	/** What the conversation shows is last time's: dimmed until the host confirms or replaces it. */
+	private stale = false;
+
+	/**
+	 * Dims the conversation while it is last time's, and keeps the pane's
+	 * session on the device once the host has said what it is.
+	 */
+	private drawFreshness(): void {
+		const container = this.container;
+		const freshness = this.options.native.freshness;
+		if (!container || !freshness) return;
+		const { paneId } = this.options;
+		const stale = this.surface !== null && freshness.stale(paneId);
+		if (stale !== this.stale) {
+			this.stale = stale;
+			container.toggleClass('herdr-mobile-native-stale', stale);
+		}
+		const remember = this.options.rememberSession;
+		if (!remember || freshness.fromMemory(paneId)) return;
+		const snapshot = this.options.native.watcher.snapshot(paneId);
+		if (snapshot?.transcriptPath) {
+			remember({ session: snapshot.agentSession, path: snapshot.transcriptPath, cwd: snapshot.cwd });
+		}
 	}
 
 	private attachSurface(container: HTMLElement): void {
@@ -841,7 +915,8 @@ export function mobileComposerLook(style: MobilePromptStyle, readout: ContextRea
 export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfaceContext) => {
 	const { connection, owner } = context;
 	const leaf = (owner as { leaf?: WorkspaceLeaf }).leaf ?? null;
-	const { native, senders, queues } = sharedOf(connection, context.app);
+	const memory = context.memory;
+	const { native, senders, queues } = sharedOf(connection, context.app, memory);
 	const remoteVaultPath = (): string => connection.runtime.remoteVaultPath;
 	const cwd = (): string => connection.scope.get(context.paneId)?.cwd ?? '';
 	return new MobileNativeSurface({
@@ -871,6 +946,9 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		...(context.phone ? { phone: context.phone } : {}),
 		...(context.conversationChanged ? { conversationChanged: context.conversationChanged } : {}),
 		presence: DOCUMENT_PRESENCE,
+		...(memory
+			? { rememberSession: (session: TabSession) => memory.rememberSession(connection.hostId, context.paneId, session) }
+			: {}),
 		...(context.onChange
 			? {
 					connection: {

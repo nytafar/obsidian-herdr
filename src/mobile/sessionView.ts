@@ -17,6 +17,7 @@ import { layoutLines } from './layoutProbe';
 import { followSoftKeyboard } from './softKeyboard';
 import type { MobileTocOptions } from './tocModal';
 import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
+import type { PhoneMemory } from './phoneMemory';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
 
@@ -58,6 +59,8 @@ export interface SessionSurfaceContext {
 	phone?: () => PhoneSettings;
 	/** The conversation came up or went: {@link SessionSurface.toc} answers otherwise now. */
 	conversationChanged?: () => void;
+	/** What this phone kept from last time (`./phoneMemory.ts`); absent, nothing is kept. */
+	memory?: PhoneMemory;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -151,6 +154,8 @@ export interface SessionViewHost {
 	elsewhere?(host: string): { text: string; switchTo: (() => void) | null };
 	/** Whether the plugin is dialling, or about to: the tab says so rather than "Not connected." */
 	starting?(): boolean;
+	/** What this phone kept from last time, handed to each surface. */
+	memory?: PhoneMemory;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -520,6 +525,7 @@ export class MobileSessionView extends ItemView {
 			switchSurface: () => this.switchTo(),
 			conversationChanged: () => this.host.conversationChanged?.(),
 			...(this.host.phone ? { phone: this.host.phone } : {}),
+			...(this.host.memory ? { memory: this.host.memory } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 		const key = `${connection.hostId}\n${paneId}`;

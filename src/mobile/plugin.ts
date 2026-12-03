@@ -36,7 +36,10 @@ import {
 import { addNavbarAgentsButton, type NavbarAgentsButton } from './navbarButton';
 import { AgentAlerts, agentBadge } from './agentAlerts';
 import { addNewTabAgentAction } from './newTabAction';
-import { createNativeSurface } from './nativeSurface';
+import { createNativeSurface, DEVICE_TRANSCRIPTS } from './nativeSurface';
+import { DevicePhoneMemory } from './phoneMemory';
+import { TabMemory } from './tabMemory';
+import { indexedDbTails, TailStore } from './tailStore';
 import {
 	MOBILE_SESSION_VIEW_TYPE,
 	MobileSessionView,
@@ -108,6 +111,20 @@ const PHONE_TIMERS = {
 	clear: (handle: unknown): void => clearTimer(handle as HostTimer),
 };
 
+/**
+ * Asks the WebView to keep this app's storage under pressure, where it can
+ * (spec-relay-v2 section 7): only a request, and the kept turns are a cache
+ * either way.
+ */
+function askPersistentStorage(): void {
+	const storage = typeof navigator === 'undefined' ? undefined : navigator.storage;
+	if (!storage?.persisted || !storage.persist) return;
+	void storage
+		.persisted()
+		.then((already) => (already ? true : storage.persist()))
+		.catch(() => undefined);
+}
+
 export default class GjetrMobilePlugin extends Plugin {
 	/** Which half this class is; the bundle test reads it, since minifying renames the class. */
 	static readonly half = 'mobile';
@@ -131,6 +148,23 @@ export default class GjetrMobilePlugin extends Plugin {
 	);
 	/** Rows from last time tapped before the connection was live, drawn as waiting. */
 	private readonly waitingRows = new Set<string>();
+	/** The last turns of recent sessions, kept in this app's IndexedDB across an app kill (`./tailStore.ts`). */
+	private readonly tails = new TailStore({
+		cache: DEVICE_TRANSCRIPTS,
+		backend: () => indexedDbTails(typeof indexedDB === 'undefined' ? null : indexedDB),
+		enabled: () => true,
+		timers: PHONE_TIMERS,
+		persist: () => askPersistentStorage(),
+	});
+	/** What this phone paints before its relay answers: kept turns, tab sessions, reading positions. */
+	private readonly memory = new DevicePhoneMemory(
+		DEVICE_TRANSCRIPTS,
+		new TabMemory({
+			loadLocalStorage: (key) => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+		}),
+		this.tails,
+	);
 	/** The synced settings as read at load; the mobile half never writes them. */
 	private synced: HerdrSettings = DEFAULT_SETTINGS;
 	/** Whether a `data.json` was found: the vault syncs plugin settings to this phone. */
@@ -278,6 +312,7 @@ export default class GjetrMobilePlugin extends Plugin {
 						return sessionTitle(paneId, row, scope?.terminal(paneId));
 					},
 					starting: () => this.connecting(),
+					memory: this.memory,
 				}),
 		);
 		// A tablet keeps the list in a sidebar, as the desktop does (ADR-0013); a phone may.
@@ -287,10 +322,15 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.registerDomEvent(document, 'visibilitychange', () => {
 			if (document.visibilityState === 'visible') this.connection?.resumed();
 			// Hidden is the last a phone hears before it may end the app.
-			else this.rows.flush();
+			else {
+				this.rows.flush();
+				void this.tails.flush();
+			}
 		});
 		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
 		this.app.workspace.onLayoutReady(() => {
+			// The kept turns, read beside the settings: the open tab paints from them.
+			void this.tails.load();
 			this.agents.register(this);
 			if (Platform.isTablet) {
 				// Shown once, the first time Gjetr loads on this tablet, as the
@@ -319,6 +359,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.connection?.dispose();
 		this.connection = null;
 		this.rows.flush();
+		void this.tails.flush();
+		this.tails.dispose();
 	}
 
 	/** This phone's settings as they are now (ADR-0015). */
@@ -460,6 +502,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		}
 		// What the desktop said about the host; a runtime from the synced settings keeps its own.
 		// Another relay's facts go when its link leaves them out: they name another host.
+		// Another relay under the same runtime: what was kept of the old host goes.
+		if (!sameRelay) this.forgetKept(runtimeId);
 		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
 		if (link.space || !sameRelay) saveHostSpace(this.app, runtimeId, link.space ?? '');
 		saveDeviceActiveRuntime(this.app, runtimeId);
@@ -490,6 +534,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** What this phone kept of a runtime's host, which goes with its relay's keys. */
 	private forgetKept(runtimeId: string): void {
 		this.rows.forget(runtimeId);
+		void this.memory.forget(runtimeId);
 	}
 
 	/** A key the relay refused: 4002 deletes it, as the spec says; 4001 keeps it for a new pairing to reuse. */
