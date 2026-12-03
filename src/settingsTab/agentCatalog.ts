@@ -20,7 +20,7 @@
 
 import type { SettingDefinition, SettingDefinitionItem, SettingDefinitionPage, SettingGroupItem } from 'obsidian';
 import type { HerdrSettings } from '../settings';
-import { activeRuntimeOf, runtimeDisplayName, RUNTIME_KIND_LABELS, type RuntimeConfig } from '../runtimes';
+import { activeRuntimeOf, runtimeDisplayName, RUNTIME_KIND_FACTS, type RuntimeConfig } from '../runtimes';
 import { offersNativeView } from '../agents/format';
 import {
 	BUILTIN_AGENTS,
@@ -293,7 +293,7 @@ export class AgentCatalogSession {
 			}));
 
 		const failures = machineFailures(machines, states);
-		const intro = `What the + button offers on ${runtimeDisplayName(runtime)} (${RUNTIME_KIND_LABELS[runtime.kind]}): a left click starts the default, a right click lists them all. Agent CLIs not installed ${machinePhrase(runtime)} are left out; your own entries always show. Each row says which of your runtimes' machines have it, checked once each time settings open.`;
+		const intro = `What the + button offers on ${runtimeDisplayName(runtime)} (${RUNTIME_KIND_FACTS[runtime.kind].label}): a left click starts the default, a right click lists them all. Agent CLIs not installed ${machinePhrase(runtime)} are left out; your own entries always show. Each row says which of your runtimes' machines have it, checked once each time settings open.`;
 		const header: SettingDefinition = {
 			name: 'Agent CLIs',
 			desc: failures ? `${intro} ${failures}` : intro,

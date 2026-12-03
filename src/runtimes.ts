@@ -34,40 +34,95 @@ export type RuntimeKind = 'herdr' | 'herdr-core' | 'claude';
  */
 export type RuntimeTarget = 'local' | 'ssh' | 'wsl';
 
-export const RUNTIME_KINDS: readonly RuntimeKind[] = ['herdr', 'herdr-core', 'claude'];
 export const RUNTIME_TARGETS: readonly RuntimeTarget[] = ['local', 'ssh', 'wsl'];
 
-/** What the settings tab shows for a kind. Product names keep their case. */
-export const RUNTIME_KIND_LABELS: Record<RuntimeKind, string> = {
-	herdr: 'herdr',
-	'herdr-core': 'herdr-core (hc)',
-	claude: 'Claude, run by Obsidian',
-};
+/** Where herdr puts its API socket unless told otherwise, on any host. */
+export const DEFAULT_HERDR_SOCKET = '~/.config/herdr/herdr.sock';
 
 /**
- * Whether a kind runs on an SSH host at all. The `claude` kind is the simple
- * mode for getting started, and its agents are this plugin's own child
- * processes, so it is `local` only (ADR-0007).
+ * What is true of a kind without a connection. What a connected one can do is
+ * `RuntimeCapabilities` (`runtime/kind.ts`).
  */
-export function kindTargets(kind: RuntimeKind): readonly RuntimeTarget[] {
-	if (kind === 'claude') return ['local'];
-	// herdr's API is a socket, which Windows cannot reach inside WSL 2; hc
-	// speaks over stdio, which `wsl.exe` carries.
-	return kind === 'herdr' ? ['local', 'ssh'] : RUNTIME_TARGETS;
+export interface RuntimeKindFacts {
+	/** What the settings tab shows. Product names keep their case. */
+	label: string;
+	/** Its name inside a derived one ("Local herdr"); null where the label is the whole name. */
+	shortName: string | null;
+	/** Where it can run. */
+	targets: readonly RuntimeTarget[];
+	/** Its API socket's default path, or null for a kind with no socket to set. */
+	socket: string | null;
+	/** Its runtimes store a permission mode. */
+	permissionMode: boolean;
+	/** The targets phone access can be set up on. */
+	phoneAccess: readonly RuntimeTarget[];
+	/**
+	 * What it starts: `kinds`, an agent by the name the runtime knows it by;
+	 * `programs`, any program in the user's shell; `claude`, Claude Code only.
+	 */
+	agents: 'kinds' | 'programs' | 'claude';
+	/** It has templates of its own to start. */
+	templates: boolean;
 }
 
-/** Whether a target's files and paths are another machine's: SSH, or a WSL distribution. */
 /**
- * Whether phone access can be set up for a runtime: herdr-core on this
- * machine or over SSH, where `gjetr-relay` runs beside hc. Not through WSL
- * (ADR-0016): the relay setup does not reach into a distribution.
+ * One entry per kind, so a new kind does not compile until its facts are
+ * written, and never gets another kind's by falling through (#208).
  */
+export const RUNTIME_KIND_FACTS: Readonly<Record<RuntimeKind, RuntimeKindFacts>> = {
+	herdr: {
+		label: 'herdr',
+		shortName: 'herdr',
+		// herdr's API is a socket, which Windows cannot reach inside WSL 2; hc
+		// speaks over stdio, which `wsl.exe` carries.
+		targets: ['local', 'ssh'],
+		socket: DEFAULT_HERDR_SOCKET,
+		permissionMode: false,
+		phoneAccess: [],
+		agents: 'kinds',
+		templates: false,
+	},
+	'herdr-core': {
+		label: 'herdr-core (hc)',
+		shortName: 'herdr-core',
+		targets: RUNTIME_TARGETS,
+		socket: null,
+		permissionMode: false,
+		// `gjetr-relay` runs beside hc. Not through WSL (ADR-0016): the relay
+		// setup does not reach into a distribution.
+		phoneAccess: ['local', 'ssh'],
+		agents: 'programs',
+		templates: true,
+	},
+	claude: {
+		label: 'Claude, run by Obsidian',
+		shortName: null,
+		// The simple mode for getting started: its agents are this plugin's own
+		// child processes, so it runs here only (ADR-0007).
+		targets: ['local'],
+		socket: null,
+		permissionMode: true,
+		phoneAccess: [],
+		agents: 'claude',
+		templates: false,
+	},
+};
+
+export const RUNTIME_KINDS = Object.keys(RUNTIME_KIND_FACTS) as readonly RuntimeKind[];
+
+/** Where a kind can run. */
+export function kindTargets(kind: RuntimeKind): readonly RuntimeTarget[] {
+	return RUNTIME_KIND_FACTS[kind].targets;
+}
+
+/** Whether phone access can be set up for a runtime. */
 export function offersPhoneAccess(
 	runtime: Pick<RuntimeConfig, 'kind' | 'target'>,
 ): runtime is Pick<RuntimeConfig, 'kind'> & { target: 'local' | 'ssh' } {
-	return runtime.kind === 'herdr-core' && runtime.target !== 'wsl';
+	return RUNTIME_KIND_FACTS[runtime.kind].phoneAccess.includes(runtime.target);
 }
 
+/** Whether a target's files and paths are another machine's: SSH, or a WSL distribution. */
 export function isRemoteTarget(target: RuntimeTarget): boolean {
 	return target !== 'local';
 }
@@ -116,9 +171,6 @@ export const RUNTIME_TARGET_LABELS: Record<RuntimeTarget, string> = {
 
 /** The local herdr's id, from before the registry existed and kept for good. */
 export const LOCAL_RUNTIME_ID = 'local';
-
-/** Where herdr puts its API socket unless told otherwise, on any host. */
-export const DEFAULT_HERDR_SOCKET = '~/.config/herdr/herdr.sock';
 
 /**
  * What an SSH herdr runtime's binary defaulted to before an empty one meant
@@ -246,11 +298,11 @@ export function newRuntime(
 		// Empty on every kind and target: each searches for its binary,
 		// locally or on the remote host.
 		binary: '',
-		socketPath: kind === 'herdr' ? DEFAULT_HERDR_SOCKET : '',
+		socketPath: RUNTIME_KIND_FACTS[kind].socket ?? '',
 		remoteVaultPath: '',
 		workspace: '',
 	};
-	if (kind === 'claude') runtime.permissionMode = DEFAULT_CLAUDE_PERMISSION_MODE;
+	if (RUNTIME_KIND_FACTS[kind].permissionMode) runtime.permissionMode = DEFAULT_CLAUDE_PERMISSION_MODE;
 	return runtime;
 }
 
@@ -292,12 +344,12 @@ export function normalizeRuntime(value: unknown): RuntimeConfig | null {
 		target,
 		host: stringOr(record.host, ''),
 		binary: kind === 'herdr' && target === 'ssh' ? remoteHerdrBinary(binary) : binary,
-		socketPath: stringOr(record.socketPath, kind === 'herdr' ? DEFAULT_HERDR_SOCKET : ''),
+		socketPath: stringOr(record.socketPath, RUNTIME_KIND_FACTS[kind].socket ?? ''),
 		remoteVaultPath: stringOr(record.remoteVaultPath, ''),
 		workspace: stringOr(record.workspace, ''),
 	};
-	if (kind === 'claude') runtime.permissionMode = normalizePermissionMode(record.permissionMode);
-	if (kind === 'herdr-core' && typeof record.relayBinary === 'string' && record.relayBinary.trim()) {
+	if (RUNTIME_KIND_FACTS[kind].permissionMode) runtime.permissionMode = normalizePermissionMode(record.permissionMode);
+	if (RUNTIME_KIND_FACTS[kind].phoneAccess.length > 0 && typeof record.relayBinary === 'string' && record.relayBinary.trim()) {
 		runtime.relayBinary = record.relayBinary;
 	}
 	return runtime;
@@ -516,8 +568,8 @@ export function withLiveName(
 export function runtimeDisplayName(runtime: RuntimeConfig): string {
 	const own = runtime.name.trim();
 	if (own.length > 0) return own;
-	if (runtime.kind === 'claude') return RUNTIME_KIND_LABELS.claude;
-	const kind = runtime.kind === 'herdr' ? 'herdr' : 'herdr-core';
+	const { label, shortName: kind } = RUNTIME_KIND_FACTS[runtime.kind];
+	if (kind === null) return label;
 	if (runtime.target === 'local') return `Local ${kind}`;
 	const host = runtime.host.trim();
 	if (runtime.target === 'wsl') return host.length > 0 ? `${kind} in ${host}` : `${kind} in WSL`;
@@ -535,7 +587,7 @@ export function runtimeLocation(runtime: Pick<RuntimeConfig, 'target' | 'host'>)
  * "herdr on this machine", "herdr-core (hc) over SSH to xl".
  */
 export function runtimeSummary(runtime: RuntimeConfig): string {
-	const kind = RUNTIME_KIND_LABELS[runtime.kind];
+	const kind = RUNTIME_KIND_FACTS[runtime.kind].label;
 	if (runtime.target === 'local') return `${kind} on this machine`;
 	const host = runtime.host.trim();
 	if (runtime.target === 'wsl') return `${kind} in WSL, ${host.length > 0 ? host : 'the default distribution'}`;
@@ -603,7 +655,7 @@ export function runtimeIssues(runtime: RuntimeConfig, localVaultPath?: string): 
 	if (runtime.target !== 'ssh') return issues;
 	if (runtime.host.trim().length === 0) issues.push('the runtime has no SSH host');
 	// An empty remote binary is searched for on the remote host, not missing.
-	if (runtime.kind === 'herdr' && runtime.socketPath.trim().length === 0) {
+	if (RUNTIME_KIND_FACTS[runtime.kind].socket !== null && runtime.socketPath.trim().length === 0) {
 		issues.push('the runtime has no remote socket path');
 	}
 	const vault = remoteVaultPathIssue(runtime);
