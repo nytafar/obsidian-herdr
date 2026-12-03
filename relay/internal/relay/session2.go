@@ -640,6 +640,11 @@ func (t *tail2) follow(opts TailOptions) {
 			}
 		}
 		for {
+			// What the phone asked for holds from its message on, whether
+			// or not the library has heard yet.
+			if answered && t.paused.Load() {
+				break
+			}
 			c, ok, err := lt.Next(buf)
 			if err != nil {
 				t.fail(err)

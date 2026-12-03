@@ -37,7 +37,8 @@ type phone struct {
 	used     []bool
 	pipes    map[int][]byte
 	seen     map[int]int // bytes that arrived, per pipe
-	order    []string    // what arrived, in order: a control's name, or "pipe<n>"
+	counts   map[string]int
+	order    []string // what arrived, in order: a control's name, or "pipe<n>"
 	err      error
 
 	// lean keeps a flood out of memory: bodies are dropped, and a pipe's
@@ -82,7 +83,7 @@ func (e *env) handshake2(d device, hello wire.Hello2) (*client.Session2, *wsconn
 func (e *env) open2(d device, hello wire.Hello2) *phone {
 	e.t.Helper()
 	s, c := e.handshake2(d, hello)
-	p := &phone{t: e.t, s: s, ws: c, pipes: map[int][]byte{}, seen: map[int]int{}}
+	p := &phone{t: e.t, s: s, ws: c, pipes: map[int][]byte{}, seen: map[int]int{}, counts: map[string]int{}}
 	p.cond = sync.NewCond(&p.mu)
 	go p.read()
 	return p
@@ -118,12 +119,16 @@ func (p *phone) read() {
 				p.order = append(p.order, "pipe"+string(rune('0'+m.Pipe)))
 			}
 		} else {
+			p.counts[m.Header.T]++
 			if lean {
 				m.Body = nil
 			}
-			p.controls = append(p.controls, m)
-			p.used = append(p.used, false)
-			p.order = append(p.order, m.Header.T)
+			// Of a flood of file.data, the first few and the last are kept.
+			if !lean || m.Header.T != wire.TFileData || m.Header.EOF || p.counts[m.Header.T] <= 64 {
+				p.controls = append(p.controls, m)
+				p.used = append(p.used, false)
+				p.order = append(p.order, m.Header.T)
+			}
 		}
 		p.cond.Broadcast()
 		p.mu.Unlock()
@@ -229,6 +234,13 @@ func (p *phone) pipe(n, count int) string {
 	return out
 }
 
+// count is how many controls named t have arrived.
+func (p *phone) count(t string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.counts[t]
+}
+
 // none fails if a control named t has arrived.
 func (p *phone) none(t string) {
 	p.t.Helper()
@@ -328,7 +340,11 @@ type fakeTails struct {
 	denied  map[string]bool
 	stop    chan struct{}
 	release chan struct{}
+	freed   sync.Once
 }
+
+// free lets every call that hangs on /t/stuck return.
+func (f *fakeTails) free() { f.freed.Do(func() { close(f.release) }) }
 
 func newFakeTails() *fakeTails {
 	return &fakeTails{files: map[string][]byte{}, tails: map[*fakeTail]struct{}{}, denied: map[string]bool{},
