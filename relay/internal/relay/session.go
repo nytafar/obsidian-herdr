@@ -99,7 +99,7 @@ func (s *session) run(first []byte) {
 	pumpOut := make(chan struct{})
 	go s.fromHC(pumpOut)
 	go s.toHC(first)
-	go s.srv.keepAlive(s.conn.WS, s.ended, s.stalled.Load, func() { s.end(wire.CloseNormal, "no pong", false) })
+	go s.srv.keepAlive(s.conn.WS.Ping, s.ended, s.conn.Traffic, s.stalled.Load, func() { s.end(wire.CloseNormal, "no pong", false) })
 	go func() {
 		err := s.cmd.Wait()
 		s.exitDesc = describeExit(err)

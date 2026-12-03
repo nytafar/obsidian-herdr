@@ -62,6 +62,9 @@ type Server struct {
 	// and dropped when no pong comes in time. 20 s and 10 s.
 	PingEvery time.Duration
 	PingWait  time.Duration
+	// PingRate is the slowest link a ping's answer is waited for on, in
+	// bytes a second: 16 KiB (keepAlive).
+	PingRate int
 	// StartCore replaces the relay's own plain-mode `hc connect` (tests).
 	StartCore func() (*corecall.Proc, error)
 
@@ -116,6 +119,9 @@ func (s *Server) init() {
 		}
 		if s.PingWait == 0 {
 			s.PingWait = 10 * time.Second
+		}
+		if s.PingRate <= 0 {
+			s.PingRate = 16 * 1024
 		}
 		start := s.StartCore
 		if start == nil {
@@ -383,7 +389,7 @@ func (s *Server) runSession2(conn *wsconn.Conn, sess *session2, res *handshake.R
 		return
 	}
 	s.Devices.Seen(res.Device.ID)
-	go s.keepAlive(conn.WS, sess.ended, nil, func() { sess.end(wire.CloseNormal, "no pong", endDrop) })
+	go s.keepAlive(conn.WS.Ping, sess.ended, conn.Traffic, nil, func() { sess.end(wire.CloseNormal, "no pong", endDrop) })
 	log.Info("session start")
 	sess.run(first)
 	log.Info("session end", "code", sess.endCode, "reason", sess.endWhy)
