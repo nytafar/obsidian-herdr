@@ -577,13 +577,14 @@ async function main() {
 					const t = now();
 					const opened = await H.openTail(local, file.path);
 					opens.push(opened.ms);
-					while (opened.delivered.length < file.lines && now() - t < 60000) await new Promise((r) => setTimeout(r, 1));
+					// The tail opens near the end (since 0.11.0): the lines before it are `skipped`.
+					while (opened.skipped + opened.delivered.length < file.lines && now() - t < 60000) await new Promise((r) => setTimeout(r, 1));
 					whole.push(now() - t);
 					opened.stream.close();
 				}
 				lrows.push([`${file.mb} MB`, statCell(opens), statCell(whole)]);
 			}
-			table('4c. Local runtime: `LocalTranscriptSource` (reads the whole file in chunks, ms)', ['file', 'first chunk delivered', 'every line delivered'], lrows);
+			table('4c. Local runtime: `LocalTranscriptSource` (opens near the end, then follows, ms)', ['file', 'first lines delivered', 'up to the last line'], lrows);
 		}
 	}
 
