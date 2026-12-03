@@ -438,7 +438,8 @@ headings as the desktop sidebar does, in a modal over the tab; tapping one
 closes it and brings that turn or heading into view. The same list is in the
 sidebar: with an agent in front, a sidebar left on Obsidian's outline shows
 the agent's contents instead, and the outline again once a note is in front.
-**Gjetr: Show table of contents** opens it from anywhere.
+**Gjetr: Show table of contents** opens it from anywhere, on the side the
+files are not on.
 
 A long session opens at its newest turns: only the end of the transcript is
 read over the connection at first (about 256 KB), the first turn shown may

@@ -21,6 +21,7 @@ import { MobileTocList, type MobileTocOptions } from './tocModal';
 /** Desktop's view type: the same list, whichever device opens it. */
 export const MOBILE_TOC_VIEW_TYPE = 'herdr-toc';
 const OUTLINE_VIEW_TYPE = 'outline';
+const FILES_VIEW_TYPE = 'file-explorer';
 
 /** The view a sidebar showing `shown` turns to for what is in front; null to leave it. */
 export function outlineTurn(shown: string, agentInFront: boolean): string | null {
@@ -36,6 +37,10 @@ interface Drawer {
 	children?: WorkspaceLeaf[];
 	currentTab?: number;
 	selectTab?(leaf: WorkspaceLeaf): void;
+}
+
+function typeOf(leaf: WorkspaceLeaf | undefined): string {
+	return leaf?.getViewState?.().type ?? '';
 }
 
 /** The sidebar's list, following the agent in front. */
@@ -148,9 +153,8 @@ export class MobileToc {
 	}
 
 	private async takeTurn(side: 'left' | 'right'): Promise<void> {
-		const drawer = (side === 'left' ? this.workspace.leftSplit : this.workspace.rightSplit) as unknown as Drawer;
+		const drawer = this.drawer(side);
 		if (!drawer.children || drawer.currentTab === undefined || !drawer.selectTab) return;
-		const typeOf = (leaf: WorkspaceLeaf | undefined): string => leaf?.getViewState?.().type ?? '';
 		const wanted = outlineTurn(typeOf(drawer.children[drawer.currentTab]), this.inFront() !== null);
 		if (wanted === null) return;
 		const leaf = drawer.children.find((candidate) => typeOf(candidate) === wanted);
@@ -164,6 +168,15 @@ export class MobileToc {
 		}
 	}
 
+	private drawer(side: 'left' | 'right'): Drawer {
+		return (side === 'left' ? this.workspace.leftSplit : this.workspace.rightSplit) as unknown as Drawer;
+	}
+
+	/** The sidebar the files are not in: they keep theirs to themselves, whichever side it is. */
+	private besideFiles(): 'left' | 'right' {
+		return this.drawer('right').children?.some((leaf) => typeOf(leaf) === FILES_VIEW_TYPE) ? 'left' : 'right';
+	}
+
 	private async make(side: 'left' | 'right'): Promise<WorkspaceLeaf | null> {
 		this.making = true;
 		try {
@@ -175,8 +188,8 @@ export class MobileToc {
 		}
 	}
 
-	private async reveal(): Promise<void> {
-		const leaf = this.workspace.getLeavesOfType(MOBILE_TOC_VIEW_TYPE).at(0) ?? (await this.make('right'));
+	async reveal(): Promise<void> {
+		const leaf = this.workspace.getLeavesOfType(MOBILE_TOC_VIEW_TYPE).at(0) ?? (await this.make(this.besideFiles()));
 		if (leaf) await this.workspace.revealLeaf(leaf);
 	}
 }

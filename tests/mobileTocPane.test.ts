@@ -40,19 +40,23 @@ function drawer(types: string[], currentTab: number) {
 	return side;
 }
 
-function setup(right: ReturnType<typeof drawer>) {
+function added(side: ReturnType<typeof drawer>): FakeLeaf {
+	const leaf = leafOf('empty');
+	side.children.push(leaf);
+	return leaf;
+}
+
+function setup(right: ReturnType<typeof drawer>, left = drawer(['file-explorer'], 0)) {
 	const session = Object.assign(Object.create(MobileSessionView.prototype) as object, { toc: () => ({}) });
 	const state = { agent: false };
 	const toc = new MobileToc({
-		leftSplit: drawer(['file-explorer'], 0),
+		leftSplit: left,
 		rightSplit: right,
 		getLeavesOfType: () => [],
 		getMostRecentLeaf: () => ({ view: state.agent ? session : {} }),
-		getRightLeaf: () => {
-			const leaf = leafOf('empty');
-			right.children.push(leaf);
-			return leaf;
-		},
+		getRightLeaf: () => added(right),
+		getLeftLeaf: () => added(left),
+		revealLeaf: () => Promise.resolve(),
 	} as unknown as Workspace);
 	return { toc, state };
 }
@@ -73,6 +77,17 @@ describe('the outline’s turn in a mobile sidebar', () => {
 		await toc.update();
 		// The one it made, not another.
 		expect(right.children.map((leaf) => leaf.type)).toEqual(['backlink', 'outline', 'herdr-toc']);
+	});
+
+	it('opens by command on the side the files are not on', async () => {
+		const files = drawer(['file-explorer'], 0);
+		const other = drawer(['outline'], 0);
+		await setup(files, other).toc.reveal();
+		expect(files.children.map((leaf) => leaf.type)).toEqual(['file-explorer']);
+		expect(other.children.map((leaf) => leaf.type)).toEqual(['outline', 'herdr-toc']);
+		const right = drawer(['outline'], 0);
+		await setup(right).toc.reveal();
+		expect(right.children.map((leaf) => leaf.type)).toEqual(['outline', 'herdr-toc']);
 	});
 
 	it('leaves a sidebar on any other view alone', async () => {
