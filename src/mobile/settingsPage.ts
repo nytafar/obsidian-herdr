@@ -164,9 +164,12 @@ function renderPhoneSetting<K extends PhoneSettingKey>(containerEl: HTMLElement,
 		});
 }
 
-/** The settings this device shows: a tablet's own ones only on a tablet. */
+/** The settings this device shows: a tablet's own ones only on a tablet, a phone's only on a phone. */
 function shownPhoneSettingKeys(): PhoneSettingKey[] {
-	return PHONE_SETTING_KEYS.filter((key) => !(PHONE_SETTINGS[key] as PhoneSettingSpec<unknown>).tabletOnly || Platform.isTablet);
+	return PHONE_SETTING_KEYS.filter((key) => {
+		const spec = PHONE_SETTINGS[key] as PhoneSettingSpec<unknown>;
+		return Platform.isTablet ? !spec.phoneOnly : !spec.tabletOnly;
+	});
 }
 
 /** The key a "This phone" dropdown has in the settings tab. */

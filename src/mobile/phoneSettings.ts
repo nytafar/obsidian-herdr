@@ -51,6 +51,8 @@ export interface PhoneChoices {
 	returnKey: ReturnKeyMode;
 	/** Which sidebar holds the agent list on a tablet. */
 	agentListSide: 'left' | 'right';
+	/** Where the agent list is on a phone: a sheet over what is on screen, or a sidebar, a swipe away. */
+	agentListPlace: 'sheet' | 'left' | 'right';
 }
 
 /**
@@ -81,6 +83,8 @@ export interface PhoneSettingSpec<T> {
 	phoneDefault?: T;
 	/** Shown on a tablet only: it has no meaning on a phone. */
 	tabletOnly?: boolean;
+	/** Shown on a phone only: it has no meaning on a tablet. */
+	phoneOnly?: boolean;
 }
 
 const ON_OFF: readonly PhoneOption<boolean>[] = [
@@ -164,6 +168,17 @@ export const PHONE_SETTINGS: { readonly [K in PhoneSettingKey]: PhoneSettingSpec
 		],
 		phoneDefault: 'right',
 		tabletOnly: true,
+	},
+	agentListPlace: {
+		name: 'Agent list',
+		desc: 'Where the agents button opens the list: a sheet over what is on screen, or a sidebar, which you can also swipe in.',
+		options: [
+			{ value: 'sheet', label: 'Sheet' },
+			{ value: 'left', label: 'Left sidebar' },
+			{ value: 'right', label: 'Right sidebar' },
+		],
+		phoneDefault: 'sheet',
+		phoneOnly: true,
 	},
 };
 
