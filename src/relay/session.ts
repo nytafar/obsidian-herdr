@@ -220,6 +220,41 @@ export class RelaySession {
 	}
 
 	/**
+	 * The app is back in front (spec-relay-v2, section 7, "Coming back"). The
+	 * socket is asked for a sign of life, and taken for dead at once when none
+	 * comes within `timeoutMs`, so what rode on it starts again without
+	 * waiting for a timeout of its own. With `away`, the app was hidden long
+	 * enough that the socket is more likely dead than not: a new one is
+	 * dialled at the same time, beside the old. Whichever answers first wins:
+	 * a sign of life from the old socket gives the new dial up before it has
+	 * said anything the relay would replace the old one for; a handshake on
+	 * the new one moves everything to it. Returns false, having done nothing,
+	 * without a protocol 2 socket that is up.
+	 */
+	resume(away: boolean, timeoutMs?: number): boolean {
+		const old = this.current;
+		if (this.disposed || this.yielded || !old?.mux || old.mux.ended) return false;
+		const beside = away ? this.dial(old) : null;
+		void old.mux.probe(timeoutMs).then((alive) => {
+			if (old.done) return;
+			if (!alive) this.dead(old);
+			else if (beside && !beside.done && !beside.mux) this.abandon(beside, old);
+		});
+		return true;
+	}
+
+	/** Gives up a dial made beside `old`, which answered first: what waited for the dial rides `old`. */
+	private abandon(dial: Dial, old: Dial): void {
+		const mux = old.mux;
+		if (!mux || mux.ended) return;
+		dial.done = true;
+		dial.replaces = null;
+		if (this.current === dial) this.current = old;
+		dial.link?.close();
+		for (const waiter of dial.waiters.splice(0)) this.bind(waiter, mux.openPipe(waiter.onClose));
+	}
+
+	/**
 	 * Whether the socket answers within `timeoutMs`. False without a
 	 * protocol 2 socket that is up.
 	 */

@@ -888,6 +888,14 @@ export class RelayMux {
 		return this.tailHandle(entry);
 	}
 
+	/** The tails message 1 asked for that nobody has taken over yet, as they were asked. */
+	earlyTails(): RelayTailRequest[] {
+		return (this.options.early?.tails ?? []).filter((request) => {
+			const entry = this.tails.get(request.id);
+			return entry !== undefined && !entry.closed && !entry.handlers;
+		});
+	}
+
 	/**
 	 * Takes over a tail that message 1 opened, by the `id` it was given
 	 * there. What the relay has sent for it since is handed over at once, in
