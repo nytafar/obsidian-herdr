@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 import type { HcTimers } from '../src/hc/client';
 import type { HcTerminal } from '../src/hc/model';
 import { HcTranscriptSource, type HcTranscriptOptions } from '../src/hc/transcriptSource';
+import { SessionModelRegistry, type PaneSnapshot, type SessionWatcher } from '../src/native/sessionModel';
+import type { ImageEntry } from '../src/native/conversation';
 import { SESSION_LABEL_KEY } from '../src/sessionHook/label';
 import { fileReadRig } from './fixtures/fakeHc';
 
@@ -219,5 +221,112 @@ describe('the remote transcript path, counted', () => {
 		expect(await paced(40)).toEqual([800]);
 		expect(await paced(400)).toEqual([2000]);
 		expect(await paced(1)).toEqual([500]);
+	});
+});
+
+const PANE: PaneSnapshot = {
+	paneId: 't1',
+	cwd: '/root/vault',
+	agentSession: 's-1',
+	agentStatus: 'idle',
+	transcriptPath: PATH,
+};
+
+function watcher(): SessionWatcher {
+	return {
+		snapshot: (paneId) => (paneId === PANE.paneId ? PANE : null),
+		onSession: () => () => {},
+		onStatus: () => () => {},
+		onMembership: () => () => {},
+	};
+}
+
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+/** A Claude session of `count` turns of about 6 KB each; turn `imageAt` sends a picture. */
+function claudeSession(count: number, imageAt = 0): string {
+	const lines: string[] = [];
+	for (let n = 1; n <= count; n++) {
+		const parent = n === 1 ? 'null' : `"a${n}-3"`;
+		if (n === imageAt) {
+			lines.push(
+				`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"What is this? [Image #1]"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"${PIXEL}"}}]},"uuid":"u${n}","parentUuid":${parent}}`,
+			);
+		} else {
+			lines.push(`{"type":"user","message":{"role":"user","content":"Question ${n}"},"uuid":"u${n}","parentUuid":${parent}}`);
+		}
+		for (let k = 1; k <= 3; k++) {
+			const text = `Answer ${n}.${k} ${'z'.repeat(2000)}`;
+			lines.push(
+				`{"type":"assistant","message":{"id":"m${n}-${k}","role":"assistant","content":[{"type":"text","text":"${text}"}]},"uuid":"a${n}-${k}","parentUuid":"u${n}"}`,
+			);
+		}
+	}
+	return `${lines.join('\n')}\n`;
+}
+
+function modelOn(files: Map<string, string>, releaseGraceMs = 30_000) {
+	const rig = fileReadRig(files);
+	const { timers, fire } = manualTimers();
+	const { scope } = scopeOf('idle');
+	const source = new HcTranscriptSource(rig.reader, scope, { timers });
+	const registry = new SessionModelRegistry({
+		watcher: () => watcher(),
+		source: () => source,
+		home: '',
+		timers,
+		subagentTimers: timers,
+		releaseGraceMs,
+	});
+	return { rig, registry, fire, source };
+}
+
+const imagesOf = (model: { state: { turns: { entries: { kind: string }[] }[] } }): ImageEntry[] =>
+	model.state.turns.flatMap((turn) => turn.entries.filter((entry): entry is ImageEntry => entry.kind === 'image'));
+
+describe('the session model over the remote path, counted', () => {
+	it('paints a view opened again from memory, with no round trip, then checks it in one', async () => {
+		const files = new Map([[PATH, claudeSession(200)]]);
+		const { rig, registry } = modelOn(files, 0);
+		let handle = registry.acquire('asher', 't1');
+		await rig.idle();
+		const turns = handle.model.state.turns.map((turn) => turn.id);
+		expect(turns.length).toBeGreaterThan(0);
+		handle.release();
+		const look = rig.mark();
+		handle = registry.acquire('asher', 't1');
+		// Before: nothing until a fresh first look, 7 round trips and 264,728 characters.
+		expect(handle.model.loaded).toBe(true);
+		expect(handle.model.state.turns.map((turn) => turn.id)).toEqual(turns);
+		expect(look.calls()).toEqual([]);
+		await rig.idle();
+		// The short anchor, read again: the file still says it, and nothing is new.
+		expect(look.calls().map(({ offset, limit }) => [offset, limit])).toEqual([[800, 4000]]);
+		expect(look.rounds()).toBe(1);
+		expect(look.chars()).toBeLessThan(2500);
+		expect(handle.model.state.turns.map((turn) => turn.id)).toEqual(turns);
+		handle.release();
+	});
+
+	it('starts over at the end when the file is not what it remembered', async () => {
+		const files = new Map([[PATH, claudeSession(200)]]);
+		const { rig, registry } = modelOn(files, 0);
+		let handle = registry.acquire('asher', 't1');
+		await rig.idle();
+		handle.release();
+		// Another session under the same path, shorter than what was read.
+		files.set(PATH, claudeSession(3).replace(/Question/g, 'Other'));
+		handle = registry.acquire('asher', 't1');
+		await rig.idle();
+		expect(handle.model.state.turns).toHaveLength(3);
+		expect(JSON.stringify(handle.model.state.turns)).toContain('Other 1');
+		handle.release();
+		// And the next view remembers the new one.
+		const look = rig.mark();
+		handle = registry.acquire('asher', 't1');
+		expect(handle.model.state.turns).toHaveLength(3);
+		await rig.idle();
+		expect(look.rounds()).toBe(1);
+		handle.release();
 	});
 });

@@ -53,6 +53,11 @@
  *   delivers that with the number of lines it skipped. From there it
  *   follows as any tail does. A file of one line, or one that will not be
  *   read this way, is read from line 1 as before.
+ * - **Remembered** (`./transcriptCache.ts`): what a session's tail delivered
+ *   is kept in memory, its newest lines up to a bound, so the next tail on
+ *   the file (a view reopened, an agent switched back to) paints it at once
+ *   with no round trip and then looks as any tail does, from its anchor; a
+ *   file that no longer says it restarts the tail, which drops the entry.
  * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
  *   one read at once on `resume`.
  */
@@ -61,6 +66,7 @@ import { sessionLabelOf } from '../sessionHook/label';
 import { clearTimer, setTimer } from '../hostTimers';
 import type { HcTimers } from './client';
 import { HcError } from './connection';
+import { HcTranscriptCache } from './transcriptCache';
 import type { HcTerminal } from './model';
 import type { IngestListener } from './scope';
 import type {
@@ -118,6 +124,14 @@ export interface HcTranscriptOptions {
 	 * end; the pages after it are sized from what it held, at most twice this.
 	 */
 	tailPageLines?: number;
+	/**
+	 * Where the newest lines of files read lately are kept, shared by the
+	 * sources of every connection to one runtime so a reconnect keeps them
+	 * (`./transcriptCache.ts`); one of its own when left out.
+	 */
+	cache?: HcTranscriptCache;
+	/** What tells this runtime's files from another's in a shared {@link cache}: its id. */
+	cacheKey?: string;
 }
 
 const DEFAULT_DEBOUNCE_MS = 50;
@@ -210,6 +224,8 @@ export class HcTranscriptSource implements TranscriptSource {
 	readonly pageLines: number;
 	readonly tailBytes: number;
 	readonly tailPageLines: number;
+	readonly cache: HcTranscriptCache;
+	private readonly cachePrefix: string;
 
 	constructor(
 		private readonly reader: HcFileReader,
@@ -225,6 +241,13 @@ export class HcTranscriptSource implements TranscriptSource {
 		this.pageLines = Math.max(1, options.pageLines ?? DEFAULT_PAGE_LINES);
 		this.tailBytes = Math.max(1, options.tailBytes ?? DEFAULT_TAIL_BYTES);
 		this.tailPageLines = Math.max(1, options.tailPageLines ?? DEFAULT_TAIL_PAGE_LINES);
+		this.cache = options.cache ?? new HcTranscriptCache();
+		this.cachePrefix = options.cacheKey ?? '';
+	}
+
+	/** The cache key of `path` on this source's runtime; a newline is in neither. */
+	cacheKeyOf(path: string): string {
+		return `${this.cachePrefix}\n${path}`;
 	}
 
 	/** Lines `offset..` of a file on the runtime's machine. */
@@ -308,6 +331,10 @@ class HcTranscriptTail implements TranscriptStream {
 	private looksSinceHead = 0;
 	/** How long the last look took, in ms: what the working poll is paced on. */
 	private lastLookMs = 0;
+	/** This file's key in the source's cache. */
+	private readonly cacheKey: string;
+	/** Whether what this tail delivers is kept in the cache. */
+	private readonly caching: boolean;
 	/** Whether the first look is still to read the file's end first (`startNearEnd`). */
 	private nearEnd: boolean;
 	/** The lines the next delivery comes after, said once with it. */
@@ -329,6 +356,10 @@ class HcTranscriptTail implements TranscriptStream {
 		private readonly options: TailOptions = {},
 	) {
 		this.nearEnd = options.startNearEnd === true;
+		this.cacheKey = source.cacheKeyOf(path);
+		// The session's own tail keeps the cache, and any tail of a file it
+		// holds, such as a read of earlier turns.
+		this.caching = this.nearEnd || source.cache.has(this.cacheKey);
 	}
 
 	private onProblem(problem: string | null): void {
@@ -449,10 +480,14 @@ class HcTranscriptTail implements TranscriptStream {
 	}
 
 	private async readNew(): Promise<void> {
-		if (this.nearEnd && this.complete === 0 && this.anchor === null && !this.restartPending) {
-			const read = await this.readNearEnd();
-			// Read to the file's end as its last answer counted it: nothing to follow on with yet.
-			if (read !== 'done' || this.closedFlag) return;
+		if (this.nearEnd && this.complete === 0 && this.anchor === null) {
+			// What this connection read of the file lately paints at once, with
+			// no round trip; the look below checks it still holds.
+			if (!this.restore()) {
+				const read = await this.readNearEnd();
+				// Read to the file's end as its last answer counted it: nothing to follow on with yet.
+				if (read !== 'done' || this.closedFlag) return;
+			}
 		}
 		// Only this look's first read may check the anchor; the pages after it
 		// continue from what it verified.
@@ -491,7 +526,7 @@ class HcTranscriptTail implements TranscriptStream {
 			if (probeAnswer.status === 'fulfilled') probe = probeAnswer.value;
 			else if (!(probeAnswer.reason instanceof HcError)) break;
 			if (probe && this.verdict(probe, offset) === 'restart') {
-				this.restart();
+				if (this.startOver()) break;
 				continue;
 			}
 			if (readAnswer.status === 'rejected') {
@@ -505,7 +540,7 @@ class HcTranscriptTail implements TranscriptStream {
 					break;
 				}
 				if (verdict === 'restart') {
-					this.restart();
+					if (this.startOver()) break;
 					continue;
 				}
 				if (verdict === 'skip') {
@@ -527,13 +562,13 @@ class HcTranscriptTail implements TranscriptStream {
 			const page = readAnswer.value;
 			this.sayProblem(null);
 			if (page.lines < this.complete) {
-				this.restart();
+				if (this.startOver()) break;
 				continue;
 			}
 			const lines = splitLines(page.text);
 			if (anchored) {
 				if (lines[0] !== this.anchor) {
-					this.restart();
+					if (this.startOver()) break;
 					continue;
 				}
 				lines.shift();
@@ -550,12 +585,15 @@ class HcTranscriptTail implements TranscriptStream {
 				break;
 			}
 			if (this.complete === 0) this.head = whole[0] ?? null;
+			this.remember(this.complete + 1, whole);
 			this.complete += whole.length;
 			this.anchor = whole[whole.length - 1] ?? null;
 			this.deliverWhole(whole);
 			for (const line of whole) budget -= line.length;
 			if (page.last >= page.lines) break;
 		}
+		// Started over at the end: as a first look, newest lines first.
+		if (this.restartPending && this.nearEnd && !this.closedFlag) return this.readNew();
 		if (this.restartPending && !this.closedFlag) this.deliver([]);
 	}
 
@@ -636,6 +674,7 @@ class HcTranscriptTail implements TranscriptStream {
 		this.complete = start - 1 + whole.length;
 		this.anchor = whole[whole.length - 1] ?? null;
 		this.skippedPending = start - 1;
+		this.remember(start, whole);
 		this.deliverWhole(whole);
 		return latest === this.complete ? 'read' : 'done';
 	}
@@ -681,8 +720,41 @@ class HcTranscriptTail implements TranscriptStream {
 		return this.anchor.length <= ANCHOR_INLINE_CHARS || this.looksSinceAnchor >= ANCHOR_CHECK_LOOKS;
 	}
 
-	/** Starts over at line 1; the next delivery says so. */
+	/**
+	 * Starts over, and says whether at the file's end (a `startNearEnd`
+	 * tail), which the look leaves its loop for.
+	 */
+	private startOver(): boolean {
+		this.restart();
+		return this.nearEnd;
+	}
+
+	/**
+	 * Paints what the cache holds of the file, as a first look near the end
+	 * would have: the lines before it skipped, the last of it the anchor.
+	 * False when it holds nothing of the file.
+	 */
+	private restore(): boolean {
+		const cached = this.source.cache.get(this.cacheKey);
+		if (!cached) return false;
+		this.nearEnd = false;
+		this.head = cached.head;
+		this.complete = cached.first - 1 + cached.lines.length;
+		this.anchor = cached.lines[cached.lines.length - 1] ?? null;
+		this.skippedPending += cached.first - 1;
+		this.deliverWhole(cached.lines);
+		return true;
+	}
+
+	/** Lines `first..` as delivered, kept for the next view of the file (`./transcriptCache.ts`). */
+	private remember(first: number, whole: readonly string[]): void {
+		if (this.caching && this.head !== null) this.source.cache.record(this.cacheKey, first, whole, this.head);
+	}
+
+	/** Starts over at line 1, or at the end for a `startNearEnd` tail; the next delivery says so. */
 	private restart(): void {
+		if (this.caching) this.source.cache.drop(this.cacheKey);
+		this.nearEnd = this.options.startNearEnd === true;
 		this.skippedPending = 0;
 		this.complete = 0;
 		this.anchor = null;

@@ -855,6 +855,16 @@ session model never reopens a tail for a source that did not change.
     (one 1.3 MB line among the last 64), 33,419,164 to 1,496,729. One line
     can be over a megabyte, so pages never double; `tests/hcTranscriptCost.test.ts`
     pins the round trips and characters of each look.
+  - **Remembered in memory** (`src/hc/transcriptCache.ts`): what a session's
+    tail delivered is kept per runtime and path, its newest lines up to 1 MB
+    an entry, 16 entries and 4 MB in all, least recently used first out, one
+    cache for the kind on desktop and one for the device on mobile, so it
+    outlives the 30 s grace of a released model and a reconnect. The next
+    tail opened at the end of that file paints it at once, before any round
+    trip, then looks from its anchor as any tail does; a file that no longer
+    says it restarts the tail at its end, which drops the entry. Never on
+    disk: transcript text does not go under `.obsidian`. Before, a view
+    opened again after the grace read the file as on a first open.
   - **A paused tail** (`TranscriptStream.pause`, the registry once every
     holder of the model said it looks away) clears its timers, ignores kicks
     and reads once at once on `resume`. Only the mobile native view pauses,
