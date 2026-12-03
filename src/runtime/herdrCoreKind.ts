@@ -34,7 +34,7 @@
 import type { ConnectionScope, ConnectionTunnel } from '../connection';
 import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
-import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
+import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess, primeCoreIsWindows } from '../hc/actions';
 import { screenSettingsSender } from '../native/screenSettings';
 import { hcClaudeDefaults } from './claudeDefaults';
 import { hcHookMachine } from '../sessionHook/installer';
@@ -125,6 +125,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	const watchers = new WeakMap<HcScope, SessionWatcher>();
 	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
 	const remoteCatalogs = new WeakMap<HcScope, HcCommandCatalog>();
+	/** Scopes of connections over SSH, whose core may be Windows. */
+	const sshScopes = new WeakSet<HcScope>();
 	/** The transport of a runtime on another machine: `ssh -T …` or `wsl.exe … --exec`. */
 	const remoteArgv = (runtime: Readonly<RuntimeConfig>): string[] =>
 		runtime.target === 'wsl'
@@ -250,6 +252,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					vaultName: host.vaultName(),
 					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
+				if (runtime.target === 'ssh') sshScopes.add(scope);
 				// herdr-app wrote its document: spaces or tab names may have moved.
 				// A failure here is a dropped connection, which redials and primes.
 				scope.onDocChanged(() => {
@@ -257,7 +260,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				});
 				return scope;
 			},
-			prime: (client, scope, retired) => loadSpaces(client, scope, retired),
+			prime: async (client, scope, retired) => {
+				await loadSpaces(client, scope, retired);
+				// What an agent start on an SSH core would otherwise ask first,
+				// asked now and not waited for (once per connection).
+				if (!retired() && host.currentScope() === scope && sshScopes.has(scope)) {
+					void primeCoreIsWindows(scope, (method, params) => client.request(method, params));
+				}
+			},
 			start: (client, scope) => {
 				client.on('snapshot', (seq, terminals) => scope.reset(seq, terminals));
 				client.on('event', (event) => scope.ingest(event));
