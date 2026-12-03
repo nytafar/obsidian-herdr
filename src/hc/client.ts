@@ -11,7 +11,8 @@
  * the scope (`./scope.ts`).
  *
  * - **Reconnect.** When the process exits or the event channel closes, the
- *   client redials with a backoff (1 s doubling to 30 s), says `hello` again
+ *   client redials, at once when the connection had been up for a second or
+ *   more and then with a backoff (1 s doubling to 30 s), says `hello` again
  *   and resubscribes; the new snapshot replaces the old state, since seq
  *   restarts with each core process ([[herdr-core-api]] §4).
  * - **Heartbeat watchdog.** The core sends a heartbeat every 15 s when it has
@@ -99,6 +100,8 @@ export interface HcClientOptions {
 	subscribeEagerly?: boolean;
 	/** Called once, when the client is disposed (the runtime is no longer the active one). */
 	onDispose?: () => void;
+	/** The clock a drop is timed on; `Date.now` by default. */
+	now?: () => number;
 }
 
 /** One call of {@link HcClientOptions.primeRequests}. */
@@ -127,6 +130,8 @@ export class HcClient {
 	/** {@link HcClientOptions.retryDelay} said to stop: nothing redials until {@link redial}. */
 	private stoppedValue = false;
 	private stateValue: HcClientState = 'idle';
+	/** When the stream last came up; null while it is not. */
+	private connectedAt: number | null = null;
 	/** A core refused a pipelined `hello`: say it alone from now on. */
 	private pipelineRefused = false;
 	/** The `events.subscribe` sent with the `hello` of {@link earlyFor}. */
@@ -139,6 +144,10 @@ export class HcClient {
 
 	constructor(private readonly options: HcClientOptions) {
 		this.timers = options.timers ?? defaultTimers;
+	}
+
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
 	}
 
 	get argv(): readonly string[] {
@@ -462,6 +471,7 @@ export class HcClient {
 			this.lastErrorValue = null;
 			this.stoppedValue = false;
 			this.stateValue = 'connected';
+			this.connectedAt = this.now();
 			this.emit('connected');
 			// The prime ran inside that edge and took what it asked for; an
 			// answer nobody took is not served later, when it may be stale.
@@ -498,15 +508,21 @@ export class HcClient {
 		this.lastErrorValue = error;
 		const wasConnected = this.stateValue === 'connected';
 		if (wasConnected) this.emit('disconnected', error);
-		this.scheduleRetry();
+		// A connection that had been up a while is redialled at once: the line
+		// or the core is usually back already. One that drops right after
+		// coming up waits the backoff, so a flapping core is not hammered.
+		const settled = this.connectedAt !== null && this.now() - this.connectedAt >= RECONNECT_INITIAL_MS;
+		this.connectedAt = null;
+		this.scheduleRetry(wasConnected && settled);
 	}
 
-	private scheduleRetry(): void {
+	/** `now`: the first redial after losing a live connection, at once; the backoff counts from the next. */
+	private scheduleRetry(now = false): void {
 		if (this.disposed || !this.streaming) return;
 		this.stateValue = 'reconnecting';
 		if (this.retryTimer !== null) return;
-		const delay = this.backoff;
-		this.backoff = Math.min(this.backoff * 2, RECONNECT_MAX_MS);
+		const delay = now ? 0 : this.backoff;
+		if (!now) this.backoff = Math.min(this.backoff * 2, RECONNECT_MAX_MS);
 		const chosen = this.options.retryDelay ? this.options.retryDelay(delay) : delay;
 		if (chosen === null) {
 			this.stoppedValue = true;

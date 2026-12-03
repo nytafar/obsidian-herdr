@@ -47,7 +47,10 @@ function setup(idleMs = 60_000) {
 	const { timers, fire, pending } = manualTimers();
 	const link = new HcTerminalLink({ argv: ['hc', 'connect'], spawn, timers, idleMs });
 	const tab = (target: string) => {
-		const session = new HcTerminalSession({ link, target, mode: 'control', cols: 80, rows: 24, timers });
+		let t = 0;
+		// A clock that moves 5 s per reading: every drop comes after a settled attach.
+		const now = (): number => (t += 5000);
+		const session = new HcTerminalSession({ link, target, mode: 'control', cols: 80, rows: 24, timers, now });
 		const frames: string[] = [];
 		const closed: string[] = [];
 		session.on('frame', (bytes) => {

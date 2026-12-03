@@ -490,11 +490,21 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   whole state. Measured: a heartbeat came 15002 ms after subscribing, and the
   client treats 50 s of silence as a dropped stream.
 - **Reconnect** (`src/hc/client.ts`). When the process exits, the event channel
-  closes or the watchdog fires, the client redials with a backoff (1 s,
-  doubling to 30 s), says `hello` again, resubscribes and emits `connected`,
-  which re-primes. seq restarts per core process, so the new snapshot replaces
-  everything. Measured: killing the `hc connect` child redialled after 1 s and
-  the row came back from the new snapshot.
+  closes or the watchdog fires, the client redials, at once when the
+  connection had been up for a second or more and from then on with a backoff
+  (1 s, doubling to 30 s), says `hello` again, resubscribes and emits
+  `connected`, which re-primes. A connection that drops within a second of
+  coming up waits the backoff, so a flapping core is not redialled in a loop.
+  seq restarts per core process, so the new snapshot replaces everything.
+  Measured (before the immediate first redial): killing the `hc connect` child
+  redialled after 1 s and the row came back from the new snapshot.
+  Liveness on desktop: window focus, the window becoming visible and the
+  `online` event (`src/runtime/wake.ts`, at most once per 10 s, `online`
+  always) ask the kind to check its line; herdr-core cuts a waiting redial's
+  backoff (`retryNow`) and sends `server.status` on the runtime's connection
+  and on every terminal link, dropping any that does not answer within 3 s.
+  Before, desktop found a dead SSH line only after the 50 s heartbeat window
+  and then waited 1 s more; mobile already checked on coming back.
 - **Scope** (`src/hc/scope.ts`, `src/hc/model.ts`). Spaces come from `doc.get
   {name: "herdr-app"}` (live: `{value: {spaces: [{id, name, folder, tabs:
   [{id, name, root}]}]}, version}`), re-read on its `doc` event; a core without

@@ -71,7 +71,7 @@ const NODE_TIMERS: HcTimers = {
 	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
 };
 
-/** How long a terminal link gets to answer before its tabs redial. */
+/** How long a line (the runtime's, or a terminal link) gets to answer a liveness check before it is redialled. */
 const LINK_CHECK_MS = 3000;
 
 /** The same, in the shape a terminal tab's session takes them. */
@@ -346,6 +346,16 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				env: options.env,
 				timers: NODE_SESSION_TIMERS,
 			});
+		},
+		// The window or the network came back: a line that died meanwhile is
+		// found in seconds, and a redial waiting out its backoff goes now.
+		wake: (connection) => {
+			const client = connection?.client;
+			if (client instanceof HcClient) {
+				client.retryNow();
+				void client.checkAlive(LINK_CHECK_MS);
+			}
+			for (const { link } of links.values()) void link.checkAlive(LINK_CHECK_MS);
 		},
 		// The plugin unloads: every link closes, and the tabs on it with it.
 		dispose: () => {

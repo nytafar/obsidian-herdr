@@ -20,6 +20,12 @@ import type { FrameMeta } from '../src/bridge/terminalSession';
 import { FakeCore, fakeSpawner, HELLO_RESULT, manualTimers, RpcError, settle } from './fixtures/fakeHc';
 
 const CAN = '\x18';
+
+/** A clock that moves 5 s per reading, so every drop comes after a settled attach. */
+function clock(): () => number {
+	let t = 0;
+	return () => (t += 5000);
+}
 const PAINT = `${CAN}\x1b[!p\x1b[H\x1b[2Jhello$ `;
 
 interface CoreOptions {
@@ -102,6 +108,8 @@ function harness(
 		rows: 24,
 		spawn,
 		timers,
+		// Every reading a while after the last: a drop comes after a settled attach.
+		now: clock(),
 		...extra,
 	});
 	const events: string[] = [];
@@ -298,6 +306,15 @@ describe('the herdr-core terminal session', () => {
 		// It attached again, so the next drop is tried at once again.
 		h.core().exit(1);
 		expect(h.fire(0)).toBe(1);
+	});
+
+	it('waits the backoff when the link drops right after the attach, so a flapping core is not hammered', async () => {
+		const h = harness('control', {}, ['hc', 'connect'], { now: () => 0 });
+		h.session.start();
+		await settle();
+		h.core().exit(1);
+		expect(h.fire(0)).toBe(0);
+		expect(h.fire(RETRY_INITIAL_MS)).toBe(1);
 	});
 
 	it('gives up at once on a terminal that does not exist', async () => {

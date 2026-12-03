@@ -123,6 +123,44 @@ describe('HcClient', () => {
 		expect(pending.size).toBe(0);
 	});
 
+	it('redials at once after losing a connection that had been up, then backs off', async () => {
+		let attempt = 0;
+		const { spawn, cores } = fakeSpawner((core) => {
+			attempt++;
+			coreWith([])(core);
+			if (attempt > 1) core.silent = true;
+		});
+		const { timers, fire, pending } = manualTimers();
+		let clock = 0;
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers, now: () => clock });
+		client.subscribe();
+		await settle();
+		expect(client.state).toBe('connected');
+		clock += 60_000;
+		cores[0]?.exit(1);
+		// No 1 s wait for the first redial.
+		expect([...pending.values()].map((entry) => entry.ms)).toEqual([0]);
+		fire(0);
+		await settle();
+		expect(cores).toHaveLength(2);
+		cores[1]?.exit(255);
+		await settle();
+		// The redial failed: from here the backoff, starting at 1 s.
+		expect([...pending.values()].map((entry) => entry.ms)).toEqual([1000]);
+		client.dispose();
+	});
+
+	it('waits the backoff when a connection drops right after coming up', async () => {
+		const { spawn, cores } = fakeSpawner(coreWith([]));
+		const { timers, pending } = manualTimers();
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers, now: () => 0 });
+		client.subscribe();
+		await settle();
+		cores[0]?.exit(1);
+		expect([...pending.values()].map((entry) => entry.ms)).toEqual([1000]);
+		client.dispose();
+	});
+
 	it('treats a stream silent past the heartbeat window as dropped', async () => {
 		const { spawn, cores } = fakeSpawner(coreWith([]));
 		const { timers, fire } = manualTimers();

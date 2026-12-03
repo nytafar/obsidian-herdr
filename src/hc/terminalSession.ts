@@ -146,6 +146,8 @@ export interface HcTerminalSessionOptions {
 	 * {@link HcTerminalSession.resize}.
 	 */
 	provisionalSize?: boolean;
+	/** The clock a drop is timed on; `Date.now` by default. */
+	now?: () => number;
 	/**
 	 * What the transport knows of a failure that the error does not say: a
 	 * relay's close code (spec-relay-daemon, section 1). A delay and the
@@ -274,6 +276,8 @@ export class HcTerminalSession {
 	private backoff = RETRY_INITIAL_MS;
 	/** The one immediate try after a drop was spent; the backoff counts from here. */
 	private retriedSoon = false;
+	/** When the last attach took; a link that drops right after it is not redialled at once. */
+	private attachedAt: number | null = null;
 	/** Whether {@link lastCols}/{@link lastRows} are a real grid, worth taking the size with. */
 	private sized: boolean;
 	/** `finished` arrived; the stream drains to the core's CLOSE, then the session ends with this. */
@@ -480,6 +484,10 @@ export class HcTerminalSession {
 		return this.disposing;
 	}
 
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
+	}
+
 	private cellOf(width?: number, height?: number): [number, number] | null {
 		if (width === undefined || height === undefined) return null;
 		if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
@@ -579,6 +587,7 @@ export class HcTerminalSession {
 		this.awaitingRestart = false;
 		this.backoff = RETRY_INITIAL_MS;
 		this.retriedSoon = false;
+		this.attachedAt = this.now();
 		const record = parseTerminal(stream.terminal);
 		if (record) this.address = record.address;
 		// An attach that took the size made this tab the leader: a focus it
@@ -798,7 +807,8 @@ export class HcTerminalSession {
 		if (this.retryTimer !== null || this.disposed || this.ended) return;
 		this.showClosed(delayMs === undefined ? `${message}; trying again` : message);
 		let delay: number;
-		if (delayMs === undefined && soon && this.backoff === RETRY_INITIAL_MS && !this.retriedSoon) {
+		const settled = this.attachedAt !== null && this.now() - this.attachedAt >= RETRY_INITIAL_MS;
+		if (delayMs === undefined && soon && settled && this.backoff === RETRY_INITIAL_MS && !this.retriedSoon) {
 			this.retriedSoon = true;
 			delay = 0;
 		} else if (delayMs === undefined) {
