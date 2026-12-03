@@ -471,7 +471,9 @@ export default class HerdrPlugin extends Plugin {
 				const current = this.connection.current;
 				if (current?.endpoint.runtime.kind !== 'herdr-core') return null;
 				const client = current.client;
-				return { id: current.endpoint.id, cwd: this.herdrVaultPath(), request: (method, params) => client.request(method, params) };
+				// On another machine, never this one's path: that folder is not there.
+				const cwd = isRemoteEndpoint(current.endpoint) ? (runtimeVaultPath(current.endpoint.runtime, this.vaultPath()) ?? '') : this.vaultPath();
+				return { id: current.endpoint.id, cwd, request: (method, params) => client.request(method, params) };
 			},
 		});
 		this.app.workspace.onLayoutReady(() => void this.localDictation.start());

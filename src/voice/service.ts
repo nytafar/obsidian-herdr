@@ -17,6 +17,7 @@
  */
 
 import type { App } from 'obsidian';
+import { setTimer } from '../hostTimers';
 import { claudeLanguageCode, claudeVoiceLacks, NO_DICTATION_HOST, type DictationHost } from './claudeVoice';
 import { voiceBackends, type VoiceBackends } from './backends';
 import { chainBackend } from './chain';
@@ -183,6 +184,7 @@ export class VoiceService {
 	/** The machine last asked whether it can dictate through Claude, and its answer: null when it can, undefined before it answered. */
 	private claudeHost: string | null = null;
 	private claudeLacks: string | null | undefined;
+	private claudeRetries = 0;
 
 	constructor(private readonly options: VoiceServiceOptions) {
 		this.backends = options.backends ?? voiceBackends({}, {}, options.dictationHost ? { host: options.dictationHost } : {});
@@ -239,6 +241,24 @@ export class VoiceService {
 			const legacy = normalizeProfiles(this.options.store.loadLocalStorage(DEVICE_PROFILES_KEY));
 			if (legacy.length > 0) this.writeDevice(this.deviceStore());
 		}
+		this.dropClaudeProfiles();
+	}
+
+	/** Takes away the Claude provider and profile 0.10.2 had this device's user make, and keeps the language. The vault's are only left out of the lists. */
+	private dropClaudeProfiles(): void {
+		const store = this.deviceStore();
+		const claude = new Set(this.claudeProfiles().map((profile) => profile.id));
+		const providers = store.providers.filter((provider) => provider.dialect !== 'claude-code');
+		const profiles = store.profiles.filter((profile) => !claude.has(profile.id));
+		if (providers.length === store.providers.length && profiles.length === store.profiles.length) return;
+		const { store: local } = this.options;
+		if (local.loadLocalStorage(CLAUDE_LANGUAGE_KEY) === null) {
+			const language = claudeLanguageCode(this.claudeProfiles()[0]?.language ?? '');
+			if (language) local.saveLocalStorage(CLAUDE_LANGUAGE_KEY, language);
+		}
+		const active = local.loadLocalStorage(ACTIVE_KEYS.stt);
+		if (typeof active === 'string' && claude.has(active)) local.saveLocalStorage(ACTIVE_KEYS.stt, CLAUDE_PROFILE_ID);
+		this.writeDevice({ ...store, providers, profiles });
 	}
 
 	private writeDevice(store: SpeechStore): void {
@@ -356,7 +376,7 @@ export class VoiceService {
 		return merged(this.vaultStore().profiles, this.deviceStore().profiles).map(({ item, origin }) => ({ profile: item, origin }));
 	}
 
-	/** The voice-input profiles 0.10.2 had users make for Claude: the built-in one stands for them, with the first one's language and fallbacks. */
+	/** The voice-input profiles 0.10.2 had users make for Claude: the built-in one stands for them, with the first one's language. */
 	private claudeProfiles(): SttProfile[] {
 		const providers = new Set(this.allProviders().filter((entry) => entry.provider.dialect === 'claude-code').map((entry) => entry.provider.id));
 		return this.allProfiles().flatMap(({ profile }) => (profile.kind === 'stt' && providers.has(profile.providerId) ? [profile] : []));
@@ -427,7 +447,6 @@ export class VoiceService {
 			label: 'Claude',
 			backend: 'claude-voice',
 			language: this.claudeLanguage(),
-			fallbacks: [...(this.claudeProfiles()[0]?.fallbacks ?? [])],
 		};
 	}
 
@@ -464,11 +483,14 @@ export class VoiceService {
 			(lacks) => {
 				if (this.claudeHost !== host.id) return;
 				this.claudeLacks = lacks;
+				this.claudeRetries = 0;
 				this.changed();
 			},
 			() => {
-				// Asked again at the next change of the connection.
-				if (this.claudeHost === host.id) this.claudeHost = null;
+				// Asked again soon, a few times, and at the next change of the connection.
+				if (this.claudeHost !== host.id) return;
+				this.claudeHost = null;
+				if (this.claudeRetries++ < 3) setTimer(() => this.lookForClaude(), 5000);
 			},
 		);
 	}

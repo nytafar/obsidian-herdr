@@ -100,13 +100,22 @@ describe('Claude as the built-in voice profile', () => {
 		expect(voice.usable()?.profile.id).toBe(CLAUDE_PROFILE_ID);
 	});
 
-	it('stands in for the provider and profile 0.10.2 asked for, with their language and fallbacks', async () => {
+	it('stands in for the provider and profile 0.10.2 asked for, with their language', async () => {
 		const { voice, changed } = setup({ speech: MADE, stored: { 'gjetr-voice-active': 'mine' } });
 		await changed();
-		expect(voice.active()?.profile).toMatchObject({ id: CLAUDE_PROFILE_ID, language: 'no', fallbacks: ['nb'] });
+		expect(voice.active()?.profile).toMatchObject({ id: CLAUDE_PROFILE_ID, language: 'no' });
 		expect(voice.profiles().map((entry) => entry.profile.id)).toEqual([CLAUDE_PROFILE_ID, 'nb']);
 		expect(voice.providers().map((entry) => entry.provider.id)).toEqual(['opper']);
 		voice.setClaudeLanguage('sv');
 		expect(voice.active()?.profile.language).toBe('sv');
+	});
+
+	it('removes the ones this device made, and keeps the language and the choice', async () => {
+		const { voice, changed, values } = setup({ stored: { 'gjetr-speech': JSON.stringify(MADE), 'gjetr-voice-active': 'mine' } });
+		voice.migrate();
+		await changed();
+		const left = JSON.parse(values.get('gjetr-speech') as string) as SpeechStore;
+		expect([left.providers.map((provider) => provider.id), left.profiles.map((profile) => profile.id)]).toEqual([['opper'], ['nb']]);
+		expect(voice.active()?.profile).toMatchObject({ id: CLAUDE_PROFILE_ID, language: 'no' });
 	});
 });
