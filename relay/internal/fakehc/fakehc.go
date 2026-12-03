@@ -44,6 +44,9 @@ const (
 	// job; then echoes. The child appends its pid too; when Windows refuses
 	// the breakaway, the fake appends -1 instead and starts nothing.
 	Breakaway = "breakaway"
+	// Plain answers each JSON-RPC line the way hc's plain mode does, with
+	// the result {"method": <the request's method>}.
+	Plain = "plain"
 	// zeros is the grandchild: 200 MB of zeros to stdout, until a write fails.
 	zeros = "zeros"
 )
@@ -154,6 +157,22 @@ func Run(c Conf) int {
 		}
 		os.Stdout.Write(data)  //nolint:errcheck
 		io.Copy(os.Stdout, in) //nolint:errcheck
+	case Plain:
+		for {
+			text, err := in.ReadString('\n')
+			if err != nil {
+				return 0
+			}
+			var req struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			if json.Unmarshal([]byte(text), &req) != nil || len(req.ID) == 0 {
+				continue
+			}
+			method, _ := json.Marshal(req.Method)
+			os.Stdout.WriteString(`{"id":` + string(req.ID) + `,"jsonrpc":"2.0","result":{"method":` + string(method) + "}}\n") //nolint:errcheck
+		}
 	case Exit3:
 		line()
 		return 3

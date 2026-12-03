@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -73,7 +74,7 @@ type session2 struct {
 	endCode int
 	endWhy  string
 	closing sync.WaitGroup // the link being closed
-	work    sync.WaitGroup // the writer, the pipes and the tails
+	work    sync.WaitGroup // the writer and the pipes
 	reading chan struct{}  // closed when the reader has returned; nil before run
 
 	mu       sync.Mutex
@@ -82,6 +83,8 @@ type session2 struct {
 	stopping int // closed pipes whose hc has not gone yet
 	tails    map[string]*tail2
 	requests int
+	// tailsRunning counts tail goroutines, those of closed tails too.
+	tailsRunning int
 }
 
 // newSession2 starts the session's writer. Nothing is read yet: early
@@ -137,8 +140,8 @@ func (s *session2) run(first []byte) {
 	s.finish()
 }
 
-// finish stops every pipe and tail and waits for them. The session must
-// have ended.
+// finish stops every pipe and tail and waits for the pipes. The session
+// must have ended.
 func (s *session2) finish() {
 	s.mu.Lock()
 	s.over = true
@@ -501,21 +504,30 @@ func (s *session2) early(e *wire.Early) {
 
 // --- tails ---
 
-// tail2 is one followed file on this socket.
+// tail2 is one followed file on this socket. Its goroutine makes every
+// call into the library that can touch a file (Open, Next, Pause, Resume,
+// Close), so a read that hangs holds that tail and nothing else: never the
+// socket's reader, its keys or its pings.
 type tail2 struct {
 	s    *session2
 	id   json.RawMessage
-	t    Tail
 	slot *slot
-	done chan struct{}
+	done chan struct{} // closed by close: the phone, the session's end, or an error
 	once sync.Once
+
+	paused atomic.Bool   // what the phone last asked for
+	poke   chan struct{} // paused changed
+
+	opened chan struct{} // closed when Open has returned
+	t      Tail          // set before opened closes; nil when Open failed
 }
 
+// close ends the tail for the session: nothing more of it is sent. Its
+// goroutine closes the library's side when it next comes round.
 func (t *tail2) close() {
 	t.once.Do(func() {
 		close(t.done)
 		t.s.w.cancel(t.slot)
-		t.t.Close() //nolint:errcheck
 	})
 }
 
@@ -523,8 +535,8 @@ func (s *session2) tailError(id json.RawMessage, kind string) {
 	s.urgent(wire.ErrorMsg{T: wire.TTailError, ID: id, Kind: kind})
 }
 
-// kind names a library error for the wire; a closed library is an I/O
-// error to the phone.
+// kind names a library error for the wire, as the library names it and
+// nothing more; a closed library is an I/O error to the phone.
 func (s *session2) kind(err error) string {
 	k := s.srv.Tails.Kind(err)
 	if k == "closed" || k == "" {
@@ -533,13 +545,22 @@ func (s *session2) kind(err error) string {
 	return k
 }
 
+// openTail registers a tail and starts its goroutine. The limits are the
+// session's own, whatever the library allows: maxTails open at once, and
+// no more than twice that still on their way out.
 func (s *session2) openTail(o wire.TailOpen) {
 	key := string(o.ID)
+	t := &tail2{s: s, id: o.ID, slot: newSlot(classLive), done: make(chan struct{}),
+		poke: make(chan struct{}, 1), opened: make(chan struct{})}
 	s.mu.Lock()
 	old := s.tails[key]
 	delete(s.tails, key)
-	full := len(s.tails) >= maxTails
+	full := len(s.tails) >= maxTails || s.tailsRunning >= 2*maxTails
 	over := s.over
+	if !full && !over {
+		s.tails[key] = t
+		s.tailsRunning++
+	}
 	s.mu.Unlock()
 	if old != nil {
 		old.close()
@@ -555,52 +576,73 @@ func (s *session2) openTail(o wire.TailOpen) {
 	if o.Epoch != nil && o.Offset != nil {
 		opts.HasCursor, opts.Epoch, opts.Offset = true, *o.Epoch, *o.Offset
 	}
-	lt, err := s.srv.Tails.Open(opts)
-	if err != nil {
-		s.tailError(o.ID, s.kind(err))
-		return
-	}
-	s.log.Debug("tail open", "path", o.Path)
-	t := &tail2{s: s, id: o.ID, t: lt, slot: newSlot(classLive), done: make(chan struct{})}
-	s.mu.Lock()
-	if s.over {
-		s.mu.Unlock()
-		t.close()
-		return
-	}
-	s.tails[key] = t
-	s.mu.Unlock()
-	s.work.Add(1)
-	go t.follow()
+	go t.follow(opts)
 }
 
-// follow sends what the tail has, a chunk at a time, each read only when
-// the one before it is out: the library keeps one offset, and a slow phone
-// slows the reading.
-func (t *tail2) follow() {
+// fail ends the tail with an error, unless it was closed first.
+func (t *tail2) fail(err error) {
 	s := t.s
-	defer s.work.Done()
+	select {
+	case <-t.done: // closed under the read: the phone is not waiting for it
+		return
+	default:
+	}
+	s.mu.Lock()
+	if s.tails[string(t.id)] == t {
+		delete(s.tails, string(t.id))
+	}
+	s.mu.Unlock()
+	t.close()
+	s.tailError(t.id, s.kind(err))
+}
+
+// follow opens the file and sends what the tail has, a chunk at a time,
+// each read only when the one before it is out: the library keeps one
+// offset, and a slow phone slows the reading. It is not waited for when
+// the session ends, so a library call that hangs cannot hold the socket's
+// teardown; it finds the tail closed when it returns.
+func (t *tail2) follow(opts TailOptions) {
+	s := t.s
+	defer func() {
+		s.mu.Lock()
+		s.tailsRunning--
+		s.mu.Unlock()
+	}()
+	lt, err := s.srv.Tails.Open(opts)
+	if err != nil {
+		close(t.opened)
+		t.fail(err)
+		return
+	}
+	t.t = lt
+	close(t.opened)
+	defer lt.Close() //nolint:errcheck
+	s.log.Debug("tail open", "path", opts.Path)
 	buf := make([]byte, tailChunk)
+	paused, answered := false, false
 	for {
 		select {
-		case <-t.t.Ready():
+		case <-lt.Ready():
+		case <-t.poke:
 		case <-t.done:
 			return
+		case <-s.ended:
+			return
+		}
+		// A pause that arrives before the open's answer waits for it:
+		// every tail.open is answered.
+		if want := t.paused.Load(); answered && want != paused {
+			paused = want
+			if want {
+				lt.Pause()
+			} else {
+				lt.Resume()
+			}
 		}
 		for {
-			c, ok, err := t.t.Next(buf)
+			c, ok, err := lt.Next(buf)
 			if err != nil {
-				select {
-				case <-t.done: // closed under the read
-				default:
-					s.mu.Lock()
-					if s.tails[string(t.id)] == t {
-						delete(s.tails, string(t.id))
-					}
-					s.mu.Unlock()
-					t.close()
-					s.tailError(t.id, s.kind(err))
-				}
+				t.fail(err)
 				return
 			}
 			if !ok {
@@ -610,6 +652,10 @@ func (t *tail2) follow() {
 				Restart: c.Restart, Cont: c.Cont, EOF: c.EOF, Partial: c.Partial}
 			if !s.w.offer(t.slot, s.control(h, c.Data)...) {
 				return
+			}
+			if !answered {
+				answered = true
+				kick(t.poke)
 			}
 		}
 	}
@@ -631,9 +677,11 @@ func (s *session2) tailMessage(h wire.Header) {
 		s.tailBefore(t, h)
 	case t == nil:
 	case h.T == wire.TTailPause:
-		t.t.Pause()
+		t.paused.Store(true)
+		kick(t.poke)
 	case h.T == wire.TTailResume:
-		t.t.Resume()
+		t.paused.Store(false)
+		kick(t.poke)
 	case h.T == wire.TTailClose:
 		t.close()
 	}
@@ -656,6 +704,22 @@ func (s *session2) tailBefore(t *tail2, h wire.Header) {
 	}
 	go func() {
 		defer s.requestDone()
+		select {
+		case <-t.opened:
+		case <-t.done:
+		case <-s.ended:
+			return
+		}
+		select {
+		case <-t.done:
+			s.requestError(wire.TTailBeforeError, h.RID, wire.KindGone)
+			return
+		default:
+		}
+		if t.t == nil {
+			s.requestError(wire.TTailBeforeError, h.RID, wire.KindGone)
+			return
+		}
 		pg, err := t.t.Before(h.Before, h.Bytes)
 		if err != nil {
 			s.requestError(wire.TTailBeforeError, h.RID, s.kind(err))
