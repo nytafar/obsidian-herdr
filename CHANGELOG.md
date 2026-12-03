@@ -3,6 +3,16 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## Unreleased
+
+### Changed
+
+- **The rounded prompt box gives its text more room at the sides**, so it follows
+  the corners and lines up with the +.
+- **While you dictate, Cancel and Stop are a round ✕ and ✓**, the size of + and
+  Send, at each end of the bar, on desktop too. The level bars between them are
+  all one height.
+
 ## 0.10.3 — 2026-12-03
 
 ### Changed

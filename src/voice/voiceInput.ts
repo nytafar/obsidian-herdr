@@ -509,8 +509,10 @@ export class VoiceInput {
 		clearTimer(this.dismissTimer);
 		this.dismissTimer = null;
 		const controller = this.controller;
-		const button = (text: string, icon: string, onClick: () => void, cta = false): void => {
-			const el = barEl.createEl('button', { cls: ['herdr-voice-button', ...(cta ? ['mod-cta'] : [])], attr: { 'aria-label': text } });
+		/** `alone`: the icon says it on every device, as + and Send do; its words are the tooltip. */
+		const button = (text: string, icon: string, onClick: () => void, cta = false, alone = false): void => {
+			const cls = ['herdr-voice-button', ...(cta ? ['mod-cta'] : []), ...(alone ? ['herdr-is-icon'] : [])];
+			const el = barEl.createEl('button', { cls, attr: { 'aria-label': text } });
 			setIcon(el.createSpan({ cls: 'herdr-voice-icon' }), icon);
 			el.createSpan({ cls: 'herdr-voice-label', text });
 			component.registerDomEvent(el, 'click', () => {
@@ -526,22 +528,22 @@ export class VoiceInput {
 		if (label !== '') words(label, 'herdr-voice-note');
 		switch (state.phase) {
 			case 'starting':
-				button('Cancel', 'x', () => controller.cancel());
+				button('Cancel', 'x', () => controller.cancel(), false, true);
 				words('Starting the microphone…');
 				break;
 			case 'recording': {
-				button('Cancel', 'x', () => controller.cancel());
+				button('Cancel', 'x', () => controller.cancel(), false, true);
 				barEl.createSpan({ cls: 'herdr-voice-dot' });
 				this.timeEl = barEl.createSpan({ cls: 'herdr-voice-time' });
 				const meter = barEl.createSpan({ cls: 'herdr-voice-meter', attr: { 'aria-hidden': 'true' } });
 				for (let index = 0; index < METER_BARS; index++) this.meterBars.push(meter.createSpan({ cls: 'herdr-voice-meter-bar' }));
 				if (state.readiness === 'warming') words('Waking the endpoint', 'herdr-voice-note');
 				this.partialEl = barEl.createSpan({ cls: 'herdr-voice-partial' });
-				button('Stop', 'check', () => void controller.stop('insert'), true);
+				button('Stop', 'check', () => void controller.stop('insert'), true, true);
 				break;
 			}
 			case 'transcribing':
-				button('Cancel', 'x', () => controller.cancel());
+				button('Cancel', 'x', () => controller.cancel(), false, true);
 				words(state.stage || (state.delivers === 'agent' ? 'Sending to the agent…' : 'Transcribing…'));
 				this.partialEl = barEl.createSpan({ cls: 'herdr-voice-partial' });
 				break;
