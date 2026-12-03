@@ -134,7 +134,8 @@ const (
 //  2. the open, through os.Root on the root directory, which follows
 //     symlinks but refuses any that lead out of the root, without a window
 //     between check and use (openat walk on Unix);
-//  3. on the handle: a regular file (or a directory for dirKind); on
+//  3. on the handle: a regular file with one link (or a directory for
+//     dirKind); on
 //     platforms that can name an open handle's path (Linux, Windows), that
 //     path lies under the root's own path, read the same way, and for a file
 //     ends in ".jsonl".
@@ -162,6 +163,15 @@ func (rs roots) open(p string, want kind) (*os.File, string, error) {
 	if (want == fileKind && !fi.Mode().IsRegular()) || (want == dirKind && !fi.IsDir()) {
 		f.Close()
 		return nil, "", ErrForbidden
+	}
+	if want == fileKind {
+		// A hard link is a second name for the same file, and nothing on the
+		// path shows it: a name in a root could be a key outside. A file with
+		// more than one name is refused; an unknown count is refused too.
+		if n, err := linkCount(f, fi); err != nil || n != 1 {
+			f.Close()
+			return nil, "", ErrForbidden
+		}
 	}
 	if err := verifyFinal(f, dir, want, rs.rules); err != nil {
 		f.Close()

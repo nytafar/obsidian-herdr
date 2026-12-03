@@ -295,6 +295,50 @@ func TestSymlinksOutOfTheRootsAreRefused(t *testing.T) {
 	}
 }
 
+// A hard link is not a path: a name inside a root can be the very file of a
+// key outside it. A regular file with more than one link is refused at every
+// open, whichever of its names is asked for.
+func TestHardLinksAreRefused(t *testing.T) {
+	e := newEnv(t)
+	sec := filepath.Join(e.outside, "id_ed25519")
+	os.WriteFile(sec, []byte("PRIVATE KEY\n"), 0o600)
+	link := filepath.Join(e.root, "p", "k.jsonl")
+	if err := os.Link(sec, link); err != nil {
+		t.Skipf("hard links: %v", err)
+	}
+	expectRefused(t, e.s, link, ErrForbidden)
+	if _, err := e.s.Open(OpenOptions{Path: link}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("open of a hard link to a file outside: %v", err)
+	}
+
+	// A followed transcript that gains a second name is refused from then on.
+	p := e.file("t.jsonl", "a\n")
+	tl := e.open(OpenOptions{Path: p})
+	drain(t, tl, 4096)
+	pg, err := e.s.ReadRange(p, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(p, filepath.Join(e.outside, "copy")); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, p, "b\n")
+	if _, _, err := tl.Next(make([]byte, 4096)); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("next on a file with two links: %v", err)
+	}
+	if _, err := pg.Next(make([]byte, 4096)); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("page on a file with two links: %v", err)
+	}
+	if _, err := tl.Before(2, 0); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("before on a file with two links: %v", err)
+	}
+	// The second name gone, it is served again.
+	os.Remove(filepath.Join(e.outside, "copy"))
+	if cs := drain(t, tl, 4096); joined(cs) != "b\n" {
+		t.Fatalf("after unlink: %q", joined(cs))
+	}
+}
+
 func TestSymlinksInsideTheRootsAreFollowed(t *testing.T) {
 	e := newEnv(t)
 	good := e.file("good.jsonl", "ok\n")

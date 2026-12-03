@@ -74,9 +74,11 @@
 // touched: UNC and device paths, drive-relative and rooted paths, alternate
 // data streams, wildcards, components ending in a dot or space, and reserved
 // device names. Absolute symlinks are refused even when they point inside a
-// root (os.Root's rule). Anything else is ErrForbidden; a missing file is
-// ErrNotFound. Hard links are not paths and are not detected: making one in
-// a root takes the relay user's own write access.
+// root (os.Root's rule). A hard link is not a path, and nothing on the way to
+// it shows where its other names are, so a regular file is served only while
+// it has exactly one name: a file with more than one link is refused at every
+// open, on Unix and on Windows. Anything else is ErrForbidden; a missing file
+// is ErrNotFound.
 //
 // # Memory and cost
 //
