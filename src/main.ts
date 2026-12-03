@@ -56,6 +56,7 @@ import {
 import { EndpointResolver } from './runtime/endpoints';
 import { createHerdrKind } from './runtime/herdrKind';
 import { createHerdrCoreKind } from './runtime/herdrCoreKind';
+import { LocalDictation } from './runtime/localDictation';
 import { createClaudeKind } from './runtime/claudeKind';
 import { activeRuntimeHere, saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
@@ -107,6 +108,7 @@ import {
 	GetStartedFlow,
 	showGetStarted,
 	type GetStartedHost,
+	localHcRuntimeOf,
 } from './getStarted/flow';
 import { GetStartedModal } from './getStarted/card';
 import { openRelaySetup } from './relaySetup/open';
@@ -396,6 +398,21 @@ export default class HerdrPlugin extends Plugin {
 	private primed = false;
 	/** The settings tab's status lines, told whenever the connection may have changed. */
 	private readonly connectionListeners = new Set<() => void>();
+	/** Claude voice here, whatever runtime is connected (#199). */
+	private readonly localDictation = new LocalDictation({
+		platform: process.platform,
+		findHc: async () =>
+			(
+				await resolveHerdrBinary({
+					override: localHcRuntimeOf(this.settings)?.binary ?? '',
+					extraPath: this.settings.extraPath,
+					binaryName: 'hc',
+				})
+			)?.path ?? null,
+		env: () => spawnEnv(process.env, this.settings.extraPath),
+		cwd: () => this.vaultPath(),
+		changed: () => voiceOf(this.app)?.changed(),
+	});
 	private notifier!: TransitionNotifier;
 	private statusBarEl: HTMLElement | null = null;
 	/** Cached `document.hasFocus()`, kept fresh by focus/blur (notes/electron-node.md). */
@@ -446,14 +463,20 @@ export default class HerdrPlugin extends Plugin {
 				await this.saveSettings();
 			},
 			stopWhenHidden: false,
-			// Claude Code dictates on the connected herdr-core's machine (#199).
+			// Claude Code dictates on this machine where it can, else on the
+			// connected herdr-core's (#199).
 			dictationHost: () => {
+				const local = this.localDictation.host();
+				if (local) return local;
 				const current = this.connection.current;
 				if (current?.endpoint.runtime.kind !== 'herdr-core') return null;
 				const client = current.client;
-				return { cwd: this.herdrVaultPath(), request: (method, params) => client.request(method, params) };
+				// On another machine, never this one's path: that folder is not there.
+				const cwd = isRemoteEndpoint(current.endpoint) ? (runtimeVaultPath(current.endpoint.runtime, this.vaultPath()) ?? '') : this.vaultPath();
+				return { id: current.endpoint.id, cwd, request: (method, params) => client.request(method, params) };
 			},
 		});
+		this.app.workspace.onLayoutReady(() => void this.localDictation.start());
 		this.settingTab = new HerdrSettingTab(this.app, this, this.connectionStatusSource());
 		this.addSettingTab(this.settingTab);
 
@@ -517,6 +540,7 @@ export default class HerdrPlugin extends Plugin {
 		// The tunnel's async stop (SIGTERM, SIGKILL, socket file) runs on from
 		// here on its own; `onunload` is synchronous.
 		this.connection.dispose();
+		this.localDictation.dispose();
 		// A kind whose agents and shells are children of this plugin (ADR-0007)
 		// stops each in its own order, which runs on from here.
 		for (const kind of Object.values(this.kinds)) void kind.dispose?.();

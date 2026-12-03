@@ -3,6 +3,18 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.10.3 — 2026-12-03
+
+### Changed
+
+- **Claude dictation needs no setup.** Where Claude Code can dictate, the mic is
+  there and uses it, until you choose another voice profile or turn voice input
+  off. There is no provider or profile to make; one you made in 0.10.2 becomes
+  the built-in one and keeps its language. If you had turned voice
+  input off before this version, turn it off once more.
+- **On desktop it works whatever runtime you are connected to**, if this machine
+  has herdr-core and can dictate.
+
 ## 0.10.2 — 2026-12-03
 
 Claude Code's own dictation as a voice provider, and dictation in the terminal

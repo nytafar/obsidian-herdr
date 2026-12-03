@@ -19,6 +19,7 @@ function fakeHost(heard: string, { submits = true, trust = false, lacks = '' } =
 	let pushed = 0;
 	const out = (text: string, code = 0) => ({ code, stdout: Buffer.from(text).toString('base64') });
 	const host: DictationHost = {
+		id: 'host',
 		cwd: '/vault',
 		request: async <T>(method: string, params?: unknown): Promise<T> => {
 			const given = params as { argv?: string[]; keys?: string[]; input?: string };

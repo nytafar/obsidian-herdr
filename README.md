@@ -46,10 +46,10 @@ there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-mach
   entries. Any folder in the file explorer can start one too.
 - **Notifications** when an agent is blocked on you, or done.
 - **Voice**, on desktop and phone: dictate into the prompt box, a note or any
-  agent's terminal, and have an agent's answer read aloud. You choose the
-  service: OpenAI, ElevenLabs, a server of your own, or Claude Code's own
-  dictation, which needs no key. Nothing is recorded until you set one up. See
-  the [voice guide](docs/voice.md).
+  agent's terminal, and have an agent's answer read aloud. Dictation uses Claude
+  Code's own where that is available, with nothing to set up, or a service you
+  choose: OpenAI, ElevenLabs or a server of your own. Nothing is recorded until
+  you press the mic. See the [voice guide](docs/voice.md).
 - **On your phone and tablet**: the same agents, sessions and terminals,
   [below](#on-your-phone-and-tablet).
 
@@ -212,16 +212,20 @@ On desktop, agents run outside Obsidian, so the plugin reaches outside it:
   dictated text has nowhere left to land. It never reads it.
 - **The microphone**: only while you record with a mic, the dictation command
   or **Test microphone**. Nothing is recorded otherwise.
-- **For Claude Code's dictation**, only if you set it up: a hidden Claude and a
-  virtual microphone on the machine your agents run on, with a few small files
-  in that machine's runtime folder. All of it is removed when the hidden Claude
-  ends.
+- **For dictation through Claude**, the default where it is available: once per
+  connection it asks whether the machine can do it, which includes
+  `claude auth status`. While you dictate, a hidden Claude and a virtual
+  microphone run there, with a few small files in the machine's runtime folder.
+  All of it is removed when the hidden Claude ends. On Linux, desktop Obsidian
+  keeps a connection to the local herdr-core for this, and `hc` starts the core
+  if it is not running.
 
 On desktop the plugin itself sends nothing over the network, except SSH to
 the hosts you add, in the phone setup one status request to the relay's
 address on your tailnet, and, when you record with a voice profile set up,
 the recording to that profile's transcription endpoints (and a warmup request
-to them, if you turned warmup on), or through Claude Code to Anthropic. Editing a voice profile asks its provider
+to them, if you turned warmup on), or, by default, through Claude Code to
+Anthropic. Editing a voice profile asks its provider
 for its model list, and **Test read aloud** sends a short test sentence to the
 read-aloud profile's provider. The agents it starts reach whatever their
 own CLIs reach.
