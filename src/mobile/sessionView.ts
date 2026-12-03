@@ -149,6 +149,8 @@ export interface SessionViewHost {
 	 * with the switch to that host's runtime when this phone has it.
 	 */
 	elsewhere?(host: string): { text: string; switchTo: (() => void) | null };
+	/** Whether the plugin is dialling, or about to: the tab says so rather than "Not connected." */
+	starting?(): boolean;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -265,7 +267,8 @@ export class MobileSessionView extends ItemView {
 		// surface holds; a state change on the same one is the surface's own.
 		this.register(
 			this.host.onChange(() => {
-				if (this.host.connection() !== this.mountedOn) this.remount();
+				// Nothing mounted yet: what the tab says may have moved on ("Connecting…").
+				if (this.host.connection() !== this.mountedOn || (!this.mountedOn && this.state.paneId)) this.remount();
 				this.refreshTitle();
 			}),
 		);
@@ -487,7 +490,7 @@ export class MobileSessionView extends ItemView {
 			const why = paneId ? this.host.notConnected?.() ?? null : null;
 			const empty = this.contentEl.createDiv({
 				cls: 'herdr-mobile-session-empty',
-				text: why?.text ?? (paneId ? 'Not connected.' : 'No agent is chosen.'),
+				text: why?.text ?? (paneId ? (this.host.starting?.() ? 'Connecting…' : 'Not connected.') : 'No agent is chosen.'),
 			});
 			const pairAgain = why?.pairAgain;
 			if (pairAgain) {

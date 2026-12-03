@@ -20,7 +20,7 @@ import type { PromptDraft } from '../src/native/promptBox';
 const A = { hostId: 'device-relay#KA', runtime: { id: 'device-relay' } } as unknown as MobileConnection;
 const B = { hostId: 'device-relay#KB', runtime: { id: 'device-relay' } } as unknown as MobileConnection;
 
-function rig(connection: MobileConnection) {
+function rig(connection: MobileConnection | null, extra: Partial<SessionViewHost> = {}) {
 	let current: MobileConnection | null = connection;
 	const mounted: { kind: string; paneId: string; host: string }[] = [];
 	/** The draft in the last native surface's prompt box. */
@@ -49,6 +49,7 @@ function rig(connection: MobileConnection) {
 		agentName: (paneId) => `agent ${paneId}`,
 		showAgents: () => undefined,
 		elsewhere: (on) => ({ text: `On ${on}.`, switchTo: null }),
+		...extra,
 	};
 	const view = new MobileSessionView({} as WorkspaceLeaf, host);
 	const contentEl = new FakeElement('div');
@@ -121,5 +122,19 @@ describe('the prompt being written', () => {
 		r.box.draft = { text: 'for t1', images: [] };
 		await r.view.setState({ paneId: 't2', surface: 'native', host: A.hostId }, { history: false });
 		expect(r.box.draft).toBeNull();
+	});
+});
+
+describe('a tab before its connection', () => {
+	it('says it is connecting while the phone dials, and not connected once it is not', async () => {
+		let starting = true;
+		const r = rig(null, { starting: () => starting });
+		await r.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		expect(r.contentEl.textContent).toBe('Connecting…');
+		starting = false;
+		r.connectTo(null);
+		expect(r.contentEl.textContent).toBe('Not connected.');
+		r.connectTo(A);
+		expect(r.mounted).toEqual([{ kind: 'native', paneId: 't1', host: A.hostId }]);
 	});
 });

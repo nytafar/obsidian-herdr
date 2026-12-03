@@ -3198,6 +3198,17 @@ button.herdr-agent-sheet-runtime {
 	font-weight: var(--font-semibold);
 }
 
+/* Last time's rows while the relay is not live yet (0.11.0): there, but not live. */
+.herdr-agent-sheet-list.is-cached .herdr-agent-sheet-row {
+	opacity: 0.6;
+}
+
+/* A row from last time tapped before the connection was up: it opens once it is. */
+.herdr-agent-sheet-list .herdr-agent-sheet-row.is-waiting {
+	cursor: progress;
+	opacity: 0.4;
+}
+
 .herdr-agent-sheet-row.is-stopped .herdr-agent-sheet-name {
 	color: var(--text-muted);
 }
