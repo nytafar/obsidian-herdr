@@ -17,6 +17,12 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   profile: the mic in the header, or beside the keys on a phone. The text is
   pasted into the program's input and nothing is sent.
 
+### Fixed
+
+- **Mics no longer stay greyed out after a failed recording.** Closing the view
+  it was in left every mic unusable until a restart, and choosing another voice
+  profile did not help.
+
 ## 0.10.1 — 2026-12-03
 
 Dictation into notes, answers read aloud, and speech services entered once as
