@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	DEFAULT_CHUNK_BYTES,
+	NEAR_END_BYTES,
 	LocalTranscriptSource,
 	type TailOptions,
 	type TranscriptStream,
@@ -444,6 +445,143 @@ describe('LocalTranscriptSource.open: following a growing transcript (#94)', () 
 		appendFileSync(path, '{"n":50}\n');
 		await eventually(() => current(seen).length === written.length + 1);
 		expect(seen.at(-1)?.lines).toEqual(['{"n":50}']);
+	});
+});
+
+describe('LocalTranscriptSource.open at the end of the file (startNearEnd)', () => {
+	let dir = '';
+	const streams: TranscriptStream[] = [];
+
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'herdr-near-end-'));
+	});
+
+	afterEach(() => {
+		for (const stream of streams.splice(0)) stream.close();
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	interface Seen {
+		lines: string[];
+		restart: boolean;
+		tail: string | undefined;
+		skipped: number;
+	}
+
+	function open(path: string, options: TailOptions = {}): Seen[] {
+		const seen: Seen[] = [];
+		streams.push(
+			new LocalTranscriptSource().open(
+				path,
+				(lines, restart, tail, skipped) => seen.push({ lines, restart: restart === true, tail, skipped: skipped ?? 0 }),
+				{ debounceMs: 5, pollMs: 20, startNearEnd: true, ...options },
+			),
+		);
+		return seen;
+	}
+
+	async function eventually(check: () => boolean): Promise<void> {
+		for (let waited = 0; waited < 2000; waited += 10) {
+			if (check()) return;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		expect(check()).toBe(true);
+	}
+
+	/** Lines delivered and skipped: what a model counts as read. */
+	const counted = (seen: Seen[]): number => seen.reduce((sum, batch) => sum + batch.lines.length + batch.skipped, 0);
+
+	/** `count` lines of 1000 bytes each, newline and all, numbered. */
+	function padded(count: number, from = 0): string[] {
+		return Array.from({ length: count }, (_, i) => `{"n":${String(from + i).padStart(6, '0')},"p":"${'x'.repeat(982)}"}`);
+	}
+
+	it('delivers the newest lines first, from a line start, and counts every line before them as skipped', async () => {
+		const path = join(dir, 'session.jsonl');
+		// Blank lines in the part not read count as lines all the same.
+		const head = padded(400);
+		const tailLines = padded(600, 400);
+		writeFileSync(path, `${head.slice(0, 10).join('\n')}\n\n\n${head.slice(10).join('\n')}\n${tailLines.join('\n')}\n`);
+		const total = 1000 + 2;
+
+		const seen = open(path);
+		await eventually(() => counted(seen) === total);
+
+		const first = seen[0] as Seen;
+		expect(first.skipped).toBeGreaterThan(0);
+		// About the bound's worth of lines, no more than a line over it.
+		const bytes = first.lines.reduce((sum, line) => sum + line.length + 1, 0);
+		expect(bytes).toBeGreaterThanOrEqual(NEAR_END_BYTES);
+		expect(bytes).toBeLessThanOrEqual(NEAR_END_BYTES + 1000);
+		// Whole lines, and exactly the file's last ones.
+		const all = [...head, ...tailLines];
+		expect(first.lines).toEqual(all.slice(all.length - first.lines.length));
+		expect(first.skipped + first.lines.length).toBe(total);
+		expect(seen.every((batch) => !batch.restart)).toBe(true);
+	});
+
+	it('then follows what is appended, as any tail does', async () => {
+		const path = join(dir, 'session.jsonl');
+		writeFileSync(path, `${padded(1000).join('\n')}\n`);
+		const seen = open(path);
+		await eventually(() => counted(seen) === 1000);
+
+		appendFileSync(path, '{"n":"new"}\n');
+		await eventually(() => counted(seen) === 1001);
+		expect(seen.at(-1)).toEqual({ lines: ['{"n":"new"}'], restart: false, tail: undefined, skipped: 0 });
+	});
+
+	it('reads a file under the bound whole, skipping nothing', async () => {
+		const path = join(dir, 'session.jsonl');
+		writeFileSync(path, `${padded(10).join('\n')}\n`);
+		const seen = open(path);
+		await eventually(() => counted(seen) === 10);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.skipped).toBe(0);
+		expect(seen[0]?.lines).toEqual(padded(10));
+	});
+
+	it('starts at the line before a last line longer than the bound', async () => {
+		const path = join(dir, 'session.jsonl');
+		const long = `{"p":"${'y'.repeat(NEAR_END_BYTES * 2)}"}`;
+		writeFileSync(path, `one\ntwo\n${long}\n`);
+		const seen = open(path);
+		await eventually(() => counted(seen) === 3);
+		expect(seen[0]).toEqual({ lines: [long], restart: false, tail: undefined, skipped: 2 });
+	});
+
+	it('still previews an unended last line', async () => {
+		const path = join(dir, 'session.jsonl');
+		writeFileSync(path, `${padded(1000).join('\n')}\n{"type":"assis`);
+		const seen = open(path);
+		await eventually(() => counted(seen) === 1000);
+		expect(seen.at(-1)?.tail).toBe('{"type":"assis');
+	});
+
+	it('opens a replaced file at its end again, with a restart', async () => {
+		const path = join(dir, 'session.jsonl');
+		writeFileSync(path, `${padded(1000).join('\n')}\n`);
+		const seen = open(path);
+		await eventually(() => counted(seen) === 1000);
+
+		// Shorter than what was read: another file.
+		writeFileSync(path, `${padded(700, 5000).join('\n')}\n`);
+		await eventually(() => seen.some((batch) => batch.restart));
+		const restart = seen.findIndex((batch) => batch.restart);
+		await eventually(() => counted(seen.slice(restart)) === 700);
+		expect(seen[restart]?.skipped).toBeGreaterThan(0);
+	});
+
+	it('counts a blank line it follows as skipped, so lines delivered and skipped are the file’s', async () => {
+		const path = join(dir, 'session.jsonl');
+		writeFileSync(path, 'one\n\ntwo\n');
+		const seen = open(path, { startNearEnd: false });
+		await eventually(() => counted(seen) === 3);
+		expect(seen.flatMap((batch) => batch.lines)).toEqual(['one', 'two']);
+
+		appendFileSync(path, '\n\nthree\n');
+		await eventually(() => counted(seen) === 6);
+		expect(seen.flatMap((batch) => batch.lines)).toEqual(['one', 'two', 'three']);
 	});
 });
 
