@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { claudeLanguage, claudeVoiceBackend, dictatedText, NO_DICTATION_HOST, type DictationHost } from '../src/voice/claudeVoice';
+import { atPrompt, claudeLanguage, claudeVoiceBackend, dictatedText, NO_DICTATION_HOST, type DictationHost } from '../src/voice/claudeVoice';
 import { inHcScope, LABEL_DICTATION, LABEL_SPACE, type HcTerminal } from '../src/hc/model';
 import { pasteBytes } from '../src/voice/terminalDictation';
 import type { VoiceProfile } from '../src/voice/types';
@@ -96,6 +97,14 @@ describe('Claude voice (#199)', () => {
 	it('reads the words so far from the input, wrapped or not, without the level meter', () => {
 		expect(dictatedText('● old\n❯ Hei, kan du\n  se på ▅\n──────────────\n  ⏵⏵ auto')).toBe('Hei, kan du se på');
 		expect(dictatedText(IDLE)).toBe('');
+	});
+
+	it('knows Claude’s input in every permission mode, and no dialog for one', () => {
+		const screen = (name: string): string => readFileSync(`tests/fixtures/screens/claude-2.1.318/${name}.txt`, 'utf8');
+		for (const mode of ['manual', 'auto', 'plan', 'accept-edits']) expect(atPrompt(screen(`hc-60-footer-${mode}`)), mode).toBe(true);
+		expect(atPrompt(screen('hc-footer-manual'))).toBe(true);
+		expect(dictatedText(screen('hc-footer-manual'))).toBe('');
+		for (const dialog of ['trust', 'bash-permission', 'model-picker-back', 'ask-single']) expect(atPrompt(screen(`hc-60-${dialog}`)), dialog).toBe(false);
 	});
 
 	it('names the language as Claude does', () => {

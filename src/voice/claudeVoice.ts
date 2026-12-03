@@ -297,7 +297,7 @@ class Dictation {
 		const ahead = this.playedAt - Date.now() - AHEAD_MS;
 		if (ahead > 0) await this.sleep(ahead);
 		this.playedAt = Math.max(this.playedAt, Date.now()) + (samples.length / PCM_RATE) * 1000;
-		const { code } = await this.exec(PUSH_SCRIPT, int16Base64(samples), 30);
+		const { code } = await this.exec(PUSH_SCRIPT, int16Base64(samples), 5);
 		if (code !== 0) throw failure('Claude voice stopped taking audio.');
 	}
 
@@ -346,7 +346,7 @@ class ClaudeVoiceTake implements BackendTake {
 	/** The live run; null once a finish has used it. */
 	private live: Promise<string> | null;
 	private dictation: Dictation | null = null;
-	/** Claude was recording and then the run failed, before the stop: the connection, or a long pause. */
+	/** Claude was recording and then stopped hearing the take: the connection, or a long pause. */
 	private broke = false;
 
 	constructor(
@@ -418,11 +418,10 @@ class ClaudeVoiceTake implements BackendTake {
 			return await attempt(fresh(), false);
 		} catch (error) {
 			const cause = error instanceof VoiceError ? error : failure(`Claude voice failed: ${error instanceof Error ? error.message : String(error)}`);
-			if (!again && !this.stopped && !this.cancelled) {
-				if (begun) this.broke = true;
-				// Nothing is listening: say so now, not once the user has spoken.
-				else this.context.report.failed?.(cause.message);
-			}
+			// Claude heard all of it and gave nothing: playing it again unasked would only take longer.
+			if (begun) this.broke = cause.message !== NO_CLAUDE_TEXT;
+			// Nothing is listening: say so now, not once the user has spoken.
+			else if (!again && !this.stopped && !this.cancelled) this.context.report.failed?.(cause.message);
 			throw cause;
 		} finally {
 			if (begun && !this.spare.dictation) {
