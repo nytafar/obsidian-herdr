@@ -3,6 +3,29 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.10.2 — 2026-12-03
+
+Claude Code's own dictation as a voice provider, and dictation in the terminal
+view. See the [voice guide](docs/voice.md).
+
+### Added
+
+- **Claude Code as a voice provider** (#199): its own dictation (`/voice`) on
+  the machine your herdr-core runtime runs on, into the prompt box, a note or
+  a terminal, with the words so far as you speak. From a phone it goes through
+  the relay as it is. No URL or key; it needs Claude Code signed in with a
+  claude.ai account, and PipeWire with a sound card, on that machine. No model
+  is called.
+- **Dictation in the terminal view**, on desktop and phone, with any voice
+  profile: the mic in the header, or beside the keys on a phone. The text is
+  pasted into the program's input and nothing is sent.
+
+### Fixed
+
+- **Mics no longer stay greyed out after a failed recording.** Closing the view
+  it was in left every mic unusable until a restart, and choosing another voice
+  profile did not help.
+
 ## 0.10.1 — 2026-12-03
 
 Dictation into notes, answers read aloud, and speech services entered once as

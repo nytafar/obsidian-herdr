@@ -118,6 +118,12 @@ export interface TakeReport {
 	 * replaces the last; the box shows it as its pending span.
 	 */
 	partial(text: string): void;
+	/**
+	 * Nothing is listening, and will not be in this take: it ends now, rather
+	 * than once the user has spoken. Not heard from a member of a chain, whose
+	 * fallbacks take the recording.
+	 */
+	failed?(message: string): void;
 }
 
 /**

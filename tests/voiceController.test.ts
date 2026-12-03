@@ -358,7 +358,7 @@ describe('profiles', () => {
 		await service.saveProvider({ ...blankProvider('claude'), dialect: 'claude-code' }, 'device');
 		await service.saveProfile({ ...blankSpeechProfile('voice-local', 'stt'), providerId: 'claude' }, 'device');
 		service.setActive('voice-local');
-		expect(service.active()?.unavailable).toMatch(/relay/);
+		expect(service.active()?.unavailable).toMatch(/herdr-core/);
 		expect(service.usable()).toBeNull();
 		await service.removeProfile('voice-local');
 		expect(service.activeId()).toBeNull();
@@ -375,10 +375,10 @@ describe('profiles', () => {
 		expect(service.profiles()).toHaveLength(2);
 	});
 
-	it('declares Claude voice and the relay route as unavailable', () => {
+	it('needs a host for Claude voice, and declares the relay route as unavailable', () => {
 		const backends = voiceBackends({ http: async () => ({ status: 200, text: '' }) });
-		expect(backends['claude-voice']).toMatchObject({ audio: 'pcm-stream', delivers: 'agent' });
-		expect(backends['claude-voice'].unavailable(blankProfile('x'))).toMatch(/relay/);
+		expect(backends['claude-voice']).toMatchObject({ audio: 'pcm-stream', delivers: 'composer' });
+		expect(backends['claude-voice'].unavailable(blankProfile('x'))).toMatch(/herdr-core/);
 		expect(backends.openai.unavailable({ ...local, route: 'relay' })).toMatch(/relay/);
 	});
 });

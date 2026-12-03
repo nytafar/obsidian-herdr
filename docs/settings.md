@@ -228,6 +228,8 @@ repaints. A control tab therefore hands control back to herdr while hidden.
 
 ## Voice
 
+To set it up, start with the [voice guide](voice.md). This is the reference.
+
 Voice input (`docs/native-view.md`, "Voice input") and read aloud, in three
 sections: **Providers**, **Voice input** and **Read aloud** (issue #205,
 ADR-0018). The same rows on the desktop's **Voice** page and in the phone's
@@ -277,12 +279,14 @@ provider of this device's, labelled with `(this device)` after the host.
 ### Providers
 
 - **Each provider**: its API shape and base URL, where it is kept, whether its key is set on this device, its warmup, and the profiles that use it. A provider kept in the vault's settings shows **Set key** on a phone, which cannot change it but needs the key once.
-- **API shape**: **OpenAI-compatible** (OpenAI, Opper's `/v3/compat`, Mistral, Speaches, Kokoro-FastAPI, Parakeet, nb-whisper-api). **ElevenLabs** is ElevenLabs' own API: read aloud with an exact time for each word, Scribe for recordings (`scribe_v2`, `scribe_v3`) and for realtime (`scribe_v2_realtime`, `scribe_v3_live`, with **Live transcription** on **ElevenLabs realtime**). Its base URL may be left empty. A free ElevenLabs account cannot use voices from the voice library over the API. **Claude Code** is listed and not available yet (Claude voice, #199).
+- **API shape**: **OpenAI-compatible** (OpenAI, Opper's `/v3/compat`, Mistral, Speaches, Kokoro-FastAPI, Parakeet, nb-whisper-api). **ElevenLabs** is ElevenLabs' own API: read aloud with an exact time for each word, Scribe for recordings (`scribe_v2`, `scribe_v3`) and for realtime (`scribe_v2_realtime`, `scribe_v3_live`, with **Live transcription** on **ElevenLabs realtime**). Its base URL may be left empty. A free ElevenLabs account cannot use voices from the voice library over the API. **Claude Code** is Claude Code's own dictation (`/voice`), and needs neither a base URL nor a key; see below.
 - **Base URL**: The API's base, usually ending in `/v1`. **On a phone**, a base URL whose host is `localhost`, `127.0.0.1` or `::1` is reached at the paired relay's host (its tailnet name), keeping scheme, port and path, and the provider says so; the service must listen on an interface the tailnet reaches.
 - **API key**: The id of a secret in Obsidian's secret storage, per vault and never synced: a shared provider needs its key set once on each device, under the same name. Sent as `Authorization: Bearer`, or `xi-api-key` to ElevenLabs.
 - **Warm up a Modal server, Warmup URL**: Off by default. Built for a server deployed on Modal with a warmup route, such as nb-whisper-api, not something other services have. On, a post goes to the warmup URL when recording starts and every 5 seconds while it runs, so a sleeping server is awake when the recording is done; a recording stopped by the phone going to the background stops warming while it waits in the bar. The URL defaults to the base URL's origin with `/warmup` (nb-whisper-api: base `…/v1`, warmup at `…/warmup`); the field overrides it. It warms the server, so every profile on the provider is warmed.
 - **Remove**: Refused while a profile uses the provider; the notice names those profiles. Only the profiles this device can see count: a profile kept on another device (a phone's own) can lose its provider, and that device then says the provider is gone and asks for another one to be picked for the profile.
 - **Add a provider**: Kept in the vault's settings on a desktop, on the device on a phone.
+
+**Claude Code as a provider.** Each take has a Claude of its own in a hidden terminal (`gjetr-dictation-…`) on the connected herdr-core's machine; one is kept ready for the next take, for 10 minutes. What it needs and how to set it up is in the [voice guide](voice.md#claude-codes-own-dictation).
 
 ### Voice input
 

@@ -1,0 +1,529 @@
+/**
+ * Claude voice (issue #199): Claude Code's own `/voice` dictation as a
+ * transcription backend like any other, whose text comes back to the box.
+ *
+ * Each take has a Claude of its own in a hidden hc terminal on the host,
+ * recording from a PipeWire pipe source made for it. The take presses its
+ * dictation key, writes 16 kHz PCM into the pipe, and presses the key again.
+ * Claude submits what it heard; a `UserPromptSubmit` hook keeps the text and
+ * blocks the prompt, so no model is called (`findings/claude-voice-dictator.md`).
+ * Then the terminal ends and takes the source with it. Nothing is shared
+ * between takes or devices: a reused Claude kept the last take's text, audio
+ * and toggle state. A fresh one is made ready for the next take instead,
+ * since a start costs a second or more.
+ *
+ * Everything goes through hc's ordinary API (`machine.exec`, `terminal.*`),
+ * which a phone already has over the relay. Shared by both halves
+ * (ADR-0012): nothing here needs Node.
+ */
+
+import { base64Bytes, utf8Text } from '../bytes';
+import { LABEL_DICTATION } from '../hc/model';
+import { setTimer } from '../hostTimers';
+import { floatToInt16, int16Base64, joinInt16, PCM_RATE, Resampler } from './pcm';
+import { VoiceError, type BackendTake, type FinishMode, type TakeContext, type VoiceAudio, type VoiceBackend, type VoiceResult } from './types';
+
+/** The connected hc, on this machine or through SSH or the relay. */
+export interface DictationHost {
+	/**
+	 * The vault's folder there, where Claude runs: the user has trusted it
+	 * for agents already, and the trust question is theirs to answer. Empty
+	 * for hc's own default.
+	 */
+	cwd: string;
+	request<T>(method: string, params?: unknown): Promise<T>;
+}
+
+export interface ClaudeVoiceOptions {
+	/** The herdr-core connection now; null when there is none. */
+	host?: () => DictationHost | null;
+	sleep?: (ms: number) => Promise<void>;
+	/** What the hidden terminals' names start with; live checks name their own. */
+	terminal?: string;
+}
+
+export const NO_DICTATION_HOST = 'Claude voice needs a connected herdr-core runtime.';
+export const NO_CLAUDE_AUDIO = 'No live audio reached Claude voice on this device.';
+export const NO_CLAUDE_TEXT = 'Claude gave no text back. The recording is kept; try again.';
+
+/** What the hidden terminals' names start with. */
+export const DICTATION_TERMINAL = 'gjetr-dictation';
+
+/** Audio goes to the host in pieces of about this length. */
+const PUSH_MS = 150;
+/** A Claude made ready and not used ends by itself after this long. */
+const IDLE_MIN = 10;
+/** How far ahead of Claude's hearing audio is written: PipeWire drops what piles up in the pipe. */
+const AHEAD_MS = 300;
+/** How long a take with sound in it waits for its text: Claude asks once more by itself when its service is slow. */
+const TEXT_WAIT_MS = 8000;
+/** How long a silent one does. */
+const QUIET_WAIT_MS = 1500;
+/** Samples kept from the silence before the first word. */
+const LEAD = PCM_RATE * 0.3;
+/** A tenth of a second under this level, of 1, is silence on any microphone. */
+const QUIET = 0.003;
+
+/** `$1` is the take's id in every script. */
+const DIR = 'run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; dir="$run/gjetr-dictation-$1"; PATH="$HOME/.local/bin:$PATH"; export PATH';
+
+/** Says what the host lacks, one word, or nothing. Only PipeWire routes one program's recording to the pipe. */
+const CHECK_SCRIPT = `${DIR}
+command -v pactl >/dev/null && LC_ALL=C pactl info 2>/dev/null | grep -q PipeWire || { echo pipewire; exit 0; }
+command -v claude >/dev/null || { echo claude; exit 0; }`;
+
+/**
+ * The hidden terminal's program: the pipe source, Claude on it, and both
+ * gone when Claude ends. `$2` is the dictation language, or empty. Only this
+ * Claude records from the pipe, and it never falls back to the machine's own
+ * microphone; the default source and the user's Claude settings are not
+ * touched. A take that stops sending (a lost phone) ends by itself, and what
+ * a killed one left behind is taken down by the next.
+ */
+const RUN_SCRIPT = `${DIR}
+umask 077
+for old in "$run"/gjetr-dictation-*; do
+	[ -d "$old" ] && ! kill -0 "$(cat "$old/pid" 2>/dev/null)" 2>/dev/null && [ -n "$(find "$old" -maxdepth 0 -mmin +1)" ] || continue
+	pactl unload-module "$(cat "$old/module" 2>/dev/null)" 2>/dev/null
+	rm -rf "$old"
+done
+mkdir "$dir" || exit 1
+echo $$ > "$dir/pid"
+watch=
+trap 'kill $watch 2>/dev/null; pactl list short modules | grep "source_name=gjetr_$1 " | cut -f1 | while read -r module; do pactl unload-module "$module"; done; rm -rf "$dir"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$dir/hook.sh" <<'END'
+cat > "$1/text.new" && mv "$1/text.new" "$1/text"
+exit 2
+END
+language=; [ -n "$2" ] && language="\\"language\\":\\"$2\\","
+printf '{%s"voice":{"enabled":true,"mode":"tap"},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"sh %s/hook.sh %s"}]}]}}' "$language" "$dir" "$dir" > "$dir/settings.json"
+module=$(pactl load-module module-pipe-source source_name="gjetr_$1" file="$dir/pipe" format=s16le rate=${PCM_RATE} channels=1 source_properties=device.description=Gjetr-dictation) || exit 1
+echo "$module" > "$dir/module"
+touch "$dir/used"
+(while sleep 20; do
+	idle=${IDLE_MIN}; [ -e "$dir/begun" ] && idle=1
+	[ -n "$(find "$dir/used" -mmin +$idle)" ] && kill -TERM 0
+done) &
+watch=$!
+PIPEWIRE_NODE="gjetr_$1" PULSE_SOURCE="gjetr_$1" PIPEWIRE_ALSA='{ node.dont-fallback = true node.dont-reconnect = true }' claude --settings "$dir/settings.json" --setting-sources "" --strict-mcp-config --tools ""`;
+
+/** Whether Claude records from the pipe, waited for a second and a half: `yes`, or nothing. */
+const LISTENS_SCRIPT = `${DIR}
+touch "$dir/begun" "$dir/used"
+i=0; while [ $i -lt 15 ]; do
+	pactl list short sources | grep "gjetr_$1" | grep -q RUNNING && { echo yes; exit 0; }
+	sleep 0.1; i=$((i+1))
+done`;
+
+/** One piece of audio, from stdin into the pipe; never into a file where the pipe is gone. */
+const PUSH_SCRIPT = `${DIR}
+cd "$dir" && [ -p pipe ] && touch used && exec cat > pipe`;
+
+/** The hook's text, once it is there; nothing after half a second. */
+const TEXT_SCRIPT = `${DIR}
+cd "$dir" || exit 3
+i=0; while [ ! -s text ] && [ $i -lt 10 ]; do sleep 0.05; i=$((i+1)); done
+cat text 2>/dev/null; exit 0`;
+
+interface ExecResult {
+	code?: number | null;
+	stdout?: string;
+	timed_out?: boolean;
+}
+
+/** Claude's `language` setting for an ISO 639-1 code: the English name, lowercase. */
+export function claudeLanguage(code: string): string {
+	const base = code.trim().toLowerCase().split(/[-_]/)[0] ?? '';
+	if (!/^[a-z]{2,3}$/.test(base)) return '';
+	if (base === 'nb' || base === 'nn' || base === 'no') return 'norwegian';
+	try {
+		const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(base) ?? '';
+		return /^[A-Za-z]+$/.test(name) && name.toLowerCase() !== base ? name.toLowerCase() : '';
+	} catch {
+		return '';
+	}
+}
+
+/**
+ * What the dictating Claude's input holds: the words so far, without the
+ * prompt sign, the level meter, and the example an empty input shows.
+ */
+export function dictatedText(screen: string): string {
+	const lines = screen.split('\n');
+	let start = -1;
+	lines.forEach((line, index) => {
+		if (/^❯/.test(line)) start = index;
+	});
+	if (start < 0) return '';
+	const words: string[] = [];
+	for (const line of lines.slice(start)) {
+		if (/^─{10}/.test(line)) break;
+		words.push(line.replace(/^❯/, '').replace(/[▁-█]/g, '').trim());
+	}
+	const text = words.filter((line) => line !== '').join(' ');
+	return /^Try "/.test(text) ? '' : text;
+}
+
+/** Whether Claude stands at its input, under its rule, and not at a dialog, where a key would answer it. */
+export function atPrompt(screen: string): boolean {
+	return /^─{10}.*\n❯(?!\s*\d+\.)/m.test(screen);
+}
+
+const records = (screen: string): boolean => screen.includes('REC');
+
+/** Level of each tenth of a second. */
+function levels(samples: Int16Array): number[] {
+	const step = PCM_RATE / 10;
+	const found: number[] = [];
+	for (let at = 0; at < samples.length; at += step) {
+		let sum = 0;
+		const end = Math.min(samples.length, at + step);
+		for (let index = at; index < end; index++) sum += ((samples[index] ?? 0) / 0x8000) ** 2;
+		found.push(Math.sqrt(sum / (end - at)));
+	}
+	return found;
+}
+
+/**
+ * A take to play again, with pauses cut to a second: it plays at the speed
+ * of speech, and Claude stops listening after a minute without words.
+ */
+export function withoutPauses(samples: Int16Array): Int16Array {
+	const level = levels(samples);
+	const floor = [...level].sort((a, b) => a - b)[Math.floor(level.length / 10)] ?? 0;
+	const quiet = Math.max(QUIET, Math.min(0.02, floor * 3));
+	const step = PCM_RATE / 10;
+	const kept: Int16Array[] = [];
+	let silent = 0;
+	level.forEach((value, index) => {
+		silent = value < quiet ? silent + 1 : 0;
+		if (silent <= 10) kept.push(samples.subarray(index * step, (index + 1) * step));
+	});
+	return joinInt16(kept);
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimer(resolve, ms));
+
+/** A failure the take's fallbacks, or a Retry, can mend. */
+const failure = (message: string): VoiceError => new VoiceError(message, true, true);
+
+/** One take's Claude on the host. */
+class Dictation {
+	private readonly id = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+	private readonly terminal: string;
+	private started = false;
+	/** The take was cancelled: nothing is waited for any more. */
+	dropped = false;
+	/**
+	 * When the pipe has played what was written to it. A write returns once
+	 * the pipe holds the audio, up to two seconds before Claude hears it.
+	 */
+	private playedAt = 0;
+
+	constructor(
+		private readonly host: DictationHost,
+		private readonly language: string,
+		private readonly sleep: (ms: number) => Promise<void>,
+		prefix: string,
+	) {
+		this.terminal = `${prefix}-${this.id}`;
+	}
+
+	private async exec(script: string, input?: string, timeout = 10): Promise<{ code: number; out: string }> {
+		const result = await this.host.request<ExecResult>('machine.exec', {
+			argv: ['sh', '-c', script, 'sh', this.id],
+			...(input === undefined ? {} : { input }),
+			timeout,
+		});
+		if (result.timed_out) throw failure('Claude voice stopped taking audio.');
+		return { code: result.code ?? 0, out: utf8Text(base64Bytes(result.stdout ?? '')) };
+	}
+
+	private key(key: string): Promise<unknown> {
+		return this.host.request('terminal.keys', { terminal: this.terminal, keys: [key] });
+	}
+
+	async screen(): Promise<string> {
+		const read = await this.host.request<{ text?: unknown } | null>('terminal.read', { terminal: this.terminal });
+		return typeof read?.text === 'string' ? read.text : '';
+	}
+
+	/** Waits until the screen passes `test`; the last screen either way. */
+	private async until(test: (screen: string) => boolean, ms: number): Promise<string> {
+		let screen = '';
+		for (let waited = 0; waited < ms; waited += 100) {
+			screen = await this.screen().catch(() => '');
+			if (test(screen) || this.dropped) break;
+			await this.sleep(100);
+		}
+		return screen;
+	}
+
+	/** Whether it can serve a take now, as one made ready earlier. */
+	async ready(language: string): Promise<boolean> {
+		return this.started && this.language === language && atPrompt(await this.screen().catch(() => ''));
+	}
+
+	/** Starts Claude, or says what is in the way. */
+	async prepare(): Promise<void> {
+		const lacks = (await this.exec(CHECK_SCRIPT)).out.trim();
+		if (lacks === 'pipewire') throw failure('Claude voice needs Linux with PipeWire, and its pactl, on the machine the agents run on.');
+		if (lacks === 'claude') throw failure('Claude Code was not found on the machine the agents run on.');
+		this.started = true;
+		await this.host.request('terminal.run', {
+			argv: ['sh', '-c', RUN_SCRIPT, 'sh', this.id, this.language],
+			name: this.terminal,
+			labels: { [LABEL_DICTATION]: this.language || 'auto' },
+			...(this.host.cwd ? { cwd: this.host.cwd } : {}),
+			no_parent: true,
+			no_notify: true,
+			rm: true,
+		});
+		const asksTrust = (screen: string): boolean => screen.includes('trust this folder');
+		const up = await this.until((screen) => atPrompt(screen) || asksTrust(screen), 15_000);
+		if (asksTrust(up)) {
+			throw failure(
+				this.host.cwd
+					? `Claude asks whether to trust ${this.host.cwd}. Open Claude there once and answer, then try again.`
+					: 'Claude voice does not know the vault’s folder on that machine. Set “Vault folder on the host” in Gjetr’s connection settings, then try again.',
+			);
+		}
+		if (!atPrompt(up)) throw failure('Claude did not start for dictation. Open Claude in a terminal there once, and check that it is signed in.');
+	}
+
+	/** Starts its recording. Audio written before it hears is lost, and the first word with it. */
+	async begin(): Promise<void> {
+		await this.key('space');
+		if (!records(await this.until(records, 3000))) throw failure('Claude did not start recording. Check that /voice works in Claude Code on the machine the agents run on.');
+		if ((await this.exec(LISTENS_SCRIPT)).out.trim() !== 'yes') throw failure('Claude does not record from Gjetr on that machine, so it was stopped.');
+	}
+
+	async push(samples: Int16Array): Promise<void> {
+		const ahead = this.playedAt - Date.now() - AHEAD_MS;
+		if (ahead > 0) await this.sleep(ahead);
+		this.playedAt = Math.max(this.playedAt, Date.now()) + (samples.length / PCM_RATE) * 1000;
+		const { code } = await this.exec(PUSH_SCRIPT, int16Base64(samples), 5);
+		if (code !== 0) throw failure('Claude voice stopped taking audio.');
+	}
+
+	/** Stops the recording and waits for its text; '' only for a take that was silent. */
+	async end(quiet: boolean): Promise<string> {
+		await this.sleep(Math.max(0, this.playedAt - Date.now()) + 50);
+		// Claude stops by itself after a minute without words; the key would start it again.
+		if (!records(await this.screen())) throw failure('Claude stopped listening before the recording ended.');
+		await this.key('space');
+		let before = '';
+		for (let waited = 0; waited < (quiet ? QUIET_WAIT_MS : TEXT_WAIT_MS); waited += 500) {
+			const heard = (await this.exec(TEXT_SCRIPT)).out;
+			if (heard) {
+				const prompt = (JSON.parse(heard) as { prompt?: unknown }).prompt;
+				return typeof prompt === 'string' ? prompt.trim() : '';
+			}
+			// Under three words, Claude leaves the text in its input.
+			const text = dictatedText(await this.screen());
+			if (text !== '' && text === before && (text.split(/\s+/).length < 3 || waited >= 4000)) await this.key('enter');
+			before = text;
+		}
+		if (quiet && before === '') return '';
+		throw failure(NO_CLAUDE_TEXT);
+	}
+
+	/** Ends Claude, and with it the source, whatever the take came to. */
+	async close(): Promise<void> {
+		this.dropped = true;
+		if (!this.started) return;
+		this.started = false;
+		await this.host.request('terminal.kill', { terminal: this.terminal }).catch(() => undefined);
+	}
+}
+
+/** The Claude made ready for the next take, one per device. */
+interface Spare {
+	dictation: Promise<Dictation | null> | null;
+}
+
+class ClaudeVoiceTake implements BackendTake {
+	/** The whole take as 16 kHz samples, to play again. */
+	private readonly samples: Int16Array[] = [];
+	private resampler: Resampler | null = null;
+	private stopped = false;
+	private cancelled = false;
+	/** The live run; null once a finish has used it. */
+	private live: Promise<string> | null;
+	private dictation: Dictation | null = null;
+	/** Claude was recording and then stopped hearing the take: the connection, or a long pause. */
+	private broke = false;
+
+	constructor(
+		private readonly context: TakeContext,
+		private readonly options: ClaudeVoiceOptions,
+		private readonly spare: Spare,
+	) {
+		this.live = this.dictate(false);
+		// Reported by finish; never an unhandled rejection before it.
+		this.live.catch(() => undefined);
+	}
+
+	pcm(samples: Float32Array, sampleRate: number): void {
+		if (this.stopped || this.cancelled) return;
+		if (this.resampler?.fromRate !== sampleRate) this.resampler = new Resampler(sampleRate, PCM_RATE);
+		this.samples.push(floatToInt16(this.resampler.process(samples)));
+	}
+
+	/** One run of Claude over the take: as it is spoken, or `again`, from what was kept. */
+	private async dictate(again: boolean): Promise<string> {
+		const sleep = this.options.sleep ?? pause;
+		let host = this.options.host?.() ?? null;
+		// Back from the background, a phone is still reconnecting.
+		for (let waited = 0; again && !host && waited < 10_000 && !this.cancelled; waited += 250) {
+			await sleep(250);
+			host = this.options.host?.() ?? null;
+		}
+		if (!host) throw failure(NO_DICTATION_HOST);
+		const kept = again ? withoutPauses(joinInt16(this.samples)) : null;
+		if (kept?.length === 0) throw failure(NO_CLAUDE_AUDIO);
+		const language = claudeLanguage(this.context.profile.language);
+		const fresh = (): Dictation => new Dictation(host, language, sleep, this.options.terminal ?? DICTATION_TERMINAL);
+		const waiting = this.spare.dictation;
+		this.spare.dictation = null;
+		const made = (await waiting) ?? null;
+		const usable = (await made?.ready(language)) ?? false;
+		if (made && !usable) void made.close();
+		let begun = false;
+		const attempt = async (dictation: Dictation, prepared: boolean): Promise<string> => {
+			this.dictation = dictation;
+			dictation.dropped = this.cancelled;
+			let recording = true;
+			try {
+				if (!prepared) await dictation.prepare();
+				await dictation.begin();
+				begun = true;
+				void this.watch(dictation, sleep, () => recording);
+				await this.pump(dictation, kept, sleep);
+				recording = false;
+				if (this.cancelled) return '';
+				const all = joinInt16(this.samples);
+				if (all.length === 0) throw failure(NO_CLAUDE_AUDIO);
+				return await dictation.end(levels(all).every((level) => level < QUIET));
+			} finally {
+				recording = false;
+				// Not waited for: the text is ready.
+				void dictation.close();
+			}
+		};
+		try {
+			if (made && usable) {
+				try {
+					return await attempt(made, true);
+				} catch (error) {
+					// Made ready earlier and gone stale since: a new one, from the first word.
+					if (begun || this.cancelled) throw error;
+				}
+			}
+			return await attempt(fresh(), false);
+		} catch (error) {
+			const cause = error instanceof VoiceError ? error : failure(`Claude voice failed: ${error instanceof Error ? error.message : String(error)}`);
+			// Claude heard all of it and gave nothing: playing it again unasked would only take longer.
+			if (begun) this.broke = cause.message !== NO_CLAUDE_TEXT;
+			// Nothing is listening: say so now, not once the user has spoken.
+			else if (!again && !this.stopped && !this.cancelled) this.context.report.failed?.(cause.message);
+			throw cause;
+		} finally {
+			if (begun && !this.spare.dictation) {
+				const next = fresh();
+				this.spare.dictation = next.prepare().then(
+					() => next,
+					async () => {
+						await next.close();
+						return null;
+					},
+				);
+			}
+		}
+	}
+
+	/** Sends the take to Claude: as it is spoken, until the stop, or `kept` whole. */
+	private async pump(dictation: Dictation, kept: Int16Array | null, sleep: (ms: number) => Promise<void>): Promise<void> {
+		const silence = new Int16Array(PCM_RATE / 10);
+		// The first moments are lost where the source starts: silence, not a word.
+		await dictation.push(silence);
+		await dictation.push(silence);
+		let sent = 0;
+		let spoken = false;
+		let lead = new Int16Array(0);
+		let last = false;
+		while (!dictation.dropped && !last) {
+			// Read before the samples: what came in before the stop is always sent.
+			last = kept !== null || this.stopped;
+			let chunk = kept ?? joinInt16(this.samples.slice(sent));
+			sent = this.samples.length;
+			if (!spoken) {
+				// Silence before the first word would only put the text behind,
+				// but for the last of it: a word may begin below the level.
+				chunk = joinInt16([lead, chunk]);
+				const first = levels(chunk).findIndex((level) => level >= QUIET);
+				spoken = first >= 0;
+				const from = spoken ? first * (PCM_RATE / 10) : chunk.length;
+				lead = chunk.slice(Math.max(0, from - LEAD));
+				chunk = spoken ? lead : new Int16Array(0);
+			}
+			for (let at = 0; at < chunk.length && !dictation.dropped; at += PCM_RATE / 4) await dictation.push(chunk.subarray(at, at + PCM_RATE / 4));
+			if (!last) await sleep(PUSH_MS);
+		}
+		// So the last word is not cut where the pipe ends.
+		if (!dictation.dropped) await dictation.push(silence);
+	}
+
+	/** Reports the words as Claude shows them, while recording runs. */
+	private async watch(dictation: Dictation, sleep: (ms: number) => Promise<void>, on: () => boolean): Promise<void> {
+		let shown = '';
+		while (on()) {
+			const text = dictatedText(await dictation.screen().catch(() => ''));
+			if (on() && !this.cancelled && text !== '' && text !== shown) {
+				shown = text;
+				this.context.report.partial(text);
+			}
+			await sleep(400);
+		}
+	}
+
+	suspend(): void {
+		this.stopped = true;
+	}
+
+	async finish(_audio: VoiceAudio | null, mode: FinishMode = 'wait'): Promise<VoiceResult> {
+		this.stopped = true;
+		const live = this.live;
+		this.live = null;
+		let text: string;
+		try {
+			text = await (live ?? this.dictate(true));
+		} catch (error) {
+			// Broken off while speaking: the whole take once more, unless a fallback can have it.
+			if (!live || !this.broke || mode === 'once' || this.cancelled) throw error;
+			text = await this.dictate(true);
+		}
+		if (this.cancelled) throw new VoiceError('Cancelled.', false);
+		return { kind: 'text', text };
+	}
+
+	cancel(): void {
+		this.cancelled = true;
+		if (this.dictation) this.dictation.dropped = true;
+	}
+}
+
+/** Claude Code's dictation, as a backend whose text comes back to the box. */
+export function claudeVoiceBackend(options: ClaudeVoiceOptions = {}): VoiceBackend {
+	const spare: Spare = { dictation: null };
+	return {
+		id: 'claude-voice',
+		label: 'Claude voice (dictation in Claude Code)',
+		audio: 'pcm-stream',
+		delivers: 'composer',
+		livePcm: true,
+		unavailable: () => (options.host?.() ? null : NO_DICTATION_HOST),
+		start: (context) => new ClaudeVoiceTake(context, options, spare),
+	};
+}

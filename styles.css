@@ -78,7 +78,8 @@
 	cursor: default;
 }
 
-.herdr-mode-toggle.herdr-hidden {
+.herdr-mode-toggle.herdr-hidden,
+.herdr-voice-mic.herdr-hidden {
 	display: none;
 }
 
@@ -3331,7 +3332,8 @@ button.herdr-agent-sheet-runtime {
 	gap: var(--size-2-2);
 }
 
-.herdr-mobile-keybar-slot:empty {
+.herdr-mobile-keybar-slot:empty,
+.herdr-mobile-keybar-slot:not(:has(> :not(.herdr-is-hidden))) {
 	display: none;
 }
 

@@ -27,7 +27,7 @@
 import { normalizeProfiles } from './profiles';
 import type { RealtimeProtocol, VoiceProfile, VoiceRoute } from './types';
 
-/** The API shapes a provider may speak. `elevenlabs` is ElevenLabs' own (`./elevenlabs.ts`). `claude-code` is declared for Claude voice (#199) and has nothing built. */
+/** The API shapes a provider may speak. `elevenlabs` is ElevenLabs' own (`./elevenlabs.ts`). `claude-code` is Claude Code's own dictation on the connected host (#199), with no URL or key. */
 export type Dialect = 'openai' | 'elevenlabs' | 'claude-code';
 
 /** What a profile asks of its provider. */
@@ -46,9 +46,6 @@ export interface DialectInfo {
 	notBuilt: string | null;
 }
 
-/** Why Claude voice cannot be picked yet. */
-export const CLAUDE_CODE_NOT_BUILT = 'Claude voice needs the relay’s audio channel, which is not built yet.';
-
 export const DIALECTS: Readonly<Record<Dialect, DialectInfo>> = {
 	openai: {
 		label: 'OpenAI-compatible',
@@ -65,11 +62,11 @@ export const DIALECTS: Readonly<Record<Dialect, DialectInfo>> = {
 		notBuilt: null,
 	},
 	'claude-code': {
-		label: 'Claude Code (not available yet)',
-		capabilities: [],
+		label: 'Claude Code (its own dictation)',
+		capabilities: ['transcribe'],
 		needsUrl: false,
 		defaultUrl: '',
-		notBuilt: CLAUDE_CODE_NOT_BUILT,
+		notBuilt: null,
 	},
 };
 

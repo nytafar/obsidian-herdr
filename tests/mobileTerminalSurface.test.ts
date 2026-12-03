@@ -539,7 +539,7 @@ describe('typing into the mobile terminal', () => {
 		expect(t.session.inputs).toEqual(['\x1b[5~', '\x1b[6~', '|', '~', '/', '-']);
 	});
 
-	it('lays the bar out in two rows beside an empty slot, the second folded behind More', async () => {
+	it('lays the bar out in two rows beside a slot with only a hidden mic, the second folded behind More', async () => {
 		const t = await mounted();
 		const rows = t.el.findAll('herdr-mobile-keybar-row');
 		// Eight keys and More, then eight.
@@ -552,7 +552,7 @@ describe('typing into the mobile terminal', () => {
 		expect(more.getAttribute('aria-label')).toBe('Fewer keys');
 		const slot = t.el.findAll('herdr-mobile-keybar-slot');
 		expect(slot).toHaveLength(1);
-		expect(slot[0]?.children).toHaveLength(0);
+		expect(slot[0]?.children.map((el) => el.hasClass('herdr-voice-mic') && el.hasClass('herdr-is-hidden'))).toEqual([true]);
 	});
 
 	it('hands the slot to whoever builds the bar, for a control that is not a key', () => {
