@@ -126,8 +126,9 @@ describe('availability (where)', () => {
 	it('shows no native view for a runtime that is no longer configured, and keeps the terminal', () => {
 		const { context } = harness({ identity: { paneId: 'w1:p1', endpointId: 'rt-gone' } });
 		expect(context.where()).toEqual({ remote: false, kindReason: NATIVE_UNKNOWN_RUNTIME_REASON });
-		// The kind falls back to herdr's, whose terminal says why it cannot start.
-		expect(context.kind().kind).toBe('herdr');
+		// No other kind answers for it (#187).
+		expect(context.kind()).toBeNull();
+		expect(context.screenAnswering('claude')).toBeNull();
 	});
 
 	it('names a kind with no terminal as the terminal’s reason', () => {
@@ -244,6 +245,15 @@ describe('the native surface’s dependencies', () => {
 		expect(core.sent).toEqual(['herdr-core:t1:there:no client']);
 		await deps.keySender.sendKeys('t1', ['Down', 'Enter']);
 		expect(core.keys).toEqual([['herdr-core', 'Down', 'Enter']]);
+	});
+
+	it('refuses to send once the tab’s runtime is gone from the settings (#187)', async () => {
+		const { context, identity, herdr } = harness();
+		const deps = context.surfaceDependencies();
+		identity.endpointId = 'rt-gone';
+		await expect(deps.sender.send('w1:p1', 'hi')).rejects.toThrow(NATIVE_UNKNOWN_RUNTIME_REASON);
+		await expect(deps.keySender.sendKeys('w1:p1', ['Enter'])).rejects.toThrow(NATIVE_UNKNOWN_RUNTIME_REASON);
+		expect(herdr.sent).toEqual([]);
 	});
 
 	it('offers a responder and an interrupt only for a kind that has them', () => {

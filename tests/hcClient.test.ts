@@ -319,6 +319,19 @@ describe('the herdr-core kind', () => {
 		coordinator.dispose();
 	});
 
+	it('names the machine the Claude session hook goes on, through its own client (#187)', async () => {
+		const kind = createHerdrCoreKind(kindHost(fakeSpawner().spawn, manualTimers().timers));
+		const asked: string[] = [];
+		const client = {
+			request: (method: string) => {
+				asked.push(method);
+				return Promise.resolve({ code: 0, stdout: Buffer.from('/home/u\n\n').toString('base64'), stderr: '' });
+			},
+		};
+		await kind.sessionHookMachine?.({ client } as never).environment();
+		expect(asked).toEqual(['machine.exec']);
+	});
+
 	it('needs the hc binary locally and a host over ssh', () => {
 		const { spawn } = fakeSpawner();
 		const kind = createHerdrCoreKind(kindHost(spawn, manualTimers().timers));

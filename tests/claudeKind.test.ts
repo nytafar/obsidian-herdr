@@ -184,7 +184,7 @@ function actionHost(h: Harness, opened: string[] = [], views: (string | undefine
 /** Starts an agent in the harness's directory (or `folder`) and waits for its process. */
 async function started(h: Harness, folder = h.dir): Promise<string> {
 	const actions = h.kind.createActions(actionHost(h));
-	const result = (await actions.startAgentHere(folder)) as { paneId: string } | null;
+	const result = await actions.startAgentHere(folder);
 	if (!result) throw new Error(`no agent: ${h.notices.join(' | ')}`);
 	await waitFor(() => starts(h.log).length === 1, 'the first start');
 	return result.paneId;
@@ -1004,7 +1004,7 @@ describe('the claude kind over a fake claude', () => {
 		expect(second?.name).not.toBe('install-herdr-core');
 		expect(second?.name).toMatch(/^install-herdr-core/);
 		// The menus' start: the pattern, no pinned mode, a notice, the setting's view.
-		const menu = (await actions.startAgentHere(h.dir)) as { paneId: string } | null;
+		const menu = await actions.startAgentHere(h.dir);
 		const menuRow = h.stored[h.runtimeId]?.find((stored) => stored.id === menu?.paneId);
 		expect(menuRow?.permissionMode).toBeUndefined();
 		expect(menuRow?.allowOnceOnly).toBeUndefined();

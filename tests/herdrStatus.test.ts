@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { Connection } from '../src/connection';
+import { endpointOf, type Connection } from '../src/connection';
 import type { DiscoveryResult } from '../src/herdr/binary';
 import type { ProtocolMismatch } from '../src/herdr/client';
 import { createHerdrKind } from '../src/runtime/herdrKind';
@@ -138,6 +138,20 @@ describe('herdr’s status lines', () => {
 		});
 		const connection = { client: { lastMismatch: mismatch } } as unknown as Connection;
 		expect(kind.mismatched?.(connection as never)).toBe(true);
+		expect(kind.mismatched?.(null)).toBe(false);
+	});
+
+	it('keeps the mismatch a client’s ping found, without a connection, until a new attempt discovers (#187)', async () => {
+		const driver = kind.connection;
+		if (!driver) throw new Error('herdr has a connection driver');
+		const client = driver.createClient('/tmp/herdr.sock', endpointOf(runtime()), DISCOVERY);
+		client.request = (() => Promise.resolve({ protocol: 99, version: '1.0.0' })) as typeof client.request;
+		await client.ping();
+		const warned = () => lines(runtime(), { live: null }).some((line) => line.text.startsWith('Protocol mismatch: herdr speaks 99'));
+		expect(warned()).toBe(true);
+		expect(kind.mismatched?.(null)).toBe(true);
+		await driver.discover(endpointOf(runtime()));
+		expect(warned()).toBe(false);
 		expect(kind.mismatched?.(null)).toBe(false);
 	});
 
