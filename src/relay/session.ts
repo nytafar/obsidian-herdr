@@ -127,6 +127,8 @@ export class RelaySession {
 	/** Another connection took the relay from this one: only the primary process may dial again. */
 	private yielded = false;
 	private disposed = false;
+	/** Every process handed out that has what carries it and has not exited: pipes, and protocol 1 sockets of their own. */
+	private readonly handed = new Set<Waiter>();
 	private readonly muxListeners = new Set<(mux: RelayMux) => void>();
 	private readonly legacyListeners = new Set<() => void>();
 	private readonly replacedListeners = new Set<() => void>();
@@ -235,6 +237,9 @@ export class RelaySession {
 			if (!each || each.done) continue;
 			this.end(each, { code: null, kind: 'normal', opened: true, handshaken: each.mux !== null, reason: 'disposed', byUs: true }, { code: 0, signal: null });
 		}
+		// Under protocol 1 each process has a socket of its own, which no dial above holds.
+		for (const waiter of [...this.handed]) waiter.target?.kill();
+		this.handed.clear();
 		this.muxListeners.clear();
 		this.legacyListeners.clear();
 		this.replacedListeners.clear();
@@ -422,10 +427,12 @@ export class RelaySession {
 			return;
 		}
 		waiter.target = target;
+		this.handed.add(waiter);
 		target.onStdout((chunk) => {
 			for (const handler of waiter.stdout) handler(chunk);
 		});
 		target.onExit((exit) => {
+			this.handed.delete(waiter);
 			if (waiter.exited) return;
 			waiter.exited = true;
 			for (const handler of waiter.exits) handler(exit);

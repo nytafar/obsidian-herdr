@@ -725,6 +725,16 @@ describe('a relay from before protocol 2', () => {
 		expect(events.exits).toEqual([{ code: 0, signal: null }]);
 		expect(events.closes[0]).toMatchObject({ kind: 'normal', byUs: true });
 	});
+
+	it('dispose closes every socket it handed out, the tab’s own too', () => {
+		const { session, spawn, relay } = start({ legacy: true });
+		spawn(true);
+		relay().answer();
+		spawn(false);
+		relay(1).answer();
+		session.dispose();
+		expect(sockets.map((socket) => socket.closes.length)).toEqual([1, 1]);
+	});
 });
 
 describe('the mobile connection on a relay with protocol 2', () => {
