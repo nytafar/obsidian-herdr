@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/flynn/noise"
 
+	"github.com/nytafar/obsidian-herdr/relay/internal/corecall"
 	"github.com/nytafar/obsidian-herdr/relay/internal/devices"
 	"github.com/nytafar/obsidian-herdr/relay/internal/handshake"
 	"github.com/nytafar/obsidian-herdr/relay/internal/invites"
@@ -47,13 +48,32 @@ type Server struct {
 	RevokeScan       time.Duration // how often devices.json is checked for revokes made without the daemon
 	Now              func() time.Time
 
+	// Protocol 2 (the relay v2 spec).
+	// Tails reads transcripts for the phone; nil turns the tail capability
+	// off, and the phone reads through hc as under protocol 1.
+	Tails Tails
+	// NoCompression and NoEarly turn off deflated bodies and the early
+	// block of message 1 (config: compression = false, early = false).
+	NoCompression bool
+	NoEarly       bool
+	MaxPipes      int           // per socket; 4
+	PipeStall     time.Duration // how long an hc that stopped reading may hold a socket's reader; 2 s
+	// PingEvery and PingWait: every socket of either protocol is pinged,
+	// and dropped when no pong comes in time. 20 s and 10 s.
+	PingEvery time.Duration
+	PingWait  time.Duration
+	// StartCore replaces the relay's own plain-mode `hc connect` (tests).
+	StartCore func() (*corecall.Proc, error)
+
 	initOnce sync.Once
 	gate     *gate
+	core     *corecall.Caller
 
-	mu       sync.Mutex
-	sessions map[*session]struct{}
-	closing  bool
-	handlers sync.WaitGroup
+	mu        sync.Mutex
+	sessions  map[*session]struct{}
+	sessions2 map[string]*session2 // protocol 2: one socket per device id
+	closing   bool
+	handlers  sync.WaitGroup
 }
 
 func (s *Server) init() {
@@ -82,8 +102,29 @@ func (s *Server) init() {
 		if s.Log == nil {
 			s.Log = slog.Default()
 		}
+		if s.MaxPipes == 0 {
+			s.MaxPipes = 4
+		}
+		if s.MaxPipes > wire.MaxPipeNumber {
+			s.MaxPipes = wire.MaxPipeNumber
+		}
+		if s.PipeStall == 0 {
+			s.PipeStall = 2 * time.Second
+		}
+		if s.PingEvery == 0 {
+			s.PingEvery = 20 * time.Second
+		}
+		if s.PingWait == 0 {
+			s.PingWait = 10 * time.Second
+		}
+		start := s.StartCore
+		if start == nil {
+			start = s.startCore
+		}
+		s.core = &corecall.Caller{Start: start}
 		s.gate = newGate(s.Now)
 		s.sessions = map[*session]struct{}{}
+		s.sessions2 = map[string]*session2{}
 	})
 }
 
@@ -107,19 +148,25 @@ type StatusBody struct {
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(StatusBody{Relay: "gjetr-relay", Version: s.Version, Protocols: []int{wire.ProtocolVersion}}) //nolint:errcheck
+	json.NewEncoder(w).Encode(StatusBody{Relay: "gjetr-relay", Version: s.Version, Protocols: wire.Protocols}) //nolint:errcheck
 }
 
-// offers reports whether the request offers the relay's subprotocol.
-func offers(r *http.Request) bool {
+// offered returns the protocol to speak on a socket: 2 when the request
+// offers it, else 1 when it offers that, else 0. A phone that knows both
+// offers both, and an old phone gets protocol 1 exactly as it was.
+func offered(r *http.Request) int {
+	proto := 0
 	for _, v := range r.Header.Values("Sec-WebSocket-Protocol") {
 		for _, p := range strings.Split(v, ",") {
-			if strings.TrimSpace(p) == wire.Subprotocol {
-				return true
+			switch strings.TrimSpace(p) {
+			case wire.Subprotocol2:
+				return 2
+			case wire.Subprotocol:
+				proto = 1
 			}
 		}
 	}
-	return false
+	return proto
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
@@ -129,9 +176,14 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	// A mismatch fails the upgrade, so the phone can tell an old or new relay
 	// from the missing protocol rather than guess from a close.
-	if !offers(r) {
-		http.Error(w, "unsupported subprotocol: this relay speaks "+wire.Subprotocol, http.StatusBadRequest)
+	proto := offered(r)
+	if proto == 0 {
+		http.Error(w, "unsupported subprotocol: this relay speaks "+wire.Subprotocol2+" and "+wire.Subprotocol, http.StatusBadRequest)
 		return
+	}
+	subprotocol := wire.Subprotocol
+	if proto == 2 {
+		subprotocol = wire.Subprotocol2
 	}
 	src := source(r)
 	if !s.gate.acquire(src) {
@@ -154,7 +206,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer s.handlers.Done()
 
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		Subprotocols: []string{wire.Subprotocol},
+		Subprotocols: []string{subprotocol},
 		// The Noise handshake is the gate; Origin proves nothing here, and
 		// Obsidian's mobile WebView sends its own.
 		InsecureSkipVerify: true,
@@ -171,7 +223,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Info("connect")
 
-	res, first, ok := s.handshake(conn, src, log)
+	res, first, sess2, ok := s.handshake(conn, src, log, proto)
 	release()
 	if !ok {
 		return
@@ -179,6 +231,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	if res.Mode == wire.ModePair {
 		log.Info("paired", "device", res.Device.ID)
 		ws.Close(wire.CloseNormal, "paired") //nolint:errcheck
+		return
+	}
+	if sess2 != nil {
+		s.runSession2(conn, sess2, res, first)
 		return
 	}
 	s.runSession(conn, res, first, log.With("device", res.Device.ID))
@@ -190,41 +246,177 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 // replayer has no keys to write a transport message with. hc's protocol has
 // the client speak first (hello), so a real phone always sends one at once.
 // It returns false when the connection is already being closed.
-func (s *Server) handshake(conn *wsconn.Conn, src string, log *slog.Logger) (*handshake.Result, []byte, bool) {
+//
+// Under protocol 2 the session exists from message 2 on, because the
+// answers to message 1's early block go out right behind it. Those are
+// reads, sealed under keys a replayer does not have, and run once per ts
+// (hello2). The socket still counts as a session, replaces the device's
+// older one and may start hc only with the first transport message. The
+// session is returned for a protocol 2 session, and is already cleaned up
+// when the handshake fails.
+func (s *Server) handshake(conn *wsconn.Conn, src string, log *slog.Logger, proto int) (*handshake.Result, []byte, *session2, bool) {
 	fired := make(chan struct{})
 	timer := time.AfterFunc(s.HandshakeTimeout, func() {
 		defer close(fired)
 		conn.WS.Close(wire.CloseProtocol, "handshake timeout") //nolint:errcheck
 	})
-	responder := &handshake.Responder{Static: s.Static, Devices: s.Devices, Invites: s.Invites, Version: s.Version}
+	responder := &handshake.Responder{Static: s.Static, Devices: s.Devices, Invites: s.Invites, Version: s.Version, Proto: proto, Session2: s.hello2}
 	res, err := responder.Run(conn)
 	var first []byte
+	var sess2 *session2
 	if err == nil && res.Mode == wire.ModeSession {
+		if proto == 2 {
+			sess2 = s.begin2(conn, res, log.With("device", res.Device.ID, "protocol", 2))
+		}
 		first, err = readTransport(conn, res.Recv)
+	}
+	abandon := func() {
+		if sess2 != nil {
+			sess2.end(wire.CloseProtocol, "handshake failed", endLeave)
+			sess2.finish()
+		}
 	}
 	if !timer.Stop() {
 		<-fired
+		abandon()
 		s.gate.fail(src)
 		log.Info("handshake refused", "code", wire.CloseProtocol, "reason", "handshake timeout")
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	var ref *handshake.Refusal
 	switch {
 	case errors.As(err, &ref):
+		abandon()
 		if ref.Code != wire.CloseInternal {
 			s.gate.fail(src)
 		}
 		log.Info("handshake refused", "code", ref.Code, "reason", ref.Reason)
 		conn.WS.Close(websocket.StatusCode(ref.Code), ref.Reason) //nolint:errcheck
-		return nil, nil, false
+		return nil, nil, nil, false
 	case err != nil:
+		abandon()
 		s.gate.fail(src)
 		log.Info("handshake abandoned by peer")
 		conn.WS.CloseNow() //nolint:errcheck
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	log.Info("handshake ok", "mode", res.Mode, "device", res.Device.ID)
-	return res, first, true
+	return res, first, sess2, true
+}
+
+// caps2 is what this relay offers inside protocol 2.
+func (s *Server) caps2() []string {
+	caps := []string{wire.CapPipes, wire.CapCall}
+	if !s.NoEarly {
+		caps = append(caps, wire.CapEarly)
+	}
+	if s.Tails != nil {
+		caps = append(caps, wire.CapTail)
+	}
+	if !s.NoCompression {
+		caps = append(caps, wire.CapDeflate)
+	}
+	return caps
+}
+
+// hello2 answers a protocol 2 message 1 from a device that may open a
+// session. A message 1 can be replayed, so its early block is run only when
+// its ts is greater than every ts accepted from the device before.
+func (s *Server) hello2(dev devices.Device, hello wire.Hello2) wire.Reply2 {
+	rep := wire.Reply2{
+		Caps:   s.caps2(),
+		Early:  wire.EarlyOff,
+		Limits: wire.Limits{Pipes: s.MaxPipes, Tails: maxTails, Chunk: tailChunk},
+	}
+	if s.NoEarly || hello.Early == nil {
+		return rep
+	}
+	if ok, high := s.Devices.AcceptTS(dev, hello.TS); ok {
+		rep.Early = wire.EarlyOK
+	} else {
+		rep.Early, rep.TS = wire.EarlyStale, high
+	}
+	return rep
+}
+
+// begin2 makes the protocol 2 session behind message 2 and starts what
+// message 1 asked for early.
+func (s *Server) begin2(conn *wsconn.Conn, res *handshake.Result, log *slog.Logger) *session2 {
+	compress := false
+	if !s.NoCompression {
+		for _, c := range res.Hello.Caps {
+			if c == wire.CapDeflate {
+				compress = true
+			}
+		}
+	}
+	sess := newSession2(s, res.Device.ID, &noiseLink{conn: conn, recv: res.Recv, send: res.Send}, compress, log)
+	if res.Reply.Early == wire.EarlyOK && res.Hello.Early != nil {
+		sess.early(res.Hello.Early)
+	}
+	return sess
+}
+
+// runSession2 registers a protocol 2 session, which replaces the device's
+// older socket, and runs it until it ends.
+func (s *Server) runSession2(conn *wsconn.Conn, sess *session2, res *handshake.Result, first []byte) {
+	log := sess.log
+	refuse := func(code int, why string) {
+		log.Info("session refused", "code", code, "reason", why)
+		sess.end(code, why, endClose)
+		sess.finish()
+	}
+	old, code, why := s.reserve2(sess)
+	if code != 0 {
+		refuse(code, why)
+		return
+	}
+	defer s.unregister2(sess)
+	if old != nil {
+		log.Info("replaces the device's older socket")
+		old.end(wire.CloseReplaced, "replaced by a newer socket", endClose)
+	}
+	// As under protocol 1: a revoke that landed after the handshake read
+	// the list either sees this session in EndDevice or is read here.
+	if dev, err := s.Devices.Get(res.Device.ID); err != nil || dev.Revoked() || dev.PublicKey != res.Device.PublicKey {
+		refuse(wire.CloseRevoked, "device revoked")
+		return
+	}
+	s.Devices.Seen(res.Device.ID)
+	go s.keepAlive(conn.WS, sess.ended, nil, func() { sess.end(wire.CloseNormal, "no pong", endDrop) })
+	log.Info("session start")
+	sess.run(first)
+	log.Info("session end", "code", sess.endCode, "reason", sess.endWhy)
+}
+
+// reserve2 registers a protocol 2 session. It returns the device's older
+// protocol 2 session, which the caller ends with 4030: one socket per
+// device, so a phone that froze with a socket open can never be locked out
+// by it. A non-zero code refuses the new one.
+func (s *Server) reserve2(sess *session2) (*session2, int, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, wire.CloseShutdown, "relay shutting down"
+	}
+	old := s.sessions2[sess.device]
+	n := len(s.sessions) + len(s.sessions2)
+	if old != nil {
+		n--
+	}
+	if n >= s.MaxSessions {
+		return nil, wire.CloseTooMany, "too many sessions"
+	}
+	s.sessions2[sess.device] = sess
+	return old, 0, ""
+}
+
+func (s *Server) unregister2(sess *session2) {
+	s.mu.Lock()
+	if s.sessions2[sess.device] == sess {
+		delete(s.sessions2, sess.device)
+	}
+	s.mu.Unlock()
 }
 
 // runSession starts hc for an authenticated session, hands it the first
@@ -270,7 +462,7 @@ func (s *Server) reserve(sess *session) (int, string) {
 	if s.closing {
 		return wire.CloseShutdown, "relay shutting down"
 	}
-	if len(s.sessions) >= s.MaxSessions {
+	if len(s.sessions)+len(s.sessions2) >= s.MaxSessions {
 		return wire.CloseTooMany, "too many sessions"
 	}
 	n := 0
@@ -313,7 +505,10 @@ func (s *Server) SessionCounts() (map[string]int, int) {
 	for o := range s.sessions {
 		m[o.device]++
 	}
-	return m, len(s.sessions)
+	for id := range s.sessions2 {
+		m[id]++
+	}
+	return m, len(s.sessions) + len(s.sessions2)
 }
 
 // EndDevice ends every live session of one device with code, at once, and
@@ -327,9 +522,14 @@ func (s *Server) EndDevice(id string, code int, why string) int {
 			hit = append(hit, o)
 		}
 	}
+	sess2 := s.sessions2[id]
 	s.mu.Unlock()
 	for _, o := range hit {
 		o.end(code, why, true)
+	}
+	if sess2 != nil {
+		sess2.end(code, why, endClose)
+		return len(hit) + 1
 	}
 	return len(hit)
 }
@@ -388,13 +588,24 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	for o := range s.sessions {
 		all = append(all, o)
 	}
+	all2 := make([]*session2, 0, len(s.sessions2))
+	for _, o := range s.sessions2 {
+		all2 = append(all2, o)
+	}
 	s.mu.Unlock()
 	for _, o := range all {
 		o.end(wire.CloseShutdown, "relay shutting down", true)
+	}
+	for _, o := range all2 {
+		o.end(wire.CloseShutdown, "relay shutting down", endClose)
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	hs.Shutdown(sctx) //nolint:errcheck // hijacked WebSockets are not waited for here
 	s.handlers.Wait()
+	s.core.Close()
+	if err := s.Devices.Flush(); err != nil {
+		s.Log.Warn("could not record last seen", "err", err)
+	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -40,6 +41,10 @@ type session struct {
 	endCode  int
 	endWhy   string
 	exitDesc string
+
+	// stalled: the socket is not being read because hc has stopped taking
+	// input and the queue is full. A ping goes unanswered then (keepAlive).
+	stalled atomic.Bool
 }
 
 func newSession(srv *Server, device string, conn *wsconn.Conn) *session {
@@ -94,6 +99,7 @@ func (s *session) run(first []byte) {
 	pumpOut := make(chan struct{})
 	go s.fromHC(pumpOut)
 	go s.toHC(first)
+	go s.srv.keepAlive(s.conn.WS, s.ended, s.stalled.Load, func() { s.end(wire.CloseNormal, "no pong", false) })
 	go func() {
 		err := s.cmd.Wait()
 		s.exitDesc = describeExit(err)
@@ -207,6 +213,13 @@ func (s *session) toHC(first []byte) {
 		}
 		select {
 		case in <- pt:
+			continue
+		default:
+		}
+		s.stalled.Store(true)
+		select {
+		case in <- pt:
+			s.stalled.Store(false)
 		case <-s.ended:
 			return
 		}

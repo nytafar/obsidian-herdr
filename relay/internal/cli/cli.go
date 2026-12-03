@@ -28,6 +28,7 @@ import (
 	"github.com/nytafar/obsidian-herdr/relay/internal/keys"
 	"github.com/nytafar/obsidian-herdr/relay/internal/relay"
 	"github.com/nytafar/obsidian-herdr/relay/internal/runner"
+	"github.com/nytafar/obsidian-herdr/relay/internal/tails"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
 
@@ -134,8 +135,8 @@ func Run(args []string, env Env) int {
 	cmd, args := rest[0], rest[1:]
 	switch cmd {
 	case "version", "--version", "-v":
-		return o.emit(relay.StatusBody{Relay: "gjetr-relay", Version: env.Version, Protocols: []int{wire.ProtocolVersion}}, func(w io.Writer) {
-			fmt.Fprintf(w, "gjetr-relay %s (protocol %d)\n", env.Version, wire.ProtocolVersion)
+		return o.emit(relay.StatusBody{Relay: "gjetr-relay", Version: env.Version, Protocols: wire.Protocols}, func(w io.Writer) {
+			fmt.Fprintf(w, "gjetr-relay %s (protocols 1 and 2)\n", env.Version)
 		})
 	case "serve":
 		return serve(o, args)
@@ -235,15 +236,32 @@ func serve(o out, args []string) int {
 		ln.Close()
 		return o.fail("control_socket", err.Error())
 	}
+	// The transcripts the relay reads itself (protocol 2): the agents' own
+	// session folders unless the config names others. Without a reader the
+	// relay still serves; phones then read through hc.
+	roots := cfg.TranscriptRoots
+	if len(roots) == 0 {
+		roots = tails.DefaultRoots(o.env.Home, os.Getenv)
+	}
+	var reader relay.Tails
+	if svc, err := tails.New(tails.Config{Roots: roots}); err != nil {
+		log.Warn("transcripts are not served by the relay", "err", err)
+	} else {
+		defer svc.Close() //nolint:errcheck
+		reader = relay.ServeTails(svc)
+	}
 	srv := &relay.Server{
-		Static:      static,
-		Devices:     devices.Open(dir),
-		Invites:     invites.NewBook(),
-		Version:     o.env.Version,
-		Port:        cfg.Port,
-		MaxSessions: cfg.MaxSessions,
-		MaxPerDev:   cfg.MaxSessionsPerDevice,
-		Log:         log,
+		Static:        static,
+		Devices:       devices.Open(dir),
+		Invites:       invites.NewBook(),
+		Version:       o.env.Version,
+		Port:          cfg.Port,
+		MaxSessions:   cfg.MaxSessions,
+		MaxPerDev:     cfg.MaxSessionsPerDevice,
+		Tails:         reader,
+		NoCompression: !cfg.CompressionOn(),
+		NoEarly:       !cfg.EarlyOn(),
+		Log:           log,
 		FindHC: func() (string, error) {
 			return hcfind.Find(cfg.HCPath, exec.LookPath, o.env.Home)
 		},
