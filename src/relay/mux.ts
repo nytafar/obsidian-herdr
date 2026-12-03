@@ -242,6 +242,8 @@ export class RelayMux {
 	/** Pipes with something to send, in the order they take turns. */
 	private readonly turns: Pipe[] = [];
 	private pumpTimer: HostTimer | null = null;
+	/** While the mux is being made nothing is sent. */
+	private corked = false;
 
 	// --- pipes ---
 	private readonly pipes = new Map<number, Pipe>();
@@ -277,7 +279,11 @@ export class RelayMux {
 		this.hello = options.hello;
 		this.now = options.now ?? Date.now;
 		this.lastHeard = this.now();
+		// What message 1 asked for is queued, not sent: the pipes opened in this same turn go ahead of it.
+		this.corked = true;
 		this.startEarly(options.early);
+		this.corked = false;
+		void Promise.resolve().then(() => this.pump());
 	}
 
 	/** Whether the relay offers `cap`. */
@@ -459,7 +465,7 @@ export class RelayMux {
 	// ---------------------------------------------------------------- writer
 
 	private pump(): void {
-		if (this.over) return;
+		if (this.over || this.corked) return;
 		for (;;) {
 			if (this.link.bufferedAmount() > MUX_HIGH_WATER) {
 				if (this.pumpTimer === null) {
@@ -651,7 +657,8 @@ export class RelayMux {
 				this.pipeClosed(header);
 				return;
 			case 'ping':
-				this.urgent.push(encodeControl({ t: 'pong', n: num(header.n) }));
+				// `n` goes back exactly as it came.
+				this.urgent.push(encodeControl({ t: 'pong', n: header.n }));
 				this.pump();
 				return;
 			case 'call.result':

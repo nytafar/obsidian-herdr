@@ -179,7 +179,10 @@ export class RelaySession {
 	spawn(primary: boolean, onClose?: (close: RelayClose) => void): HcProcess {
 		const waiter = this.waiter(primary, onClose);
 		if (this.disposed) {
-			this.exitWaiter(waiter, { code: null, kind: 'normal', opened: false, handshaken: false, reason: 'disposed', byUs: true }, { code: 0, signal: null });
+			// After the caller has had the chance to listen, as a spawn failure is.
+			void Promise.resolve().then(() =>
+				this.exitWaiter(waiter, { code: null, kind: 'normal', opened: false, handshaken: false, reason: 'disposed', byUs: true }, { code: 0, signal: null }),
+			);
 			return waiter.process;
 		}
 		if (primary) this.yielded = false;
