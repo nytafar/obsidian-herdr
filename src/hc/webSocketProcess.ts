@@ -66,9 +66,9 @@ export interface WebSocketHcOptions {
 export interface LinkProcess {
 	process: HcProcess;
 	/** A message from the relay: a chunk of stdout. */
-	message(plain: Uint8Array): void;
+	message: (plain: Uint8Array) => void;
 	/** The link ended: the process exited. `onClose` is told first. */
-	ended(close: RelayClose, exit: RelayExit): void;
+	ended: (close: RelayClose, exit: RelayExit) => void;
 }
 
 /**

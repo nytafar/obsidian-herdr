@@ -629,9 +629,12 @@ type StreamCtor = new (format: string) => {
 	writable: WritableStream<Uint8Array>;
 };
 
+/** The host's own stream, read when asked for: an older WebView has neither. */
 function streamCtor(name: 'DecompressionStream' | 'CompressionStream'): StreamCtor | null {
-	const ctor = (globalThis as Record<string, unknown>)[name];
-	return typeof ctor === 'function' ? (ctor as StreamCtor) : null;
+	if (name === 'DecompressionStream') {
+		return typeof DecompressionStream === 'function' ? (DecompressionStream as unknown as StreamCtor) : null;
+	}
+	return typeof CompressionStream === 'function' ? (CompressionStream as unknown as StreamCtor) : null;
 }
 
 /**
