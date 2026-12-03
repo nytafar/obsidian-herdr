@@ -623,6 +623,15 @@ export interface PaneSession {
 	/** Whether a person is in front of this terminal now (herdr-core's `herdr.seen`). */
 	setLooking?(looking: boolean): void;
 	/**
+	 * Lets go of the terminal synchronously inside `dispose()`, whatever the
+	 * promise still waits for: herdr-core's attach writes its CLOSE on the
+	 * pipe at once, ahead of anything the next session sends, so a restart
+	 * (reveal, observe/control, another pane) need not wait for the old one
+	 * to finish going. Absent for a session whose next one must wait: herdr's
+	 * bridge child, the `claude` kind's one process per agent.
+	 */
+	readonly releasesAtOnce?: boolean;
+	/**
 	 * The terminal gained or lost the keyboard focus. A session with it tells
 	 * the program itself (herdr-core's FOCUS, passed on as `CSI I`/`CSI O` to
 	 * a program that asked), so the renderer's own focus reports are dropped.
@@ -1622,11 +1631,21 @@ export class PaneTerminal {
 		session.resize(fit.cols, fit.rows, fit.cellWidthPx, fit.cellHeightPx);
 	}
 
-	/** Releases the terminal back to herdr; never leaves the child running. */
+	/**
+	 * Releases the terminal back to herdr; never leaves the child running. A
+	 * session that {@link PaneSession.releasesAtOnce lets go at once} is not
+	 * waited for: what is left of its going (a child exiting) runs beside the
+	 * next start, and a failure there is only logged.
+	 */
 	private async stopSession(): Promise<void> {
 		const session = this.session;
 		this.session = null;
 		if (!session) return;
-		await session.dispose();
+		const going = session.dispose();
+		if (session.releasesAtOnce) {
+			going.catch((error: unknown) => console.warn('Gjetr: releasing the terminal session failed', error));
+			return;
+		}
+		await going;
 	}
 }

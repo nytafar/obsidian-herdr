@@ -407,6 +407,24 @@ describe('the mobile connection over a paired relay', () => {
 		connection.dispose();
 	});
 
+	it('gives every terminal tab the one transport and its link, and closes the link with the connection (ADR-0020)', async () => {
+		const { connection } = connect();
+		const transport = connection.transport();
+		expect(connection.transport()).toBe(transport);
+		const link = transport.link;
+		if (!link) throw new Error('no link');
+		const opening = link.open();
+		opening.catch(() => undefined);
+		await settle();
+		// One socket for the tabs, beside the event connection's.
+		expect(Socket.all).toHaveLength(2);
+		void link.open().catch(() => undefined);
+		await settle();
+		expect(Socket.all).toHaveLength(2);
+		connection.dispose();
+		await expect(link.open()).rejects.toThrow(/closed/);
+	});
+
 	it('hands a generation mismatch to the plugin, to say and connect anyway (ADR-0005)', () => {
 		const relay = paired();
 		const onMismatch = (): void => undefined;

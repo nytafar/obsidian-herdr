@@ -22,6 +22,7 @@ import {
 	sendButtonLabel,
 } from '../src/native/promptBox';
 import { NativePaneSurface } from '../src/native/surface';
+import { PENDING_TIMEOUT_MS } from '../src/native/pendingPrompts';
 import { emptyTranscript, type TranscriptState } from '../src/agents/claude/transcript';
 import type { PromptSender } from '../src/native/promptSender';
 import type {
@@ -684,8 +685,17 @@ class FakeModel implements SessionModelView {
 	/** herdr moved the agent's status; no turn changed. */
 	setStatus(status: AgentStatus): void {
 		this.agentStatus = status;
-		for (const listener of [...this.listeners]) listener({ changedTurnIds: [], reset: false });
+		this.emit({ changedTurnIds: [], reset: false });
 	}
+
+	emit(change: SessionChange): void {
+		for (const listener of [...this.listeners]) listener(change);
+	}
+}
+
+/** Lets the promises of a send settle. */
+async function flush(): Promise<void> {
+	for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
 class FakeModels implements SessionModels {
@@ -698,10 +708,12 @@ class FakeModels implements SessionModels {
 async function surfaceOn(
 	model: FakeModel,
 	sender: PromptSender,
+	notices?: string[],
 ): Promise<{ surface: NativePaneSurface; el: FakeElement }> {
 	const { el, host } = hostEl();
 	const app = { workspace: { openLinkText: vi.fn() } } as unknown as App;
 	const surface = new NativePaneSurface({
+		...(notices ? { notify: (message: string) => notices.push(message) } : {}),
 		app,
 		identity: { paneId: 'w4:p1', mode: 'control', endpointId: 'local' },
 		onStatus: () => {},
@@ -758,5 +770,91 @@ describe('NativePaneSurface: the prompt box', () => {
 		await surface.detach();
 
 		expect(el.findAll('herdr-native-prompt-box')).toEqual([]);
+	});
+});
+
+describe('NativePaneSurface: a sent prompt before the transcript has it (ADR-0003, 0.11.0)', () => {
+	const pendingRows = (el: FakeElement): FakeElement[] =>
+		el.findAll('herdr-native-queue-row').filter((row) => row.hasClass('herdr-is-pending'));
+	const note = (row: FakeElement | undefined): string => row?.find('herdr-native-queue-note').textContent ?? '';
+
+	/** The transcript gained a turn opened by `prompt`. */
+	function lands(model: FakeModel, id: string, prompt: string): void {
+		model.state = { ...model.state, turns: [...model.state.turns, { id, prompt, entries: [], headings: [] }] };
+		model.emit({ changedTurnIds: [id], reset: false });
+	}
+
+	it('shows the prompt at once, and drops it when its turn lands', async () => {
+		const sender = deferredSender();
+		const model = new FakeModel();
+		const { el } = await surfaceOn(model, sender);
+
+		input(el).value = 'Summarise the design';
+		sendButton(el).dispatch('click');
+		await Promise.resolve();
+
+		// Before the runtime has answered: there, and not a turn.
+		expect(pendingRows(el)).toHaveLength(1);
+		expect(pendingRows(el)[0]?.find('herdr-native-queue-text').textContent).toBe('Summarise the design');
+		expect(note(pendingRows(el)[0])).toBe('Sending…');
+		expect(el.findAll('herdr-native-turn')).toEqual([]);
+
+		sender.finish();
+		await flush();
+		expect(note(pendingRows(el)[0])).toBe('Sent. Not in the transcript yet.');
+
+		lands(model, 't1', 'Summarise the design');
+		expect(pendingRows(el)).toEqual([]);
+		expect(el.findAll('herdr-native-turn')).toHaveLength(1);
+	});
+
+	it('drops it when the send fails, and keeps the text in the box', async () => {
+		const notices: string[] = [];
+		const model = new FakeModel();
+		const { el } = await surfaceOn(model, fakeSender('the pane is gone'), notices);
+
+		input(el).value = 'Fix the test';
+		sendButton(el).dispatch('click');
+		await flush();
+
+		expect(pendingRows(el)).toEqual([]);
+		expect(input(el).value).toBe('Fix the test');
+		expect(notices).toHaveLength(1);
+		expect(notices[0]).toContain('the pane is gone');
+	});
+
+	it('drops it with a notice when nothing lands in time', async () => {
+		vi.useFakeTimers();
+		try {
+			const notices: string[] = [];
+			const model = new FakeModel();
+			const { el } = await surfaceOn(model, fakeSender(), notices);
+
+			input(el).value = 'Fix the test';
+			sendButton(el).dispatch('click');
+			await flush();
+			expect(pendingRows(el)).toHaveLength(1);
+
+			vi.advanceTimersByTime(PENDING_TIMEOUT_MS);
+			expect(pendingRows(el)).toEqual([]);
+			expect(notices).toEqual([
+				'Gjetr: the prompt was sent, but it has not shown up in the transcript. The terminal shows what the agent got.',
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('gives a command no row', async () => {
+		const model = new FakeModel();
+		const sender = fakeSender();
+		const { el } = await surfaceOn(model, sender);
+
+		input(el).value = '/compact';
+		sendButton(el).dispatch('click');
+		await flush();
+
+		expect(sender.sent).toEqual([{ paneId: 'w4:p1', text: '/compact' }]);
+		expect(pendingRows(el)).toEqual([]);
 	});
 });

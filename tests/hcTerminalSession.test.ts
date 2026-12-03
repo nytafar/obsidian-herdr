@@ -20,6 +20,12 @@ import type { FrameMeta } from '../src/bridge/terminalSession';
 import { FakeCore, fakeSpawner, HELLO_RESULT, manualTimers, RpcError, settle } from './fixtures/fakeHc';
 
 const CAN = '\x18';
+
+/** A clock that moves 5 s per reading, so every drop comes after a settled attach. */
+function clock(): () => number {
+	let t = 0;
+	return () => (t += 5000);
+}
 const PAINT = `${CAN}\x1b[!p\x1b[H\x1b[2Jhello$ `;
 
 interface CoreOptions {
@@ -102,6 +108,8 @@ function harness(
 		rows: 24,
 		spawn,
 		timers,
+		// Every reading a while after the last: a drop comes after a settled attach.
+		now: clock(),
 		...extra,
 	});
 	const events: string[] = [];
@@ -290,13 +298,22 @@ describe('the herdr-core terminal session', () => {
 		h.core().stderrText('broken pipe\n');
 		h.core().exit(1);
 		expect(h.events.at(-1)).toMatch(/^closed herdr-core connection lost: hc connect exited: broken pipe; trying again$/);
-		expect(h.fire(RETRY_INITIAL_MS)).toBe(1);
+		expect(h.fire(0)).toBe(1);
 		await settle();
 		expect(h.cores).toHaveLength(2);
 		expect(h.calls('terminal.attach')[0]?.params).toMatchObject({ resumed: true });
 		expect(h.events.at(-1)).toBe('reopened');
-		// It attached again, so the backoff starts over.
+		// It attached again, so the next drop is tried at once again.
 		h.core().exit(1);
+		expect(h.fire(0)).toBe(1);
+	});
+
+	it('waits the backoff when the link drops right after the attach, so a flapping core is not hammered', async () => {
+		const h = harness('control', {}, ['hc', 'connect'], { now: () => 0 });
+		h.session.start();
+		await settle();
+		h.core().exit(1);
+		expect(h.fire(0)).toBe(0);
 		expect(h.fire(RETRY_INITIAL_MS)).toBe(1);
 	});
 
@@ -357,7 +374,7 @@ describe('the herdr-core terminal session', () => {
 			h.nextCores.push((core) => {
 				core.silent = true;
 			});
-			expect(h.fire(RETRY_INITIAL_MS)).toBe(1);
+			expect(h.fire(0)).toBe(1);
 			await settle();
 			h.core().stderrText('ssh: connect to host box port 22: Network is unreachable\n');
 			h.core().exit(255);
@@ -365,8 +382,8 @@ describe('the herdr-core terminal session', () => {
 			expect(h.events.at(-1)).toBe(
 				'closed hc connect exited: ssh: connect to host box port 22: Network is unreachable; trying again',
 			);
-			// Backed off, and the next dial gets through.
-			expect(h.fire(RETRY_INITIAL_MS * 2)).toBe(1);
+			// Backed off from here, and the next dial gets through.
+			expect(h.fire(RETRY_INITIAL_MS)).toBe(1);
 			await settle();
 			expect(h.cores).toHaveLength(3);
 			expect(h.calls('terminal.attach')[0]?.params).toMatchObject({ resumed: true });
@@ -379,13 +396,13 @@ describe('the herdr-core terminal session', () => {
 			h.nextCores.push((core) => {
 				core.manual = true;
 			});
-			h.fire(RETRY_INITIAL_MS);
+			h.fire(0);
 			await settle();
 			expect(h.calls('terminal.attach')).toHaveLength(1);
 			h.core().exit(1);
 			await settle();
 			expect(h.events.at(-1)).toMatch(/^closed .*hc connect exited with code 1; trying again$/);
-			expect(h.fire(RETRY_INITIAL_MS * 2)).toBe(1);
+			expect(h.fire(RETRY_INITIAL_MS)).toBe(1);
 		});
 
 		it('says why when the first dial dies before hello: no hc there', async () => {
@@ -518,7 +535,7 @@ describe('the herdr-core terminal session', () => {
 			// the `size` event for it went with the old connection.
 			h.core().exit(1);
 			h.options.record = { ...RECORD, cols: 200, rows: 50 };
-			h.fire(RETRY_INITIAL_MS);
+			h.fire(0);
 			await settle();
 			expect(h.calls('terminal.attach')[0]?.params).toMatchObject({ resumed: true });
 			expect(h.events.filter((e) => e.startsWith('grid'))).toEqual(['grid 200x50']);
@@ -555,7 +572,7 @@ describe('the herdr-core terminal session', () => {
 					terminals: [{ ...RECORD, cols: 120, rows: 40 }],
 				}));
 			});
-			h.fire(RETRY_INITIAL_MS);
+			h.fire(0);
 			await settle();
 			expect(h.events.filter((e) => e.startsWith('grid'))).toEqual(['grid 120x40']);
 		});
@@ -633,7 +650,7 @@ describe('the herdr-core terminal session', () => {
 			await settle();
 			h.session.focus(true);
 			h.core().exit(1);
-			h.fire(RETRY_INITIAL_MS);
+			h.fire(0);
 			await settle();
 			expect(h.calls('terminal.attach')[0]?.params).toMatchObject({ resumed: true });
 			expect(h.core().sent(1, FrameKind.Focus)).toEqual([]);

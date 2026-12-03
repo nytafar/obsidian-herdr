@@ -104,6 +104,7 @@ import { imagesUnavailable, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
+import type { PendingHandle } from './pendingPrompts';
 import type { AgentStatus } from '../herdr/types.gen';
 import { VoiceInput } from '../voice/voiceInput';
 import type { VoiceService } from '../voice/service';
@@ -149,6 +150,12 @@ export interface PromptBoxOptions {
 	 * and is not sent from here. Left out, every prompt is sent at once.
 	 */
 	queue?: () => PaneQueue | null;
+	/**
+	 * A prompt going out now, with how many images: the view shows it as a
+	 * row until the transcript does (`./pendingPrompts.ts`), and the handle
+	 * hears how the send went. Null for one it shows no row for.
+	 */
+	pending?: (text: string, images: number) => PendingHandle | null;
 	/** How a failure reaches the user. Defaults to an Obsidian notice. */
 	notify?: (message: string) => void;
 	/**
@@ -1007,7 +1014,8 @@ export class PromptBox {
 	 * Sends what is in the box, if anything, and if the status allows it.
 	 *
 	 * The box is emptied only once herdr has taken the text: a failure keeps it,
-	 * with a notice saying what herdr said.
+	 * with a notice saying what herdr said. The prompt shows as a pending row
+	 * from the moment it goes ({@link PromptBoxOptions.pending}).
 	 */
 	async send(): Promise<void> {
 		const inputEl = this.inputEl;
@@ -1039,13 +1047,16 @@ export class PromptBox {
 		}
 		this.sending = true;
 		this.render();
+		// Shown at once as a row that is not the transcript yet; the turn
+		// itself is drawn when the transcript says it opened (ADR-0003).
+		const pending = this.options.pending?.(text, images.length) ?? null;
 		try {
 			if (images.length) await this.options.sender.send(this.options.paneId(), text, images);
 			else await this.options.sender.send(this.options.paneId(), text);
-			// Nothing is echoed into the view: the prompt appears when the
-			// transcript says it did (ADR-0003). Only what went out is taken out
-			// of the box: typing stays enabled during the request, so anything
-			// composed meanwhile is the user's next prompt, not this one.
+			pending?.sent();
+			// Only what went out is taken out of the box: typing stays enabled
+			// during the request, so anything composed meanwhile is the user's
+			// next prompt, not this one.
 			if (this.inputEl) {
 				this.inputEl.value = remainingDraft(this.inputEl.value, text);
 				this.dropManualHeight();
@@ -1057,6 +1068,7 @@ export class PromptBox {
 				this.renderImages();
 			}
 		} catch (error) {
+			pending?.failed();
 			this.notify(sendFailureMessage(error));
 		} finally {
 			this.sending = false;
