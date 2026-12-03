@@ -308,7 +308,7 @@ export class ProviderModal extends Modal {
 			let baseInput: TextComponent | null = null;
 			new Setting(contentEl)
 				.setName('API shape')
-				.setDesc('How the service is spoken to. OpenAI-compatible covers OpenAI, Opper’s compat API, Mistral, and local servers such as Speaches, Kokoro-FastAPI and Parakeet. ElevenLabs is its own API, with exact word timing for read aloud.')
+				.setDesc('How the service is spoken to. OpenAI-compatible covers OpenAI, Opper’s compat API, Mistral, and local servers such as Speaches, Kokoro-FastAPI and Parakeet. ElevenLabs is its own API, with exact word timing for read aloud. Claude Code is its own dictation, on the machine your herdr-core runtime runs on, and needs neither URL nor key.')
 				.addDropdown((dropdown) => {
 					for (const id of Object.keys(DIALECTS) as Dialect[]) dropdown.addOption(id, DIALECTS[id].label);
 					dropdown.setValue(draft.dialect).onChange((value) => {
@@ -319,7 +319,7 @@ export class ProviderModal extends Modal {
 			new Setting(contentEl)
 				.setName('Base URL')
 				.setDesc(
-					'The API’s base, usually ending in /v1; for Opper, the one ending in /v3/compat. Requests go to its /audio/transcriptions, /audio/speech and /models. On a phone, localhost is reached at the paired relay’s host. Leave it empty for ElevenLabs.',
+					'The API’s base, usually ending in /v1; for Opper, the one ending in /v3/compat. Requests go to its /audio/transcriptions, /audio/speech and /models. On a phone, localhost is reached at the paired relay’s host. Leave it empty for ElevenLabs and Claude Code.',
 				)
 				.addText((input) => {
 					baseInput = input;

@@ -59,6 +59,8 @@
  * so it is smoke-tested by hand (recipe in `tests/README.md`).
  */
 
+import { terminalDictation } from '../voice/terminalDictation';
+import type { VoiceInput } from '../voice/voiceInput';
 import {
 	ItemView,
 	Menu,
@@ -556,6 +558,9 @@ export class TerminalView extends ItemView {
 	private toggleActionEl: HTMLElement | null = null;
 	/** The native/terminal toggle in the header (#105). */
 	private viewActionEl: HTMLElement | null = null;
+	/** Dictation into this terminal (#199), with its mic in the header and its bar under the terminal. */
+	private dictation: VoiceInput | null = null;
+	private micEl: HTMLElement | null = null;
 	/** Hide/reveal state machine; null before `onOpen` and after `onClose`. */
 	private visibility: VisibilityTracker | null = null;
 	/** Unsubscribes from the scope currently bound; replaced by `bindScope`. */
@@ -894,6 +899,14 @@ export class TerminalView extends ItemView {
 		container.addClass('herdr-terminal-view');
 		this.hostEl = container.createDiv({ cls: 'herdr-terminal-host' });
 		this.statusEl = container.createDiv({ cls: 'herdr-terminal-status' });
+		const dictation = terminalDictation({
+			app: this.app,
+			paste: (text) => this.terminal.paste(text),
+			// The native view has a mic of its own.
+			focusRoot: () => (this.surfaces.kind === 'terminal' ? this.hostEl : null),
+		});
+		this.dictation = dictation;
+		dictation.mountBar(container, this.statusEl);
 
 		// Header actions, in the order Obsidian shows them (#105). Surface-specific
 		// first — the view toggle, then the observe/control eye, which only a
@@ -908,6 +921,12 @@ export class TerminalView extends ItemView {
 			this.detached('mode toggle', () => this.toggleMode());
 		});
 		this.toggleActionEl.addClass('herdr-mode-toggle');
+		const actions = this.viewActionEl.parentElement;
+		if (actions) {
+			dictation.mountButton(actions, this.viewActionEl);
+			this.micEl = actions.querySelector<HTMLElement>('.herdr-voice-mic');
+			this.micEl?.addClasses(['clickable-icon', 'view-action']);
+		}
 		this.updateToggleAction();
 		this.updateViewActions();
 		this.addAction('refresh-cw', 'Reconnect', () => {
@@ -1038,6 +1057,9 @@ export class TerminalView extends ItemView {
 		this.visibility?.cancel();
 		this.visibility = null;
 		this.pendingEffects.clear();
+		this.dictation?.destroy();
+		this.dictation = null;
+		this.micEl = null;
 		await this.surfaces.release();
 		const { paneId, endpointId } = this.terminal.identity;
 		if (paneId) this.plugin.terminalTabReleased(paneId, endpointId);
@@ -1369,6 +1391,8 @@ export class TerminalView extends ItemView {
 			el.setAttribute('aria-disabled', String(disabled));
 		}
 		this.toggleActionEl?.toggleClass('herdr-hidden', !header.controlToggle);
+		// The native view's prompt box has a mic of its own.
+		this.micEl?.toggleClass('herdr-hidden', !header.controlToggle);
 	}
 
 	/**

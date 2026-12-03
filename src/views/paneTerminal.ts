@@ -45,6 +45,7 @@
  * costs nothing: the next mount reads the setting anyway.
  */
 
+import { pasteBytes } from '../voice/terminalDictation';
 import { prependPath, type HostOs } from '../platform';
 import { endpointLabel, type Endpoint } from '../connection';
 import type {
@@ -1430,6 +1431,14 @@ export class PaneTerminal {
 		const session = this.session;
 		if (!session || session.mode !== 'control') return;
 		session.input(data);
+	}
+
+	/** Text into the program's input as a paste, unsubmitted; false when this tab cannot write to the pane. */
+	paste(text: string): boolean {
+		const session = this.session;
+		if (!session || session.mode !== 'control') return false;
+		session.input(pasteBytes(text, this.input.modes.bracketedPaste));
+		return true;
 	}
 
 	/** Emulator replies: the session's own route when it has one, else as input. */

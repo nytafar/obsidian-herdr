@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { claudeLanguage, claudeVoiceBackend, dictatedText, NO_DICTATION_HOST, type DictationHost } from '../src/voice/claudeVoice';
 import { inHcScope, LABEL_DICTATION, LABEL_SPACE, type HcTerminal } from '../src/hc/model';
+import { pasteBytes } from '../src/voice/terminalDictation';
 import type { VoiceProfile } from '../src/voice/types';
 
 const IDLE = '❯ \n──────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)';
@@ -110,5 +111,12 @@ describe('Claude voice (#199)', () => {
 		const space = { kind: 'space', id: 's1', name: 'x', method: 'label' } as const;
 		expect(inHcScope(terminal, space)).toBe(true);
 		expect(inHcScope({ ...terminal, labels: { ...terminal.labels, [LABEL_DICTATION]: 'auto' } }, space)).toBe(false);
+	});
+});
+
+describe('dictation into a terminal', () => {
+	it('pastes as the program asks, and never submits', () => {
+		expect(pasteBytes('Hei\ndu\u001b', true)).toBe('\u001b[200~Hei\ndu\u001b[201~');
+		expect(pasteBytes('Hei\ndu', false)).toBe('Hei du');
 	});
 });

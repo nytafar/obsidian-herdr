@@ -27,6 +27,7 @@
  * (`terminalInput.ts`, which wraps the renderer this file builds) and finger
  * scrolling (`touchScroll.ts`).
  */
+import { terminalDictation } from '../voice/terminalDictation';
 import { endpointOf } from '../connection';
 import type { TerminalStartOptions } from '../bridge/terminalSession';
 import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
@@ -239,8 +240,16 @@ export class MobileTerminalSurface implements SessionSurface {
 			this.focused = hostEl.contains((event as FocusEvent).relatedTarget as Node | null);
 			terminal.setFocused(this.focused);
 		});
+		const dictation = terminalDictation({
+			app: this.context.app,
+			paste: (text) => terminal.paste(text),
+			focusRoot: () => hostEl,
+		});
+		dictation.mountBar(container);
+		this.releases.push(() => dictation.destroy());
 		this.releases.push(
 			buildKeyBar(container, {
+				fillSlot: (slot) => dictation.mountButton(slot),
 				send: (key) => void this.renderer?.sendKey(key),
 				toggleKeyboard: () => this.toggleKeyboard(),
 				latch: this.latch,
