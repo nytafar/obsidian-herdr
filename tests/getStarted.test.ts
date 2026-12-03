@@ -210,8 +210,8 @@ function fakeHost(
 		registry: options.registry ?? registry(),
 		settings: () => host.registry,
 		vaultPath: () => '/vault',
-		findBinary: (name) => {
-			calls.push(['findBinary', name]);
+		findBinary: (kind, name) => {
+			calls.push(['findBinary', kind, name]);
 			return Promise.resolve(name === 'claude' ? (options.claude ?? null) : (options.hc ?? null));
 		},
 		shellsAvailable: () => options.shells ?? true,
@@ -273,8 +273,8 @@ describe('the flow', () => {
 		await flow.rescan();
 		flow.ensureScanned();
 		expect(named(host, 'findBinary')).toEqual([
-			['findBinary', 'claude'],
-			['findBinary', 'hc'],
+			['findBinary', 'claude', 'claude'],
+			['findBinary', 'herdr-core', 'hc'],
 		]);
 		expect(flow.lastScan).toEqual({ claude: '/c', hc: null });
 		await flow.rescan();
@@ -471,8 +471,8 @@ describe('the flow', () => {
 			const added = host.registry.runtimes.find((runtime) => runtime.kind === 'herdr-core');
 			expect(added).toMatchObject({ target: 'local' });
 			expect(host.calls.filter((call) => call[0] !== 'changed')).toEqual([
-				['findBinary', 'claude'],
-				['findBinary', 'hc'],
+				['findBinary', 'claude', 'claude'],
+				['findBinary', 'herdr-core', 'hc'],
 				['addRuntime', 'herdr-core', 'local'],
 				['switchRuntime', added?.id],
 				['waitForRuntime', added?.id],

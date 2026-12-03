@@ -12,10 +12,10 @@ import type { HerdrSettings } from '../settings';
 import {
 	activeRuntimeOf,
 	DEFAULT_CLAUDE_PERMISSION_MODE,
-	DEFAULT_HERDR_SOCKET,
 	kindTargets,
 	normalizePermissionMode,
 	runtimeById,
+	RUNTIME_KIND_FACTS,
 	RUNTIME_KINDS,
 	RUNTIME_TARGETS,
 	type RuntimeConfig,
@@ -137,7 +137,7 @@ function store(runtime: RuntimeConfig, field: RuntimeField, value: unknown): boo
 			retarget(runtime, runtime.kind, value as RuntimeTarget);
 			return true;
 		case 'permissionMode':
-			if (runtime.kind !== 'claude') return false;
+			if (!RUNTIME_KIND_FACTS[runtime.kind].permissionMode) return false;
 			runtime.permissionMode = normalizePermissionMode(value);
 			return true;
 		case 'relayBinary': {
@@ -158,11 +158,11 @@ function store(runtime: RuntimeConfig, field: RuntimeField, value: unknown): boo
  * binary keeps what was typed: its default is empty (a search) everywhere.
  */
 export function retarget(runtime: RuntimeConfig, kind: RuntimeKind, target: RuntimeTarget): void {
-	if (kind !== 'herdr') runtime.socketPath = '';
-	else if (runtime.socketPath.trim() === '') runtime.socketPath = DEFAULT_HERDR_SOCKET;
-	// Claude run by Obsidian runs here only, and has a permission mode (ADR-0007).
+	const facts = RUNTIME_KIND_FACTS[kind];
+	if (facts.socket === null) runtime.socketPath = '';
+	else if (runtime.socketPath.trim() === '') runtime.socketPath = facts.socket;
 	const placed = kindTargets(kind).includes(target) ? target : 'local';
-	if (kind === 'claude') runtime.permissionMode = normalizePermissionMode(runtime.permissionMode ?? DEFAULT_CLAUDE_PERMISSION_MODE);
+	if (facts.permissionMode) runtime.permissionMode = normalizePermissionMode(runtime.permissionMode ?? DEFAULT_CLAUDE_PERMISSION_MODE);
 	else delete runtime.permissionMode;
 	runtime.kind = kind;
 	runtime.target = placed;

@@ -49,6 +49,7 @@ import type { DiscoveryResult } from '../herdr/binary';
 import type { TabLabels } from '../tabLabels';
 import type { AgentProbe } from '../agents/catalog';
 import type { AgentFormat } from '../agents/format';
+import type { HookMachine } from '../sessionHook/installer';
 
 /**
  * What a runtime of a kind can do, as the UI asks it. herdr has all of it;
@@ -279,9 +280,29 @@ export function withStatusError(lines: StatusLine[], error: string | null): Stat
 }
 
 /**
+ * The status lines of a runtime that is not connected, for a kind with no
+ * more to say: the program found on this machine, the state, the last failure.
+ */
+export function unconnectedStatusLines({ discovery, error }: Pick<StatusContext, 'discovery' | 'error'>): StatusLine[] {
+	const binary = discovery?.binary;
+	return withStatusError(
+		[
+			...(binary ? [{ text: `Binary: ${binary.path} (${binary.source})` }] : []),
+			error ? { text: 'Not connected.', warning: true } : { text: 'Not connected yet.' },
+		],
+		error,
+	);
+}
+
+/** What every kind's `startAgentHere` answers at least: the pane the agent runs in. */
+export interface StartedPane {
+	paneId: string;
+}
+
+/**
  * The folder and row actions, as the plugin calls them. herdr's are
- * `HerdrActions` (`actions.ts`); results are the kind's own and only the two
- * booleans are read by callers.
+ * `HerdrActions` (`actions.ts`); results are the kind's own, and callers read
+ * only the two booleans and the started pane.
  */
 export interface RuntimeActions {
 	newTabHere(folderAbsPath: string): Promise<unknown>;
@@ -292,7 +313,7 @@ export interface RuntimeActions {
 	 * default one, and arguments after its program. Without it, the default
 	 * agent kind with no arguments, as from the menus.
 	 */
-	startAgentHere(folderAbsPath: string, options?: StartAgentOptions): Promise<unknown>;
+	startAgentHere(folderAbsPath: string, options?: StartAgentOptions): Promise<StartedPane | null>;
 	/** True when the pane is gone, so the caller drops its row and tabs. */
 	closePane(paneId: string, endpointId: string): Promise<boolean>;
 	renameAgent(paneId: string, name: string): Promise<unknown>;
@@ -520,10 +541,14 @@ export interface RuntimeKindAdapter<
 	createTabLabels(connection: Connection<C, S, T>, alive: () => boolean): TabLabels;
 	/**
 	 * The settings tab's status lines for this kind, below the runtime line,
-	 * the last error included, or null while it has none of its own (no
-	 * connection yet; the tab then shows the discovery layout).
+	 * the last error included. Without a connection it says so itself.
 	 */
-	statusLines(connection: Connection<C, S, T> | null, context: StatusContext): StatusLine[] | null;
+	statusLines(connection: Connection<C, S, T> | null, context: StatusContext): StatusLine[];
+	/**
+	 * The machine the Claude session hook goes on for this connection
+	 * (ADR-0006). Absent for a kind whose native view needs no hook.
+	 */
+	sessionHookMachine?(connection: Connection<C, S, T>): HookMachine;
 	/**
 	 * A protocol mismatch on this connection, which the root status line
 	 * warns about (herdr's, ADR-0004: warn, never refuse).
@@ -560,7 +585,10 @@ export function unavailableKind(
 			return {
 				newTabHere: () => Promise.resolve(say()),
 				splitHere: () => Promise.resolve(say()),
-				startAgentHere: () => Promise.resolve(say()),
+				startAgentHere: () => {
+					say();
+					return Promise.resolve(null);
+				},
 				closePane: () => {
 					say();
 					return Promise.resolve(false);
@@ -577,7 +605,7 @@ export function unavailableKind(
 		createTabLabels: () => {
 			throw refuse();
 		},
-		statusLines: () => null,
+		statusLines: (_connection, context) => unconnectedStatusLines(context),
 	};
 }
 

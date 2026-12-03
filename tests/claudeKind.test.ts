@@ -184,7 +184,7 @@ function actionHost(h: Harness, opened: string[] = [], views: (string | undefine
 /** Starts an agent in the harness's directory (or `folder`) and waits for its process. */
 async function started(h: Harness, folder = h.dir): Promise<string> {
 	const actions = h.kind.createActions(actionHost(h));
-	const result = (await actions.startAgentHere(folder)) as { paneId: string } | null;
+	const result = await actions.startAgentHere(folder);
 	if (!result) throw new Error(`no agent: ${h.notices.join(' | ')}`);
 	await waitFor(() => starts(h.log).length === 1, 'the first start');
 	return result.paneId;
@@ -212,6 +212,22 @@ function lastResponse(h: Harness): Record<string, unknown> | undefined {
 }
 
 describe('the claude kind over a fake claude', () => {
+	it('says it is not connected in its own words, not herdr’s (#187)', () => {
+		const h = harness();
+		const { runtime } = h.connection.endpoint;
+		const discovery: DiscoveryResult = {
+			binary: { path: '/opt/fake/claude', source: 'setting' },
+			status: null,
+			identity: null,
+			socketPath: '',
+			error: null,
+		};
+		expect(h.kind.statusLines(null, { runtime, discovery, error: null })).toEqual([
+			{ text: 'Binary: /opt/fake/claude (setting)' },
+			{ text: 'Not connected yet.' },
+		]);
+	});
+
 	it('starts a stored session with the plugin-generated id, in its cwd, with every stream flag', async () => {
 		const h = harness();
 		const paneId = await started(h);
@@ -1004,7 +1020,7 @@ describe('the claude kind over a fake claude', () => {
 		expect(second?.name).not.toBe('install-herdr-core');
 		expect(second?.name).toMatch(/^install-herdr-core/);
 		// The menus' start: the pattern, no pinned mode, a notice, the setting's view.
-		const menu = (await actions.startAgentHere(h.dir)) as { paneId: string } | null;
+		const menu = await actions.startAgentHere(h.dir);
 		const menuRow = h.stored[h.runtimeId]?.find((stored) => stored.id === menu?.paneId);
 		expect(menuRow?.permissionMode).toBeUndefined();
 		expect(menuRow?.allowOnceOnly).toBeUndefined();
