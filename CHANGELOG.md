@@ -3,7 +3,12 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased
+## 0.10.1 — 2026-12-03
+
+Dictation into notes, answers read aloud, and speech services entered once as
+providers. See [docs/settings.md](docs/settings.md) ("Voice") and
+[docs/native-view.md](docs/native-view.md). The betas 0.10.1-beta.1 to
+0.10.1-beta.4 led here.
 
 ### Added
 
@@ -39,8 +44,12 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   answer played again comes from memory; an answer keeps one voice once it
   has started. On a phone, going to the background pauses it. **Stop
   reading aloud** command, with no default hotkey.
+- **ElevenLabs** as a provider's API shape: read aloud with an exact time for
+  each word, and Scribe for recordings and for realtime.
 - On a phone, a provider on `localhost` is reached at the paired relay's
   host, so a model server on the relay machine works from the phone too.
+- A phone can keep the agent list in a sidebar instead of the sheet, and the
+  table of contents of the agent in front has a place in a sidebar on mobile.
 
 ### Changed
 
@@ -56,6 +65,15 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   focus goes back to the box after a take ended from the mic or the bar.
 - On a phone or tablet, the recording bar's buttons are icons in every bar,
   not only in the session view.
+- The waiting card's answer to Claude's folder trust prompt follows the same
+  rules as the automatic one (#186), so its button shows a moment later.
+
+### Fixed
+
+- herdr-core and Claude runtimes no longer show herdr's socket and workspace
+  lines while they are not connected (#187).
+- A tab moved to another agent while an answer was being pressed could let
+  that agent's trust prompt be answered twice (#186).
 
 ## 0.10.0 — 2026-12-02
 
