@@ -88,6 +88,11 @@ export class AgentListView extends ItemView {
 	private unbindScope: (() => void)[] = [];
 	/** Turns an event on a row into an effect (issue #82). */
 	private readonly rows: RowDispatcher<MouseEvent>;
+	/**
+	 * Rows taken out ahead of the runtime's answer (a close in flight), by
+	 * endpoint and pane; one comes back if the runtime refuses.
+	 */
+	private readonly hiddenRows = new Set<string>();
 	/** Cached rows clicked before the connection was live, drawn as waiting. */
 	private readonly waitingRows = new Set<string>();
 
@@ -467,7 +472,8 @@ export class AgentListView extends ItemView {
 			});
 			return;
 		}
-		const panes = scope.list();
+		const endpointId = this.plugin.endpoint.id;
+		const panes = scope.list().filter((pane) => !this.hiddenRows.has(rowKey(endpointId, pane.paneId)));
 		if (panes.length === 0) {
 			// A kind with no workspace of its own lists what the plugin started.
 			const text = this.plugin.capabilities().resumable
@@ -641,7 +647,15 @@ export class AgentListView extends ItemView {
 				return can.resumable ? { ...can, graduation: plugin.graduation.targets() } : can;
 			},
 			pinned: (ref) => plugin.endpoints.isPanePinned(ref.endpointId, ref.paneId),
-			setPinned: (ref, pinned) => plugin.endpoints.setPanePinned(ref.endpointId, ref.paneId, pinned),
+			setPinned: async (ref, pinned) => {
+				await plugin.endpoints.setPanePinned(ref.endpointId, ref.paneId, pinned);
+			},
+			setRowHidden: (ref, hidden) => {
+				const key = rowKey(ref.endpointId, ref.paneId);
+				if (hidden) this.hiddenRows.add(key);
+				else this.hiddenRows.delete(key);
+				this.scheduleRender();
+			},
 			// The plugin acts on the published connection, so a ref captured on
 			// another endpoint must not be handed to it (issue #54). The dispatcher
 			// already notices on a stale target; these just refuse to act.

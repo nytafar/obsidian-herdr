@@ -252,6 +252,7 @@ export default class HerdrPlugin extends Plugin {
 		settings: () => this.settings,
 		save: () => this.saveSettings(),
 		listActions: () => ({ endpointId: this.endpoint.id, actions: this.actions }),
+		changed: () => this.refreshAgentList(),
 	});
 	/**
 	 * "Get started" (ADR-0008): the card the agent list shows while no
