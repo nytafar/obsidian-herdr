@@ -12,7 +12,8 @@
  *   Input is DATA, or AUTOMATIC_INPUT when both the core's `hello` and the
  *   attach reply advertise it; resizes are RESIZE frames; display facts are
  *   FACTS. The terminal tab (`./terminalSession.ts`) builds on
- *   {@link attachTerminal}: one connection per tab, one attach on it.
+ *   {@link attachTerminal}: one attach per tab, on its runtime's terminal
+ *   link (`./terminalLink.ts`).
  */
 
 import { LineSplitter } from '../herdr/lineSplitter';
@@ -46,8 +47,14 @@ export interface EventHandlers {
 export interface EventSubscription {
 	readonly channel: number;
 	readonly seq: number;
-	/** Stops reading; the connection itself stays up. */
+	/** Stops reading; the connection itself stays up. Sends nothing. */
 	release(): void;
+	/**
+	 * Stops reading and tells the core with CLOSE, which ends the
+	 * subscription there (it answers CLOSE and sends nothing more; measured
+	 * on hc 0.1.21 and 0.1.22). For a connection that stays up for others.
+	 */
+	close(): void;
 }
 
 function numberOr(value: unknown, fallback: number): number {
@@ -139,6 +146,12 @@ export async function subscribeEvents(
 			open = false;
 			registered.release();
 		},
+		close: () => {
+			const wasOpen = open;
+			open = false;
+			registered.release();
+			if (wasOpen) connection.send(channel, FrameKind.Close);
+		},
 	};
 }
 
@@ -182,7 +195,7 @@ export const HC_HEADLESS_SIZE = { cols: 200, rows: 120 } as const;
  * the last such viewer closes, even one that never typed or took the size,
  * and an observer does not hold the size; while another one stays attached,
  * a closing viewer changes nothing. Shared by every connection in the
- * plugin, since each terminal tab dials its own.
+ * plugin: the runtime's own connection and its terminal link are two.
  */
 const heldViewers = new Map<string, number>();
 

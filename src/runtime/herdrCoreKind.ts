@@ -14,8 +14,10 @@
  * - **Prime.** Reads the `herdr-app` document's spaces on every `connected`
  *   edge and again on its `doc` event. The terminals themselves come with
  *   the subscription, not with the prime.
- * - **Terminal tabs.** One `hc connect` child per tab (`ssh -T` on an `ssh`
- *   target), one `terminal.attach` on it (`hc/terminalSession.ts`). A local
+ * - **Terminal tabs.** One terminal link per runtime (ADR-0020,
+ *   `hc/terminalLink.ts`): an `hc connect` child (`ssh -T` on an `ssh`
+ *   target) dialled in the background once the runtime is up, with every
+ *   tab's `terminal.attach` on it as a channel (`hc/terminalSession.ts`). A local
  *   runtime's binary is its override (`~` expanded), else the one its last
  *   discovery by this kind found, else it is searched for when the tab
  *   starts, so a tab pinned to an hc runtime still opens while a runtime of
@@ -43,6 +45,7 @@ import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { type HcMismatch, type HcSpawn } from '../hc/connection';
 import { spawnHcProcess } from '../hc/spawnProcess';
 import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
+import { HcTerminalLink, LINK_IDLE_MS } from '../hc/terminalLink';
 import { HERDR_APP_DOC, LABEL_SEEN } from '../hc/model';
 import { loadSpaces, SPACES_REQUEST } from '../hc/spaces';
 import { clearTimer, setTimer } from '../timers';
@@ -67,6 +70,9 @@ const NODE_TIMERS: HcTimers = {
 	set: (callback, ms) => setTimer(callback, ms),
 	clear: (handle) => clearTimer(handle as ReturnType<typeof setTimer>),
 };
+
+/** How long a terminal link gets to answer before its tabs redial. */
+const LINK_CHECK_MS = 3000;
 
 /** The same, in the shape a terminal tab's session takes them. */
 const NODE_SESSION_TIMERS: HcSessionTimers = {
@@ -135,6 +141,44 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		const override = runtime.binary.trim();
 		const path = override ? expandHome(override) : discovered.get(runtime.id) || '';
 		return path ? [path, 'connect'] : null;
+	};
+	/** A local runtime's `hc connect`, searched for when no discovery has found it yet. */
+	const findLocalArgv = async (runtime: Readonly<RuntimeConfig>): Promise<string[]> => {
+		const known = localArgv(runtime);
+		if (known) return known;
+		const binary = await resolveHerdrBinary({
+			override: runtime.binary,
+			extraPath: host.extraPath(),
+			binaryName: 'hc',
+		});
+		if (!binary) throw new Error(binaryNotFound('hc', process.platform));
+		if (binary.source !== 'setting') discovered.set(runtime.id, binary.path);
+		return [binary.path, 'connect'];
+	};
+	/**
+	 * Each runtime's terminal link (ADR-0020), by runtime id, with the
+	 * transport it dials: every tab of the runtime attaches on it. A runtime
+	 * whose transport was edited gets a new link; the old one closes once its
+	 * tabs have let go.
+	 */
+	const links = new Map<string, { key: string; link: HcTerminalLink }>();
+	const linkFor = (runtime: Readonly<RuntimeConfig>): HcTerminalLink => {
+		const key = JSON.stringify([runtime.target, runtime.host.trim(), runtime.binary.trim()]);
+		const known = links.get(runtime.id);
+		if (known?.key === key) return known.link;
+		const link = new HcTerminalLink({
+			// Asked per dial: a WSL line reads the environment, and a local
+			// runtime may have been discovered since.
+			argv: isRemoteTarget(runtime.target)
+				? () => Promise.resolve(remoteArgv(runtime))
+				: () => findLocalArgv(runtime),
+			env: () => host.spawnEnv(),
+			spawn: host.spawn ?? spawnHcProcess,
+			timers: NODE_SESSION_TIMERS,
+			idleMs: LINK_IDLE_MS,
+		});
+		links.set(runtime.id, { key, link });
+		return link;
 	};
 	return {
 		kind: 'herdr-core',
@@ -234,7 +278,12 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				const argv = isRemoteTarget(runtime.target)
 					? remoteArgv(runtime)
 					: [found.binary?.path ?? 'hc', 'connect'];
-				return new HcClient({
+				// The runtime's terminal link is dialled in the background once
+				// the runtime is up, and held while it is the active one, so a
+				// tab opened then attaches without a handshake (ADR-0020).
+				const link = linkFor(runtime);
+				let releaseLink: (() => void) | null = null;
+				const client = new HcClient({
 					argv,
 					env: host.spawnEnv(),
 					spawn: host.spawn ?? spawnHcProcess,
@@ -244,7 +293,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					// prime's document go with the `hello` (the coordinator pings first).
 					primeRequests: [SPACES_REQUEST],
 					subscribeEagerly: true,
+					onDispose: () => {
+						releaseLink?.();
+						releaseLink = null;
+					},
 				});
+				client.on('connected', () => {
+					releaseLink ??= link.hold();
+					// After a redial the link may have gone down with the runtime's
+					// line: ask it, so its tabs redial now, then make sure it is up.
+					void link.checkAlive(LINK_CHECK_MS).then(() => link.warm());
+				});
+				return client;
 			},
 			createScope: (endpoint, client) => {
 				const runtime = endpoint.runtime;
@@ -268,37 +328,39 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				client.subscribe();
 			},
 		},
-		// `ssh -T <host> sh -c '… connect'` (a runtime with no host throws its
-		// reason), `wsl.exe … --exec sh -c '… connect'`, or `[<hc>, 'connect']`;
-		// while the local binary is still to be found, the session finds it.
+		// Every tab of a runtime attaches on its terminal link (ADR-0020):
+		// `ssh -T <host> sh -c '… connect'`, `wsl.exe … --exec sh -c '…
+		// connect'` or `[<hc>, 'connect']`, dialled once for all of them; while
+		// the local binary is still to be found, the dial finds it. A runtime
+		// with no host throws its reason here, before anything is dialled.
 		createTerminalSession: (options, endpoint) => {
 			const runtime = endpoint.runtime;
-			const argv = isRemoteTarget(runtime.target)
-				? remoteArgv(runtime)
-				: (localArgv(runtime) ??
-						(async (): Promise<string[]> => {
-							const known = localArgv(runtime);
-							if (known) return known;
-							const binary = await resolveHerdrBinary({
-								override: runtime.binary,
-								extraPath: host.extraPath(),
-								binaryName: 'hc',
-							});
-							if (!binary) throw new Error(binaryNotFound('hc', process.platform));
-							if (binary.source !== 'setting') discovered.set(runtime.id, binary.path);
-							return [binary.path, 'connect'];
-						}));
+			if (isRemoteTarget(runtime.target)) remoteArgv(runtime);
 			return new HcTerminalSession({
-				argv,
+				link: linkFor(runtime),
 				target: options.target,
 				mode: options.mode,
 				cols: options.cols,
 				rows: options.rows,
 				provisionalSize: options.provisionalSize,
 				env: options.env,
-				spawn: host.spawn ?? spawnHcProcess,
 				timers: NODE_SESSION_TIMERS,
 			});
+		},
+		// The plugin unloads: every link closes, and the tabs on it with it.
+		dispose: () => {
+			for (const { link } of links.values()) link.dispose();
+			links.clear();
+			return Promise.resolve();
+		},
+		// A runtime gone from the registry takes its link along.
+		registryChanged: (runtimes) => {
+			const ids = new Set(runtimes.map((runtime) => runtime.id));
+			for (const [id, { link }] of [...links]) {
+				if (ids.has(id)) continue;
+				link.dispose();
+				links.delete(id);
+			}
 		},
 		createActions: (actionHost) =>
 			new HcActions(actionHost, () => {

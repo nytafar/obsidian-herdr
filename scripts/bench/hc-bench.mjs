@@ -588,42 +588,72 @@ async function main() {
 		const address = result?.address ?? result?.terminal?.address;
 		cleanup.terminals.add(address);
 		await new Promise((r) => setTimeout(r, 1500));
+		// Tabs attach on the runtime's terminal link (ADR-0020), which the kind
+		// dials in the background once the runtime is up. Timed: a tab on a
+		// runtime that has not connected (it dials the link itself), the first
+		// tab once the link is up, a second tab beside an open one, and a tab
+		// closed and opened again (what a reveal, an observe/control toggle or
+		// a pane change does).
+		const cold = [];
+		const coldSpawns = [];
+		for (let i = 0; i < options.runs; i++) {
+			wire.phase(`cold tab ${i + 1}`);
+			const before = wire.spawns.length;
+			const host = H.coldKind({ runtime, vaultPath, vaultName: 'vault', wire });
+			const tab = await H.openTab(host, address, 'control');
+			cold.push(tab.firstFrame);
+			coldSpawns.push(wire.spawns.length - before);
+			await tab.session.dispose();
+			await host.kind.dispose();
+		}
+		const up = await H.linkUp(main, wire);
 		const firsts = [];
-		const firstProc = [];
+		const seconds = [];
+		const reopened = [];
 		const sizes = [];
 		let spawned = 0;
 		for (let i = 0; i < options.runs; i++) {
 			wire.phase(`tab ${i + 1}`);
 			const before = wire.spawns.length;
 			const tab = await H.openTab(main, address, 'control');
-			firsts.push(tab.firstFrame);
+			(i === 0 ? firsts : reopened).push(tab.firstFrame);
 			sizes.push(tab.firstBytes);
-			const proc = wire.spawns[before];
-			if (proc?.firstOut) firstProc.push(proc.firstOut - tab.started);
+			const second = await H.openTab(main, address, 'observe');
+			seconds.push(second.firstFrame);
 			spawned += wire.spawns.length - before;
+			await second.session.dispose();
 			await tab.session.dispose();
 		}
+		record('attach.cold', cold);
 		record('attach.first_frame', firsts);
+		record('attach.second_tab', seconds);
+		record('attach.reopened', reopened);
 		const rows = [
-			['first byte from the tab’s own hc connect', statCell(firstProc)],
-			['first frame (paint) delivered', statCell(firsts)],
+			['tab on a runtime not connected yet (dials the link itself)', statCell(cold)],
+			['processes spawned by that tab', String(stats(coldSpawns)?.median ?? '-')],
+			['terminal link up after the runtime connected', up ? 'yes' : 'NO (timed out)'],
+			['first tab on the warm link: first frame (paint)', statCell(firsts)],
+			['second tab beside an open one', statCell(seconds)],
+			['tab closed and opened again (reveal, toggle, pane change)', statCell(reopened)],
 			['first frame size', fmtBytes(stats(sizes)?.median)],
-			['processes spawned per tab', String(spawned / options.runs)],
+			['processes spawned per tab on the warm link', String(spawned / options.runs)],
 		];
 		if (remote) {
-			// Experiment: the tab's `ssh -T` riding a ControlMaster that is already up.
+			// Experiment: the link's `ssh -T` riding a ControlMaster that is already up.
 			const control = await startMaster(scratch);
-			const muxed = await connectOnce({ probe: false, mutateArgv: (a) => [a[0], '-S', control, ...a.slice(1)] });
+			const host = H.coldKind({ runtime, vaultPath, vaultName: 'vault', wire, mutateArgv: (a) => [a[0], '-S', control, ...a.slice(1)] });
 			const muxFirsts = [];
 			for (let i = 0; i < options.runs; i++) {
-				const tab = await H.openTab(muxed, address, 'control');
+				// A fresh kind each time, so every tab dials its link over the master.
+				const each = i === 0 ? host : H.coldKind({ runtime, vaultPath, vaultName: 'vault', wire, mutateArgv: (a) => [a[0], '-S', control, ...a.slice(1)] });
+				const tab = await H.openTab(each, address, 'control');
 				muxFirsts.push(tab.firstFrame);
 				await tab.session.dispose();
+				await each.kind.dispose();
 			}
-			muxed.dispose();
 			await stopMasters();
 			record('attach.first_frame_mux', muxFirsts);
-			rows.push(['first frame, tab ssh over a ControlMaster (experiment)', statCell(muxFirsts)]);
+			rows.push(['cold tab, link ssh over a ControlMaster (experiment)', statCell(muxFirsts)]);
 		}
 		table('5. Terminal tab: attach request → first screen content (ms)', ['step', 'value'], rows);
 		await removeTerminals(client);

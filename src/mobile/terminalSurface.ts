@@ -4,13 +4,14 @@
  *
  * Nothing here is a second terminal. It is the desktop tab's lifecycle
  * (`PaneTerminal`), over the desktop tab's attach session
- * (`HcTerminalSession`) and the xterm.js renderer, with one WebSocket to the
- * relay per tab where desktop has one `hc connect` child (ADR-0005). What this
- * file adds is what a phone needs around them:
+ * (`HcTerminalSession`) and the xterm.js renderer, every tab attached on the
+ * connection's one terminal socket to the relay, as desktop has one terminal
+ * link per runtime (ADR-0020). What this file adds is what a phone needs
+ * around them:
  *
- * - **The relay.** Each start dials the connection's relay with its own
- *   socket and the same keys (`connection.transport()`); the relay runs one
- *   `hc connect` per socket.
+ * - **The relay.** The tabs share one socket of their own beside the event
+ *   connection's, with the same keys (`connection.transport()`); the relay
+ *   runs one `hc connect` per socket.
  * - **The engine.** xterm.js always: ghostty-web decodes its wasm with Node's
  *   zlib, which a phone does not have.
  * - **Coming back.** Obsidian freezes in the background and the socket drops,
@@ -31,6 +32,7 @@ import { terminalDictation } from '../voice/terminalDictation';
 import { endpointOf } from '../connection';
 import type { TerminalStartOptions } from '../bridge/terminalSession';
 import { HcTerminalSession, type HcSessionTimers } from '../hc/terminalSession';
+import type { HcTerminalLink } from '../hc/terminalLink';
 import type { RelayTransport } from './connection';
 import { terminalRetry } from './relayState';
 import {
@@ -113,6 +115,8 @@ function defaultDeps(container: HTMLElement): TerminalSurfaceDeps {
 		window: win,
 		createSession: (options, transport, timers) =>
 			new HcTerminalSession({
+				// Every tab on the connection's one terminal socket (ADR-0020).
+				...(transport.link ? { link: transport.link } : {}),
 				// The relay runs `hc connect` itself; this only names the transport.
 				argv: ['relay', transport.url],
 				target: options.target,
@@ -163,6 +167,8 @@ export class MobileTerminalSurface implements SessionSurface {
 	/** The latest status, for the strip and for "attach again when back". */
 	private status: MobileStatus | null = null;
 	private deps: TerminalSurfaceDeps | null = null;
+	/** The connection's terminal link this tab attaches on, when it has one. */
+	private link: HcTerminalLink | null = null;
 
 	constructor(
 		private readonly context: SessionSurfaceContext,
@@ -185,6 +191,7 @@ export class MobileTerminalSurface implements SessionSurface {
 			attr: { role: 'toolbar', 'aria-label': 'Selection' },
 		});
 		const transport = connection.transport();
+		this.link = transport.link ?? null;
 		const timers: HcSessionTimers = {
 			setTimeout: (callback, ms) => win.setTimeout(callback, ms),
 			clearTimeout: (handle) => win.clearTimeout(handle as number),
@@ -419,6 +426,9 @@ export class MobileTerminalSurface implements SessionSurface {
 		this.hiddenSince = null;
 		if (this.suspended) return;
 		const away = since === null ? 0 : deps.now() - since;
+		// A socket that lived through a long freeze is not trusted: the tabs
+		// come back on a fresh one, dialled once for all of them.
+		if (away >= RESUME_REATTACH_MS) this.link?.drop('back after a while in the background');
 		if (away >= RESUME_REATTACH_MS || this.status !== null) this.reconnect();
 	}
 

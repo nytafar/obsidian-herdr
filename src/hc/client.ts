@@ -97,6 +97,8 @@ export interface HcClientOptions {
 	 * ping answered, which would otherwise cost a round trip of its own.
 	 */
 	subscribeEagerly?: boolean;
+	/** Called once, when the client is disposed (the runtime is no longer the active one). */
+	onDispose?: () => void;
 }
 
 /** One call of {@link HcClientOptions.primeRequests}. */
@@ -343,6 +345,7 @@ export class HcClient {
 		this.connection?.close();
 		this.connection = null;
 		this.handlers.clear();
+		this.options.onDispose?.();
 	}
 
 	private open(): Promise<HcHello> {

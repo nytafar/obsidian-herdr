@@ -553,15 +553,37 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   event came back and the row repainted pinned, then unpinned. Prompts are
   `terminal.send {terminal, text}`; keys are `terminal.keys` with hc's names
   (`Down` becomes `down`, `C-c` becomes `ctrl+c`).
-- **Terminal tabs** (`src/hc/terminalSession.ts`, behind `PaneSession`). One
-  `hc connect` child per tab (`ssh -T …` on an `ssh` target), one
-  `terminal.attach {terminal, cols, rows, history: 2000}` on it, plus
-  `observe: true, resize_notifications: true` in observe mode, and one
-  `events.subscribe {terminal: <address>}` on the same connection for the
-  record (turn, labels, size, restarts). A local runtime's tab uses its
-  override (`~` expanded), else the binary its last discovery found, else
-  searches for `hc` when it starts, so a tab pinned to an hc runtime opens
-  whichever runtime is active. The
+- **Terminal tabs** (`src/hc/terminalSession.ts`, behind `PaneSession`, on
+  the runtime's terminal link `src/hc/terminalLink.ts`, ADR-0020). Every tab
+  of a runtime attaches on one framed `hc connect` of its own (`ssh -T …` on
+  an `ssh` target, one relay socket on mobile), apart from the runtime's
+  connection: one `terminal.attach {terminal, cols, rows, history: 2000}`
+  per tab, plus `observe: true, resize_notifications: true` in observe mode,
+  and one `events.subscribe {terminal: <address>}` per tab on the same link
+  for the record (turn, labels, size, restarts). The kind dials the link in
+  the background on the runtime's `connected` edge and holds it while the
+  runtime is active; each tab holds it while open; with no holder it closes
+  after 60 s (`LINK_IDLE_MS`). A tab that goes sends CLOSE on its attach and
+  on its subscription. A link that ends tells its tabs, which redial through
+  it (one dial for all) and attach `resumed`; the runtime's `connected` edge
+  asks the link `server.status` with 3 s to answer and aborts it otherwise.
+  A local runtime's link uses its override (`~` expanded), else the binary
+  its last discovery found, else searches for `hc` when it dials, so a tab
+  pinned to an hc runtime opens whichever runtime is active. Measured
+  2026-12-03 (`scripts/bench/hc-bench.mjs --only attach`), attach to first
+  paint: against `pakkesel` (Windows 11, hc 0.1.22, LAN, 3 ms round trip)
+  411 ms with a child per tab, 414 ms for a tab that dials the link itself,
+  4.4 ms for the first tab on the warm link, 2.4 ms for a second tab beside
+  it and 4.4 ms for a tab closed and opened again; locally (hc 0.1.21) 2.2 ms
+  before, 0.4–0.7 ms on the link. Two facts the shared link rests on,
+  measured on hc 0.1.21 (local) and 0.1.22 (Windows over SSH) with throwaway
+  `oh-test-stall-*` terminals: **credit is per channel** — of two observers
+  on one connection while a third attach typed a flood, the one that never
+  credited stopped at 261,756 (261,708) bytes, the crediting one got
+  1,488,997 (1,120,188), and `server.status` answered meanwhile; and **CLOSE
+  ends an event subscription** — the core answers an empty CLOSE on the
+  channel and sends nothing on it afterwards, not even the 15 s heartbeat.
+  The
   native view follows the Claude session hook's label (ADR-0006; "herdr-core:
   the native view" below).
   Measured against `hc` 0.1.18 on 2026-11-05 with throwaway `oh-test-*`
@@ -662,7 +684,9 @@ machine and 0.1.17 on `asher` on 2026-11-05:
     not JSON (a login banner) are skipped, and a reply sharing a line with a
     banner's unterminated tail is found at the first `{` it parses from. A theme rebuild under a live
     session asks for a fresh paint the same way (attach resumed, then let the
-    old channel go). The tab detaches (CLOSE) and closes stdin on close.
+    old channel go). The tab detaches (CLOSE) on close; since ADR-0020 the
+    first try after losing a link it was attached on goes at once, and the
+    backoff (1 s doubling to 30 s) counts from the next failure.
   - **Scrolling.** hc has no scroll method, so the wheel is the renderer's own
     (local scrollback, or the engine's mouse reports to a program that asked).
 - **`herdr.seen`** (`src/hc/seen.ts`). A tab writes `terminal.label

@@ -522,7 +522,12 @@ export class HcConnection {
 			handler.frame(frame.kind, frame.payload);
 			return;
 		}
-		if (this.released.has(frame.channel)) return;
+		if (this.released.has(frame.channel)) {
+			// The core's CLOSE is the last frame a channel gets: on a link that
+			// lives long, forget the number then.
+			if (frame.kind === FrameKind.Close) this.released.delete(frame.channel);
+			return;
+		}
 		let early = this.early.get(frame.channel);
 		if (!early) {
 			early = { frames: [], bytes: 0 };
@@ -579,7 +584,12 @@ export class HcConnection {
 		if (typeof message.method === 'string') this.options.onNotification?.(message.method, message.params);
 	}
 
-	private abort(error: Error): void {
+	/**
+	 * Ends the connection at once with `error`, as a dead process would: every
+	 * pending call rejects and every channel ends with it. For a link found
+	 * wedged (no answer to a liveness check).
+	 */
+	abort(error: Error): void {
 		if (this.endedError !== undefined) return;
 		this.endedError = error;
 		this.process.end();
