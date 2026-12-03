@@ -10,7 +10,7 @@
 import { Setting } from 'obsidian';
 import type { HerdrSettings } from '../settings';
 import type { ListCallbacks } from '../settingsTab/lists';
-import { RUNTIME_KIND_LABELS, type RuntimeConfig } from '../runtimes';
+import { RUNTIME_KIND_FACTS, type RuntimeConfig } from '../runtimes';
 import { buildCatalog, kindIssue, machinePhrase, profileKinds, UNVERIFIED_PREFIX, userProfile, type CatalogEntry, type UserAgentProfile } from './catalog';
 
 /**
@@ -116,10 +116,10 @@ export function userProfileProblems(user: UserAgentProfile): string {
 	const profile = userProfile(user);
 	const kinds = profileKinds(profile);
 	const parts: string[] = [];
-	if (kinds.length > 0) parts.push(`Starts on ${kinds.map((kind) => RUNTIME_KIND_LABELS[kind]).join(', ')}.`);
+	if (kinds.length > 0) parts.push(`Starts on ${kinds.map((kind) => RUNTIME_KIND_FACTS[kind].label).join(', ')}.`);
 	for (const kind of ['herdr', 'herdr-core'] as const) {
 		const issue = kindIssue(profile, kind);
-		if (issue) parts.push(`${RUNTIME_KIND_LABELS[kind]}: ${sentence(issue)}`);
+		if (issue) parts.push(`${RUNTIME_KIND_FACTS[kind].label}: ${sentence(issue)}`);
 	}
 	return parts.join(' ');
 }
