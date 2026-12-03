@@ -336,6 +336,7 @@ export function connectionSenders(
 				parse,
 				statusMessage: () => glance(paneId)?.blockMessage ?? null,
 				cwd: () => glance(paneId)?.cwd ?? '',
+				pane: () => glance(paneId),
 				claimTrust: () => answerers.claimTrust(trustKey),
 				releaseTrust: () => answerers.releaseTrust(trustKey),
 			};
