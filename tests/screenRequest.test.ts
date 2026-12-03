@@ -205,7 +205,6 @@ describe('the trust prompt (#167)', () => {
 			claimed: () => s.claims.trustClaimed(KEY),
 			pane: s.glance,
 			answering: () => s.answering,
-			claim: s.answering.claimTrust,
 			release: s.answering.releaseTrust,
 			notify: () => {},
 			settleMs: 0,
@@ -251,6 +250,23 @@ describe('whose block it is', () => {
 		s.model.add(pending('toolu_late', 'Bash', { command: 'touch one.txt' }));
 		expect(s.request.holds(screenBlock(s.model))).toBe(true);
 		expect(s.request.holds(screenBlock(s.model))).toBe(true);
+	});
+
+	it('lets its answer go on when its own call lands while it runs', async () => {
+		let landed = false;
+		const s = setup(bashDialog('touch one.txt'), {
+			onKey: (call) => {
+				if (landed || !('key' in call) || call.key !== 'down') return;
+				landed = true;
+				s.model.add(pending('toolu_late', 'Bash', { command: 'touch one.txt' }));
+				expect(s.request.holds(screenBlock(s.model))).toBe(true);
+			},
+		});
+		await s.ready();
+		const outcome = await s.answer({ kind: 'deny-with-feedback', feedback: 'no' });
+		expect(landed).toBe(true);
+		expect(outcome.kind).not.toBe('cancelled');
+		expect(s.sim.keys.at(-1)).toBe('enter');
 	});
 
 	it.each([
