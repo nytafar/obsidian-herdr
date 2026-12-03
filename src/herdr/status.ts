@@ -4,10 +4,6 @@
  * nowhere else. The herdr adapter fills {@link HerdrStatus} from its own
  * connection (`runtime/herdrKind.ts`); pure, so `tests/herdrStatus.test.ts`
  * asserts the text line by line.
- *
- * The settings tab also shows this layout for a runtime of another kind
- * before its first connection (`connectionDetails` in `settings.ts`), as it
- * always has: those kinds only word a live connection.
  */
 
 import type { DiscoveryResult } from './binary';

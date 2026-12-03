@@ -1,8 +1,6 @@
 import type { VoiceProfile } from './voice/types';
 import type { StoredClaudeSession } from './claude/agents';
 import type { UserAgentProfile } from './agents/catalog';
-import type { DiscoveryResult } from './herdr/binary';
-import { herdrStatusLines } from './herdr/status';
 import type { RowClickAction } from './views/rowModel';
 import {
 	defaultRuntimeSettings,
@@ -621,11 +619,9 @@ export interface ConnectionStatus {
 	unavailable: string | null;
 	/**
 	 * The kind's own status lines, the last error included
-	 * (`RuntimeKindAdapter.statusLines`), or null while it has none.
+	 * (`RuntimeKindAdapter.statusLines`).
 	 */
-	details: readonly { text: string; warning?: boolean }[] | null;
-	/** Binary and socket discovery, or null before the first connect attempt. */
-	discovery: DiscoveryResult | null;
+	details: readonly { text: string; warning?: boolean }[];
 	/** The kind reports a protocol mismatch on this connection. */
 	mismatch: boolean;
 	/** Last connect or prime failure. */
@@ -657,37 +653,14 @@ export function renderStatusLines(el: HTMLElement, lines: readonly StatusLine[])
 }
 
 /**
- * The active runtime's Status group (PRD M2, M3, M6, S5): tunnel, binary,
- * socket, server, mismatches, workspace and errors. The page is the
- * runtime's, so it is not named. The live connection only: what the
+ * The active runtime's Status group (PRD M2, M3, M6, S5): its kind's own
+ * lines. The page is the runtime's, so it is not named. The live connection only: what the
  * runtime's setup lacks or this build cannot run (a remote vault path, an
  * unavailable kind) is the page's Problems row, and is not said again here.
  * Pure: `main.ts` gathers the state and this decides what to say about it.
  */
 export function connectionDetails(status: ConnectionStatus): StatusLine[] {
-	const lines: StatusLine[] = [];
-	const line = (text: string, warning = false): void => {
-		lines.push({ text, warning });
-	};
-	const { discovery, runtime } = status;
-	if (status.unavailable) {
-		line('Not connected. Problems, below, says why.', true);
-		return lines;
-	}
-	if (status.details) {
-		for (const detail of status.details) line(detail.text, detail.warning === true);
-		return lines;
-	}
-	// A kind that has not connected yet has nothing of its own to say: the
-	// discovery layout, in herdr's words, as it always was (#185).
-	return herdrStatusLines({
-		runtime,
-		discovery,
-		socketPath: discovery?.socketPath ?? '',
-		tunnel: null,
-		mismatch: null,
-		workspace: null,
-		error: status.error,
-	});
+	if (status.unavailable) return [{ text: 'Not connected. Problems, below, says why.', warning: true }];
+	return status.details.map(({ text, warning }) => ({ text, warning: warning === true }));
 }
 

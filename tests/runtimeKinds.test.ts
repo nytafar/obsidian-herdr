@@ -559,7 +559,7 @@ describe('the plugin’s status after a rename (no reconnect)', () => {
 			current: { endpoint: endpointOf(snapshot), client: null, scope: null, tunnel: null },
 			discovery: null,
 		};
-		const herdr = { unavailable: null, statusLines: () => null };
+		const herdr = { unavailable: null, statusLines: () => [] };
 		plugin.endpoints = { kindOf: () => herdr, kindUnavailable: () => null };
 		plugin.connectError = null;
 		plugin.primed = false;
