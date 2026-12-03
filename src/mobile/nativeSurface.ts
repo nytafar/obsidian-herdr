@@ -26,7 +26,8 @@
  * dropped fails rather than going twice. The rows are kept on this device
  * (`./queueStore.ts`) across Obsidian being ended in the background.
  *
- * The table of contents is a modal (`./tocModal.ts`), from the tab's menu.
+ * The table of contents is a modal (`./tocModal.ts`), from the tab's menu,
+ * and a sidebar (`./tocPane.ts`).
  * The prompt box has an attach button for the device's image picker, and a
  * photo is scaled to 2048 px a side and encoded again before it goes
  * (`../native/imageScale.ts`), as pasted images go: `terminal.put`.
@@ -46,7 +47,7 @@ import {
 	type ComposerLook,
 	type ContextReadoutSetting,
 } from '../native/composerLook';
-import { TocModal } from './tocModal';
+import { TocModal, type MobileTocOptions } from './tocModal';
 import { canvasCodec, fitImage } from '../native/imageScale';
 import type { HcScope } from '../hc/scope';
 import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../hc/sessionWatcher';
@@ -368,6 +369,8 @@ export interface MobileNativeOptions {
 	sessionSettings?: () => SessionSettingsSender | null;
 	/** Shows the terminal in this tab instead. */
 	showTerminal: () => void;
+	/** The native view came up or went ({@link MobileNativeSurface.toc}). */
+	conversationChanged?: () => void;
 	leaf: () => WorkspaceLeaf | null;
 	notify?: (message: string) => void;
 	/**
@@ -434,6 +437,8 @@ export const DOCUMENT_PRESENCE: Presence = {
 export class MobileNativeSurface implements SessionSurface {
 	private container: HTMLElement | null = null;
 	private surface: NativePaneSurface | null = null;
+	/** The table of contents of {@link surface}; a new one with each, so what follows it knows. */
+	private contents: MobileTocOptions | null = null;
 	private messageEl: HTMLElement | null = null;
 	/** A reading position given before the view was up; null for none. */
 	private pendingPosition: ReadingPosition | null = null;
@@ -597,12 +602,12 @@ export class MobileNativeSurface implements SessionSurface {
 
 	/** Opens the table of contents over the tab. */
 	openToc(): void {
-		new TocModal(this.options.app, {
-			models: this.models,
-			endpointId: this.options.endpointId,
-			paneId: this.options.paneId,
-			onPick: (turnId, heading) => this.pickTurn(turnId, heading),
-		}).open();
+		if (this.contents) new TocModal(this.options.app, this.contents).open();
+	}
+
+	/** What the table of contents is drawn from, while the native view is up. */
+	toc(): MobileTocOptions | null {
+		return this.contents;
 	}
 
 	/** Brings a turn, or one heading of it, into view: a row of the table of contents was tapped. */
@@ -712,6 +717,13 @@ export class MobileNativeSurface implements SessionSurface {
 			notify: (message) => (options.notify ? options.notify(message) : new Notice(message)),
 		});
 		this.surface = surface;
+		this.contents = {
+			models: this.models,
+			endpointId: options.endpointId,
+			paneId: options.paneId,
+			onPick: (turnId, heading) => this.pickTurn(turnId, heading),
+		};
+		options.conversationChanged?.();
 		void surface.attach(container).then(() => {
 			// Attached while nobody looks (the view came back behind another tab).
 			if (this.paused && this.surface === surface) void surface.setVisible(false);
@@ -736,7 +748,10 @@ export class MobileNativeSurface implements SessionSurface {
 	private detachSurface(): void {
 		const surface = this.surface;
 		this.surface = null;
-		if (surface) void surface.detach();
+		this.contents = null;
+		if (!surface) return;
+		this.options.conversationChanged?.();
+		void surface.detach();
 	}
 
 	private showMessage(text: string | null): void {
@@ -836,6 +851,7 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		},
 		leaf: () => leaf,
 		...(context.phone ? { phone: context.phone } : {}),
+		...(context.conversationChanged ? { conversationChanged: context.conversationChanged } : {}),
 		presence: DOCUMENT_PRESENCE,
 		...(context.onChange
 			? {

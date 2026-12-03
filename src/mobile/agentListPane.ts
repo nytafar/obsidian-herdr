@@ -9,8 +9,9 @@
  * unpinned one when the main area is tapped. On a phone the sidebar covers
  * the main area, so a pick closes it.
  */
-import { ItemView, Platform, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import { AgentListBody, type AgentSheetHost } from './agentSheet';
+import { closeSidebarOnPhone } from './sidebar';
 
 /** A protocol name: it keeps the herdr prefix (repo rules). */
 export const MOBILE_AGENTS_VIEW_TYPE = 'herdr-mobile-agents';
@@ -40,16 +41,9 @@ export class AgentListPane extends ItemView {
 	onOpen(): Promise<void> {
 		// The sheet's class too, so the rows look as they do there.
 		this.contentEl.addClass('herdr-agent-sheet', 'herdr-agent-pane');
-		this.body = new AgentListBody(this.host(), this.contentEl, () => this.dismiss());
+		this.body = new AgentListBody(this.host(), this.contentEl, () => closeSidebarOnPhone(this.app, this.leaf));
 		this.body.attach();
 		return Promise.resolve();
-	}
-
-	private dismiss(): void {
-		if (Platform.isTablet) return;
-		const { leftSplit, rightSplit } = this.app.workspace;
-		const root = this.leaf.getRoot();
-		for (const side of [leftSplit, rightSplit]) if (root === side) side.collapse();
 	}
 
 	onClose(): Promise<void> {
