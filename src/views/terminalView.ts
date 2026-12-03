@@ -1025,6 +1025,11 @@ export class TerminalView extends ItemView {
 		this.updateViewActions();
 		const host = this.hostEl;
 		if (!host) return;
+		// No pane yet: `onOpen` runs before Obsidian hands the tab its state,
+		// and a surface mounted then for no pane is torn down again a moment
+		// later, a terminal drawn and a process started for nothing before a
+		// native view. The state's `setIdentity` shows the surface.
+		if (!this.terminal.identity.paneId) return;
 		const before = this.surfaces.kind;
 		await this.surfaces.show(surfaceKindFor(this.view()), host);
 		this.updateLooking();
