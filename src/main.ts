@@ -1463,6 +1463,8 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	private connectionChanged(): void {
+		// Claude voice can be used only while a herdr-core is connected (#199).
+		voiceOf(this.app)?.changed();
 		for (const listener of [...this.connectionListeners]) listener();
 	}
 

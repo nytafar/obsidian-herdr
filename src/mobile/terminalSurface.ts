@@ -242,14 +242,15 @@ export class MobileTerminalSurface implements SessionSurface {
 		});
 		const dictation = terminalDictation({
 			app: this.context.app,
+			target: () => paneId,
 			paste: (text) => terminal.paste(text),
 			focusRoot: () => hostEl,
 		});
-		dictation.mountBar(container);
-		this.releases.push(() => dictation.destroy());
+		dictation.input.mountBar(container);
+		this.releases.push(() => dictation.leave());
 		this.releases.push(
 			buildKeyBar(container, {
-				fillSlot: (slot) => dictation.mountButton(slot),
+				fillSlot: (slot) => dictation.input.mountButton(slot),
 				send: (key) => void this.renderer?.sendKey(key),
 				toggleKeyboard: () => this.toggleKeyboard(),
 				latch: this.latch,

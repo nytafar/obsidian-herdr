@@ -496,7 +496,16 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.changed();
 	}
 
+	/** Whether the voice service last heard of a connection: every scope event lands in {@link changed}. */
+	private voiceConnected = false;
+
 	private changed(): void {
+		// Claude voice can be used only while the host is connected (#199).
+		const connected = this.connection?.client.state === 'connected';
+		if (connected !== this.voiceConnected) {
+			this.voiceConnected = connected;
+			voiceOf(this.app)?.changed();
+		}
 		this.navbar?.setBadge(agentBadge(this.connection?.agents() ?? []));
 		for (const listener of this.listeners) listener();
 	}

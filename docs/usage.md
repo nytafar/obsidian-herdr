@@ -61,10 +61,10 @@ header button on the tab switches between terminal and native view, and
 ## Dictation
 
 With a voice profile set up (settings, **Voice**), a mic in the native
-view's prompt box and in each note's header turns speech into text. The
-**Start or stop dictation** command does the same from a hotkey you assign,
-or from the mobile toolbar on a phone. See [the native view](native-view.md),
-"Voice input" and "Dictation into notes".
+view's prompt box, in each note's header and in terminal tabs turns speech
+into text. The **Start or stop dictation** command does the same from a hotkey
+you assign, or from the mobile toolbar on a phone. Setting it up is in the
+[voice guide](voice.md).
 
 ## Starting agents
 

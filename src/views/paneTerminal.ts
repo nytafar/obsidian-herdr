@@ -1437,8 +1437,8 @@ export class PaneTerminal {
 	paste(text: string): boolean {
 		const session = this.session;
 		if (!session || session.mode !== 'control') return false;
-		session.input(pasteBytes(text, this.input.modes.bracketedPaste));
-		return true;
+		// False while it is reconnecting, or its program has ended.
+		return session.input(pasteBytes(text, this.input.modes.bracketedPaste));
 	}
 
 	/** Emulator replies: the session's own route when it has one, else as input. */

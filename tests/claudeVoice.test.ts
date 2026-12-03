@@ -4,12 +4,12 @@ import { inHcScope, LABEL_DICTATION, LABEL_SPACE, type HcTerminal } from '../src
 import { pasteBytes } from '../src/voice/terminalDictation';
 import type { VoiceProfile } from '../src/voice/types';
 
-const IDLE = '❯ \n──────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)';
-const REC = '❯ ▅\n──────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)  ● REC · tap to send';
+const IDLE = '──────────────\n❯ \n──────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)';
+const REC = '──────────────\n❯ ▅\n──────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)  ● REC · tap to send';
 const TRUST = ' Quick safety check\n ❯ No, exit\n   Yes, I trust this folder';
 
 /** A host whose Claude hears `heard`; `submits` is whether it sends the text by itself. */
-function fakeHost(heard: string, { submits = true, trust = false, beginCode = 0 } = {}) {
+function fakeHost(heard: string, { submits = true, trust = false, lacks = '' } = {}) {
 	const keys: string[] = [];
 	let running = false;
 	let recording = false;
@@ -22,10 +22,7 @@ function fakeHost(heard: string, { submits = true, trust = false, beginCode = 0 
 		request: async <T>(method: string, params?: unknown): Promise<T> => {
 			const given = params as { argv?: string[]; keys?: string[]; input?: string };
 			let result: unknown = {};
-			if (method === 'terminal.get') {
-				if (!running) throw new Error('not found');
-				result = { state: 'live', labels: { [LABEL_DICTATION]: 'norwegian' } };
-			} else if (method === 'terminal.run') running = true;
+			if (method === 'terminal.run') running = true;
 			else if (method === 'terminal.kill') running = false;
 			else if (method === 'terminal.read') result = { text: trust ? TRUST : recording ? REC : input ? IDLE.replace('❯ ', `❯ ${input}`) : IDLE };
 			else if (method === 'terminal.keys') {
@@ -44,7 +41,8 @@ function fakeHost(heard: string, { submits = true, trust = false, beginCode = 0 
 			} else if (method === 'machine.exec') {
 				const script = given.argv?.[2] ?? '';
 				if (given.input !== undefined) pushed += atob(given.input).length / 2;
-				if (script.includes('mkdir lock')) result = out('', beginCode);
+				if (script.includes('RUNNING')) result = out('yes');
+				else if (script.includes('echo pipewire')) result = out(lacks);
 				else if (script.includes('cat text')) result = out(hook ? JSON.stringify({ prompt: hook }) : '');
 				else result = out('');
 			}
@@ -65,20 +63,20 @@ function start(host: DictationHost | null) {
 }
 
 describe('Claude voice (#199)', () => {
-	it('gives the text Claude heard back, and leaves its input empty', async () => {
+	it('gives the text Claude heard back, and presses nothing but its dictation key', async () => {
 		const fake = fakeHost('Se på feilen i innloggingen');
 		const take = start(fake.host);
-		take.pcm?.(new Float32Array(16_000), 16_000);
+		take.pcm?.(new Float32Array(16_000).fill(0.1), 16_000);
 		expect(await take.finish(null)).toEqual({ kind: 'text', text: 'Se på feilen i innloggingen' });
 		// The audio, and a little silence on each side of it.
-		expect(fake.pushed()).toBe(16_000 + 2 * 3200);
-		expect(fake.keys).toEqual(['ctrl+u', 'space', 'space', 'ctrl+u']);
+		expect(fake.pushed()).toBeGreaterThan(16_000);
+		expect(fake.keys).toEqual(['space', 'space']);
 	});
 
 	it('presses enter for a short take, which Claude leaves unsent', async () => {
 		const fake = fakeHost('Hei', { submits: false });
 		const take = start(fake.host);
-		take.pcm?.(new Float32Array(8000), 16_000);
+		take.pcm?.(new Float32Array(8000).fill(0.1), 16_000);
 		expect(await take.finish(null)).toEqual({ kind: 'text', text: 'Hei' });
 		expect(fake.keys).toContain('enter');
 	});
@@ -90,8 +88,8 @@ describe('Claude voice (#199)', () => {
 		expect(fake.running()).toBe(false);
 	});
 
-	it('fails so that a fallback can take over when another device dictates, or nothing is connected', async () => {
-		await expect(start(fakeHost('x', { beginCode: 4 }).host).finish(null)).rejects.toMatchObject({ transient: true, message: 'Another device is dictating through Claude voice.' });
+	it('fails so that a fallback can take over when the host lacks PipeWire, or nothing is connected', async () => {
+		await expect(start(fakeHost('x', { lacks: 'pipewire' }).host).finish(null)).rejects.toMatchObject({ transient: true });
 		await expect(start(null).finish(null)).rejects.toMatchObject({ transient: true, message: NO_DICTATION_HOST });
 	});
 

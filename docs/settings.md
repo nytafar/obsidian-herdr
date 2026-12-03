@@ -228,6 +228,8 @@ repaints. A control tab therefore hands control back to herdr while hidden.
 
 ## Voice
 
+To set it up, start with the [voice guide](voice.md). This is the reference.
+
 Voice input (`docs/native-view.md`, "Voice input") and read aloud, in three
 sections: **Providers**, **Voice input** and **Read aloud** (issue #205,
 ADR-0018). The same rows on the desktop's **Voice** page and in the phone's
@@ -284,7 +286,7 @@ provider of this device's, labelled with `(this device)` after the host.
 - **Remove**: Refused while a profile uses the provider; the notice names those profiles. Only the profiles this device can see count: a profile kept on another device (a phone's own) can lose its provider, and that device then says the provider is gone and asks for another one to be picked for the profile.
 - **Add a provider**: Kept in the vault's settings on a desktop, on the device on a phone.
 
-**Claude Code as a provider.** Dictation runs on the machine of the connected herdr-core runtime, in a hidden terminal (`gjetr-dictation`) that starts with the first take and ends after 15 minutes unused. It needs Claude Code there, signed in with a claude.ai account, and PipeWire with a sound card. Claude runs in the vault's folder, which it must have been told to trust once. The profile's language is the dictation language and nothing else. One device dictates at a time.
+**Claude Code as a provider.** Each take has a Claude of its own in a hidden terminal (`gjetr-dictation-…`) on the connected herdr-core's machine; one is kept ready for the next take, for 10 minutes. What it needs and how to set it up is in the [voice guide](voice.md#claude-codes-own-dictation).
 
 ### Voice input
 

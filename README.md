@@ -45,13 +45,11 @@ there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-mach
   right click offers every agent CLI installed on that machine plus your own
   entries. Any folder in the file explorer can start one too.
 - **Notifications** when an agent is blocked on you, or done.
-- **Voice input**: a mic in the native view's prompt box, on desktop and
-  phone. It sends the recording to a transcription endpoint you choose, in the
-  cloud or on your own machine (any OpenAI-compatible one, or a realtime one
-  over WebSocket), and the text comes into the box as you speak. Profiles can
-  fall back to each other, so a sleeping GPU endpoint hands over to an
-  always-on one. Nothing is sent until you set up a profile. See
-  [docs/native-view.md](docs/native-view.md#voice-input).
+- **Voice**, on desktop and phone: dictate into the prompt box, a note or any
+  agent's terminal, and have an agent's answer read aloud. You choose the
+  service: OpenAI, ElevenLabs, a server of your own, or Claude Code's own
+  dictation, which needs no key. Nothing is recorded until you set one up. See
+  the [voice guide](docs/voice.md).
 - **On your phone and tablet**: the same agents, sessions and terminals,
   [below](#on-your-phone-and-tablet).
 
@@ -210,16 +208,20 @@ On desktop, agents run outside Obsidian, so the plugin reaches outside it:
   the Claude session hook and its entry in Claude's settings, after you agree.
 - **The vault's file list**: for `@` completion in the native view's prompt
   box.
-- **The clipboard**: it writes to it when you press a copy button. It never
-  reads it.
-- **The microphone**: only while you record with the mic in the prompt box,
-  or with **Test microphone**. Nothing is recorded otherwise.
+- **The clipboard**: it writes to it when you press a copy button, and when
+  dictated text has nowhere left to land. It never reads it.
+- **The microphone**: only while you record with a mic, the dictation command
+  or **Test microphone**. Nothing is recorded otherwise.
+- **For Claude Code's dictation**, only if you set it up: a hidden Claude and a
+  virtual microphone on the machine your agents run on, with a few small files
+  in that machine's runtime folder. All of it is removed when the hidden Claude
+  ends.
 
 On desktop the plugin itself sends nothing over the network, except SSH to
 the hosts you add, in the phone setup one status request to the relay's
 address on your tailnet, and, when you record with a voice profile set up,
 the recording to that profile's transcription endpoints (and a warmup request
-to them, if you turned warmup on). Editing a voice profile asks its provider
+to them, if you turned warmup on), or through Claude Code to Anthropic. Editing a voice profile asks its provider
 for its model list, and **Test read aloud** sends a short test sentence to the
 read-aloud profile's provider. The agents it starts reach whatever their
 own CLIs reach.
@@ -228,8 +230,8 @@ On a phone the plugin starts nothing and reads no files outside the vault. It
 opens WebSocket connections to the relay address it was paired with, and
 everything it shows comes from there. The one exception is speech: when
 you record with a voice profile set up, the recording goes to that profile's
-transcription endpoints, and editing a profile or testing read aloud reaches
-its provider as on desktop. It keeps on the device, in Obsidian's local storage
+transcription endpoints, or through the relay to Claude Code, and editing a
+profile or testing read aloud reaches its provider as on desktop. It keeps on the device, in Obsidian's local storage
 for that vault and never in the synced settings: the relay's address and the
 pairing keys, which runtime is active, how the sheet is sorted, the phone's
 own settings, the phone's own speech providers and profiles and which ones are active, and
@@ -249,6 +251,8 @@ included.
 - [docs/windows.md](docs/windows.md): setting up on Windows, WSL included.
 - [docs/mobile.md](docs/mobile.md): Gjetr on your phone: what it does, what it
   needs, setting up the relay and pairing, and troubleshooting.
+- [docs/voice.md](docs/voice.md): dictation and read aloud: choosing a service,
+  setting it up, and Claude Code's own dictation.
 - [docs/settings.md](docs/settings.md): every setting on one line.
 - [docs/troubleshooting.md](docs/troubleshooting.md): the messages you may see.
 - [docs/architecture.md](docs/architecture.md) and

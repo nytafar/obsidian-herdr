@@ -59,8 +59,7 @@
  * so it is smoke-tested by hand (recipe in `tests/README.md`).
  */
 
-import { terminalDictation } from '../voice/terminalDictation';
-import type { VoiceInput } from '../voice/voiceInput';
+import { terminalDictation, type TerminalDictation } from '../voice/terminalDictation';
 import {
 	ItemView,
 	Menu,
@@ -559,7 +558,7 @@ export class TerminalView extends ItemView {
 	/** The native/terminal toggle in the header (#105). */
 	private viewActionEl: HTMLElement | null = null;
 	/** Dictation into this terminal (#199), with its mic in the header and its bar under the terminal. */
-	private dictation: VoiceInput | null = null;
+	private dictation: TerminalDictation | null = null;
 	private micEl: HTMLElement | null = null;
 	/** Hide/reveal state machine; null before `onOpen` and after `onClose`. */
 	private visibility: VisibilityTracker | null = null;
@@ -901,12 +900,13 @@ export class TerminalView extends ItemView {
 		this.statusEl = container.createDiv({ cls: 'herdr-terminal-status' });
 		const dictation = terminalDictation({
 			app: this.app,
+			target: () => `${this.terminal.identity.endpointId}|${this.terminal.identity.paneId}`,
 			paste: (text) => this.terminal.paste(text),
 			// The native view has a mic of its own.
 			focusRoot: () => (this.surfaces.kind === 'terminal' ? this.hostEl : null),
 		});
 		this.dictation = dictation;
-		dictation.mountBar(container, this.statusEl);
+		dictation.input.mountBar(container, this.statusEl);
 
 		// Header actions, in the order Obsidian shows them (#105). Surface-specific
 		// first — the view toggle, then the observe/control eye, which only a
@@ -923,7 +923,7 @@ export class TerminalView extends ItemView {
 		this.toggleActionEl.addClass('herdr-mode-toggle');
 		const actions = this.viewActionEl.parentElement;
 		if (actions) {
-			dictation.mountButton(actions, this.viewActionEl);
+			dictation.input.mountButton(actions, this.viewActionEl);
 			this.micEl = actions.querySelector<HTMLElement>('.herdr-voice-mic');
 			this.micEl?.addClasses(['clickable-icon', 'view-action']);
 		}
@@ -1057,7 +1057,7 @@ export class TerminalView extends ItemView {
 		this.visibility?.cancel();
 		this.visibility = null;
 		this.pendingEffects.clear();
-		this.dictation?.destroy();
+		this.dictation?.leave();
 		this.dictation = null;
 		this.micEl = null;
 		await this.surfaces.release();
