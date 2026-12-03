@@ -180,7 +180,7 @@ func TestKind(t *testing.T) {
 	for err, want := range map[error]string{
 		ErrForbidden: "forbidden", ErrNotFound: "not_found", ErrGone: "gone",
 		ErrBadOffset: "bad_offset", ErrTooLarge: "too_large", ErrClosed: "closed",
-		os.ErrPermission: "io",
+		ErrLimit: "limit", os.ErrPermission: "io",
 	} {
 		if got := Kind(err); got != want {
 			t.Errorf("%v: %q", err, got)

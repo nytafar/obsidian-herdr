@@ -62,6 +62,11 @@ type Tail struct {
 	sigMu       sync.Mutex // guards sending on and closing ready
 	readyClosed bool
 
+	// done is closed first thing in Close, without t.mu, so a Next waiting
+	// for a slot or working on the file gives up.
+	done      chan struct{}
+	closeOnce sync.Once
+
 	mu       sync.Mutex
 	cursor   OpenOptions
 	answered bool   // the open has been answered
@@ -79,12 +84,23 @@ type Tail struct {
 // Open starts following a file. The path check runs here, so a refusal is
 // returned at once (ErrForbidden, ErrNotFound); every later read checks
 // again. The first Next answers the open: what follows a fitting cursor, or
-// Restart and the newest window, always at least one chunk.
+// Restart and the newest window, always at least one chunk. ErrLimit when
+// Config.MaxTails tails are open already.
 func (s *Service) Open(o OpenOptions) (*Tail, error) {
-	if s.isClosed() {
+	s.mu.Lock()
+	closed, full := s.closed, len(s.tails) >= s.maxTails
+	s.mu.Unlock()
+	if closed {
 		return nil, ErrClosed
 	}
+	if full {
+		return nil, ErrLimit
+	}
+	if err := s.acquire(nil); err != nil {
+		return nil, err
+	}
 	f, loc, err := s.roots.open(o.Path, fileKind)
+	s.release()
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +115,7 @@ func (s *Service) Open(o OpenOptions) (*Tail, error) {
 		path:   loc.clean,
 		loc:    loc,
 		ready:  make(chan struct{}, 1),
+		done:   make(chan struct{}),
 		window: w,
 		want:   o.Partial,
 		cursor: o,
@@ -106,10 +123,14 @@ func (s *Service) Open(o OpenOptions) (*Tail, error) {
 	}
 	t.e = s.ref(loc.clean)
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || len(s.tails) >= s.maxTails {
+		err := ErrClosed
+		if !s.closed {
+			err = ErrLimit
+		}
 		s.mu.Unlock()
 		s.unref(t.e)
-		return nil, ErrClosed
+		return nil, err
 	}
 	s.tails[t] = struct{}{}
 	s.mu.Unlock()
@@ -170,8 +191,10 @@ func (t *Tail) Resume() {
 	t.signal()
 }
 
-// Close ends the tail: Ready is closed, and Next returns ErrClosed after.
+// Close ends the tail: Ready is closed, and Next returns ErrClosed after. A
+// Next or Before running at the time gives up rather than holding Close.
 func (t *Tail) Close() error {
+	t.closeOnce.Do(func() { close(t.done) })
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -217,6 +240,10 @@ func (t *Tail) Next(buf []byte) (Chunk, bool, error) {
 	if t.paused {
 		return Chunk{}, false, nil
 	}
+	if err := t.s.acquire(t.done); err != nil {
+		return Chunk{}, false, err
+	}
+	defer t.s.release()
 	var err error
 	for range 4 {
 		var c Chunk
@@ -445,6 +472,10 @@ func (t *Tail) Before(before, nbytes int64) (*Pager, error) {
 		nbytes = DefaultBefore
 	}
 	nbytes = min(nbytes, MaxBefore)
+	if err := t.s.acquire(t.done); err != nil {
+		return nil, err
+	}
+	defer t.s.release()
 	for range 4 {
 		p, err := t.before(before, nbytes)
 		if !errorsIsShort(err) {
@@ -484,13 +515,14 @@ func (t *Tail) before(before, nbytes int64) (*Pager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Pager{roots: t.s.roots, path: t.path, epoch: e.epoch, pos: start, end: before, line: line, lines: true}, nil
+	return &Pager{s: t.s, path: t.path, epoch: e.epoch, pos: start, end: before, line: line, lines: true}, nil
 }
 
 // Pager hands out a fixed byte range of a file in chunks, checking on every
-// read that the file is still the one it was made for.
+// read that the file is still the one it was made for. One goroutine at a
+// time.
 type Pager struct {
-	roots roots
+	s     *Service
 	path  string
 	epoch string
 	pos   int64
@@ -510,7 +542,11 @@ func (p *Pager) Next(buf []byte) (Chunk, error) {
 	if len(buf) == 0 {
 		return Chunk{}, fmt.Errorf("tails: empty buffer")
 	}
-	f, _, err := p.roots.open(p.path, fileKind)
+	if err := p.s.acquire(nil); err != nil {
+		return Chunk{}, err
+	}
+	defer p.s.release()
+	f, _, err := p.s.roots.open(p.path, fileKind)
 	if err != nil {
 		return Chunk{}, err
 	}
@@ -568,6 +604,10 @@ func (s *Service) ReadRange(path string, offset, n int64) (*Pager, error) {
 	if offset < 0 || n < 0 {
 		return nil, ErrBadOffset
 	}
+	if err := s.acquire(nil); err != nil {
+		return nil, err
+	}
+	defer s.release()
 	f, loc, err := s.roots.open(path, fileKind)
 	if err != nil {
 		return nil, err
@@ -586,7 +626,7 @@ func (s *Service) ReadRange(path string, offset, n int64) (*Pager, error) {
 	if end < start {
 		end = start
 	}
-	return &Pager{roots: s.roots, path: loc.clean, epoch: ep, pos: start, end: end}, nil
+	return &Pager{s: s, path: loc.clean, epoch: ep, pos: start, end: end}, nil
 }
 
 // Entry is one name in a listed folder.
@@ -600,8 +640,9 @@ type Entry struct {
 // itself included), sorted by name, at most MaxList. Dir and Size are of the
 // entry itself; a symlink is neither followed nor marked a folder.
 func (s *Service) List(dir string) ([]Entry, error) {
-	if s.isClosed() {
-		return nil, ErrClosed
+	if err := s.acquire(nil); err != nil {
+		return nil, err
 	}
+	defer s.release()
 	return s.roots.list(dir)
 }

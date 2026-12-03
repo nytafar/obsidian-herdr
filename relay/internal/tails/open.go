@@ -29,10 +29,12 @@ var (
 	ErrTooLarge = errors.New("tails: read too large")
 	// ErrClosed: the tail or the service is closed.
 	ErrClosed = errors.New("tails: closed")
+	// ErrLimit: the service is at one of its own limits (Config.MaxTails).
+	ErrLimit = errors.New("tails: limit reached")
 )
 
 // Kind names an error with the wire's kinds: "forbidden", "not_found",
-// "gone", "bad_offset", "too_large", "closed" or "io".
+// "gone", "bad_offset", "too_large", "closed", "limit" or "io".
 func Kind(err error) string {
 	switch {
 	case errors.Is(err, ErrForbidden):
@@ -47,6 +49,8 @@ func Kind(err error) string {
 		return "too_large"
 	case errors.Is(err, ErrClosed):
 		return "closed"
+	case errors.Is(err, ErrLimit):
+		return "limit"
 	}
 	return "io"
 }

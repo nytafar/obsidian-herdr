@@ -23,6 +23,14 @@ const (
 	PartialMax      = 16 << 10
 	// MaxList is the most entries List returns.
 	MaxList = 10000
+	// DefaultMaxTails is how many tails may be open at once in one service:
+	// the session allows eight per socket and the relay eight sessions. It
+	// is a backstop for the package on its own, not the wire's limit.
+	DefaultMaxTails = 64
+	// DefaultMaxConcurrent is how many file operations (Next, Before, a
+	// Pager's Next, ReadRange, List, Check, Open's check) run at once; more
+	// wait their turn. It bounds open descriptors and scans in flight.
+	DefaultMaxConcurrent = 16
 )
 
 // Config configures a Service.
@@ -35,6 +43,13 @@ type Config struct {
 	// MaxFiles is how many indexes of files no tail follows are kept;
 	// DefaultMaxFiles when 0.
 	MaxFiles int
+	// MaxTails is how many tails may be open at once; Open answers
+	// ErrLimit beyond it. DefaultMaxTails when 0.
+	MaxTails int
+	// MaxConcurrent is how many file operations run at once; the rest wait,
+	// and give up with ErrClosed when their tail or the service closes.
+	// DefaultMaxConcurrent when 0.
+	MaxConcurrent int
 }
 
 // DefaultRoots are the folders the agents keep their transcripts in:
@@ -57,6 +72,8 @@ type Service struct {
 	roots    roots
 	poll     time.Duration
 	maxFiles int
+	maxTails int
+	work     chan struct{} // a slot per file operation running
 
 	mu      sync.Mutex
 	closed  bool
@@ -98,6 +115,15 @@ func newService(cfg Config, r rules) (*Service, error) {
 	if s.maxFiles <= 0 {
 		s.maxFiles = DefaultMaxFiles
 	}
+	s.maxTails = cfg.MaxTails
+	if s.maxTails <= 0 {
+		s.maxTails = DefaultMaxTails
+	}
+	conc := cfg.MaxConcurrent
+	if conc <= 0 {
+		conc = DefaultMaxConcurrent
+	}
+	s.work = make(chan struct{}, conc)
 	s.wg.Add(1)
 	go s.loop()
 	return s, nil
@@ -133,10 +159,37 @@ func (s *Service) isClosed() bool {
 	return s.closed
 }
 
+// acquire takes a slot for one file operation, waiting while all are taken.
+// It gives up with ErrClosed when the service closes or stop (nil: never)
+// does. Every acquire is paired with a release.
+func (s *Service) acquire(stop <-chan struct{}) error {
+	select {
+	case <-s.done:
+		return ErrClosed
+	case <-stop:
+		return ErrClosed
+	default:
+	}
+	select {
+	case s.work <- struct{}{}:
+		return nil
+	case <-s.done:
+		return ErrClosed
+	case <-stop:
+		return ErrClosed
+	}
+}
+
+func (s *Service) release() { <-s.work }
+
 // Check reports whether a path would be served, without reading it: nil,
-// ErrForbidden or ErrNotFound (or an I/O error). It opens the file the way
-// every read does.
+// ErrForbidden or ErrNotFound (or an I/O error; ErrClosed after Close). It
+// opens the file the way every read does.
 func (s *Service) Check(path string) error {
+	if err := s.acquire(nil); err != nil {
+		return err
+	}
+	defer s.release()
 	f, _, err := s.roots.open(path, fileKind)
 	if err != nil {
 		return err

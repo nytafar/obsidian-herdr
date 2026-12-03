@@ -92,4 +92,9 @@
 // the 64 most recent. The watcher stats each followed path every 50 ms,
 // through os.Root on its root so a symlink out of the root is not followed,
 // never under the service's lock, and sleeps while nothing is followed.
+//
+// The package keeps its own limits, whatever the session does: at most
+// Config.MaxTails tails are open (Open answers ErrLimit, kind "limit"), and at
+// most Config.MaxConcurrent file operations run at once while the rest wait
+// their turn; a tail's wait ends when it is closed.
 package tails
