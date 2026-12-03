@@ -1,3 +1,4 @@
+import { HERDR_CAPABILITIES, HERDR_CORE_CAPABILITIES } from '../src/runtime/kind';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	parseTerminalState,
@@ -160,6 +161,16 @@ describe('terminalHeaderActions (issue #105)', () => {
 		// the native view reads a transcript and has no mode to swap.
 		expect(terminalHeaderActions({ view: 'terminal', remote: false }).controlToggle).toBe(true);
 		expect(terminalHeaderActions({ view: 'native', remote: false }).controlToggle).toBe(false);
+	});
+
+	it('leaves the eye and Reconnect out where the kind has no attach buttons (herdr-core)', () => {
+		expect(HERDR_CORE_CAPABILITIES.attachButtons).toBe(false);
+		expect(HERDR_CAPABILITIES.attachButtons).toBe(true);
+		expect(terminalHeaderActions({ view: 'terminal', remote: false, attachButtons: false })).toMatchObject({
+			controlToggle: false,
+			reconnect: false,
+		});
+		expect(terminalHeaderActions({ view: 'terminal', remote: false })).toMatchObject({ controlToggle: true, reconnect: true });
 	});
 
 	it('disables the toggle on a remote endpoint, in the tab menu\u2019s words', () => {
@@ -689,6 +700,18 @@ describe('statusLine', () => {
 			stderr: [],
 		});
 		expect(gone.text).toBe('Session closed: terminal term_7 exited.');
+	});
+
+	it('names the way out of a state, and asks for nothing while the session tries by itself', () => {
+		const live = { closedReason: null, exited: false, stderr: [] };
+		const closed = (closedReason: string) => statusLine({ mode: 'control', endpoint: 'oma', ...live, closedReason });
+		expect(closed('connection lost; trying again')).toMatchObject({
+			text: 'Session closed: connection lost; trying again.',
+			action: 'reconnect',
+		});
+		expect(closed('the program exited').action).toBeUndefined();
+		expect(statusLine({ mode: 'observe', endpoint: 'oma', ...live }).action).toBe('control');
+		expect(statusLine({ mode: 'control', endpoint: 'oma', ...live }).action).toBeUndefined();
 	});
 
 	it('reports a silent exit, and always carries the stderr summary', () => {

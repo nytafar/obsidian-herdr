@@ -97,6 +97,13 @@ export interface RuntimeCapabilities {
 	 * says on which targets its transcripts can be read (ADR-0002, ADR-0006).
 	 */
 	nativeView: boolean;
+	/**
+	 * A terminal tab's header has the observe/control eye and Reconnect. Not on
+	 * herdr-core, where a tab attaches again by itself and only whoever used the
+	 * terminal last sets its size: both are in the tab menu there, and in the
+	 * status strip when they are needed (Lasse, 2026-12-03).
+	 */
+	attachButtons: boolean;
 }
 
 export const HERDR_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
@@ -111,6 +118,7 @@ export const HERDR_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 	shells: false,
 	continueTarget: true,
 	nativeView: true,
+	attachButtons: true,
 });
 
 /**
@@ -129,6 +137,7 @@ export const HERDR_CORE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.fre
 	shells: false,
 	continueTarget: true,
 	nativeView: true,
+	attachButtons: false,
 });
 
 /**
@@ -148,6 +157,7 @@ export const CLAUDE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze(
 	shells: true,
 	continueTarget: false,
 	nativeView: true,
+	attachButtons: true,
 });
 
 /**

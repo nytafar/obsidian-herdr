@@ -12,6 +12,9 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 - **While you dictate, Cancel and Stop are a round ✕ and ✓**, the size of + and
   Send, at each end of the bar, on desktop too. The level bars between them are
   all one height.
+- **A terminal on herdr-core has fewer buttons**: the observe eye and Reconnect
+  are in the tab's menu, and show under the terminal when you need them. It
+  connects again by itself.
 
 ## 0.10.3 — 2026-12-03
 

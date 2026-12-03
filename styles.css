@@ -79,6 +79,7 @@
 }
 
 .herdr-mode-toggle.herdr-hidden,
+.herdr-reconnect.herdr-hidden,
 .herdr-voice-mic.herdr-hidden {
 	display: none;
 }
@@ -484,6 +485,16 @@ svg.svg-icon[class*='herdr-kind-'] text {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The way out of the state the strip tells of, where the header has no button for it. */
+.herdr-terminal-status button.herdr-terminal-status-action {
+	align-self: center;
+	flex: 0 0 auto;
+	font-size: var(--font-ui-smaller);
+	height: auto;
+	margin-inline-start: auto;
+	padding: var(--size-2-1) var(--size-4-2);
 }
 
 /* Table of contents sidebar (issue #100) ------------------------------------ */
