@@ -65,7 +65,10 @@
  *   a tail that painted from memory is {@link HcTranscriptSource.unconfirmed},
  *   which a phone shows as not yet live.
  * - **Paused** while nobody looks (`pause`): no polls, kicks only noted, and
- *   one read at once on `resume`.
+ *   one read at once on `resume`. Looked at again before it paused (a phone
+ *   back in front after seconds, a tab shown again), `look` reads once at
+ *   once and the poll counts from there: what was written meanwhile would
+ *   otherwise wait for the next event or the idle poll.
  */
 
 import { sessionLabelOf } from '../sessionHook/label';
@@ -453,6 +456,18 @@ class HcTranscriptTail implements TranscriptStream {
 	resume(): void {
 		if (this.closedFlag || !this.paused) return;
 		this.paused = false;
+		void this.pump();
+		this.schedulePoll();
+	}
+
+	/**
+	 * Somebody looks again: one read now, and the poll counts from it. A
+	 * paused tail waits for {@link resume}, which reads anyway.
+	 */
+	look(): void {
+		if (this.closedFlag || this.paused) return;
+		if (this.poll !== null) this.source.timers.clear(this.poll);
+		this.poll = null;
 		void this.pump();
 		this.schedulePoll();
 	}

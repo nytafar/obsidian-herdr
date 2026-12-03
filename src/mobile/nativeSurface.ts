@@ -520,6 +520,8 @@ export class MobileNativeSurface implements SessionSurface {
 	/** Whether the tab's tails are paused: nobody has looked for {@link NATIVE_HIDDEN_GRACE_MS}. */
 	private paused = false;
 	private awayTimer: unknown = null;
+	/** Whether nobody looked at the tab when presence last said; a mount starts looked at. */
+	private isAway = false;
 
 	constructor(private readonly options: MobileNativeOptions) {
 		this.models = {
@@ -574,6 +576,7 @@ export class MobileNativeSurface implements SessionSurface {
 		this.offs = [];
 		this.clearAway();
 		this.paused = false;
+		this.isAway = false;
 		this.look(false);
 		this.showMessage(null);
 		this.detachSurface();
@@ -615,9 +618,17 @@ export class MobileNativeSurface implements SessionSurface {
 	 * subagents stop being followed; looked at again, they read at once.
 	 */
 	private away(away: boolean): void {
+		const wasAway = this.isAway;
+		this.isAway = away;
 		if (!away) {
 			this.clearAway();
-			if (!this.paused) return;
+			// Back within the grace (the app in front again after seconds, the
+			// tab shown again): one look now, for what was written meanwhile,
+			// which would otherwise wait for the next event or the idle poll.
+			if (!this.paused) {
+				if (wasAway) for (const handle of this.handles) handle.look?.();
+				return;
+			}
 			this.paused = false;
 			for (const handle of this.handles) handle.resume?.();
 			void this.surface?.setVisible(true);
