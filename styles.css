@@ -3845,7 +3845,7 @@ button.herdr-agent-sheet-runtime {
 	color: var(--text-muted);
 }
 
-/* The agent list in a tablet's left sidebar (agentListPane.ts): the sheet's rows, the list scrolling under its head. */
+/* The agent list in a sidebar (agentListPane.ts): the sheet's rows, the list scrolling under its head. */
 .herdr-agent-pane {
 	display: flex;
 	flex-direction: column;
