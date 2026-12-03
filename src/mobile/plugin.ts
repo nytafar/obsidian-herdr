@@ -187,6 +187,13 @@ export default class GjetrMobilePlugin extends Plugin {
 			legacy: () => this.synced.voiceProfiles,
 			localHost: () => relayHost(pairedRelay(this.app, this.runtime.id)?.url),
 			stopWhenHidden: true,
+			// Through the relay, over the API it already carries (#199).
+			dictationHost: () => {
+				const client = this.connection?.client;
+				if (client?.state !== 'connected') return null;
+				// Where the agents run: a folder Claude does not know asks for trust first.
+				return { id: this.runtime.id, cwd: this.agents.vaultPath(), request: (method, params) => client.request(method, params) };
+			},
 		});
 		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
 		this.addSettingTab(this.settingTab);
@@ -490,7 +497,16 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.changed();
 	}
 
+	/** Whether the voice service last heard of a connection: every scope event lands in {@link changed}. */
+	private voiceConnected = false;
+
 	private changed(): void {
+		// Claude voice can be used only while the host is connected (#199).
+		const connected = this.connection?.client.state === 'connected';
+		if (connected !== this.voiceConnected) {
+			this.voiceConnected = connected;
+			voiceOf(this.app)?.changed();
+		}
 		this.navbar?.setBadge(agentBadge(this.connection?.agents() ?? []));
 		for (const listener of this.listeners) listener();
 	}

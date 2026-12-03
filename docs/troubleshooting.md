@@ -46,7 +46,8 @@ memory budget**, or switch **Terminal engine** to xterm.js, which returns memory
 when tabs close.
 
 **Session closed: terminal attach taken over.** Another client took control of
-the pane. The refresh button reconnects.
+the pane. The refresh button reconnects; on herdr-core the button is in the line
+under the terminal, and **Reconnect** is in the tab's menu.
 
 **"The runtime … is no longer configured" in a terminal tab.** The tab was
 opened on a runtime that has since been removed. Close it, or open the agent

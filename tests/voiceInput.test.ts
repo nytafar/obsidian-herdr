@@ -246,8 +246,8 @@ describe('the mic in the prompt box', () => {
 
 	it('switches the device’s profile from a menu on a right click or long press of the mic', () => {
 		const local = { ...blankProfile('voice-local'), label: 'Local', baseUrl: 'http://oma:8000/v1' };
-		const claude = { ...blankProfile('voice-claude'), label: 'Claude', backend: 'claude-voice' as const };
-		const { mic, voice } = setup({ more: [local, claude] });
+		const broken = { ...blankProfile('voice-relay'), label: 'Relayed', route: 'relay' as const, baseUrl: 'http://oma:8000/v1' };
+		const { mic, voice } = setup({ more: [local, broken] });
 		Menu.shown = [];
 		const event = mic.dispatch('contextmenu', { clientX: 4, clientY: 8 });
 		expect(event.defaultPrevented).toBe(true);
@@ -256,7 +256,7 @@ describe('the mic in the prompt box', () => {
 		expect(menu.items.map((item) => [item.title, item.checked, item.disabled])).toEqual([
 			['stt.example', true, false],
 			['Local', false, false],
-			['Claude (not available)', false, true],
+			['Relayed (not available)', false, true],
 			['Turn voice input off', false, false],
 		]);
 		menu.items[1]!.click?.();
@@ -264,6 +264,52 @@ describe('the mic in the prompt box', () => {
 		menu.items[3]!.click?.();
 		expect(voice.activeId()).toBeNull();
 		expect(mic.hasClass('herdr-is-hidden')).toBe(true);
+	});
+
+	it('gives the one-take slot back when its box goes with a take running or failed', async () => {
+		for (const fails of [false, true]) {
+			const { box, mic, http, voice } = setup();
+			mic.dispatch('click');
+			await settle();
+			if (fails) {
+				mic.dispatch('click');
+				await settle();
+				await http.answer(401);
+				await settle();
+			}
+			box.destroy();
+			expect(voice.heldElsewhere({}), fails ? 'failed' : 'recording').toBe(false);
+		}
+	});
+
+	it('leaves the other mics usable while a failed take waits on Retry', async () => {
+		const { mic, bar, http, voice } = setup();
+		mic.dispatch('click');
+		await settle();
+		mic.dispatch('click');
+		await settle();
+		await http.answer(401);
+		await settle();
+		expect(bar.hasClass('herdr-is-failed')).toBe(true);
+		expect(voice.heldElsewhere({})).toBe(false);
+	});
+
+	it('lets the mic start anew on another profile after a failure, and keeps the recording until then', async () => {
+		const { mic, bar, http, voice } = setup({ more: [{ ...blankProfile('voice-2'), baseUrl: 'https://other.example/v1' }] });
+		mic.dispatch('click');
+		await settle();
+		mic.dispatch('click');
+		await settle();
+		await http.answer(401);
+		await settle();
+		const disabled = (): boolean => (mic as unknown as { disabled: boolean }).disabled;
+		expect(disabled()).toBe(true);
+		voice.setActive('voice-2');
+		expect(disabled()).toBe(false);
+		expect(bar.hasClass('herdr-is-failed')).toBe(true);
+		mic.dispatch('click');
+		await settle();
+		expect(mic.hasClass('herdr-is-recording')).toBe(true);
 	});
 
 	it('is torn down with the box', async () => {

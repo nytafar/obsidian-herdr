@@ -195,10 +195,11 @@ export class VoiceInput {
 		});
 		this.component.load();
 		this.unsubscribe.push(this.controller.subscribe((state) => this.render(state)));
-		// The one-take slot goes back once nothing runs or waits here.
+		// The one-take slot goes back once nothing runs here. A failed take
+		// waiting on Retry needs no microphone, so it locks no other mic.
 		this.unsubscribe.push(
-			this.controller.subscribe(() => {
-				if (!this.controller.busy) this.boundVoice?.release(this);
+			this.controller.subscribe((state) => {
+				if (!this.controller.busy || state.phase === 'failed') this.boundVoice?.release(this);
 			}),
 		);
 		this.unsubscribe.push(this.controller.onResult((result, intent) => this.land(result, intent)));
@@ -349,13 +350,22 @@ export class VoiceInput {
 			this.controller.cancel();
 			return;
 		}
-		if (this.controller.busy || !this.enabled) return;
+		if (!this.enabled || this.blocked) return;
+		// Another profile was chosen after the failure, and is now used.
+		if (this.movedOn) this.controller.cancel();
+		if (this.controller.busy) return;
 		const voice = this.options.voice();
 		if (voice && !voice.claim(this)) return;
 		this.controller.dismiss();
 		void this.controller.start().then(() => {
 			if (!this.controller.busy) voice?.release(this);
 		});
+	}
+
+	/** A failed take can give way: nothing of it can be retried, or the user has since chosen another profile. */
+	private get movedOn(): boolean {
+		const { phase, retryable } = this.controller.state;
+		return phase === 'failed' && (!retryable || this.controller.profileId !== (this.options.voice()?.activeId() ?? null));
 	}
 
 	/** Whether a take elsewhere in Obsidian holds the one-take slot. */
@@ -465,7 +475,7 @@ export class VoiceInput {
 						? (this.options.stopLabel ?? 'Stop and put the text in the box')
 						: 'Start voice input',
 			);
-			buttonEl.disabled = !running && (!this.enabled || this.controller.busy || this.blocked);
+			buttonEl.disabled = !running && (!this.enabled || (this.controller.busy && !this.movedOn) || this.blocked);
 		}
 		this.renderBar(state);
 	}
@@ -499,8 +509,10 @@ export class VoiceInput {
 		clearTimer(this.dismissTimer);
 		this.dismissTimer = null;
 		const controller = this.controller;
-		const button = (text: string, icon: string, onClick: () => void, cta = false): void => {
-			const el = barEl.createEl('button', { cls: ['herdr-voice-button', ...(cta ? ['mod-cta'] : [])], attr: { 'aria-label': text } });
+		/** `alone`: the icon says it on every device, as + and Send do; its words are the tooltip. */
+		const button = (text: string, icon: string, onClick: () => void, cta = false, alone = false): void => {
+			const cls = ['herdr-voice-button', ...(cta ? ['mod-cta'] : []), ...(alone ? ['herdr-is-icon'] : [])];
+			const el = barEl.createEl('button', { cls, attr: { 'aria-label': text } });
 			setIcon(el.createSpan({ cls: 'herdr-voice-icon' }), icon);
 			el.createSpan({ cls: 'herdr-voice-label', text });
 			component.registerDomEvent(el, 'click', () => {
@@ -516,22 +528,22 @@ export class VoiceInput {
 		if (label !== '') words(label, 'herdr-voice-note');
 		switch (state.phase) {
 			case 'starting':
-				button('Cancel', 'x', () => controller.cancel());
+				button('Cancel', 'x', () => controller.cancel(), false, true);
 				words('Starting the microphone…');
 				break;
 			case 'recording': {
-				button('Cancel', 'x', () => controller.cancel());
+				button('Cancel', 'x', () => controller.cancel(), false, true);
 				barEl.createSpan({ cls: 'herdr-voice-dot' });
 				this.timeEl = barEl.createSpan({ cls: 'herdr-voice-time' });
 				const meter = barEl.createSpan({ cls: 'herdr-voice-meter', attr: { 'aria-hidden': 'true' } });
 				for (let index = 0; index < METER_BARS; index++) this.meterBars.push(meter.createSpan({ cls: 'herdr-voice-meter-bar' }));
 				if (state.readiness === 'warming') words('Waking the endpoint', 'herdr-voice-note');
 				this.partialEl = barEl.createSpan({ cls: 'herdr-voice-partial' });
-				button('Stop', 'check', () => void controller.stop('insert'), true);
+				button('Stop', 'check', () => void controller.stop('insert'), true, true);
 				break;
 			}
 			case 'transcribing':
-				button('Cancel', 'x', () => controller.cancel());
+				button('Cancel', 'x', () => controller.cancel(), false, true);
 				words(state.stage || (state.delivers === 'agent' ? 'Sending to the agent…' : 'Transcribing…'));
 				this.partialEl = barEl.createSpan({ cls: 'herdr-voice-partial' });
 				break;
@@ -561,6 +573,8 @@ export class VoiceInput {
 		this.dismissTimer = null;
 		for (const off of this.unsubscribe.splice(0)) off();
 		this.controller.dispose();
+		// The listener that does this is gone already.
+		this.boundVoice?.release(this);
 		this.barComponent?.unload();
 		this.barComponent = null;
 		this.component.unload();

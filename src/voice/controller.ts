@@ -167,6 +167,11 @@ export class VoiceController {
 		return phase !== 'idle' && phase !== 'done';
 	}
 
+	/** The profile the current take runs on; null without one. */
+	get profileId(): string | null {
+		return this.source?.profile.id ?? null;
+	}
+
 	/** Whether the recording is being kept for a Retry or a Transcribe. */
 	get keepsAudio(): boolean {
 		return this.audio !== null;
@@ -205,6 +210,7 @@ export class VoiceController {
 		const id = nextTakeId++;
 		this.takeId = id;
 		this.source = source;
+		this.take = null;
 		this.audio = null;
 		this.intent = 'insert';
 		this.holdOnStart = false;
@@ -249,6 +255,9 @@ export class VoiceController {
 				partial: (text) => {
 					if (this.takeId === id) this.set({ partial: text });
 				},
+				failed: (message) => {
+					if (this.takeId === id) this.failEarly(message);
+				},
 			},
 		});
 		for (const { samples, rate } of this.early ?? []) this.take.pcm?.(samples, rate);
@@ -261,6 +270,22 @@ export class VoiceController {
 		}
 		this.set({ phase: 'recording' });
 		this.tick();
+	}
+
+	/** The backend cannot listen. What was said so far is kept for a Retry, unless that is next to nothing. */
+	private failEarly(message: string): void {
+		const recorder = this.recorder;
+		if (!recorder || this.current.phase !== 'recording') return;
+		if (recorder.elapsedMs() >= 2 * (this.options.minMs ?? MIN_TAKE_MS)) {
+			void this.stop('insert');
+			return;
+		}
+		clearTimer(this.ticker);
+		this.ticker = null;
+		recorder.abort();
+		this.recorder = null;
+		this.take?.cancel();
+		this.set({ phase: 'failed', message, retryable: false, level: 0 });
 	}
 
 	private tick(): void {

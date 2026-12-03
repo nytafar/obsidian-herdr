@@ -23,7 +23,7 @@ import {
 	type TtsProfile,
 } from '../src/voice/providers';
 import { OPPER_DIALECT } from '../src/voice/realtime';
-import { VoiceService, type DeviceStore } from '../src/voice/service';
+import { VoiceService, type DeviceStore, CLAUDE_PROFILE_ID } from '../src/voice/service';
 import { acceptedFormat, speak, speechBody } from '../src/voice/speak';
 
 function memoryStore(initial: Record<string, unknown> = {}): DeviceStore & { values: Map<string, unknown> } {
@@ -306,11 +306,12 @@ describe('migrating 0.10.0 profiles', () => {
 		expect(migrateLegacy(legacy).providers[0]?.baseUrl).toBe('');
 	});
 
-	it('points a Claude voice profile at a claude-code provider, unavailable as before', () => {
+	it('reads a Claude voice profile as the built-in one, unavailable without a host', () => {
 		const store = memoryStore({ 'gjetr-voice-active': 'cv' });
 		const voice = new VoiceService({ store, secrets: null, legacy: () => [{ id: 'cv', backend: 'claude-voice' }], stopWhenHidden: false });
-		expect(voice.providers()[0]?.provider).toMatchObject({ dialect: 'claude-code', id: 'provider-claude-code' });
-		expect(voice.active()?.unavailable).toMatch(/relay’s audio channel/);
+		expect(voice.providers()).toHaveLength(0);
+		expect(voice.activeId()).toBe(CLAUDE_PROFILE_ID);
+		expect(voice.active()?.unavailable).toMatch(/herdr-core/);
 		expect(voice.usable()).toBeNull();
 	});
 
@@ -524,7 +525,7 @@ describe('capabilities and kinds', () => {
 		const byId = (id: string) => voice.speechProfiles().find((entry) => entry.profile.id === id)!.profile;
 		expect(voice.unavailableSpeech(byId('nb'))).toBeNull();
 		expect(voice.unavailableSpeech(byId('iselin'))).toBeNull();
-		expect(voice.unavailableSpeech(byId('cv-tts'))).toMatch(/not built/);
+		expect(voice.unavailableSpeech(byId('cv-tts'))).toMatch(/has no speech/);
 		expect(voice.unavailableSpeech(byId('gone'))).toMatch(/“nowhere” is gone/);
 		expect(voice.unavailableSpeech(byId('gone'))).toMatch(/Pick another provider for this profile/);
 		expect(voice.unavailableSpeech(byId('tidy'))).toMatch(/Cleanup/);
@@ -652,7 +653,7 @@ describe('speak', () => {
 		const { voice } = speechService(http);
 		await expect(voice.speak('Hei.')).rejects.toThrow(/No read-aloud profile/);
 		voice.setActive('cv-tts', 'tts');
-		await expect(voice.speak('Hei.')).rejects.toThrow(/not built/);
+		await expect(voice.speak('Hei.')).rejects.toThrow(/has no speech/);
 		expect(sent).toHaveLength(0);
 	});
 });

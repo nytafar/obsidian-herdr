@@ -3,6 +3,54 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.10.4 — 2026-12-03
+
+### Changed
+
+- **The rounded prompt box gives its text more room at the sides**, so it follows
+  the corners and lines up with the +.
+- **While you dictate, Cancel and Stop are a round ✕ and ✓**, the size of + and
+  Send, at each end of the bar, on desktop too. The level bars between them are
+  all one height.
+- **A terminal on herdr-core has fewer buttons**: the observe eye and Reconnect
+  are in the tab's menu, and show under the terminal when you need them. It
+  connects again by itself.
+
+## 0.10.3 — 2026-12-03
+
+### Changed
+
+- **Claude dictation needs no setup.** Where Claude Code can dictate, the mic is
+  there and uses it, until you choose another voice profile or turn voice input
+  off. There is no provider or profile to make; one you made in 0.10.2 becomes
+  the built-in one and keeps its language. If you had turned voice
+  input off before this version, turn it off once more.
+- **On desktop it works whatever runtime you are connected to**, if this machine
+  has herdr-core and can dictate.
+
+## 0.10.2 — 2026-12-03
+
+Claude Code's own dictation as a voice provider, and dictation in the terminal
+view. See the [voice guide](docs/voice.md).
+
+### Added
+
+- **Claude Code as a voice provider** (#199): its own dictation (`/voice`) on
+  the machine your herdr-core runtime runs on, into the prompt box, a note or
+  a terminal, with the words so far as you speak. From a phone it goes through
+  the relay as it is. No URL or key; it needs Claude Code signed in with a
+  claude.ai account, and PipeWire with a sound card, on that machine. No model
+  is called.
+- **Dictation in the terminal view**, on desktop and phone, with any voice
+  profile: the mic in the header, or beside the keys on a phone. The text is
+  pasted into the program's input and nothing is sent.
+
+### Fixed
+
+- **Mics no longer stay greyed out after a failed recording.** Closing the view
+  it was in left every mic unusable until a restart, and choosing another voice
+  profile did not help.
+
 ## 0.10.1 — 2026-12-03
 
 Dictation into notes, answers read aloud, and speech services entered once as

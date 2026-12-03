@@ -45,6 +45,7 @@
  * costs nothing: the next mount reads the setting anyway.
  */
 
+import { pasteBytes } from '../voice/terminalDictation';
 import { prependPath, type HostOs } from '../platform';
 import { endpointLabel, type Endpoint } from '../connection';
 import type {
@@ -274,6 +275,8 @@ export interface StatusLine {
 	 * spend a line and a divider saying all is well. Absent is false.
 	 */
 	quiet?: boolean;
+	/** What gets out of this state, for a strip with a button; absent when nothing does. */
+	action?: 'reconnect' | 'control';
 }
 
 /**
@@ -294,18 +297,21 @@ export function isRecoverable(reason: string | null): boolean {
 export function statusLine(input: StatusInput): StatusLine {
 	const detail = summariseStderr(input.stderr);
 	if (input.closedReason) {
-		const hint = isRecoverable(input.closedReason) ? ' Reconnect to attach again.' : '';
-		return { text: `Session closed: ${input.closedReason}.${hint}`, warning: true, detail };
+		const text = `Session closed: ${input.closedReason}.`;
+		if (!isRecoverable(input.closedReason)) return { text, warning: true, detail };
+		// herdr-core's session says when it tries again by itself.
+		const hint = input.closedReason.endsWith('trying again') ? '' : ' Reconnect to attach again.';
+		return { text: `${text}${hint}`, warning: true, detail, action: 'reconnect' };
 	}
 	if (input.exited) {
-		return { text: 'Bridge process exited. Reconnect to attach again.', warning: true, detail };
+		return { text: 'Bridge process exited. Reconnect to attach again.', warning: true, detail, action: 'reconnect' };
 	}
 	if (input.waiting) {
 		const reason = input.waiting;
 		return { text: `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, warning: false, detail };
 	}
 	// Read-only stays said: typing does nothing there.
-	if (input.mode === 'observe') return { text: `Observing (read-only) on ${input.endpoint}.`, warning: false, detail };
+	if (input.mode === 'observe') return { text: `Observing (read-only) on ${input.endpoint}.`, warning: false, detail, action: 'control' };
 	return { text: `Controlling this pane on ${input.endpoint}.`, warning: false, detail, quiet: detail === null };
 }
 
@@ -1430,6 +1436,14 @@ export class PaneTerminal {
 		const session = this.session;
 		if (!session || session.mode !== 'control') return;
 		session.input(data);
+	}
+
+	/** Text into the program's input as a paste, unsubmitted; false when this tab cannot write to the pane. */
+	paste(text: string): boolean {
+		const session = this.session;
+		if (!session || session.mode !== 'control') return false;
+		// False while it is reconnecting, or its program has ended.
+		return session.input(pasteBytes(text, this.input.modes.bracketedPaste));
 	}
 
 	/** Emulator replies: the session's own route when it has one, else as input. */

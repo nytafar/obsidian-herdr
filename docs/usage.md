@@ -27,7 +27,7 @@ jumps to the pane in the herdr TUI, and a setting swaps the two.
 ## Terminals
 
 A terminal tab attaches to the agent's pane in one of two modes, switchable
-with the eye button:
+with the eye button, or on herdr-core with **Observe only** in the tab's menu:
 
 - **Control** (default): you type, you scroll, and the pane follows the
   Obsidian tab's size while the tab is visible. herdr allows one controller
@@ -61,10 +61,10 @@ header button on the tab switches between terminal and native view, and
 ## Dictation
 
 With a voice profile set up (settings, **Voice**), a mic in the native
-view's prompt box and in each note's header turns speech into text. The
-**Start or stop dictation** command does the same from a hotkey you assign,
-or from the mobile toolbar on a phone. See [the native view](native-view.md),
-"Voice input" and "Dictation into notes".
+view's prompt box, in each note's header and in terminal tabs turns speech
+into text. The **Start or stop dictation** command does the same from a hotkey
+you assign, or from the mobile toolbar on a phone. Setting it up is in the
+[voice guide](voice.md).
 
 ## Starting agents
 

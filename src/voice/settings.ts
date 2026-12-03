@@ -39,7 +39,8 @@ import {
 } from './providers';
 import type { ProviderVoice } from './elevenlabs';
 import { formatExtraFields, parseExtraFields } from './profiles';
-import type { VoiceService } from './service';
+import { CLAUDE_LANGUAGES } from './claudeVoice';
+import { CLAUDE_PROFILE_ID, type VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
 import { runReadAloudTest } from './readAloudTest';
 import type { VoiceRoute } from './types';
@@ -202,6 +203,7 @@ function renderActiveChoice(containerEl: HTMLElement, host: VoiceSettingsHost, k
 		.setDesc(desc)
 		.addDropdown((dropdown) => {
 			dropdown.addOption('', 'None');
+			if (kind === 'stt') dropdown.addOption(CLAUDE_PROFILE_ID, voice.claudeUnavailable() === null ? 'Claude' : 'Claude (not available)');
 			for (const { profile } of voice.speechProfiles(kind)) {
 				const unavailable = voice.unavailableSpeech(profile) !== null;
 				dropdown.addOption(profile.id, unavailable ? `${speechProfileName(profile)} (not available)` : speechProfileName(profile));
@@ -221,8 +223,16 @@ export function renderVoiceInputSettings(containerEl: HTMLElement, host: VoiceSe
 		host,
 		'stt',
 		'Voice profile on this device',
-		'The transcription the mics in the prompt box and in notes use here. With none, the mics are hidden. Each device chooses its own.',
+		'The transcription the mics in the prompt box and in notes use here: Claude, where the connected machine can do it, until you choose another. With none, the mics are hidden. Each device chooses its own.',
 	);
+	const reason = voice.claudeUnavailable();
+	new Setting(containerEl)
+		.setName('Language for Claude')
+		.setDesc(reason ? `What you speak when Claude transcribes on this device. Not available: ${reason}` : 'What you speak when Claude transcribes on this device.')
+		.addDropdown((dropdown) => {
+			for (const [code, name] of Object.entries(CLAUDE_LANGUAGES)) dropdown.addOption(code, name);
+			dropdown.setValue(voice.claudeLanguage()).onChange((value) => voice.setClaudeLanguage(value));
+		});
 	renderProfileRows(containerEl, host, 'stt');
 	new Setting(containerEl)
 		.setName('Test microphone')
@@ -310,7 +320,7 @@ export class ProviderModal extends Modal {
 				.setName('API shape')
 				.setDesc('How the service is spoken to. OpenAI-compatible covers OpenAI, Opper’s compat API, Mistral, and local servers such as Speaches, Kokoro-FastAPI and Parakeet. ElevenLabs is its own API, with exact word timing for read aloud.')
 				.addDropdown((dropdown) => {
-					for (const id of Object.keys(DIALECTS) as Dialect[]) dropdown.addOption(id, DIALECTS[id].label);
+					for (const id of (Object.keys(DIALECTS) as Dialect[]).filter((dialect) => dialect !== 'claude-code')) dropdown.addOption(id, DIALECTS[id].label);
 					dropdown.setValue(draft.dialect).onChange((value) => {
 						draft.dialect = value as Dialect;
 						baseInput?.setPlaceholder(basePlaceholder(draft.dialect));
