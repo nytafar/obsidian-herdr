@@ -401,7 +401,15 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			const runtime = connection.endpoint.runtime;
 			const [probe, templates] = await Promise.all([
 				isRemoteTarget(runtime.target)
-					? probeOverHc(requester, programs, runtimeVaultPath(runtime, host.vaultPath()))
+					? probeOverHc(
+							requester,
+							programs,
+							runtimeVaultPath(runtime, host.vaultPath()),
+							// The prime's Windows check, never a new one: the same scope's promise.
+							sshScopes.has(connection.scope)
+								? primeCoreIsWindows(connection.scope, (method, params) => client.request(method, params))
+								: undefined,
+						)
 					: probeLocal(
 							programs,
 							{ extraPath: host.extraPath(), vaultRoot: host.vaultPath() },

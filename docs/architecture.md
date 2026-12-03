@@ -2845,7 +2845,12 @@ about paths, PATH or executables.
   name counts only with an extension Windows runs (`.exe .cmd .bat .com
   .ps1`). A `C:\` path is asked `where.exe /Q <dir>:<file>`, exit 0 or 1
   (122 ms). The probe now answers, so the catalog does not ask again on every
-  reconnect, as it did while the probe failed. `where.exe` searches hc's own
+  reconnect, as it did while the probe failed. When the prime's `echo %OS%`
+  check (`primeCoreIsWindows`) has answered already the probe skips `sh`; it
+  never waits for it, because on pakkesel the check, sent at prime, answered
+  at 604 ms from connect while the failing `sh` sent at 465 ms came back at
+  528 ms, so waiting would start `where.exe` later. With the catalog's full
+  program list `where.exe` takes about 1.3 s there. `where.exe` searches hc's own
   PATH, not the registry Path plus `%USERPROFILE%\.local\bin` that
   `windowsAgentArgv` launches with.
 

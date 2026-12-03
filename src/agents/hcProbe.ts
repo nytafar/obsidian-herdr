@@ -174,17 +174,42 @@ async function probeWindowsOverHc(requester: HcProbeRequester, programs: readonl
 }
 
 /**
+ * The answer of a promise that has settled already, without waiting for one
+ * that has not: a settled promise's reaction is queued ahead of the resolved
+ * sentinel's, so it wins the race.
+ */
+async function ifSettled(answer: Promise<boolean> | undefined): Promise<boolean | undefined> {
+	if (!answer) return undefined;
+	try {
+		return await Promise.race([answer, Promise.resolve(undefined)]);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Which programs exist on the core's machine, in one `machine.exec`: the
  * `sh` script, or on a Windows core, which has no `sh`, `where.exe`. Either
  * answers, so the catalog does not ask again on every reconnect (it does for
- * a probe that failed).
+ * a probe that failed). `windows`: whether the core runs Windows, as the
+ * connection's prime asked it (`primeCoreIsWindows`); used only when it has
+ * answered already, so a POSIX core's probe never waits on it, and a Windows
+ * core is spared the `sh` that fails.
  */
 export async function probeOverHc(
 	requester: HcProbeRequester,
 	programs: readonly string[],
 	vaultRoot = '',
+	windows?: Promise<boolean>,
 ): Promise<AgentProbe> {
 	if (programs.length === 0) return { found: new Set() };
+	if ((await ifSettled(windows)) === true) {
+		try {
+			return await probeWindowsOverHc(requester, programs);
+		} catch (error) {
+			return { found: null, error: error instanceof Error ? error.message : String(error) };
+		}
+	}
 	try {
 		const result = await requester.request<{ stdout?: unknown; truncated?: boolean; timed_out?: boolean } | null>(
 			'machine.exec',

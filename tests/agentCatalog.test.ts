@@ -454,6 +454,28 @@ describe('the probe commands', () => {
 		expect(parseWhereOutput('C:\\x\\Claude.EXE\r\n', ['claude', 'claude.exe', 'codex'])).toEqual(new Set(['claude', 'claude.exe']));
 	});
 
+	it('skips the sh that fails when the prime already knows the core is Windows, and never waits for it to know', async () => {
+		const asked: string[][] = [];
+		const requester = {
+			request: <T,>(_method: string, params: unknown): Promise<T> => {
+				const argv = (params as { argv: string[] }).argv;
+				asked.push(argv);
+				const stdout = argv[0] === 'sh' ? '1\nok\n' : 'C:\\npm\\claude.cmd\r\n';
+				return Promise.resolve({ code: 0, stdout: Buffer.from(stdout).toString('base64') } as T);
+			},
+		};
+		expect(await probeOverHc(requester, ['claude'], '', Promise.resolve(true))).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv[0])).toEqual(['where.exe']);
+		asked.length = 0;
+		// Still asking: the POSIX probe goes ahead rather than wait a round trip.
+		const pending = new Promise<boolean>(() => undefined);
+		expect(await probeOverHc(requester, ['claude'], '', pending)).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv[0])).toEqual(['sh']);
+		asked.length = 0;
+		expect(await probeOverHc(requester, ['claude'], '', Promise.resolve(false))).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv[0])).toEqual(['sh']);
+	});
+
 	it('asks herdr-core in one machine.exec, and reads its templates', async () => {
 		const asked: { method: string; params: unknown }[] = [];
 		const requester = {
