@@ -224,6 +224,8 @@ export interface TerminalHeaderActions {
 	 * while it is up and comes back with the terminal.
 	 */
 	controlToggle: boolean;
+	/** Whether Reconnect is shown: by the runtime's kind alone (`attachButtons`). */
+	reconnect: boolean;
 }
 
 /**
@@ -238,8 +240,11 @@ export interface TerminalHeaderActions {
 export function terminalHeaderActions(
 	where: {
 		view: PaneView;
+		/** The kind's capability; a tab whose runtime is gone keeps its buttons. */
+		attachButtons?: boolean;
 	} & PaneWhere,
 ): TerminalHeaderActions {
+	const attachButtons = where.attachButtons ?? true;
 	const target = otherPaneView(where.view);
 	const name = target === 'native' ? 'native view' : 'terminal';
 	const { available, reason } = paneViewAvailability(target, where);
@@ -250,7 +255,8 @@ export function terminalHeaderActions(
 			label,
 			disabled: !available,
 		},
-		controlToggle: where.view === 'terminal',
+		controlToggle: where.view === 'terminal' && attachButtons,
+		reconnect: attachButtons,
 	};
 }
 
@@ -555,6 +561,8 @@ export class TerminalView extends ItemView {
 	private statusEl: HTMLElement | null = null;
 	/** The observe/control eye; hidden while the tab shows the native view (#105). */
 	private toggleActionEl: HTMLElement | null = null;
+	/** Reconnect; hidden where the kind has no attach buttons. */
+	private reconnectActionEl: HTMLElement | null = null;
 	/** The native/terminal toggle in the header (#105). */
 	private viewActionEl: HTMLElement | null = null;
 	/** Dictation into this terminal (#199), with its mic in the header and its bar under the terminal. */
@@ -928,10 +936,11 @@ export class TerminalView extends ItemView {
 			this.micEl?.addClasses(['clickable-icon', 'view-action']);
 		}
 		this.updateToggleAction();
-		this.updateViewActions();
-		this.addAction('refresh-cw', 'Reconnect', () => {
+		this.reconnectActionEl = this.addAction('refresh-cw', 'Reconnect', () => {
 			this.detached('reconnect', () => this.terminal.reconnect());
 		});
+		this.reconnectActionEl.addClass('herdr-reconnect');
+		this.updateViewActions();
 
 		this.registerDomEvent(this.hostEl, 'wheel', (event) => this.terminal.handleWheel(event));
 		// #49: an input method owns every key between these two, Enter included,
@@ -1066,6 +1075,7 @@ export class TerminalView extends ItemView {
 		this.hostEl = null;
 		this.statusEl = null;
 		this.toggleActionEl = null;
+		this.reconnectActionEl = null;
 		this.viewActionEl = null;
 		this.contentEl.empty();
 	}
@@ -1380,7 +1390,11 @@ export class TerminalView extends ItemView {
 	 * in the header moves as a tab is switched back and forth.
 	 */
 	private updateViewActions(): void {
-		const header = terminalHeaderActions({ view: this.view(), ...this.context.where() });
+		const header = terminalHeaderActions({
+			view: this.view(),
+			attachButtons: this.attachButtons(),
+			...this.context.where(),
+		});
 		const el = this.viewActionEl;
 		if (el) {
 			const { icon, label, disabled } = header.viewToggle;
@@ -1391,8 +1405,14 @@ export class TerminalView extends ItemView {
 			el.setAttribute('aria-disabled', String(disabled));
 		}
 		this.toggleActionEl?.toggleClass('herdr-hidden', !header.controlToggle);
+		this.reconnectActionEl?.toggleClass('herdr-hidden', !header.reconnect);
 		// The native view's prompt box has a mic of its own.
-		this.micEl?.toggleClass('herdr-hidden', !header.controlToggle);
+		this.micEl?.toggleClass('herdr-hidden', this.view() !== 'terminal');
+	}
+
+	/** Whether the header has the eye and Reconnect (`RuntimeCapabilities.attachButtons`). */
+	private attachButtons(): boolean {
+		return this.context.kind()?.capabilities.attachButtons ?? true;
 	}
 
 	/**
@@ -1404,6 +1424,26 @@ export class TerminalView extends ItemView {
 	override onPaneMenu(menu: Menu, source: string): void {
 		super.onPaneMenu(menu, source);
 		this.addRenderModeItems(menu);
+		this.addAttachItems(menu);
+	}
+
+	/** The eye and Reconnect, for a kind whose header leaves them out. */
+	private addAttachItems(menu: Menu): void {
+		if (this.attachButtons() || this.view() !== 'terminal') return;
+		const observing = this.terminal.identity.mode === 'observe';
+		menu.addItem((item) => {
+			item.setSection('herdr-attach')
+				.setTitle('Observe only')
+				.setIcon('eye')
+				.setChecked(observing)
+				.onClick(() => this.detached('mode toggle', () => this.toggleMode()));
+		});
+		menu.addItem((item) => {
+			item.setSection('herdr-attach')
+				.setTitle('Reconnect')
+				.setIcon('refresh-cw')
+				.onClick(() => this.detached('reconnect', () => this.terminal.reconnect()));
+		});
 	}
 
 	/** Opens the view-and-engine menu over this view, for the command. */
@@ -1504,6 +1544,16 @@ export class TerminalView extends ItemView {
 		el.toggleClass('is-quiet', line.quiet === true);
 		el.createSpan({ cls: 'herdr-terminal-status-text', text: line.text });
 		if (line.detail) el.createSpan({ cls: 'herdr-terminal-status-detail', text: line.detail });
+		const action = line.action;
+		if (!action || this.attachButtons()) return;
+		const button = el.createEl('button', {
+			cls: 'herdr-terminal-status-action',
+			text: action === 'control' ? 'Take control' : 'Reconnect',
+		});
+		button.addEventListener('click', () => {
+			if (action === 'control') this.detached('mode toggle', () => this.toggleMode());
+			else this.detached('reconnect', () => this.terminal.reconnect());
+		});
 	}
 }
 

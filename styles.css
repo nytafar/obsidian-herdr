@@ -79,6 +79,7 @@
 }
 
 .herdr-mode-toggle.herdr-hidden,
+.herdr-reconnect.herdr-hidden,
 .herdr-voice-mic.herdr-hidden {
 	display: none;
 }
@@ -484,6 +485,16 @@ svg.svg-icon[class*='herdr-kind-'] text {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The way out of the state the strip tells of, where the header has no button for it. */
+.herdr-terminal-status button.herdr-terminal-status-action {
+	align-self: center;
+	flex: 0 0 auto;
+	font-size: var(--font-ui-smaller);
+	height: auto;
+	margin-inline-start: auto;
+	padding: var(--size-2-1) var(--size-4-2);
 }
 
 /* Table of contents sidebar (issue #100) ------------------------------------ */
@@ -1660,6 +1671,7 @@ button.herdr-native-session-context {
 .herdr-native-view.herdr-native-overlay {
 	--herdr-round-button: 34px;
 	--herdr-round-inset: 7px;
+	--herdr-round-text: calc(var(--herdr-round-inset) + var(--herdr-round-button) / 2 - var(--icon-s) * 7 / 24);
 }
 
 .herdr-prompt-style-rounded .herdr-native-prompt-card {
@@ -1667,11 +1679,23 @@ button.herdr-native-session-context {
 	border-radius: calc(var(--herdr-round-button) / 2 + var(--herdr-round-inset) + var(--border-width));
 }
 
-/* The text starts a little inside the + (Claude's app: 12 pt in, more air above). */
+/*
+ * The text keeps the same distance to the card's side as its first line has to
+ * the top, about 20px, so it follows the corner instead of running into it
+ * (Lasse, 2026-12-03; ChatGPT's and Claude's boxes: 0.85 of the radius). That is
+ * also where the cross of the + starts, 7/24 of the icon left of its centre, so
+ * the text and the + share an edge.
+ */
 .herdr-prompt-style-rounded .herdr-native-prompt-input {
 	min-height: 2.4em;
 	resize: none;
-	padding: 14px 12px 18px;
+	padding: 14px var(--herdr-round-text) 18px;
+}
+
+/* What stands above or below the text starts where it does. */
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-images,
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-native-prompt-hint {
+	padding-inline: var(--herdr-round-text);
 }
 
 /* Three classes deep, so the phone strip's `padding-block` does not undo the inset. */
@@ -3873,7 +3897,7 @@ button.herdr-agent-sheet-runtime {
 /*
  * Voice input (#195, `src/voice/voiceInput.ts`): the mic beside Stop and
  * Send, and the recording bar at the top of the prompt box. One look for
- * every backend; the level meter is five bars lit by class, never a width
+ * every backend; the level meter is bars lit by class, never a width
  * written on an element.
  */
 .herdr-voice-mic {
@@ -3988,71 +4012,20 @@ button.herdr-agent-sheet-runtime {
 }
 
 .herdr-voice-meter {
-	align-items: flex-end;
+	align-items: center;
 	display: inline-flex;
 	flex: 0 1 auto;
 	gap: 2px;
-	height: 14px;
 	min-width: 0;
 }
 
-/*
- * Twelve bars rising to the right, like a volume ramp (Lasse, 2026-12-02:
- * longer, and the bars grow towards the right rather than up and down).
- */
+/* Twelve bars of one height, on the line of the dot and the time, lit from the left (Lasse, 2026-12-03). */
 .herdr-voice-meter-bar {
 	background-color: var(--background-modifier-border);
-	border-radius: 1px;
+	border-radius: 1.5px;
 	flex: 0 0 auto;
+	height: 12px;
 	width: 3px;
-}
-
-.herdr-voice-meter-bar:nth-child(1) {
-	height: 20%;
-}
-
-.herdr-voice-meter-bar:nth-child(2) {
-	height: 27%;
-}
-
-.herdr-voice-meter-bar:nth-child(3) {
-	height: 35%;
-}
-
-.herdr-voice-meter-bar:nth-child(4) {
-	height: 42%;
-}
-
-.herdr-voice-meter-bar:nth-child(5) {
-	height: 49%;
-}
-
-.herdr-voice-meter-bar:nth-child(6) {
-	height: 56%;
-}
-
-.herdr-voice-meter-bar:nth-child(7) {
-	height: 64%;
-}
-
-.herdr-voice-meter-bar:nth-child(8) {
-	height: 71%;
-}
-
-.herdr-voice-meter-bar:nth-child(9) {
-	height: 78%;
-}
-
-.herdr-voice-meter-bar:nth-child(10) {
-	height: 85%;
-}
-
-.herdr-voice-meter-bar:nth-child(11) {
-	height: 93%;
-}
-
-.herdr-voice-meter-bar:nth-child(12) {
-	height: 100%;
 }
 
 .herdr-voice-meter-bar.herdr-is-lit {
@@ -4075,17 +4048,76 @@ button.herdr-agent-sheet-runtime {
 }
 
 /*
- * The phone's strip: the bar's buttons are icons, their words the aria
- * label. Scoped to the bar on mobile, so a note's bar (#204) is the same.
+ * Cancel and Stop are an x and a check on every device, and on a phone every
+ * button in the bar is its icon: round, and the size of the prompt box's + and
+ * Send. Their words are the aria label. Obsidian gives a button on a phone or
+ * tablet a touch target's height and wide padding, which is undone here; the
+ * target stays large through `::after`.
  */
+.herdr-voice-bar button.herdr-voice-button.herdr-is-icon,
+.is-mobile .herdr-voice-bar button.herdr-voice-button {
+	border-radius: 50%;
+	flex: 0 0 auto;
+	height: var(--herdr-round-button, 34px);
+	justify-content: center;
+	min-height: 0;
+	min-width: 0;
+	padding: 0;
+	position: relative;
+	width: var(--herdr-round-button, 34px);
+}
+
+.herdr-voice-bar button.herdr-voice-button.herdr-is-icon:not(.mod-cta),
+.is-mobile .herdr-voice-bar button.herdr-voice-button:not(.mod-cta) {
+	background-color: var(--background-modifier-hover);
+	box-shadow: none;
+}
+
+.herdr-voice-button.herdr-is-icon .herdr-voice-label,
 .is-mobile .herdr-voice-bar .herdr-voice-label {
 	display: none;
 }
 
-.is-mobile .herdr-voice-bar .herdr-voice-button {
-	justify-content: center;
-	min-height: 32px;
-	min-width: 32px;
+.herdr-voice-button.herdr-is-icon .herdr-voice-icon svg,
+.is-mobile .herdr-voice-bar .herdr-voice-icon svg {
+	height: var(--icon-s);
+	width: var(--icon-s);
+}
+
+.is-mobile .herdr-voice-bar button.herdr-voice-button::after {
+	content: "";
+	inset: -5px -4px;
+	position: absolute;
+}
+
+/* Stop is at the far end. The dot, the time and the meter stay beside Cancel, with or without a note after them (Lasse, 2026-12-03). */
+.herdr-voice-button.herdr-is-icon:last-child:not(:first-child) {
+	margin-inline-start: auto;
+}
+
+/* In the rounded card the bar has the strip's inset, so its buttons follow the upper corners as + and Send follow the lower. */
+.herdr-native-prompt-box.herdr-prompt-style-rounded .herdr-voice-bar {
+	padding: var(--herdr-round-inset) var(--herdr-round-inset) 0;
+}
+
+/* The other styles' buttons are square, with the theme's look and radius, and Stop ends where Send does. */
+.herdr-native-prompt-box:not(.herdr-prompt-style-rounded) .herdr-voice-bar {
+	padding-inline: var(--size-4-1);
+}
+
+.herdr-prompt-style-floating .herdr-native-prompt-card .herdr-voice-bar {
+	padding: var(--size-4-2) var(--size-4-2) 0;
+}
+
+.herdr-native-prompt-box:not(.herdr-prompt-style-rounded) .herdr-voice-bar button.herdr-voice-button.herdr-is-icon:not(.mod-cta) {
+	background-color: var(--interactive-normal);
+	box-shadow: var(--input-shadow);
+}
+
+.herdr-native-prompt-box:not(.herdr-prompt-style-rounded) .herdr-voice-bar button.herdr-voice-button.herdr-is-icon {
+	border-radius: var(--button-radius);
+	height: var(--input-height);
+	width: var(--input-height);
 }
 
 /*

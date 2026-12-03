@@ -27,7 +27,7 @@ jumps to the pane in the herdr TUI, and a setting swaps the two.
 ## Terminals
 
 A terminal tab attaches to the agent's pane in one of two modes, switchable
-with the eye button:
+with the eye button, or on herdr-core with **Observe only** in the tab's menu:
 
 - **Control** (default): you type, you scroll, and the pane follows the
   Obsidian tab's size while the tab is visible. herdr allows one controller
