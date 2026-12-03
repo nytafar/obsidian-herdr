@@ -350,9 +350,19 @@ function openExpr(address, lines) {
 		await __bench.frame();
 		await new Promise((done) => setTimeout(done, 200));
 		const t0 = performance.now();
-		const opened = plugin.openTerminal(${JSON.stringify(address)}, undefined, undefined, 'native');
+		let viewOpen = null;
+		const opened = plugin.openTerminal(${JSON.stringify(address)}, undefined, undefined, 'native').then(() => {
+			viewOpen = performance.now();
+		});
+		// When the model has the file's lines, polled between frames too.
+		let read = null;
+		const poll = setInterval(() => {
+			const held = [...plugin.sessionModels.models.values()][0]?.model;
+			if (read === null && held?.loaded) read = performance.now();
+		}, 2);
 		let first = null;
 		let newest = null;
+		let terminal = 0;
 		let last = { turns: -1, nodes: -1 };
 		let stableSince = null;
 		let settled = null;
@@ -363,6 +373,8 @@ function openExpr(address, lines) {
 			const turns = view ? view.querySelectorAll('.herdr-native-turn').length : 0;
 			const nodes = view ? view.querySelectorAll('*').length : 0;
 			if (first === null && turns > 0) first = now;
+			// A terminal drawn in the tab on the way to the native view.
+			if (document.querySelector('.herdr-terminal-host canvas, .herdr-terminal-host .xterm')) terminal++;
 			// The file's last line read and drawn: the newest turn is on screen.
 			const held = [...plugin.sessionModels.models.values()][0]?.model;
 			if (newest === null && turns > 0 && (held?.linesRead ?? 0) >= ${lines}) newest = now;
@@ -376,11 +388,15 @@ function openExpr(address, lines) {
 			if (now - t0 > 90000) break;
 		}
 		await opened;
+		clearInterval(poll);
 		const tasks = __bench.within(t0, settled ?? performance.now());
 		const model = [...plugin.sessionModels.models.values()][0]?.model;
 		return {
 			first: first === null ? null : first - t0,
 			newest: newest === null ? null : newest - t0,
+			terminalFrames: terminal,
+			viewOpen: viewOpen === null ? null : viewOpen - t0,
+			read: read === null ? null : read - t0,
 			settled: settled === null ? null : settled - t0,
 			longest: tasks.longest,
 			blocked: tasks.sum,
@@ -487,11 +503,13 @@ async function openSuite(page, rpc) {
 		}
 		record(`open.${size}`, runs);
 		const col = (k) => cell(runs.map((r) => r[k] ?? NaN));
-		rows.push([`${size} MB, ${written.lines} lines`, col('first'), col('newest'), col('settled'), col('longest'), col('blocked'), col('nodes'), col('turns')]);
+		rows.push([`${size} MB, ${written.lines} lines`, col('viewOpen'), col('read'), col('first'), col('newest'), col('settled'), col('longest'), col('blocked'), col('nodes'), col('turns'), col('terminalFrames')]);
 		await page.eval('(__bench.closeViews(), __bench.dropModels(), true)');
 	}
 	table(`Native view open on a local transcript (ms, median (min-max) of ${opts.runs})`, [
 		'transcript',
+		'tab open',
+		'lines read',
 		'first paint',
 		'newest turn drawn',
 		'settled',
@@ -499,6 +517,7 @@ async function openSuite(page, rpc) {
 		'long tasks, sum',
 		'elements',
 		'turns drawn',
+		'frames with a terminal',
 	], rows);
 }
 
@@ -509,6 +528,14 @@ async function emitSuite(page, rpc) {
 	const address = await sessionTerminal(rpc, `oh-test-perf-obs-${process.pid % 1000}-tools`, file);
 	await waitInScope(page, address);
 	const opened = await page.eval(openExpr(address, turn.text.split('\n').length - 1));
+	// Opened at its end, the view holds part of the turn: load it whole.
+	await page.eval(`(() => { [...app.plugins.plugins.gjetr.sessionModels.models.values()][0].model.loadEarlier(); return true; })()`);
+	await page.until(
+		`(() => { const m = [...app.plugins.plugins.gjetr.sessionModels.models.values()][0].model; return !m.loadingEarlier && m.state.turns.at(-1)?.prompt !== ''; })()`,
+		'the whole turn',
+		30_000,
+	);
+	await sleep(1000);
 	const entries = await page.eval(WRAP);
 	const status = [];
 	const frames = [];
@@ -522,9 +549,13 @@ async function emitSuite(page, rpc) {
 	for (let i = 0; i < Math.max(opts.runs, 10); i++) {
 		const before = await page.eval('window.__emit.timings.lines.length');
 		const listenersBefore = await page.eval('window.__emit.timings.listener.length');
-		appendFileSync(file, turn.more());
-		await page.until(`window.__emit.timings.lines.length > ${before}`, 'the appended lines', 10_000);
-		await sleep(200);
+		const append = async () => {
+			appendFileSync(file, turn.more());
+			await page.until(`window.__emit.timings.lines.length > ${before}`, 'the appended lines', 10_000);
+			await sleep(200);
+		};
+		if (i === 1) await profiled(page, 'one call + result appended', append);
+		else await append();
 		const t = await page.eval(`(() => {
 			const { timings } = window.__emit;
 			return { lines: timings.lines.slice(${before}).reduce((a, b) => a + b, 0), listener: timings.listener.slice(${listenersBefore}).reduce((a, b) => a + b, 0) };
