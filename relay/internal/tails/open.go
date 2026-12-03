@@ -128,6 +128,12 @@ const (
 	dirKind
 )
 
+// located is where a path that passed the check lies: its one spelling, the
+// root it is under, as configured, and the path below that root.
+type located struct {
+	clean, dir, rel string
+}
+
 // open is the whole path check. It opens first and verifies what was opened:
 //
 //  1. the lexical check (check);
@@ -140,28 +146,28 @@ const (
 //     in ".jsonl". A platform that cannot name it refuses everything.
 //
 // The open never blocks on a FIFO (O_NONBLOCK) and never takes a terminal.
-func (rs roots) open(p string, want kind) (*os.File, string, error) {
+func (rs roots) open(p string, want kind) (*os.File, located, error) {
 	clean, dir, rel, err := rs.check(p, want)
 	if err != nil {
-		return nil, "", err
+		return nil, located{}, err
 	}
 	r, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, "", classify(err)
+		return nil, located{}, classify(err)
 	}
 	f, err := r.OpenFile(rel, openFlags, 0)
 	r.Close()
 	if err != nil {
-		return nil, "", classify(err)
+		return nil, located{}, classify(err)
 	}
 	fi, err := f.Stat()
 	if err != nil {
 		f.Close()
-		return nil, "", fmt.Errorf("tails: stat: %w", err)
+		return nil, located{}, fmt.Errorf("tails: stat: %w", err)
 	}
 	if (want == fileKind && !fi.Mode().IsRegular()) || (want == dirKind && !fi.IsDir()) {
 		f.Close()
-		return nil, "", ErrForbidden
+		return nil, located{}, ErrForbidden
 	}
 	if want == fileKind {
 		// A hard link is a second name for the same file, and nothing on the
@@ -169,14 +175,14 @@ func (rs roots) open(p string, want kind) (*os.File, string, error) {
 		// more than one name is refused; an unknown count is refused too.
 		if n, err := linkCount(f, fi); err != nil || n != 1 {
 			f.Close()
-			return nil, "", ErrForbidden
+			return nil, located{}, ErrForbidden
 		}
 	}
 	if err := verifyFinal(f, dir, want, rs.rules); err != nil {
 		f.Close()
-		return nil, "", err
+		return nil, located{}, err
 	}
-	return f, clean, nil
+	return f, located{clean: clean, dir: dir, rel: rel}, nil
 }
 
 // list reads a folder under the roots. The folder is opened through os.Root

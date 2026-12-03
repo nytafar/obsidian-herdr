@@ -219,15 +219,43 @@ func (s *Service) unref(e *entry) {
 
 // watched is one followed path.
 type watched struct {
-	path string
+	loc  located
 	size int64
 	mod  time.Time
 	fi   os.FileInfo // nil when the last stat failed
 	subs map[*Tail]struct{}
 }
 
-// subscribe makes the watcher signal t when its file changes.
+// rootStat is the watcher's look at a followed file: a stat through os.Root
+// on its root, so a symlink out of the root is never followed, not even to
+// read its size. A variable so tests can watch how it is called.
+var rootStat = func(r *os.Root, rel string) (os.FileInfo, error) { return r.Stat(rel) }
+
+// statIn stats one followed file through its root.
+func statIn(loc located) (os.FileInfo, error) {
+	r, err := os.OpenRoot(loc.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return rootStat(r, loc.rel)
+}
+
+// subscribe makes the watcher signal t when its file changes. The first
+// stat of a path runs without the service's lock.
 func (s *Service) subscribe(t *Tail) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	if w := s.watch[t.path]; w != nil {
+		w.subs[t] = struct{}{}
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	fi, err := statIn(t.loc)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -235,8 +263,8 @@ func (s *Service) subscribe(t *Tail) {
 	}
 	w := s.watch[t.path]
 	if w == nil {
-		w = &watched{path: t.path, size: -1, subs: map[*Tail]struct{}{}}
-		if fi, err := os.Stat(t.path); err == nil {
+		w = &watched{loc: t.loc, size: -1, subs: map[*Tail]struct{}{}}
+		if err == nil {
 			w.fi, w.size, w.mod = fi, fi.Size(), fi.ModTime()
 		}
 		s.watch[t.path] = w
@@ -290,15 +318,18 @@ func (s *Service) loop() {
 	}
 }
 
-// pollOnce stats every followed path once and signals the subscribers of
-// those that changed: size, modification time, identity, or whether the stat
-// works. The stats run without the lock; a slow subscriber costs nothing,
-// since a signal never blocks.
+// pollOnce stats every followed path once, through its root (each root is
+// opened once a round), and signals the subscribers of those that changed:
+// size, modification time, identity, or whether the stat works. The stats run
+// without the lock; a slow subscriber costs nothing, since a signal never
+// blocks.
 func (s *Service) pollOnce() {
 	s.mu.Lock()
 	paths := make([]string, 0, len(s.watch))
-	for p := range s.watch {
+	locs := make([]located, 0, len(s.watch))
+	for p, w := range s.watch {
 		paths = append(paths, p)
+		locs = append(locs, w.loc)
 	}
 	s.mu.Unlock()
 	type result struct {
@@ -306,8 +337,26 @@ func (s *Service) pollOnce() {
 		err error
 	}
 	results := make([]result, len(paths))
-	for i, p := range paths {
-		results[i].fi, results[i].err = os.Stat(p)
+	opened := map[string]*os.Root{}
+	for i, loc := range locs {
+		r, ok := opened[loc.dir]
+		if !ok {
+			var err error
+			if r, err = os.OpenRoot(loc.dir); err != nil {
+				r = nil
+			}
+			opened[loc.dir] = r
+		}
+		if r == nil {
+			results[i].err = os.ErrNotExist
+			continue
+		}
+		results[i].fi, results[i].err = rootStat(r, loc.rel)
+	}
+	for _, r := range opened {
+		if r != nil {
+			r.Close()
+		}
 	}
 	var wake []*Tail
 	s.mu.Lock()

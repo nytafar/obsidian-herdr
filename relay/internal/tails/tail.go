@@ -54,6 +54,7 @@ type Tail struct {
 	s      *Service
 	e      *entry
 	path   string
+	loc    located // where path lies, for the watcher's stat
 	ready  chan struct{}
 	window int64
 	want   bool // partial lines wanted
@@ -80,7 +81,7 @@ func (s *Service) Open(o OpenOptions) (*Tail, error) {
 	if s.isClosed() {
 		return nil, ErrClosed
 	}
-	f, clean, err := s.roots.open(o.Path, fileKind)
+	f, loc, err := s.roots.open(o.Path, fileKind)
 	if err != nil {
 		return nil, err
 	}
@@ -92,14 +93,15 @@ func (s *Service) Open(o OpenOptions) (*Tail, error) {
 	w = max(MinWindow, min(MaxWindow, w))
 	t := &Tail{
 		s:      s,
-		path:   clean,
+		path:   loc.clean,
+		loc:    loc,
 		ready:  make(chan struct{}, 1),
 		window: w,
 		want:   o.Partial,
 		cursor: o,
 		pStart: -1,
 	}
-	t.e = s.ref(clean)
+	t.e = s.ref(loc.clean)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -546,7 +548,7 @@ func (s *Service) ReadRange(path string, offset, n int64) (*Pager, error) {
 	if offset < 0 || n < 0 {
 		return nil, ErrBadOffset
 	}
-	f, clean, err := s.roots.open(path, fileKind)
+	f, loc, err := s.roots.open(path, fileKind)
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +566,7 @@ func (s *Service) ReadRange(path string, offset, n int64) (*Pager, error) {
 	if end < start {
 		end = start
 	}
-	return &Pager{roots: s.roots, path: clean, epoch: ep, pos: start, end: end}, nil
+	return &Pager{roots: s.roots, path: loc.clean, epoch: ep, pos: start, end: end}, nil
 }
 
 // Entry is one name in a listed folder.

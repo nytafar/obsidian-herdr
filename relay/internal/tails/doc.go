@@ -88,6 +88,7 @@
 // block and the last line start at or before it), built in one scan on first
 // use and extended as the file grows; any line start or line number is then
 // one read of at most 16 KiB. Indexes of files no tail follows are kept for
-// the 64 most recent. The watcher stats each followed path every 50 ms and
-// sleeps while nothing is followed.
+// the 64 most recent. The watcher stats each followed path every 50 ms,
+// through os.Root on its root so a symlink out of the root is not followed,
+// never under the service's lock, and sleeps while nothing is followed.
 package tails
