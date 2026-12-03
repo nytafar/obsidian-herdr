@@ -56,6 +56,7 @@ import {
 import { EndpointResolver } from './runtime/endpoints';
 import { createHerdrKind } from './runtime/herdrKind';
 import { createHerdrCoreKind } from './runtime/herdrCoreKind';
+import { WakeThrottle } from './runtime/wake';
 import { LocalDictation } from './runtime/localDictation';
 import { createClaudeKind } from './runtime/claudeKind';
 import { activeRuntimeHere, saveDeviceActiveRuntime } from './deviceState';
@@ -523,6 +524,13 @@ export default class HerdrPlugin extends Plugin {
 		this.windowFocused = document.hasFocus();
 		this.registerDomEvent(window, 'focus', () => {
 			this.windowFocused = true;
+			this.wake.poke();
+		});
+		// A line that died while nobody looked is found now, not after the
+		// heartbeat window; each kind decides what that means (`wake`).
+		this.registerDomEvent(window, 'online', () => this.wake.poke(true));
+		this.registerDomEvent(document, 'visibilitychange', () => {
+			if (document.visibilityState === 'visible') this.wake.poke();
 		});
 		this.registerDomEvent(window, 'blur', () => {
 			this.windowFocused = false;
@@ -538,6 +546,12 @@ export default class HerdrPlugin extends Plugin {
 			void this.connect();
 		});
 	}
+
+	/** Asks each kind to check its line, at most every 10 s (`src/runtime/wake.ts`). */
+	private readonly wake = new WakeThrottle(() => {
+		const current = this.connection.current;
+		for (const kind of Object.values(this.kinds)) kind.wake?.(current);
+	});
 
 	/** Set by {@link onunload}: a settings reload still reading then applies nothing. */
 	private unloaded = false;

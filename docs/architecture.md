@@ -460,6 +460,25 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   0 is JSON-RPC, concurrent. `unsupported_generation` is retried without a
   generation and, like any generation other than 1, reported as a mismatch
   (a notice and a status line), never refused.
+- **Calls behind the `hello`.** Framed calls written right after the `hello`
+  line, before its reply, are honoured: the core reads the line, answers it
+  and reads the rest as frames. Measured 2026-12-03 with the `hello` line and
+  three framed calls (`server.status`, `doc.get herdr-app`, `server.status`)
+  in one write, and again with the frames in a second write: all three
+  answered, in order, right behind the plain reply, on hc 0.1.21 (`oma`,
+  local) and 0.1.22 (`pakkesel`, Windows 11 over SSH, three runs). A refused
+  `hello` (`generation: 2`, measured on 0.1.21) leaves the core in plain mode
+  and the frames unanswered, so a connection with calls behind a refused line
+  is dropped and dialled again with `hello` alone (`HcPipelineRefused`),
+  which then asks again without a generation and warns, as before. The
+  runtime's client sends `events.subscribe` and the prime's `doc.get
+  herdr-app` this way (`HcClient` `subscribeEagerly`, `primeRequests`), so
+  connect costs one round trip after the transport is up instead of three;
+  the prime on the `connected` edge takes the `doc.get` answer, and an answer
+  nobody took then is dropped rather than served stale later. `subscribe` is
+  written first, so a `doc` change after it is announced; the core runs calls
+  concurrently, so a change landing between the two being read (microseconds)
+  could still be missed until the next one.
 - **Early frames.** The core can put a channel's first frame right behind the
   reply that names it; frames for an unregistered channel are buffered and
   handed over on registration, so neither an attach's first paint nor the
@@ -471,11 +490,21 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   whole state. Measured: a heartbeat came 15002 ms after subscribing, and the
   client treats 50 s of silence as a dropped stream.
 - **Reconnect** (`src/hc/client.ts`). When the process exits, the event channel
-  closes or the watchdog fires, the client redials with a backoff (1 s,
-  doubling to 30 s), says `hello` again, resubscribes and emits `connected`,
-  which re-primes. seq restarts per core process, so the new snapshot replaces
-  everything. Measured: killing the `hc connect` child redialled after 1 s and
-  the row came back from the new snapshot.
+  closes or the watchdog fires, the client redials, at once when the
+  connection had been up for a second or more and from then on with a backoff
+  (1 s, doubling to 30 s), says `hello` again, resubscribes and emits
+  `connected`, which re-primes. A connection that drops within a second of
+  coming up waits the backoff, so a flapping core is not redialled in a loop.
+  seq restarts per core process, so the new snapshot replaces everything.
+  Measured (before the immediate first redial): killing the `hc connect` child
+  redialled after 1 s and the row came back from the new snapshot.
+  Liveness on desktop: window focus, the window becoming visible and the
+  `online` event (`src/runtime/wake.ts`, at most once per 10 s, `online`
+  always) ask the kind to check its line; herdr-core cuts a waiting redial's
+  backoff (`retryNow`) and sends `server.status` on the runtime's connection
+  and on every terminal link, dropping any that does not answer within 3 s.
+  Before, desktop found a dead SSH line only after the 50 s heartbeat window
+  and then waited 1 s more; mobile already checked on coming back.
 - **Scope** (`src/hc/scope.ts`, `src/hc/model.ts`). Spaces come from `doc.get
   {name: "herdr-app"}` (live: `{value: {spaces: [{id, name, folder, tabs:
   [{id, name, root}]}]}, version}`), re-read on its `doc` event; a core without
@@ -534,15 +563,37 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   event came back and the row repainted pinned, then unpinned. Prompts are
   `terminal.send {terminal, text}`; keys are `terminal.keys` with hc's names
   (`Down` becomes `down`, `C-c` becomes `ctrl+c`).
-- **Terminal tabs** (`src/hc/terminalSession.ts`, behind `PaneSession`). One
-  `hc connect` child per tab (`ssh -T …` on an `ssh` target), one
-  `terminal.attach {terminal, cols, rows, history: 2000}` on it, plus
-  `observe: true, resize_notifications: true` in observe mode, and one
-  `events.subscribe {terminal: <address>}` on the same connection for the
-  record (turn, labels, size, restarts). A local runtime's tab uses its
-  override (`~` expanded), else the binary its last discovery found, else
-  searches for `hc` when it starts, so a tab pinned to an hc runtime opens
-  whichever runtime is active. The
+- **Terminal tabs** (`src/hc/terminalSession.ts`, behind `PaneSession`, on
+  the runtime's terminal link `src/hc/terminalLink.ts`, ADR-0020). Every tab
+  of a runtime attaches on one framed `hc connect` of its own (`ssh -T …` on
+  an `ssh` target, one relay socket on mobile), apart from the runtime's
+  connection: one `terminal.attach {terminal, cols, rows, history: 2000}`
+  per tab, plus `observe: true, resize_notifications: true` in observe mode,
+  and one `events.subscribe {terminal: <address>}` per tab on the same link
+  for the record (turn, labels, size, restarts). The kind dials the link in
+  the background on the runtime's `connected` edge and holds it while the
+  runtime is active; each tab holds it while open; with no holder it closes
+  after 60 s (`LINK_IDLE_MS`). A tab that goes sends CLOSE on its attach and
+  on its subscription. A link that ends tells its tabs, which redial through
+  it (one dial for all) and attach `resumed`; the runtime's `connected` edge
+  asks the link `server.status` with 3 s to answer and aborts it otherwise.
+  A local runtime's link uses its override (`~` expanded), else the binary
+  its last discovery found, else searches for `hc` when it dials, so a tab
+  pinned to an hc runtime opens whichever runtime is active. Measured
+  2026-12-03 (`scripts/bench/hc-bench.mjs --only attach`), attach to first
+  paint: against `pakkesel` (Windows 11, hc 0.1.22, LAN, 3 ms round trip)
+  411 ms with a child per tab, 414 ms for a tab that dials the link itself,
+  4.4 ms for the first tab on the warm link, 2.4 ms for a second tab beside
+  it and 4.4 ms for a tab closed and opened again; locally (hc 0.1.21) 2.2 ms
+  before, 0.4–0.7 ms on the link. Two facts the shared link rests on,
+  measured on hc 0.1.21 (local) and 0.1.22 (Windows over SSH) with throwaway
+  `oh-test-stall-*` terminals: **credit is per channel** — of two observers
+  on one connection while a third attach typed a flood, the one that never
+  credited stopped at 261,756 (261,708) bytes, the crediting one got
+  1,488,997 (1,120,188), and `server.status` answered meanwhile; and **CLOSE
+  ends an event subscription** — the core answers an empty CLOSE on the
+  channel and sends nothing on it afterwards, not even the 15 s heartbeat.
+  The
   native view follows the Claude session hook's label (ADR-0006; "herdr-core:
   the native view" below).
   Measured against `hc` 0.1.18 on 2026-11-05 with throwaway `oh-test-*`
@@ -643,7 +694,9 @@ machine and 0.1.17 on `asher` on 2026-11-05:
     not JSON (a login banner) are skipped, and a reply sharing a line with a
     banner's unterminated tail is found at the first `{` it parses from. A theme rebuild under a live
     session asks for a fresh paint the same way (attach resumed, then let the
-    old channel go). The tab detaches (CLOSE) and closes stdin on close.
+    old channel go). The tab detaches (CLOSE) on close; since ADR-0020 the
+    first try after losing a link it was attached on goes at once, and the
+    backoff (1 s doubling to 30 s) counts from the next failure.
   - **Scrolling.** hc has no scroll method, so the wheel is the renderer's own
     (local scrollback, or the engine's mouse reports to a program that asked).
 - **`herdr.seen`** (`src/hc/seen.ts`). A tab writes `terminal.label
@@ -2782,9 +2835,24 @@ about paths, PATH or executables.
   sends `hc.exe connect` with no `sh -c` (Windows OpenSSH runs commands in
   `cmd.exe`): snapshot in 0.44 s from Linux and from macOS.
 - `machine.exec` runs `sh`, which a Windows core does not have (`spawn_failed:
-  cannot start sh`), so the agent probe over hc and the remote `/` catalog do
-  not work against a Windows core; a local Windows runtime probes this
-  machine's files instead.
+  cannot start sh`), so the remote `/` catalog does not work against a
+  Windows core; a local Windows runtime probes this machine's files instead.
+  The agent probe over hc falls back on that error to `machine.exec
+  {argv: ["where.exe", <names>…]}` (`src/agents/hcProbe.ts`), measured
+  2026-12-03 on pakkesel, hc 0.1.22: exit 0 with one full path per line for
+  the names found and `INFO: Could not find "x".` on stderr for the rest,
+  182–346 ms; npm's extensionless `codex` comes beside `codex.cmd`, so a bare
+  name counts only with an extension Windows runs (`.exe .cmd .bat .com
+  .ps1`). A `C:\` path is asked `where.exe /Q <dir>:<file>`, exit 0 or 1
+  (122 ms). The probe now answers, so the catalog does not ask again on every
+  reconnect, as it did while the probe failed. When the prime's `echo %OS%`
+  check (`primeCoreIsWindows`) has answered already the probe skips `sh`; it
+  never waits for it, because on pakkesel the check, sent at prime, answered
+  at 604 ms from connect while the failing `sh` sent at 465 ms came back at
+  528 ms, so waiting would start `where.exe` later. With the catalog's full
+  program list `where.exe` takes about 1.3 s there. `where.exe` searches hc's own
+  PATH, not the registry Path plus `%USERPROFILE%\.local\bin` that
+  `windowsAgentArgv` launches with.
 
 **Claude's hooks and the native view on Windows** (measured in Obsidian 1.15.1
 on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)

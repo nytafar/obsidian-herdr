@@ -11,7 +11,8 @@
  * the scope (`./scope.ts`).
  *
  * - **Reconnect.** When the process exits or the event channel closes, the
- *   client redials with a backoff (1 s doubling to 30 s), says `hello` again
+ *   client redials, at once when the connection had been up for a second or
+ *   more and then with a backoff (1 s doubling to 30 s), says `hello` again
  *   and resubscribes; the new snapshot replaces the old state, since seq
  *   restarts with each core process ([[herdr-core-api]] §4).
  * - **Heartbeat watchdog.** The core sends a heartbeat every 15 s when it has
@@ -22,6 +23,7 @@
 import {
 	HcConnection,
 	HcError,
+	HcPipelineRefused,
 	type HcHello,
 	type HcEnv,
 	type HcMismatch,
@@ -82,6 +84,34 @@ export interface HcClientOptions {
 	 * default. The mobile relay reads its close codes here.
 	 */
 	retryDelay?: (backoffMs: number) => number | null;
+	/**
+	 * Calls whose answers every connection needs at once (the `herdr-app`
+	 * document the scope is primed from): sent with `events.subscribe`, behind
+	 * the `hello`, and their answers handed to the first {@link HcClient.request}
+	 * of the same method and params before the `connected` edge is over.
+	 */
+	primeRequests?: readonly HcPrimeRequest[];
+	/**
+	 * Sends `events.subscribe` with the `hello` even when {@link HcClient.ping}
+	 * opened the connection and {@link HcClient.subscribe} has not been called
+	 * yet: the connection coordinator pings first and subscribes once the
+	 * ping answered, which would otherwise cost a round trip of its own.
+	 */
+	subscribeEagerly?: boolean;
+	/** Called once, when the client is disposed (the runtime is no longer the active one). */
+	onDispose?: () => void;
+	/** The clock a drop is timed on; `Date.now` by default. */
+	now?: () => number;
+}
+
+/** One call of {@link HcClientOptions.primeRequests}. */
+export interface HcPrimeRequest {
+	method: string;
+	params: unknown;
+}
+
+function requestKey(method: string, params: unknown): string {
+	return `${method}\u0000${JSON.stringify(params ?? {})}`;
 }
 
 export type HcClientState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disposed';
@@ -100,11 +130,24 @@ export class HcClient {
 	/** {@link HcClientOptions.retryDelay} said to stop: nothing redials until {@link redial}. */
 	private stoppedValue = false;
 	private stateValue: HcClientState = 'idle';
+	/** When the stream last came up; null while it is not. */
+	private connectedAt: number | null = null;
+	/** A core refused a pipelined `hello`: say it alone from now on. */
+	private pipelineRefused = false;
+	/** The `events.subscribe` sent with the `hello` of {@link earlyFor}. */
+	private earlySubscribe: Promise<Record<string, unknown>> | null = null;
+	/** Answers of {@link HcClientOptions.primeRequests} on {@link earlyFor}, not yet handed out. */
+	private prefetched = new Map<string, Promise<unknown>>();
+	private earlyFor: HcConnection | null = null;
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
 	private readonly timers: HcTimers;
 
 	constructor(private readonly options: HcClientOptions) {
 		this.timers = options.timers ?? defaultTimers;
+	}
+
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
 	}
 
 	get argv(): readonly string[] {
@@ -227,6 +270,14 @@ export class HcClient {
 		if (this.disposed || !connection || connection.isEnded || !connection.hello) {
 			return Promise.reject(new Error('not connected to herdr-core'));
 		}
+		if (this.earlyFor === connection && this.prefetched.size > 0) {
+			const key = requestKey(method, params);
+			const answer = this.prefetched.get(key);
+			if (answer) {
+				this.prefetched.delete(key);
+				return answer as Promise<T>;
+			}
+		}
 		return connection.request<T>(method, params);
 	}
 
@@ -303,19 +354,27 @@ export class HcClient {
 		this.connection?.close();
 		this.connection = null;
 		this.handlers.clear();
+		this.options.onDispose?.();
 	}
 
 	private open(): Promise<HcHello> {
 		if (this.opening) return this.opening;
 		this.stateValue = this.stateValue === 'idle' ? 'connecting' : this.stateValue;
+		const pipeline = !this.pipelineRefused;
 		const connection = new HcConnection({
 			argv: this.options.argv,
 			env: this.options.env,
 			spawn: this.options.spawn,
 			onExit: (error) => this.onConnectionEnded(connection, error),
+			pipeline,
 		});
 		this.connection = connection;
-		const opening = connection.open().then(
+		const handshake = connection.open();
+		// What the stream needs goes with the `hello`, in its round trip
+		// (pipelined), or right behind its answer: never one after the other.
+		if (pipeline) this.sendEarly(connection);
+		else void handshake.then(() => this.sendEarly(connection), () => undefined);
+		const opening = handshake.then(
 			(hello) => {
 				const mismatch = connection.mismatch;
 				if (mismatch && !this.mismatchReported) {
@@ -327,6 +386,13 @@ export class HcClient {
 			(error: unknown) => {
 				// A handshake that failed leaves nothing worth keeping open.
 				connection.close();
+				// Dial again at once with `hello` alone, which can ask again
+				// without a generation and warn (ADR-0005), and keep it so.
+				if (error instanceof HcPipelineRefused && !this.disposed) {
+					this.pipelineRefused = true;
+					this.opening = null;
+					return this.open();
+				}
 				throw error instanceof Error ? error : new Error(String(error));
 			},
 		);
@@ -342,12 +408,43 @@ export class HcClient {
 		return opening;
 	}
 
+	/**
+	 * `events.subscribe` (when the stream is wanted) and the prime requests,
+	 * sent on a connection that is opening, kept for {@link startStream} and
+	 * {@link request}. Their rejections are handled where they are taken.
+	 */
+	private sendEarly(connection: HcConnection): void {
+		if (this.disposed || connection.isEnded || this.connection !== connection) return;
+		if (!this.streaming && !this.options.subscribeEagerly) return;
+		this.earlyFor = connection;
+		this.prefetched = new Map();
+		const subscribe = connection.request<Record<string, unknown>>('events.subscribe', {});
+		subscribe.catch(() => undefined);
+		this.earlySubscribe = subscribe;
+		for (const { method, params } of this.options.primeRequests ?? []) {
+			const answer = connection.request<unknown>(method, params);
+			answer.catch(() => undefined);
+			this.prefetched.set(requestKey(method, params), answer);
+		}
+	}
+
+	/** The subscribe sent with this connection's `hello`, taken once. */
+	private takeEarlySubscribe(connection: HcConnection): Promise<Record<string, unknown>> | undefined {
+		if (this.earlyFor !== connection || !this.earlySubscribe) return undefined;
+		const early = this.earlySubscribe;
+		this.earlySubscribe = null;
+		return early;
+	}
+
 	private async startStream(): Promise<void> {
 		if (this.disposed) return;
 		try {
 			await this.ping();
 			const connection = this.connection;
 			if (this.disposed || !connection) return;
+			// A connection opened before the stream was wanted (and not eagerly)
+			// has no subscribe in flight yet: this is where it goes.
+			if (this.earlyFor !== connection) this.sendEarly(connection);
 			const subscription = await subscribeEvents(
 				connection,
 				{},
@@ -363,6 +460,7 @@ export class HcClient {
 					heartbeat: () => this.touch(),
 					closed: (error) => this.onStreamClosed(connection, error),
 				},
+				this.takeEarlySubscribe(connection),
 			);
 			if (this.disposed || this.connection !== connection) {
 				subscription.release();
@@ -373,7 +471,11 @@ export class HcClient {
 			this.lastErrorValue = null;
 			this.stoppedValue = false;
 			this.stateValue = 'connected';
+			this.connectedAt = this.now();
 			this.emit('connected');
+			// The prime ran inside that edge and took what it asked for; an
+			// answer nobody took is not served later, when it may be stale.
+			this.prefetched.clear();
 		} catch (error) {
 			if (this.disposed) return;
 			const failure = error instanceof Error ? error : new Error(String(error));
@@ -406,15 +508,21 @@ export class HcClient {
 		this.lastErrorValue = error;
 		const wasConnected = this.stateValue === 'connected';
 		if (wasConnected) this.emit('disconnected', error);
-		this.scheduleRetry();
+		// A connection that had been up a while is redialled at once: the line
+		// or the core is usually back already. One that drops right after
+		// coming up waits the backoff, so a flapping core is not hammered.
+		const settled = this.connectedAt !== null && this.now() - this.connectedAt >= RECONNECT_INITIAL_MS;
+		this.connectedAt = null;
+		this.scheduleRetry(wasConnected && settled);
 	}
 
-	private scheduleRetry(): void {
+	/** `now`: the first redial after losing a live connection, at once; the backoff counts from the next. */
+	private scheduleRetry(now = false): void {
 		if (this.disposed || !this.streaming) return;
 		this.stateValue = 'reconnecting';
 		if (this.retryTimer !== null) return;
-		const delay = this.backoff;
-		this.backoff = Math.min(this.backoff * 2, RECONNECT_MAX_MS);
+		const delay = now ? 0 : this.backoff;
+		if (!now) this.backoff = Math.min(this.backoff * 2, RECONNECT_MAX_MS);
 		const chosen = this.options.retryDelay ? this.options.retryDelay(delay) : delay;
 		if (chosen === null) {
 			this.stoppedValue = true;

@@ -167,6 +167,30 @@ export interface HcConnectionOptions {
 	/** {@link HELLO_TIMEOUT_MS} by default. */
 	helloTimeoutMs?: number;
 	timers?: HcTimers;
+	/**
+	 * Lets {@link HcConnection.request} write framed calls right behind the
+	 * `hello` line, before its reply: the core reads the line, answers it and
+	 * reads the rest as frames, so calls made in the same turn as `open()`
+	 * cost no extra round trip. Measured 2026-12-03 on hc 0.1.21 (Linux) and
+	 * 0.1.22 (Windows over SSH), the hello line and three frames in one write:
+	 * all answered (`docs/architecture.md`). A core that refuses the `hello`
+	 * stays in plain mode and has read the frames as garbage, so then the
+	 * handshake fails with {@link HcPipelineRefused} instead of asking again.
+	 */
+	pipeline?: boolean;
+}
+
+/**
+ * A `hello` refused while calls were already written behind it (a core of
+ * another generation): the connection is unusable; dial again without
+ * pipelining, where the handshake can ask again without a generation.
+ */
+export class HcPipelineRefused extends Error {
+	readonly kind = 'pipeline_refused';
+	constructor(readonly cause: HcError) {
+		super(`herdr-core refused hello: ${cause.message}`);
+		this.name = 'HcPipelineRefused';
+	}
 }
 
 /** Per-call options. */
@@ -286,6 +310,8 @@ export class HcConnection {
 	private nextId = 1;
 	/** The id of the framed `hello` in flight: its reply is the switch. */
 	private framedHelloId: number | null = null;
+	/** Calls written behind the `hello` line before its reply ({@link HcConnectionOptions.pipeline}). */
+	private pipelined = 0;
 	private stderr = '';
 	private endedError: Error | null | undefined = undefined;
 	private helloResult: HcHello | null = null;
@@ -355,6 +381,9 @@ export class HcConnection {
 			result = await this.plainHello({ generation: HC_GENERATION, framed: true });
 		} catch (error) {
 			if (!(error instanceof HcError && error.kind === 'unsupported_generation')) throw error;
+			// Frames already went behind the refused line: nothing more can be
+			// said on this connection.
+			if (this.pipelined > 0) throw new HcPipelineRefused(error);
 			// herdr-app's path: ask again without a generation, then compare.
 			result = await this.plainHello({ framed: true });
 		}
@@ -377,7 +406,11 @@ export class HcConnection {
 			return Promise.reject(this.endedError ?? new Error('herdr-core connection closed'));
 		}
 		if (!this.decoder.isFramed) {
-			return Promise.reject(new Error('herdr-core connection is not open yet'));
+			// Behind a framed `hello` still in flight, when the caller asked for it.
+			if (!this.options.pipeline || this.framedHelloId === null) {
+				return Promise.reject(new Error('herdr-core connection is not open yet'));
+			}
+			this.pipelined++;
 		}
 		const id = this.nextId++;
 		const body = JSON.stringify({ jsonrpc: '2.0', id, method, params });
@@ -489,7 +522,12 @@ export class HcConnection {
 			handler.frame(frame.kind, frame.payload);
 			return;
 		}
-		if (this.released.has(frame.channel)) return;
+		if (this.released.has(frame.channel)) {
+			// The core's CLOSE is the last frame a channel gets: on a link that
+			// lives long, forget the number then.
+			if (frame.kind === FrameKind.Close) this.released.delete(frame.channel);
+			return;
+		}
 		let early = this.early.get(frame.channel);
 		if (!early) {
 			early = { frames: [], bytes: 0 };
@@ -546,7 +584,12 @@ export class HcConnection {
 		if (typeof message.method === 'string') this.options.onNotification?.(message.method, message.params);
 	}
 
-	private abort(error: Error): void {
+	/**
+	 * Ends the connection at once with `error`, as a dead process would: every
+	 * pending call rejects and every channel ends with it. For a link found
+	 * wedged (no answer to a liveness check).
+	 */
+	abort(error: Error): void {
 		if (this.endedError !== undefined) return;
 		this.endedError = error;
 		this.process.end();

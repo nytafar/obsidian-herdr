@@ -10,7 +10,8 @@
 import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
 import type { HcMismatch, HcProcess, HcSpawn } from '../hc/connection';
 import { HcScope } from '../hc/scope';
-import { loadSpaces } from '../hc/spaces';
+import { HcTerminalLink } from '../hc/terminalLink';
+import { loadSpaces, SPACES_REQUEST } from '../hc/spaces';
 import {
 	webSocketHcProcess,
 	type HcWebSocketConstructor,
@@ -56,11 +57,17 @@ export interface MobileConnectionOptions {
 	timers?: HcTimers;
 }
 
-/** A transport for a surface that needs a connection of its own (a terminal attach is one per tab). */
+/**
+ * The terminal tabs' transport: one relay socket, its own beside the event
+ * connection's, that every session tab attaches on (ADR-0020), so a tab
+ * shown again costs an attach, not a WebSocket and relay handshake.
+ */
 export interface RelayTransport {
 	/** For labels only: the relay's URL. */
 	url: string;
 	spawn: HcSpawn;
+	/** The terminal link over {@link spawn}: every tab's attach is a channel on it. */
+	link?: HcTerminalLink;
 	/** The host's name, for messages. */
 	hostLabel: string;
 	/** How this transport's last socket was closed by the relay; null before one was. */
@@ -101,6 +108,7 @@ export class MobileConnection {
 	/** The last close of any socket since the last session came up; null while up. */
 	private lastCloseKind: RelayCloseKind | null = null;
 	private helloValue: RelayHello | null = null;
+	private terminalTransport: RelayTransport | null = null;
 
 	constructor(private readonly options: MobileConnectionOptions) {
 		const { runtime } = options;
@@ -109,6 +117,8 @@ export class MobileConnection {
 			argv: ['relay', options.url],
 			spawn: () => this.dial(true),
 			timers: options.timers ?? WINDOW_TIMERS,
+			// The prime's document goes with the subscribe, behind the `hello`.
+			primeRequests: [SPACES_REQUEST],
 			...(options.onMismatch ? { onMismatch: options.onMismatch } : {}),
 			retryDelay: (backoff) => {
 				const kind = this.pendingClose;
@@ -152,20 +162,35 @@ export class MobileConnection {
 		return this.helloValue;
 	}
 
-	/** A dial of its own on this connection's relay and keys, for a terminal tab. */
+	/**
+	 * The terminal tabs' dial on this connection's relay and keys, and the
+	 * link over it, made once and closed with the connection.
+	 */
 	transport(): RelayTransport {
+		if (this.terminalTransport) return this.terminalTransport;
 		let last: RelayCloseKind | null = null;
-		return {
+		const spawn: HcSpawn = () => {
+			last = null;
+			return this.dial(false, (kind) => {
+				last = kind;
+			});
+		};
+		const timers = this.options.timers ?? WINDOW_TIMERS;
+		const link = new HcTerminalLink({
+			// The relay runs `hc connect` itself; this only names the transport.
+			argv: ['relay', this.options.url],
+			spawn,
+			timers: { setTimeout: (callback, ms) => timers.set(callback, ms), clearTimeout: (handle) => timers.clear(handle) },
+		});
+		this.disposers.add(() => link.dispose());
+		this.terminalTransport = {
 			url: this.options.url,
 			hostLabel: this.options.relay.hostLabel,
-			spawn: () => {
-				last = null;
-				return this.dial(false, (kind) => {
-					last = kind;
-				});
-			},
+			spawn,
+			link,
 			lastClose: () => last,
 		};
+		return this.terminalTransport;
 	}
 
 	/**
@@ -289,6 +314,7 @@ export class MobileConnection {
 		if (this.disposed) return;
 		this.client.retryNow();
 		void this.client.checkAlive(RESUME_CHECK_MS);
+		void this.terminalTransport?.link?.checkAlive(RESUME_CHECK_MS);
 	}
 
 	/** Calls `listener` once, when the connection is disposed (replaced, or the plugin unloads). */

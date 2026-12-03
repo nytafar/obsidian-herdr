@@ -70,7 +70,8 @@ import type {
 } from '../bridge/terminalSession';
 import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
 import { utf8Bytes } from '../bytes';
-import { HcConnection, HcError, HcTimeoutError, type HcEnv, type HcSpawn, type HcTimers } from './connection';
+import { HcError, HcTimeoutError, type HcConnection, type HcEnv, type HcSpawn, type HcTimers } from './connection';
+import { HcTerminalLink } from './terminalLink';
 import { LABEL_SEEN, TerminalStore, parseTerminal } from './model';
 import { SeenTracker } from './seen';
 import {
@@ -117,17 +118,25 @@ const defaultTimers: HcSessionTimers = {
 
 export interface HcTerminalSessionOptions {
 	/**
-	 * `hc connect`'s argv, or how to find it: a local runtime that has not
-	 * discovered its binary yet resolves it on the first start.
+	 * The runtime's terminal link (ADR-0020): the tab attaches on it as one
+	 * channel among the runtime's tabs. Without one, the session dials a link
+	 * of its own from {@link argv} and {@link spawn}, closed with the session.
 	 */
-	argv: readonly string[] | (() => Promise<readonly string[]>);
+	link?: HcTerminalLink;
+	/**
+	 * `hc connect`'s argv, or how to find it: a local runtime that has not
+	 * discovered its binary yet resolves it on the first start. Only without
+	 * a {@link link}.
+	 */
+	argv?: readonly string[] | (() => Promise<readonly string[]>);
 	/** `t7`, a name, or `machine/t7`. */
 	target: string;
 	mode: TerminalSessionMode;
 	cols: number;
 	rows: number;
 	env?: HcEnv;
-	spawn: HcSpawn;
+	/** Only without a {@link link}. */
+	spawn?: HcSpawn;
 	timers?: HcSessionTimers;
 	/** Scrollback lines in the first paint; {@link ATTACH_HISTORY_LINES} by default. */
 	history?: number;
@@ -137,6 +146,8 @@ export interface HcTerminalSessionOptions {
 	 * {@link HcTerminalSession.resize}.
 	 */
 	provisionalSize?: boolean;
+	/** The clock a drop is timed on; `Date.now` by default. */
+	now?: () => number;
 	/**
 	 * What the transport knows of a failure that the error does not say: a
 	 * relay's close code (spec-relay-daemon, section 1). A delay and the
@@ -222,9 +233,16 @@ export class HcTerminalSession {
 	private readonly store = new TerminalStore();
 	private readonly seen: SeenTracker;
 
+	private readonly link: HcTerminalLink;
+	/** Whether {@link link} is this session's own, closed with it. */
+	private readonly ownLink: boolean;
+	/** Lets go of {@link link}; null while the session does not hold it. */
+	private releaseLink: (() => void) | null = null;
+	/** Stops hearing of {@link connection}'s end. */
+	private unwatch: (() => void) | null = null;
 	private connection: HcConnection | null = null;
-	/** Settles when {@link connection}'s process is gone. */
-	private connectionGone: Promise<void> = Promise.resolve();
+	/** The connection whose generation mismatch was told already. */
+	private toldMismatch: HcConnection | null = null;
 	/** The connection an attach last succeeded on: its death is worth a redial. */
 	private attachedOn: HcConnection | null = null;
 	private stream: HcAttachStream | null = null;
@@ -256,6 +274,10 @@ export class HcTerminalSession {
 	private awaitingRestart = false;
 	private retryTimer: unknown = null;
 	private backoff = RETRY_INITIAL_MS;
+	/** The one immediate try after a drop was spent; the backoff counts from here. */
+	private retriedSoon = false;
+	/** When the last attach took; a link that drops right after it is not redialled at once. */
+	private attachedAt: number | null = null;
 	/** Whether {@link lastCols}/{@link lastRows} are a real grid, worth taking the size with. */
 	private sized: boolean;
 	/** `finished` arrived; the stream drains to the core's CLOSE, then the session ends with this. */
@@ -273,6 +295,20 @@ export class HcTerminalSession {
 	constructor(options: HcTerminalSessionOptions) {
 		this.options = options;
 		this.timers = options.timers ?? defaultTimers;
+		this.ownLink = !options.link;
+		this.link =
+			options.link ??
+			new HcTerminalLink({
+				argv: options.argv ?? [],
+				env: options.env,
+				spawn:
+					options.spawn ??
+					(() => {
+						throw new Error('herdr-core terminal session has neither a link nor a spawn');
+					}),
+				timers: this.timers,
+				idleMs: 0,
+			});
 		this.lastCols = clampDimension(options.cols);
 		this.lastRows = clampDimension(options.rows);
 		this.sized = options.provisionalSize !== true;
@@ -282,6 +318,15 @@ export class HcTerminalSession {
 	get mode(): TerminalSessionMode {
 		return this.options.mode;
 	}
+
+	/**
+	 * `dispose()` sends CLOSE on the attach and the subscription before it
+	 * returns. On a shared link the writes keep their order, so the next
+	 * session's attach never overtakes it; a link of the session's own goes
+	 * in its own time, which at worst leaves the new attach holding the size.
+	 * Either way a restart need not wait for this session to finish going.
+	 */
+	readonly releasesAtOnce = true;
 
 	get size(): { cols: number; rows: number } {
 		return { cols: this.lastCols, rows: this.lastRows };
@@ -311,6 +356,7 @@ export class HcTerminalSession {
 	start(): this {
 		if (this.started || this.disposed) return this;
 		this.started = true;
+		this.releaseLink = this.link.hold();
 		void this.connect();
 		return this;
 	}
@@ -417,14 +463,15 @@ export class HcTerminalSession {
 	}
 
 	/**
-	 * Detaches, closes the connection and waits (briefly) for the child to go.
-	 * Idempotent; nothing is emitted after it.
+	 * Detaches and lets go of the link. On a shared link that is all, and it
+	 * resolves at once; a link of the session's own is closed, and this waits
+	 * (briefly) for its child to go. Idempotent; nothing is emitted after it.
 	 */
 	dispose(): Promise<void> {
 		if (this.disposing) return this.disposing;
 		this.disposed = true;
-		const gone = this.connectionGone;
 		this.teardown();
+		const gone = this.ownLink ? this.link.whenGone() : Promise.resolve();
 		this.disposing = new Promise<void>((resolve) => {
 			const timer = this.timers.setTimeout(resolve, DISPOSE_WAIT_MS);
 			void gone.then(() => {
@@ -435,6 +482,10 @@ export class HcTerminalSession {
 			this.listeners.clear();
 		});
 		return this.disposing;
+	}
+
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
 	}
 
 	private cellOf(width?: number, height?: number): [number, number] | null {
@@ -451,52 +502,34 @@ export class HcTerminalSession {
 	}
 
 	private async connect(): Promise<void> {
-		let argv: readonly string[];
+		let connection: HcConnection;
 		try {
-			argv = typeof this.options.argv === 'function' ? await this.options.argv() : this.options.argv;
+			// The link's connection: open already, or one dial shared by every
+			// tab asking now (ADR-0020).
+			connection = await this.link.open();
 		} catch (error) {
+			if (this.disposed || this.ended) return;
 			this.fail(error);
 			return;
 		}
 		if (this.disposed || this.ended) return;
-		let markGone!: () => void;
-		this.connectionGone = new Promise<void>((resolve) => {
-			markGone = resolve;
-		});
-		let connection: HcConnection;
-		try {
-			connection = new HcConnection({
-				argv,
-				env: this.options.env,
-				spawn: this.options.spawn,
-				timers: this.timers,
-				onExit: (error) => {
-					markGone();
-					this.onConnectionExit(connection, error);
-				},
-			});
-		} catch (error) {
-			// `spawn` itself threw (an empty argv, a bad option): nothing to wait for.
-			markGone();
-			this.fail(error);
-			return;
+		if (this.connection !== connection) {
+			this.unwatch?.();
+			this.connection = connection;
+			this.unwatch = this.link.onEnded(connection, (error) => this.onConnectionExit(connection, error));
 		}
-		this.connection = connection;
+		const mismatch = connection.mismatch;
+		if (mismatch && this.toldMismatch !== connection) {
+			this.toldMismatch = connection;
+			this.emit(
+				'stderr',
+				`herdr-core ${mismatch.version} speaks generation ${mismatch.server ?? 'unknown'}, this plugin ${mismatch.expected}`,
+			);
+		}
 		try {
-			await connection.open();
-			// A connection that died meanwhile fails the attach below, and that
-			// is reported like any other failure.
-			if (this.superseded(connection)) return;
-			const mismatch = connection.mismatch;
-			if (mismatch) {
-				this.emit(
-					'stderr',
-					`herdr-core ${mismatch.version} speaks generation ${mismatch.server ?? 'unknown'}, this plugin ${mismatch.expected}`,
-				);
-			}
 			await this.attach(connection, this.everAttached);
 		} catch (error) {
-			// The exit handler has already let go of a dead connection, so only
+			// The end handler has already let go of a dead connection, so only
 			// a different live one means somebody else took over.
 			if (this.superseded(connection)) return;
 			this.fail(error);
@@ -553,6 +586,8 @@ export class HcTerminalSession {
 		this.everAttached = true;
 		this.awaitingRestart = false;
 		this.backoff = RETRY_INITIAL_MS;
+		this.retriedSoon = false;
+		this.attachedAt = this.now();
 		const record = parseTerminal(stream.terminal);
 		if (record) this.address = record.address;
 		// An attach that took the size made this tab the leader: a focus it
@@ -718,6 +753,7 @@ export class HcTerminalSession {
 	private onConnectionExit(connection: HcConnection, error: Error | null): void {
 		if (connection !== this.connection) return;
 		this.connection = null;
+		this.unwatch = null;
 		this.stream = null;
 		this.subscription = null;
 		if (this.disposed || this.ended) return;
@@ -730,7 +766,9 @@ export class HcTerminalSession {
 		if (this.attachedOn !== connection) return;
 		const told = this.options.retryAfter?.(error) ?? null;
 		if (told) this.scheduleRetry(told.message, told.delayMs);
-		else this.scheduleRetry(`herdr-core connection lost: ${error?.message ?? 'closed'}`);
+		// The first try after losing a live link goes at once: the line or the
+		// core is usually back, and the other tabs of the link share the dial.
+		else this.scheduleRetry(`herdr-core connection lost: ${error?.message ?? 'closed'}`, undefined, true);
 	}
 
 	/**
@@ -760,12 +798,20 @@ export class HcTerminalSession {
 		this.finish(messageOf(error));
 	}
 
-	/** Tries again after the backoff; or after `delayMs`, saying `message` as it is. */
-	private scheduleRetry(message: string, delayMs?: number): void {
+	/**
+	 * Tries again after the backoff; or after `delayMs`, saying `message` as
+	 * it is. `soon`: at once when the backoff has not started yet (a drop
+	 * after an attach), then backing off from the next failure.
+	 */
+	private scheduleRetry(message: string, delayMs?: number, soon = false): void {
 		if (this.retryTimer !== null || this.disposed || this.ended) return;
 		this.showClosed(delayMs === undefined ? `${message}; trying again` : message);
 		let delay: number;
-		if (delayMs === undefined) {
+		const settled = this.attachedAt !== null && this.now() - this.attachedAt >= RETRY_INITIAL_MS;
+		if (delayMs === undefined && soon && settled && this.backoff === RETRY_INITIAL_MS && !this.retriedSoon) {
+			this.retriedSoon = true;
+			delay = 0;
+		} else if (delayMs === undefined) {
 			delay = this.backoff;
 			this.backoff = Math.min(this.backoff * 2, RETRY_MAX_MS);
 		} else {
@@ -828,11 +874,15 @@ export class HcTerminalSession {
 		const stream = this.stream;
 		this.stream = null;
 		stream?.detach();
-		this.subscription?.release();
+		// On a shared link the core keeps a subscription until it is closed.
+		this.subscription?.close();
 		this.subscription = null;
-		const connection = this.connection;
+		this.unwatch?.();
+		this.unwatch = null;
 		this.connection = null;
-		connection?.close();
+		// A link of the session's own closes here (idle 0); a shared one stays.
+		this.releaseLink?.();
+		this.releaseLink = null;
 	}
 
 	private writeSeen(turn: number): Promise<unknown> {

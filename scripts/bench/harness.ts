@@ -4,7 +4,8 @@
  * fixture). Nothing here reimplements the seam: the connect sequence is the
  * plugin's `ConnectionCoordinator` driving `createHerdrCoreKind`, transcripts
  * go through `HcTranscriptSource` / `LocalTranscriptSource`, terminal tabs
- * through the kind's `createTerminalSession`, and the parser is the Claude
+ * through the kind's `createTerminalSession` on the runtime's terminal link
+ * (ADR-0020), and the parser is the Claude
  * format's `reduce`. What is added is only observation: every spawned process
  * and every JSON-RPC call is timestamped.
  */
@@ -271,7 +272,11 @@ export async function connect(options: ConnectOptions): Promise<Connected> {
 		kind,
 		endpoint,
 		events,
-		dispose: () => coordinator?.dispose(),
+		dispose: () => {
+			coordinator?.dispose();
+			// The runtime's terminal link goes with it, not after its idle time.
+			void kind.dispose?.();
+		},
 	};
 }
 
@@ -307,9 +312,52 @@ export function waitEvent(
 
 // --------------------------------------------------------- terminal tabs ----
 
-/** A terminal tab as the plugin opens one: the kind's own session, its own transport. */
+/** What {@link openTab} needs: a kind and the endpoint its tabs are pinned to. */
+export interface TabHost {
+	kind: ReturnType<typeof createHerdrCoreKind>;
+	endpoint: ReturnType<typeof endpointOf>;
+}
+
+/**
+ * The kind of a runtime that has not connected (yet): a tab restored at
+ * startup, before the runtime is up, dials the terminal link itself.
+ */
+export function coldKind(options: Pick<ConnectOptions, 'runtime' | 'vaultPath' | 'vaultName' | 'wire' | 'mutateArgv'>): TabHost {
+	const kind = createHerdrCoreKind({
+		extraPath: () => '',
+		spawnEnv: () => process.env,
+		vaultPath: () => options.vaultPath,
+		vaultName: () => options.vaultName,
+		onMismatch: () => undefined,
+		currentScope: () => null,
+		spawn: options.wire.spawn(options.mutateArgv),
+	});
+	return { kind, endpoint: endpointOf(options.runtime) };
+}
+
+/**
+ * Waits until the runtime's terminal link, dialled in the background once
+ * the runtime connected, has its `hello` answered (the link's own process is
+ * the first spawn after the runtime's, and answers first with the `hello`).
+ */
+export async function linkUp(connected: Connected, wire: Wire, timeoutMs = 20000): Promise<SpawnRecord | null> {
+	const started = now();
+	const runtime = wire.spawns.indexOf(connected.proc);
+	for (;;) {
+		const link = wire.spawns.slice(runtime + 1).find((record) => record.firstOut !== null);
+		if (link) {
+			// The hello reply is the first line; give the decoder its turn.
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			return link;
+		}
+		if (now() - started > timeoutMs) return null;
+		await new Promise((resolve) => setTimeout(resolve, 2));
+	}
+}
+
+/** A terminal tab as the plugin opens one: the kind's own session, on the runtime's terminal link. */
 export function openTab(
-	connected: Connected,
+	connected: TabHost,
 	target: string,
 	mode: 'control' | 'observe',
 ): Promise<{ firstFrame: number; firstBytes: number; session: HcTerminalSession; started: number }> {

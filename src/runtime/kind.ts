@@ -498,6 +498,13 @@ export interface RuntimeKindAdapter<
 	 */
 	dispose?(): Promise<void>;
 	/**
+	 * The window came back (focus, visible again) or the network did
+	 * (`src/runtime/wake.ts`, throttled): a kind whose line can die without
+	 * saying so asks it now, and cuts a redial's backoff short. `connection`
+	 * is the published one, of whatever kind.
+	 */
+	wake?(connection: Connection<C, S, T> | null): void;
+	/**
 	 * The runtime registry changed: a kind whose agents are the plugin's own
 	 * stops those of a runtime that is gone.
 	 */
