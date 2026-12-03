@@ -150,11 +150,12 @@ export const DEFAULT_WORKING_POLL_MS = 500;
 const MAX_WORKING_POLL_MS = 2000;
 /**
  * The working poll is this many times the last look's duration (at least
- * the source's floor): measured on hc 0.1.22, a look at a 50 MB session
- * takes 70-140 ms on the core, so it polls about once a second, and one at
- * 1 MB, 4 ms, twice a second.
+ * the source's floor, at most {@link MAX_WORKING_POLL_MS}), so looks take
+ * about 4 % of the core: measured on hc 0.1.22, a look at a 50 MB session
+ * takes 70-140 ms on the core, so it polls every 2 s, and one at 1 MB, 4 ms,
+ * twice a second. Ten times cost a 50 MB session about 10 %.
  */
-const LOOK_DUTY = 10;
+const LOOK_DUTY = 25;
 const DEFAULT_IDLE_POLL_MS = 15_000;
 export const DEFAULT_PAGE_LINES = 4000;
 /** An anchor this short (in characters) is read again on every look. */

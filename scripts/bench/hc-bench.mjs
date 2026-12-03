@@ -379,7 +379,12 @@ async function main() {
 		if (want('connect')) {
 			table(`2a. Connect sequence, ms from connect() (${runs} runs; median [min–max])`, ['milestone', 'ms'], [...perMilestone.entries()].map(([k, v]) => [k, statCell(v)]).sort((a, b) => parseFloat(a[1]) - parseFloat(b[1])));
 			const { connected, spawned } = example;
-			table('2b. One connect, every RPC (ms from connect())', ['RPC', 'sent', 'answered', 'took', 'result'], connected.rpcs.map((r) => [r.method, fmt(r.sent - connected.t0), fmt(r.answered - connected.t0), fmt(r.answered - r.sent), r.ok ? 'ok' : (r.error ?? '').slice(0, 60)]));
+			table('2b. One connect, every RPC (ms from connect())', ['RPC', 'sent', 'answered', 'took', 'result'], connected.rpcs.map((r) =>
+				// A call still in flight when the table is printed has no answer yet.
+				r.answered == null
+					? [r.method, fmt(r.sent - connected.t0), 'pending', 'pending', 'pending']
+					: [r.method, fmt(r.sent - connected.t0), fmt(r.answered - connected.t0), fmt(r.answered - r.sent), r.ok ? 'ok' : (r.error ?? '').slice(0, 60)],
+			));
 			console.log(`\nProcesses spawned for one connect: ${spawned.length} (${spawned.map((s) => s.argv.slice(0, 2).join(' ') + ' … ' + s.argv.slice(-1)[0]).join('; ')})`);
 			console.log(`Bytes for one connect over the pipe: in ${fmtBytes(spawned.reduce((a, s) => a + s.bytesIn, 0))}, out ${fmtBytes(spawned.reduce((a, s) => a + s.bytesOut, 0))}`);
 			for (const [k, v] of perMilestone) record(`connect.${k}`, v);

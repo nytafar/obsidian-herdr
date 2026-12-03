@@ -934,8 +934,9 @@ session model never reopens a tail for a source that did not change.
     anchor, sent together; more for a multi-page catch-up). Measured on hc
     0.1.22 (2026-12): 3.5 ms on 1 MB, 17 ms on 10 MB, 71-137 ms on 50 MB,
     against 1.7 ms for a round trip on a LAN. So the working poll is paced on
-    the last look's duration, ten times it, from 500 ms up to 2 s: twice a
-    second on a small session, about once a second on 50 MB. Fine for the sizes sessions reach; a cheaper seam (a byte offset,
+    the last look's duration, 25 times it (about 4 % of the core; ten times
+    cost a 50 MB session about 10 %), from 500 ms up to 2 s: twice a
+    second on a small session, every 2 s on 50 MB. Fine for the sizes sessions reach; a cheaper seam (a byte offset,
     a stat) would need hc to offer one.
   - Reads are kicked by `status` and `turn` of the terminal whose label
     names the file (debounced 50 ms, and again 1 s later for what Claude

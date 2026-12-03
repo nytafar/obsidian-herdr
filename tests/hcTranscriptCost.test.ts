@@ -217,8 +217,11 @@ describe('the remote transcript path, counted', () => {
 			stream.close();
 			return after;
 		};
-		// The first look reads twice (line 1, then the page): 80 ms, paced to 800.
-		expect(await paced(40)).toEqual([800]);
+		// The first look reads twice (line 1, then the page): 30 ms, paced to 25
+		// times that, 750 (a 4 % share of the core); 60 ms to 1500.
+		expect(await paced(15)).toEqual([750]);
+		expect(await paced(30)).toEqual([1500]);
+		expect(await paced(40)).toEqual([2000]);
 		expect(await paced(400)).toEqual([2000]);
 		expect(await paced(1)).toEqual([500]);
 	});

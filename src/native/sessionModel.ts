@@ -36,9 +36,10 @@
  * earlier ones; what a session costs is a page, not its length. "Load
  * earlier turns" ({@link SessionModel.loadEarlier}) reads the file again
  * beside the tail with one more page and takes the tail's place once it has
- * caught up, so nothing is shown twice or lost between the two. A source
- * that reads over a connection opens the file at its tail (`startNearEnd`,
- * `../hc/transcriptSource.ts`): the model then holds the newest turns of the
+ * caught up, so nothing is shown twice or lost between the two. The tail
+ * opens the file near its end (`startNearEnd`), over a connection
+ * (`../hc/transcriptSource.ts`) and on this machine alike
+ * (`./transcriptSource.ts`): the model then holds the newest turns of the
  * lines read, the first of them perhaps begun before them, and the window
  * says earlier turns are unread (`TurnWindow.unread`); the first load reads
  * the file from its start into the one page.
@@ -874,8 +875,8 @@ export class SessionModel implements SessionModelView {
 		// there is no gap between reading the history and following it.
 		// A closed tail delivers nothing (`TranscriptStream`), so whatever this
 		// hears is the file being shown.
-		// Its newest lines first, where the source reads over a connection: a
-		// long session shows its latest turns without the whole file crossing
+		// Its newest lines first, over a connection and on this machine alike: a
+		// long session shows its latest turns without the whole file being read
 		// first, and the earlier ones come on a load (#152).
 		this.stream = source.open(
 			path,

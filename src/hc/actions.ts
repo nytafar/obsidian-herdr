@@ -439,8 +439,8 @@ export function hcImageName(image: PromptImage, index: number, now: number): str
 /**
  * The prompt box over `terminal.send`: pasted, then Enter, one call.
  *
- * Images (#144) go as a dropped file does on Claude's terminal: each is put
- * beside the terminal with `terminal.put` (on the terminal's own machine,
+ * Images (#144) go as a dropped file does on Claude's terminal: each is put,
+ * all at once, beside the terminal with `terminal.put` (on the terminal's own machine,
  * removed with the terminal), the paths are typed as one bracketed paste with
  * no Enter ({@link HcImageClient.input}), which Claude turns into image
  * attachments, and `terminal.send` then pastes the text and presses the Enter
@@ -475,16 +475,18 @@ export function hcPromptSender(client: () => PromptClient | null, now: () => num
 					const typer = imageClient(connected);
 					if (reason || !typer) throw new Error(reason ?? 'images cannot be sent');
 					const stamp = now();
-					const paths: string[] = [];
-					for (const [index, image] of images.entries()) {
-						const put = await connected.request<{ path?: unknown } | null>('terminal.put', {
-							terminal: paneId,
-							name: hcImageName(image, index, stamp),
-							data: image.data,
-						});
-						if (typeof put?.path !== 'string' || !put.path) throw new Error('herdr-core did not say where the image went');
-						paths.push(put.path);
-					}
+					// All at once: each put is a round trip, and the paths keep the images' order.
+					const paths = await Promise.all(
+						images.map(async (image, index) => {
+							const put = await connected.request<{ path?: unknown } | null>('terminal.put', {
+								terminal: paneId,
+								name: hcImageName(image, index, stamp),
+								data: image.data,
+							});
+							if (typeof put?.path !== 'string' || !put.path) throw new Error('herdr-core did not say where the image went');
+							return put.path;
+						}),
+					);
 					await typer.input(paneId, imagePaste(paths));
 				}
 				await connected.request('terminal.send', { terminal: paneId, text, ...guard });
