@@ -133,6 +133,7 @@ Gjetr's settings. Press **Set key** on the provider once on the phone.
 | "Claude voice needs a connected herdr-core runtime." | Switch to your herdr-core runtime, or wait until it has connected. |
 | "Claude voice needs Linux with PipeWire …" | The machine your agents run on must be Linux with PipeWire and `pactl`. |
 | "Claude asks whether to trust …" | Open Claude in that folder once and answer. |
+| "Claude voice does not know the vault's folder …" | On the phone, set **Vault folder on the host** in Gjetr's connection settings. |
 | "Claude did not start recording." | Run `/voice` in Claude Code on that machine and see what it says. |
 
 ## Where your voice goes

@@ -282,7 +282,13 @@ class Dictation {
 		});
 		const asksTrust = (screen: string): boolean => screen.includes('trust this folder');
 		const up = await this.until((screen) => atPrompt(screen) || asksTrust(screen), 15_000);
-		if (asksTrust(up)) throw failure(`Claude asks whether to trust ${this.host.cwd || 'its folder'}. Open Claude there once and answer, then try again.`);
+		if (asksTrust(up)) {
+			throw failure(
+				this.host.cwd
+					? `Claude asks whether to trust ${this.host.cwd}. Open Claude there once and answer, then try again.`
+					: 'Claude voice does not know the vault’s folder on that machine. Set “Vault folder on the host” in Gjetr’s connection settings, then try again.',
+			);
+		}
 		if (!atPrompt(up)) throw failure('Claude did not start for dictation. Open Claude in a terminal there once, and check that it is signed in.');
 	}
 

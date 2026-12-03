@@ -85,6 +85,7 @@ describe('Claude voice (#199)', () => {
 	it('never presses a key at the trust question, and ends the terminal', async () => {
 		const fake = fakeHost('x', { trust: true });
 		await expect(start(fake.host).finish(null)).rejects.toThrow('trust /vault');
+		await expect(start({ ...fakeHost('x', { trust: true }).host, cwd: '' }).finish(null)).rejects.toThrow('Vault folder on the host');
 		expect(fake.keys).toEqual([]);
 		expect(fake.running()).toBe(false);
 	});
