@@ -2795,9 +2795,19 @@ about paths, PATH or executables.
   sends `hc.exe connect` with no `sh -c` (Windows OpenSSH runs commands in
   `cmd.exe`): snapshot in 0.44 s from Linux and from macOS.
 - `machine.exec` runs `sh`, which a Windows core does not have (`spawn_failed:
-  cannot start sh`), so the agent probe over hc and the remote `/` catalog do
-  not work against a Windows core; a local Windows runtime probes this
-  machine's files instead.
+  cannot start sh`), so the remote `/` catalog does not work against a
+  Windows core; a local Windows runtime probes this machine's files instead.
+  The agent probe over hc falls back on that error to `machine.exec
+  {argv: ["where.exe", <names>…]}` (`src/agents/hcProbe.ts`), measured
+  2026-12-03 on pakkesel, hc 0.1.22: exit 0 with one full path per line for
+  the names found and `INFO: Could not find "x".` on stderr for the rest,
+  182–346 ms; npm's extensionless `codex` comes beside `codex.cmd`, so a bare
+  name counts only with an extension Windows runs (`.exe .cmd .bat .com
+  .ps1`). A `C:\` path is asked `where.exe /Q <dir>:<file>`, exit 0 or 1
+  (122 ms). The probe now answers, so the catalog does not ask again on every
+  reconnect, as it did while the probe failed. `where.exe` searches hc's own
+  PATH, not the registry Path plus `%USERPROFILE%\.local\bin` that
+  `windowsAgentArgv` launches with.
 
 **Claude's hooks and the native view on Windows** (measured in Obsidian 1.15.1
 on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)
