@@ -192,7 +192,7 @@ export default class GjetrMobilePlugin extends Plugin {
 				const client = this.connection?.client;
 				if (client?.state !== 'connected') return null;
 				// Where the agents run: a folder Claude does not know asks for trust first.
-				return { cwd: this.agents.vaultPath(), request: (method, params) => client.request(method, params) };
+				return { id: this.runtime.id, cwd: this.agents.vaultPath(), request: (method, params) => client.request(method, params) };
 			},
 		});
 		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());

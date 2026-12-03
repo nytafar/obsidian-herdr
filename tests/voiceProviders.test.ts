@@ -23,7 +23,7 @@ import {
 	type TtsProfile,
 } from '../src/voice/providers';
 import { OPPER_DIALECT } from '../src/voice/realtime';
-import { VoiceService, type DeviceStore } from '../src/voice/service';
+import { VoiceService, type DeviceStore, CLAUDE_PROFILE_ID } from '../src/voice/service';
 import { acceptedFormat, speak, speechBody } from '../src/voice/speak';
 
 function memoryStore(initial: Record<string, unknown> = {}): DeviceStore & { values: Map<string, unknown> } {
@@ -306,10 +306,11 @@ describe('migrating 0.10.0 profiles', () => {
 		expect(migrateLegacy(legacy).providers[0]?.baseUrl).toBe('');
 	});
 
-	it('points a Claude voice profile at a claude-code provider, unavailable without a host', () => {
+	it('reads a Claude voice profile as the built-in one, unavailable without a host', () => {
 		const store = memoryStore({ 'gjetr-voice-active': 'cv' });
 		const voice = new VoiceService({ store, secrets: null, legacy: () => [{ id: 'cv', backend: 'claude-voice' }], stopWhenHidden: false });
-		expect(voice.providers()[0]?.provider).toMatchObject({ dialect: 'claude-code', id: 'provider-claude-code' });
+		expect(voice.providers()).toHaveLength(0);
+		expect(voice.activeId()).toBe(CLAUDE_PROFILE_ID);
 		expect(voice.active()?.unavailable).toMatch(/herdr-core/);
 		expect(voice.usable()).toBeNull();
 	});

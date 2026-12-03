@@ -17,13 +17,13 @@
  */
 
 import type { App } from 'obsidian';
-import type { DictationHost } from './claudeVoice';
+import { claudeLanguageCode, claudeVoiceLacks, NO_DICTATION_HOST, type DictationHost } from './claudeVoice';
 import { voiceBackends, type VoiceBackends } from './backends';
 import { chainBackend } from './chain';
 import { pauseSplitBackend, type PauseSplitOptions } from './pauseSplit';
 import type { VoiceSource } from './controller';
 import { authHeaders, obsidianHttp, type VoiceHttp } from './openai';
-import { ACTIVE_PROFILE_KEY, DEVICE_PROFILES_KEY, chainOf, normalizeProfiles, resolveActive, type ProfileOrigin, type StoredProfile } from './profiles';
+import { ACTIVE_PROFILE_KEY, DEVICE_PROFILES_KEY, blankProfile, chainOf, normalizeProfiles, resolveActive, type ProfileOrigin, type StoredProfile } from './profiles';
 import {
 	DIALECTS,
 	migrateStored,
@@ -119,6 +119,13 @@ export const ACTIVE_KEYS: Readonly<Record<SpeechKind, string>> = {
 	cleanup: 'gjetr-speech-active-cleanup',
 };
 
+/** The built-in profile: Claude Code's own dictation, there by itself where the connected machine can do it. */
+export const CLAUDE_PROFILE_ID = 'gjetr-claude';
+/** Stored as the active voice-input profile when the user turned it off: with nothing stored, Claude is used. */
+const OFF = 'off';
+/** Local storage: the language this device dictates to Claude in. */
+export const CLAUDE_LANGUAGE_KEY = 'gjetr-voice-claude-language';
+
 /** What a voice input shows for the active profile. */
 export interface ActiveVoice extends VoiceSource {
 	origin: ProfileOrigin;
@@ -173,6 +180,9 @@ export class VoiceService {
 	private slotHolder: object | null = null;
 	private readonly slotListeners = new Set<() => void>();
 	private readonly surfaceSet = new Set<VoiceSurface>();
+	/** The machine last asked whether it can dictate through Claude, and its answer: null when it can, undefined before it answered. */
+	private claudeHost: string | null = null;
+	private claudeLacks: string | null | undefined;
 
 	constructor(private readonly options: VoiceServiceOptions) {
 		this.backends = options.backends ?? voiceBackends({}, {}, options.dictationHost ? { host: options.dictationHost } : {});
@@ -254,11 +264,16 @@ export class VoiceService {
 
 	/** Every provider this device offers: the vault's, then its own. */
 	providers(): StoredProvider[] {
+		return this.allProviders().filter((entry) => entry.provider.dialect !== 'claude-code');
+	}
+
+	/** With the Claude Code ones 0.10.2 had users add: the built-in profile has taken their place. */
+	private allProviders(): StoredProvider[] {
 		return merged(this.vaultStore().providers, this.deviceStore().providers).map(({ item, origin }) => ({ provider: item, origin }));
 	}
 
 	provider(id: string): Provider | null {
-		return this.providers().find((entry) => entry.provider.id === id)?.provider ?? null;
+		return this.allProviders().find((entry) => entry.provider.id === id)?.provider ?? null;
 	}
 
 	/** A provider's base URL as this device reaches it: `localhost` as the relay's host on a phone. */
@@ -268,7 +283,7 @@ export class VoiceService {
 
 	/** Adds or replaces a provider where it is kept; a new one goes to the vault where this device writes it. */
 	async saveProvider(provider: Provider, origin?: ProfileOrigin): Promise<void> {
-		const where = origin ?? this.providers().find((entry) => entry.provider.id === provider.id)?.origin ?? this.newOrigin();
+		const where = origin ?? this.allProviders().find((entry) => entry.provider.id === provider.id)?.origin ?? this.newOrigin();
 		await this.write(where, (store) => ({ ...store, providers: replacedById(store.providers, provider) }));
 		this.changed();
 	}
@@ -286,7 +301,7 @@ export class VoiceService {
 	async removeProvider(id: string): Promise<string[]> {
 		const users = this.usersOf(id);
 		if (users.length > 0) return users.map((entry) => speechProfileName(entry.profile));
-		const entry = this.providers().find((candidate) => candidate.provider.id === id);
+		const entry = this.allProviders().find((candidate) => candidate.provider.id === id);
 		if (!entry) return [];
 		const removed = await this.write(entry.origin, (store) => ({ ...store, providers: store.providers.filter((provider) => provider.id !== id) }));
 		if (removed) this.changed();
@@ -332,20 +347,31 @@ export class VoiceService {
 	speechProfiles(kind: 'tts'): StoredSpeech<TtsProfile>[];
 	speechProfiles(kind?: SpeechKind): StoredSpeech[];
 	speechProfiles(kind?: SpeechKind): StoredSpeech[] {
-		const all = merged(this.vaultStore().profiles, this.deviceStore().profiles).map(({ item, origin }) => ({ profile: item, origin }));
+		const claude = new Set(this.claudeProfiles().map((profile) => profile.id));
+		const all = this.allProfiles().filter((entry) => !claude.has(entry.profile.id));
 		return kind ? all.filter((entry) => entry.profile.kind === kind) : all;
+	}
+
+	private allProfiles(): StoredSpeech[] {
+		return merged(this.vaultStore().profiles, this.deviceStore().profiles).map(({ item, origin }) => ({ profile: item, origin }));
+	}
+
+	/** The voice-input profiles 0.10.2 had users make for Claude: the built-in one stands for them, with the first one's language and fallbacks. */
+	private claudeProfiles(): SttProfile[] {
+		const providers = new Set(this.allProviders().filter((entry) => entry.provider.dialect === 'claude-code').map((entry) => entry.provider.id));
+		return this.allProfiles().flatMap(({ profile }) => (profile.kind === 'stt' && providers.has(profile.providerId) ? [profile] : []));
 	}
 
 	/** Adds or replaces a profile where it is kept; a new one goes to the vault where this device writes it. */
 	async saveProfile(profile: SpeechProfile, origin?: ProfileOrigin): Promise<void> {
-		const where = origin ?? this.speechProfiles().find((entry) => entry.profile.id === profile.id)?.origin ?? this.newOrigin();
+		const where = origin ?? this.allProfiles().find((entry) => entry.profile.id === profile.id)?.origin ?? this.newOrigin();
 		await this.write(where, (store) => ({ ...store, profiles: replacedById(store.profiles, profile) }));
 		this.changed();
 	}
 
 	/** Removes a profile where this device may; the active one of its kind is cleared. */
 	async removeProfile(id: string): Promise<void> {
-		const entry = this.speechProfiles().find((candidate) => candidate.profile.id === id);
+		const entry = this.allProfiles().find((candidate) => candidate.profile.id === id);
 		if (!entry) return;
 		const removed = await this.write(entry.origin, (store) => ({ ...store, profiles: store.profiles.filter((profile) => profile.id !== id) }));
 		if (!removed) return;
@@ -386,14 +412,70 @@ export class VoiceService {
 	 */
 	profiles(): StoredProfile[] {
 		const providers = this.providers();
-		return this.speechProfiles('stt').map(({ profile, origin }) => ({
+		const stored = this.speechProfiles('stt').map(({ profile, origin }) => ({
 			profile: this.resolve(profile, providers.find((entry) => entry.provider.id === profile.providerId)?.provider ?? null),
 			origin,
 		}));
+		return this.claudeLacks === null || this.activeId() === CLAUDE_PROFILE_ID ? [{ profile: this.claudeProfile(), origin: 'device' }, ...stored] : stored;
+	}
+
+	// Claude Code's own dictation, built in.
+
+	private claudeProfile(): VoiceProfile {
+		return {
+			...blankProfile(CLAUDE_PROFILE_ID),
+			label: 'Claude',
+			backend: 'claude-voice',
+			language: this.claudeLanguage(),
+			fallbacks: [...(this.claudeProfiles()[0]?.fallbacks ?? [])],
+		};
+	}
+
+	/** The language this device dictates to Claude in: the one chosen, else the one of an earlier Claude profile, else the device's. */
+	claudeLanguage(): string {
+		const chosen = this.options.store.loadLocalStorage(CLAUDE_LANGUAGE_KEY);
+		const device = typeof navigator === 'undefined' ? '' : navigator.language;
+		return [chosen, this.claudeProfiles()[0]?.language, device].map((code) => (typeof code === 'string' ? claudeLanguageCode(code) : null)).find((code) => code !== null) ?? 'en';
+	}
+
+	setClaudeLanguage(code: string): void {
+		this.options.store.saveLocalStorage(CLAUDE_LANGUAGE_KEY, code);
+		this.changed();
+	}
+
+	/** Why Claude cannot dictate now; null when it can. */
+	claudeUnavailable(): string | null {
+		if (!this.options.dictationHost?.()) return NO_DICTATION_HOST;
+		return this.claudeLacks === undefined ? 'Gjetr is asking the connected machine whether it can.' : this.claudeLacks;
+	}
+
+	/** Asks a newly connected machine whether it can dictate through Claude. */
+	private lookForClaude(): void {
+		const host = this.options.dictationHost?.() ?? null;
+		if (!host) {
+			// What it lacked may be there when it is back; what it could do, it still can.
+			if (this.claudeLacks !== null) this.claudeHost = null;
+			return;
+		}
+		if (host.id === this.claudeHost) return;
+		this.claudeHost = host.id;
+		this.claudeLacks = undefined;
+		claudeVoiceLacks(host).then(
+			(lacks) => {
+				if (this.claudeHost !== host.id) return;
+				this.claudeLacks = lacks;
+				this.changed();
+			},
+			() => {
+				// Asked again at the next change of the connection.
+				if (this.claudeHost === host.id) this.claudeHost = null;
+			},
+		);
 	}
 
 	/** Why a resolved voice-input profile cannot be used now; null when it can. */
 	private unavailable(profile: VoiceProfile): string | null {
+		if (profile.id === CLAUDE_PROFILE_ID) return this.claudeUnavailable();
 		const stored = this.speechProfiles('stt').find((entry) => entry.profile.id === profile.id)?.profile;
 		if (stored) {
 			const reason = providerUnavailable(stored, this.provider(stored.providerId));
@@ -402,13 +484,18 @@ export class VoiceService {
 		return this.backend(profile).unavailable(profile);
 	}
 
+	/** The profile this device uses. For voice input, Claude where none was chosen and the connected machine can do it. */
 	activeId(kind: SpeechKind = 'stt'): string | null {
 		const value = this.options.store.loadLocalStorage(ACTIVE_KEYS[kind]);
-		return typeof value === 'string' && value !== '' ? value : null;
+		const id = typeof value === 'string' && value !== '' ? value : null;
+		if (kind !== 'stt') return id;
+		if (id === null) return this.claudeLacks === null ? CLAUDE_PROFILE_ID : null;
+		if (id === OFF) return null;
+		return this.claudeProfiles().some((profile) => profile.id === id) ? CLAUDE_PROFILE_ID : id;
 	}
 
 	setActive(id: string | null, kind: SpeechKind = 'stt'): void {
-		this.options.store.saveLocalStorage(ACTIVE_KEYS[kind], id);
+		this.options.store.saveLocalStorage(ACTIVE_KEYS[kind], id ?? (kind === 'stt' ? OFF : null));
 		this.changed();
 	}
 
@@ -609,6 +696,7 @@ export class VoiceService {
 
 	/** Something a voice input shows may have changed: the profiles, the active one, a synced file. */
 	changed(): void {
+		this.lookForClaude();
 		for (const listener of [...this.listeners]) listener();
 	}
 

@@ -246,8 +246,8 @@ describe('the mic in the prompt box', () => {
 
 	it('switches the device’s profile from a menu on a right click or long press of the mic', () => {
 		const local = { ...blankProfile('voice-local'), label: 'Local', baseUrl: 'http://oma:8000/v1' };
-		const claude = { ...blankProfile('voice-claude'), label: 'Claude', backend: 'claude-voice' as const };
-		const { mic, voice } = setup({ more: [local, claude] });
+		const broken = { ...blankProfile('voice-relay'), label: 'Relayed', route: 'relay' as const, baseUrl: 'http://oma:8000/v1' };
+		const { mic, voice } = setup({ more: [local, broken] });
 		Menu.shown = [];
 		const event = mic.dispatch('contextmenu', { clientX: 4, clientY: 8 });
 		expect(event.defaultPrevented).toBe(true);
@@ -256,7 +256,7 @@ describe('the mic in the prompt box', () => {
 		expect(menu.items.map((item) => [item.title, item.checked, item.disabled])).toEqual([
 			['stt.example', true, false],
 			['Local', false, false],
-			['Claude (not available)', false, true],
+			['Relayed (not available)', false, true],
 			['Turn voice input off', false, false],
 		]);
 		menu.items[1]!.click?.();

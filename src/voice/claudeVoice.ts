@@ -25,6 +25,8 @@ import { VoiceError, type BackendTake, type FinishMode, type TakeContext, type V
 
 /** The connected hc, on this machine or through SSH or the relay. */
 export interface DictationHost {
+	/** Which machine it is, so what it can do is asked once. */
+	id: string;
 	/**
 	 * The vault's folder there, where Claude runs: the user has trusted it
 	 * for agents already, and the trust question is theirs to answer. Empty
@@ -71,6 +73,18 @@ const DIR = 'run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; dir="$run/gjetr-dicta
 const CHECK_SCRIPT = `${DIR}
 command -v pactl >/dev/null && LC_ALL=C pactl info 2>/dev/null | grep -q PipeWire || { echo pipewire; exit 0; }
 command -v claude >/dev/null || { echo claude; exit 0; }`;
+
+/** The same, and what a take cannot tell in time: a sound card, which Claude's recorder wants, and the sign-in its dictation needs. */
+const PROBE_SCRIPT = `${CHECK_SCRIPT}
+grep -q '^ *[0-9]' /proc/asound/cards 2>/dev/null || { echo sound; exit 0; }
+claude auth status 2>/dev/null | grep -q '"authMethod": *"claude.ai"' || { echo signin; exit 0; }`;
+
+const LACKS: Readonly<Record<string, string>> = {
+	pipewire: 'Claude voice needs Linux with PipeWire, and its pactl, on the machine the agents run on.',
+	claude: 'Claude Code was not found on the machine the agents run on.',
+	sound: 'Claude voice needs a sound card on the machine the agents run on.',
+	signin: 'Claude Code is not signed in with a claude.ai account on the machine the agents run on.',
+};
 
 /**
  * The hidden terminal's program: the pipe source, Claude on it, and both
@@ -130,6 +144,44 @@ interface ExecResult {
 	code?: number | null;
 	stdout?: string;
 	timed_out?: boolean;
+}
+
+/** Why the connected machine cannot dictate through Claude; null when it can. Rejects when it did not answer. */
+export async function claudeVoiceLacks(host: DictationHost): Promise<string | null> {
+	const result = await host.request<ExecResult>('machine.exec', { argv: ['sh', '-c', PROBE_SCRIPT, 'sh', 'probe'], timeout: 20 });
+	if (result.timed_out) throw new Error('timed out');
+	return LACKS[utf8Text(base64Bytes(result.stdout ?? '')).trim()] ?? null;
+}
+
+/** The languages Claude Code's dictation knows; any other is heard as English. */
+export const CLAUDE_LANGUAGES: Readonly<Record<string, string>> = {
+	cs: 'Czech',
+	da: 'Danish',
+	nl: 'Dutch',
+	en: 'English',
+	fr: 'French',
+	de: 'German',
+	el: 'Greek',
+	hi: 'Hindi',
+	id: 'Indonesian',
+	it: 'Italian',
+	ja: 'Japanese',
+	ko: 'Korean',
+	no: 'Norwegian',
+	pl: 'Polish',
+	pt: 'Portuguese',
+	ru: 'Russian',
+	es: 'Spanish',
+	sv: 'Swedish',
+	tr: 'Turkish',
+	uk: 'Ukrainian',
+};
+
+/** The one of {@link CLAUDE_LANGUAGES} a language code means; null for none. */
+export function claudeLanguageCode(code: string): string | null {
+	const base = code.trim().toLowerCase().split(/[-_]/)[0] ?? '';
+	const known = base === 'nb' || base === 'nn' ? 'no' : base;
+	return known in CLAUDE_LANGUAGES ? known : null;
 }
 
 /** Claude's `language` setting for an ISO 639-1 code: the English name, lowercase. */
@@ -268,8 +320,7 @@ class Dictation {
 	/** Starts Claude, or says what is in the way. */
 	async prepare(): Promise<void> {
 		const lacks = (await this.exec(CHECK_SCRIPT)).out.trim();
-		if (lacks === 'pipewire') throw failure('Claude voice needs Linux with PipeWire, and its pactl, on the machine the agents run on.');
-		if (lacks === 'claude') throw failure('Claude Code was not found on the machine the agents run on.');
+		if (LACKS[lacks]) throw failure(LACKS[lacks]);
 		this.started = true;
 		await this.host.request('terminal.run', {
 			argv: ['sh', '-c', RUN_SCRIPT, 'sh', this.id, this.language],
