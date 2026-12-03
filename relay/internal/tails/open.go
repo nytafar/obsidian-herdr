@@ -171,8 +171,9 @@ func (rs roots) open(p string, want kind) (*os.File, string, error) {
 }
 
 // list reads a folder under the roots. The folder is opened through os.Root
-// as files are, checked the same way, and each entry is looked at relative to
-// that opened folder, so nothing outside it is ever touched.
+// as files are, without blocking and as a folder (so a FIFO is refused by the
+// open, not waited on), checked the same way, and each entry is looked at
+// through the same root, so nothing outside it is ever touched.
 func (rs roots) list(p string) ([]Entry, error) {
 	_, dir, rel, err := rs.check(p, dirKind)
 	if err != nil {
@@ -183,13 +184,17 @@ func (rs roots) list(p string) ([]Entry, error) {
 		return nil, classify(err)
 	}
 	defer r.Close()
-	sub, err := r.OpenRoot(rel)
+	f, err := r.OpenFile(rel, dirOpenFlags, 0)
 	if err != nil {
-		return nil, classify(err)
-	}
-	defer sub.Close()
-	f, err := sub.OpenFile(".", openFlags, 0)
-	if err != nil {
+		if errors.Is(err, syscall.ENOTDIR) {
+			// Something that is not a folder (a file, a FIFO, a link to
+			// one) is forbidden; a missing folder on the way is not found.
+			_, lerr := r.Lstat(rel)
+			if lerr == nil {
+				return nil, ErrForbidden
+			}
+			return nil, classify(lerr)
+		}
 		return nil, classify(err)
 	}
 	defer f.Close()
@@ -210,7 +215,7 @@ func (rs roots) list(p string) ([]Entry, error) {
 	out := make([]Entry, 0, len(des))
 	for _, de := range des {
 		en := Entry{Name: de.Name(), Dir: de.IsDir()}
-		if li, err := sub.Lstat(de.Name()); err == nil {
+		if li, err := r.Lstat(filepath.Join(rel, de.Name())); err == nil {
 			en.Dir = li.IsDir()
 			if li.Mode().IsRegular() {
 				en.Size = li.Size()

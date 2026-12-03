@@ -33,6 +33,46 @@ func TestFIFOIsRefusedWithoutBlocking(t *testing.T) {
 	expectRefused(t, e.s, p, ErrForbidden)
 }
 
+// List on a FIFO inside a root must answer at once, not wait for a writer:
+// the folder is opened without blocking and as a folder.
+func TestListOnAFIFODoesNotBlock(t *testing.T) {
+	e := newEnv(t)
+	p := filepath.Join(e.root, "p", "hold")
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := e.s.List(p); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrForbidden) {
+			t.Fatalf("list of a FIFO: %v, want forbidden", err)
+		}
+	case <-time.After(2 * time.Second):
+		// Unblock the stuck open so the test can end.
+		if w, err := os.OpenFile(p, os.O_WRONLY, 0); err == nil {
+			w.Close()
+		}
+		<-done
+		t.Fatal("List on a FIFO blocked until a writer opened it")
+	}
+	// The same behind an in-root symlink.
+	symlink(t, "hold", filepath.Join(e.root, "p", "holdlink"))
+	go func() { _, err := e.s.List(filepath.Join(e.root, "p", "holdlink")); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrForbidden) {
+			t.Fatalf("list of a FIFO link: %v, want forbidden", err)
+		}
+	case <-time.After(2 * time.Second):
+		if w, err := os.OpenFile(p, os.O_WRONLY, 0); err == nil {
+			w.Close()
+		}
+		<-done
+		t.Fatal("List on a FIFO behind a symlink blocked")
+	}
+}
+
 func TestSocketIsRefused(t *testing.T) {
 	e := newEnv(t)
 	// Socket paths are short-limited; use a short root of its own.

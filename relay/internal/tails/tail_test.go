@@ -710,7 +710,7 @@ func TestList(t *testing.T) {
 	if _, err := e.s.List(filepath.Join(e.root, "nope")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, err := e.s.List(filepath.Join(e.root, "p", "a.jsonl")); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
+	if _, err := e.s.List(filepath.Join(e.root, "p", "a.jsonl")); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("file as folder: %v", err)
 	}
 }
