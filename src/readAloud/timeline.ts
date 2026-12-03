@@ -3,9 +3,9 @@
  * time as a place in the script, and a place in the script as a stretch of
  * the rendered answer's text.
  *
- * Timing is exact per piece, since each sentence is its own request; within
- * a piece the place is estimated by its share of characters, until a
- * backend gives word timestamps. The rendered text is found by lining up
+ * Timing is exact per piece, since each sentence is its own request. Within
+ * a piece it is exact where the provider timed each character (ElevenLabs),
+ * and otherwise estimated by the share of characters. The rendered text is found by lining up
  * the script's shown text with the text of the answer's elements, ignoring
  * whitespace, so what Obsidian's renderer did to spacing does not matter
  * and a sentence it shows differently is left unmarked rather than marked
@@ -20,6 +20,8 @@ import type { ScriptPiece, TextRange } from './script';
 export interface Scheduled {
 	when: number;
 	duration: number;
+	/** When each character of its text starts, from the piece's start; left out where the provider does not say. */
+	times?: readonly number[];
 }
 
 /** A place in the script: which piece, and how far through it (0 to 1). */
@@ -41,9 +43,22 @@ export function positionAt(schedule: readonly Scheduled[], now: number): ScriptP
 		if ((schedule[index] as Scheduled).when <= now) piece = index;
 		else break;
 	}
-	const { when, duration } = schedule[piece] as Scheduled;
+	const { when, duration, times } = schedule[piece] as Scheduled;
+	if (times && times.length > 0) return { piece, fraction: spokenFraction(times, now - when) };
 	const fraction = duration > 0 ? Math.min(1, Math.max(0, (now - when) / duration)) : 1;
 	return { piece, fraction };
+}
+
+/** How far through its text a piece is at `elapsed`: the middle of the last character that has started. */
+function spokenFraction(times: readonly number[], elapsed: number): number {
+	let low = 0;
+	let high = times.length - 1;
+	while (low < high) {
+		const middle = Math.ceil((low + high) / 2);
+		if ((times[middle] as number) <= elapsed) low = middle;
+		else high = middle - 1;
+	}
+	return (low + 0.5) / times.length;
 }
 
 /** How far through the whole script `position` is (0 to 1), by the share of spoken characters. */

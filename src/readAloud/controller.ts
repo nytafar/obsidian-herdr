@@ -20,7 +20,7 @@ import type { VoiceService } from '../voice/service';
 import { AudioCache } from './cache';
 import { Highlighter } from './highlight';
 import { createWebAudioOutput } from './player';
-import { Reading, type AudioOutput } from './reading';
+import { Reading, type AudioOutput, type Spoken } from './reading';
 import { skipPhrasesFor, speechScript, type SpeechScript } from './script';
 import type { ReadAloudSource } from './source';
 import { chainSignature, PinnedChain, speakerChain, speechVoices } from './synthesis';
@@ -191,10 +191,10 @@ export class ReadAloud {
 		}
 		const entry = this.cache.entry(`${source.key}\n${chainSignature(chain)}`);
 		const synth = new PinnedChain(speechVoices(this.voice, chain), entry.pinned);
-		const speak = async (text: string): Promise<ArrayBuffer> => {
-			const data = await synth.speak(text);
+		const speak = async (text: string): Promise<Spoken> => {
+			const spoken = await synth.speak(text);
 			entry.pinned = synth.pinned?.id ?? entry.pinned;
-			return data;
+			return spoken;
 		};
 		const reading = new Reading(
 			script.pieces.map((piece) => piece.text),

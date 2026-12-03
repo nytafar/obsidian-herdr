@@ -1,8 +1,8 @@
 /**
  * Read aloud's synthesis (#206, ADR-0017 layer 3, ADR-0018): the one layer
- * that knows providers. A backend declares what it can do; the first is the
- * `openai` dialect's `/audio/speech` (`../voice/speak.ts`), whole files, no
- * timing, so the follower times by piece and estimates within one.
+ * that knows providers. Each piece comes back as a whole file, with a time
+ * for each character where the dialect has them (ElevenLabs), which the
+ * follower then marks exact words by.
  *
  * A reading goes through a chain: the active read-aloud profile and its
  * fallbacks. Until a piece has come back the chain may fall back; the
@@ -16,28 +16,13 @@
 import { speechProfileName, type TtsProfile } from '../voice/providers';
 import type { VoiceService } from '../voice/service';
 import { VoiceError } from '../voice/types';
-
-/** What a synthesis backend can do (ADR-0017). */
-export interface SynthesisBackend {
-	streaming: 'none' | 'chunked' | 'sse' | 'websocket';
-	timing: 'none' | 'sentence' | 'word' | 'character';
-	formats: readonly string[];
-	voiceList: boolean;
-}
-
-/** The `openai` dialect's `/audio/speech`: one whole file per request. */
-export const OPENAI_SPEECH: SynthesisBackend = {
-	streaming: 'none',
-	timing: 'none',
-	formats: ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'],
-	voiceList: false,
-};
+import type { Spoken } from './reading';
 
 /** One profile a reading may speak with. */
 export interface SpeechVoice {
 	id: string;
 	name: string;
-	speak: (text: string) => Promise<ArrayBuffer>;
+	speak: (text: string) => Promise<Spoken>;
 }
 
 /**
@@ -60,14 +45,14 @@ export class PinnedChain {
 	}
 
 	/** `text` as audio; rejects with the last voice's error when none could speak it. */
-	async speak(text: string): Promise<ArrayBuffer> {
+	async speak(text: string): Promise<Spoken> {
 		if (this.pinnedVoice) return await attempt(this.pinnedVoice, text);
 		let last: unknown = new VoiceError('No read-aloud profile is available.', false);
 		for (const voice of this.voices) {
 			try {
-				const audio = await attempt(voice, text);
+				const spoken = await attempt(voice, text);
 				this.pinnedVoice = voice;
-				return audio;
+				return spoken;
 			} catch (error) {
 				last = error;
 			}
@@ -77,7 +62,7 @@ export class PinnedChain {
 }
 
 /** One voice, once more after a transient failure. */
-async function attempt(voice: SpeechVoice, text: string): Promise<ArrayBuffer> {
+async function attempt(voice: SpeechVoice, text: string): Promise<Spoken> {
 	try {
 		return await voice.speak(text);
 	} catch (error) {
@@ -107,7 +92,7 @@ export function speechVoices(voice: VoiceService, chain: readonly TtsProfile[]):
 	return chain.map((profile) => ({
 		id: profile.id,
 		name: speechProfileName(profile),
-		speak: async (text: string) => (await voice.speak(text, profile)).data,
+		speak: (text: string) => voice.speak(text, profile),
 	}));
 }
 

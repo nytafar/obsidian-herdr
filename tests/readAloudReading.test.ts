@@ -7,15 +7,15 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { Reading, type AudioOutput, type ReadingHooks } from '../src/readAloud/reading';
+import { Reading, type AudioOutput, type ReadingHooks, type Spoken } from '../src/readAloud/reading';
 import { PinnedChain, type SpeechVoice } from '../src/readAloud/synthesis';
 import { AudioCache } from '../src/readAloud/cache';
 import { alignRanges, offsetIn, positionAt, progressAt, wordAt } from '../src/readAloud/timeline';
 import { VoiceError } from '../src/voice/types';
 
 /** Audio whose duration, in seconds, is its byte length. */
-function audioOf(seconds: number): ArrayBuffer {
-	return new ArrayBuffer(seconds);
+function audioOf(seconds: number): Spoken {
+	return { data: new ArrayBuffer(seconds) };
 }
 
 class FakeOutput implements AudioOutput<number> {
@@ -56,9 +56,9 @@ class FakeOutput implements AudioOutput<number> {
 /** A speaker whose answers the test gives, one per request. */
 class FakeSpeaker {
 	requests: string[] = [];
-	private waiting: { resolve: (data: ArrayBuffer) => void; reject: (error: unknown) => void }[] = [];
+	private waiting: { resolve: (spoken: Spoken) => void; reject: (error: unknown) => void }[] = [];
 
-	speak = (text: string): Promise<ArrayBuffer> => {
+	speak = (text: string): Promise<Spoken> => {
 		this.requests.push(text);
 		return new Promise((resolve, reject) => this.waiting.push({ resolve, reject }));
 	};
@@ -74,7 +74,7 @@ class FakeSpeaker {
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(texts = ['One.', 'Two.', 'Three.'], store = new Map<string, ArrayBuffer>()) {
+function setup(texts = ['One.', 'Two.', 'Three.'], store = new Map<string, Spoken>()) {
 	const output = new FakeOutput();
 	const speaker = new FakeSpeaker();
 	const failures: unknown[] = [];
@@ -158,7 +158,7 @@ describe('Reading', () => {
 	});
 
 	it('plays again from the store without a request', async () => {
-		const store = new Map<string, ArrayBuffer>([
+		const store = new Map<string, Spoken>([
 			['One.', audioOf(1)],
 			['Two.', audioOf(1)],
 		]);
@@ -203,7 +203,7 @@ function voice(id: string, outcomes: (number | Error)[]): SpeechVoice & { calls:
 		id,
 		name: id,
 		calls: 0,
-		speak: (): Promise<ArrayBuffer> => {
+		speak: (): Promise<Spoken> => {
 			const outcome = outcomes[Math.min(result.calls, outcomes.length - 1)];
 			result.calls += 1;
 			return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(audioOf(outcome ?? 1));

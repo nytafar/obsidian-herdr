@@ -37,6 +37,8 @@ export interface SpokenAudio {
 	/** The format it was asked for in, after a retry the one the server named. */
 	format: string;
 	mimeType: string;
+	/** When each character of the text starts, in seconds, where the provider says (`./elevenlabs.ts`). */
+	times?: readonly number[];
 }
 
 export const DEFAULT_SPEECH_FORMAT = 'mp3';

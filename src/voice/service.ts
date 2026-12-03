@@ -28,6 +28,7 @@ import {
 	migrateStored,
 	modelIds,
 	normalizeSpeechStore,
+	providerBase,
 	providerUnavailable,
 	resolveStt,
 	rewriteLocalhost,
@@ -41,6 +42,7 @@ import {
 	type TtsProfile,
 } from './providers';
 import type { VoiceRecorder } from './recorder';
+import { elevenLabsHeaders, elevenLabsSpeechModels, elevenLabsVoices, SCRIBE_MODELS, speakElevenLabs, type ProviderVoice } from './elevenlabs';
 import { speak, type SpokenAudio } from './speak';
 import { VoiceError, type FinalTextStage, type VoiceBackend, type VoiceProfile } from './types';
 
@@ -258,7 +260,7 @@ export class VoiceService {
 
 	/** A provider's base URL as this device reaches it: `localhost` as the relay's host on a phone. */
 	baseUrlOf(provider: Provider): string {
-		return rewriteLocalhost(provider.baseUrl, this.options.localHost?.() ?? null);
+		return rewriteLocalhost(providerBase(provider), this.options.localHost?.() ?? null);
 	}
 
 	/** Adds or replaces a provider where it is kept; a new one goes to the vault where this device writes it. */
@@ -288,16 +290,34 @@ export class VoiceService {
 		return [];
 	}
 
-	/** A provider's model list from `GET {base}/models`; empty when it has none or did not answer. */
-	async models(provider: Provider): Promise<string[]> {
+	/**
+	 * A provider's model list from `GET {base}/models`; empty when it has none
+	 * or did not answer. ElevenLabs' holds speech models only, so its Scribe
+	 * models are named for voice input.
+	 */
+	async models(provider: Provider, kind?: SpeechKind): Promise<string[]> {
 		if (!DIALECTS[provider.dialect].capabilities.includes('list-models')) return [];
+		if (provider.dialect !== 'elevenlabs') return modelIds(await this.list(provider, 'models'));
+		return kind === 'stt' ? [...SCRIBE_MODELS] : elevenLabsSpeechModels(await this.list(provider, 'models'));
+	}
+
+	/** The voices a provider's key may use; empty when its dialect has no such list or it did not answer. */
+	async voices(provider: Provider): Promise<ProviderVoice[]> {
+		if (!DIALECTS[provider.dialect].capabilities.includes('list-voices')) return [];
+		return elevenLabsVoices(await this.list(provider, 'voices'));
+	}
+
+	/** The body of `GET {base}/{path}`, or empty when it did not answer with one. */
+	private async list(provider: Provider, path: string): Promise<string> {
 		const base = this.baseUrlOf(provider);
-		if (!/^https?:\/\//i.test(base.trim())) return [];
+		if (!/^https?:\/\//i.test(base.trim())) return '';
+		const secret = this.secret(provider);
+		const headers = provider.dialect === 'elevenlabs' ? elevenLabsHeaders(secret) : authHeaders(secret);
 		try {
-			const response = await this.http({ url: `${trimBase(base)}/models`, method: 'GET', headers: authHeaders(this.secret(provider)) });
-			return response.status >= 200 && response.status < 300 ? modelIds(response.text) : [];
+			const response = await this.http({ url: `${trimBase(base)}/${path}`, method: 'GET', headers });
+			return response.status >= 200 && response.status < 300 ? response.text : '';
 		} catch {
-			return [];
+			return '';
 		}
 	}
 
@@ -346,7 +366,8 @@ export class VoiceService {
 				return this.backend(resolved).unavailable(resolved);
 			}
 			case 'tts':
-				return profile.model.trim() ? null : 'The profile names no model.';
+				if (!profile.model.trim()) return 'The profile names no model.';
+				return provider?.dialect === 'elevenlabs' && !profile.voice.trim() ? 'The profile names no voice, and ElevenLabs needs one.' : null;
 			default:
 				return 'Cleanup is not built yet.';
 		}
@@ -496,7 +517,8 @@ export class VoiceService {
 		const reason = this.unavailableSpeech(chosen);
 		const provider = this.provider(chosen.providerId);
 		if (reason !== null || !provider) throw new VoiceError(reason ?? 'It names no provider.', false);
-		return await speak(this.http, {
+		const say = provider.dialect === 'elevenlabs' ? speakElevenLabs : speak;
+		return await say(this.http, {
 			baseUrl: this.baseUrlOf(provider),
 			secret: this.secret(provider),
 			model: chosen.model,

@@ -27,11 +27,11 @@
 import { normalizeProfiles } from './profiles';
 import type { RealtimeProtocol, VoiceProfile, VoiceRoute } from './types';
 
-/** The API shapes a provider may speak. `claude-code` is declared for Claude voice (#199) and has nothing built. */
-export type Dialect = 'openai' | 'claude-code';
+/** The API shapes a provider may speak. `elevenlabs` is ElevenLabs' own (`./elevenlabs.ts`). `claude-code` is declared for Claude voice (#199) and has nothing built. */
+export type Dialect = 'openai' | 'elevenlabs' | 'claude-code';
 
 /** What a profile asks of its provider. */
-export type Capability = 'transcribe' | 'transcribe-live' | 'speak' | 'complete' | 'list-models';
+export type Capability = 'transcribe' | 'transcribe-live' | 'speak' | 'complete' | 'list-models' | 'list-voices';
 
 export interface DialectInfo {
 	/** Sentence case, for the settings. */
@@ -40,6 +40,8 @@ export interface DialectInfo {
 	capabilities: readonly Capability[];
 	/** Whether its providers have a base URL. */
 	needsUrl: boolean;
+	/** The base URL of a provider that sets none; empty when there is no such default. */
+	defaultUrl: string;
 	/** Why a profile on it cannot be used at all yet; null when it can. */
 	notBuilt: string | null;
 }
@@ -52,12 +54,21 @@ export const DIALECTS: Readonly<Record<Dialect, DialectInfo>> = {
 		label: 'OpenAI-compatible',
 		capabilities: ['transcribe', 'transcribe-live', 'speak', 'complete', 'list-models'],
 		needsUrl: true,
+		defaultUrl: '',
+		notBuilt: null,
+	},
+	elevenlabs: {
+		label: 'ElevenLabs',
+		capabilities: ['transcribe', 'transcribe-live', 'speak', 'list-models', 'list-voices'],
+		needsUrl: true,
+		defaultUrl: 'https://api.elevenlabs.io/v1',
 		notBuilt: null,
 	},
 	'claude-code': {
 		label: 'Claude Code (not available yet)',
 		capabilities: [],
 		needsUrl: false,
+		defaultUrl: '',
 		notBuilt: CLAUDE_CODE_NOT_BUILT,
 	},
 };
@@ -92,7 +103,7 @@ export const SPEECH_KINDS: readonly SpeechKind[] = ['stt', 'tts', 'cleanup'];
  * layout (`openai`, `opper`).
  */
 export type LiveProtocol = 'pauses' | RealtimeProtocol;
-const LIVE_PROTOCOLS: readonly LiveProtocol[] = ['pauses', 'openai', 'opper'];
+const LIVE_PROTOCOLS: readonly LiveProtocol[] = ['pauses', 'openai', 'opper', 'elevenlabs'];
 
 interface ProfileBase {
 	id: string;
@@ -163,6 +174,7 @@ const CAPABILITY_WORDS: Record<Capability, string> = {
 	speak: 'speech',
 	complete: 'chat completions',
 	'list-models': 'a model list',
+	'list-voices': 'a voice list',
 };
 
 /**
@@ -181,7 +193,13 @@ export function providerUnavailable(profile: SpeechProfile, provider: Provider |
 	if (dialect.notBuilt) return dialect.notBuilt;
 	const capability = capabilityOf(profile);
 	if (!dialect.capabilities.includes(capability)) return `${providerName(provider)} has no ${CAPABILITY_WORDS[capability]}.`;
-	if (dialect.needsUrl && !/^https?:\/\//i.test(provider.baseUrl.trim())) return `${providerName(provider)} has no base URL.`;
+	if (dialect.needsUrl && !/^https?:\/\//i.test(providerBase(provider))) return `${providerName(provider)} has no base URL.`;
+	// ElevenLabs has a realtime protocol of its own, and no other provider speaks it.
+	if (capability === 'transcribe-live' && profile.kind === 'stt' && (profile.liveProtocol === 'elevenlabs') !== (provider.dialect === 'elevenlabs')) {
+		return provider.dialect === 'elevenlabs'
+			? 'ElevenLabs has its own realtime protocol. Choose “ElevenLabs realtime” under Live transcription.'
+			: `${providerName(provider)} does not speak ElevenLabs’ realtime protocol. Choose another under Live transcription.`;
+	}
 	return null;
 }
 
@@ -326,6 +344,11 @@ export function normalizeSpeechStore(value: unknown): SpeechStore | null {
 /** A base URL without the slashes it ends in. */
 export function trimBase(url: string): string {
 	return url.trim().replace(/\/+$/, '');
+}
+
+/** A provider's base URL: its own, or its dialect's where it sets none. */
+export function providerBase(provider: Provider): string {
+	return provider.baseUrl.trim() || DIALECTS[provider.dialect].defaultUrl;
 }
 
 /** `scheme://host:port`, lowercased, or empty for something that is not a URL. */
@@ -536,14 +559,15 @@ export function defaultProviderWarmupUrl(baseUrl: string): string {
 /**
  * The flat profile the backends take, from an `stt` profile and its
  * provider: the provider's base URL, key and warmup; a realtime backend for
- * a live profile on a realtime protocol, the OpenAI-compatible one
- * otherwise, Claude voice for a `claude-code` provider. `localHost`
+ * a live profile on a realtime protocol, otherwise the one for the
+ * provider's dialect, Claude voice for a `claude-code` provider. `localHost`
  * replaces a local host in its URLs (a phone, `rewriteLocalhost`).
  */
 export function resolveStt(profile: SttProfile, provider: Provider | null, localHost: string | null = null): VoiceProfile {
 	const realtime = profile.live && profile.liveProtocol !== 'pauses';
-	const backend = provider?.dialect === 'claude-code' ? 'claude-voice' : realtime ? 'realtime' : 'openai';
-	const baseUrl = provider ? rewriteLocalhost(provider.baseUrl, localHost) : '';
+	const backend =
+		provider?.dialect === 'claude-code' ? 'claude-voice' : realtime ? 'realtime' : provider?.dialect === 'elevenlabs' ? 'elevenlabs' : 'openai';
+	const baseUrl = provider ? rewriteLocalhost(providerBase(provider), localHost) : '';
 	return {
 		id: profile.id,
 		label: profile.label,
