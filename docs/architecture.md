@@ -811,11 +811,17 @@ session model never reopens a tail for a source that did not change.
   - An offset past the end is `invalid_params` ("offset 9: the file has 3
     lines"), not an empty answer, except offset 1 on an empty file; so is a
     single line over the 8 MB.
-  - The tail delivers only complete lines and counts them. Each read starts
-    at the last delivered line (the anchor), which keeps the offset valid and
-    checks the file still says it; line 1 (the head) is compared whenever
-    something new came. A shorter count, a different anchor or a different
-    head restarts it with `restart: true`. An `invalid_params` is diagnosed
+  - The tail delivers only complete lines and counts them. A look is one
+    round trip and, usually, one whole-file read on the core. When the last
+    delivered line (the anchor) is up to 4 KB, the look starts at it, which
+    keeps the offset valid and checks the file still says it, and line 1 (the
+    head) goes beside it once in 16 looks. A longer anchor is sent again only
+    once in 16 looks; the others start after it, with line 1 beside them in
+    the same round trip for the line count (an offset past the end is
+    refused, so the count tells "nothing new" from "shorter"). A shorter
+    count, a different anchor or a different head restarts it with
+    `restart: true`; a file rewritten in place under the same head and a
+    long anchor is caught on the next anchor check. An `invalid_params` is diagnosed
     with a one-line read of line 1: shorter or another head restarts, an
     offset past the count is "nothing new", and a line that exists but
     cannot be sent is skipped and counted. When that one-line read of line 1
@@ -855,15 +861,18 @@ session model never reopens a tail for a source that did not change.
     30 s after its tab lost its box or the app went to the background.
   - **Cost, not redesigned:** the core reads the whole file for every
     `file.read`, whatever `offset` and `limit` say. Each poll and each kick is
-    at least one whole-file read on the remote host (two when something new
-    came and the head is compared, more for a multi-page catch-up), so a
-    transcript of tens of megabytes is read in full every 2 s while its agent
-    works. Fine for the sizes sessions reach; a cheaper seam (a byte offset,
+    at least one whole-file read on the remote host (two under a long
+    anchor, sent together; more for a multi-page catch-up). Measured on hc
+    0.1.22 (2026-12): 3.5 ms on 1 MB, 17 ms on 10 MB, 71-137 ms on 50 MB,
+    against 1.7 ms for a round trip on a LAN. So the working poll is paced on
+    the last look's duration, ten times it, from 500 ms up to 2 s: twice a
+    second on a small session, about once a second on 50 MB. Fine for the sizes sessions reach; a cheaper seam (a byte offset,
     a stat) would need hc to offer one.
   - Reads are kicked by `status` and `turn` of the terminal whose label
     names the file (debounced 50 ms, and again 1 s later for what Claude
-    writes after reporting) and by every snapshot; a poll runs every 2 s
-    while that agent is `working` or never reported, every 15 s otherwise.
+    writes after reporting) and by every snapshot; a poll runs every 500 ms
+    to 2 s (paced as above) while that agent is `working` or never reported,
+    every 15 s otherwise.
   - `read(path)` (a subagent's `outputFile`, `subagents/agent-<id>.jsonl`)
     pages the whole file.
   - A subagent followed while it works (#147) is a tail of its own, with

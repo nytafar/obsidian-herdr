@@ -137,13 +137,87 @@ describe('the remote transcript path, counted', () => {
 			[241, 160],
 		]);
 		expect(tail.rig.calls.every((call) => call.offset === 1 || call.offset >= 241)).toBe(true);
-		// The follow-on read, and line 1 again to compare the head.
-		expect(tail.rig.rounds()).toBe(4);
+		// The follow-on read, with line 1 beside it: its anchor is too long
+		// to send again.
+		expect(tail.rig.rounds()).toBe(3);
 		expect(tail.batches[0]?.round).toBe(2);
 		expect(tail.batches.flatMap((batch) => batch.lines)).toEqual(lines.slice(240));
 		const page = lines.slice(240).reduce((sum, line) => sum + line.length + 1, 0);
-		// The page, line 1 twice, and the line the follow-on read is anchored on.
-		expect(tail.rig.chars()).toBe(page + 2 * ((lines[0] as string).length + 1) + (lines[321] as string).length + 1);
+		// The page and line 1 twice; never the anchor again.
+		expect(tail.rig.chars()).toBe(page + 2 * ((lines[0] as string).length + 1));
 		tail.stream.close();
+	});
+
+	it('polls while working in one round trip and one read on the core, sending nothing old', async () => {
+		const files = new Map([[PATH, session(1000)]]);
+		const tail = tailOn(files, 'working', { now: () => 0 });
+		await tail.rig.idle();
+		// Before: every 2 s.
+		expect(tail.delays()).toEqual([500]);
+		// Nothing new: the short anchor alone. Before: the same, 1 round trip, 2,538 characters.
+		let look = tail.rig.mark();
+		tail.fire(500);
+		await tail.rig.idle();
+		expect(look.calls().map(({ offset, limit }) => [offset, limit])).toEqual([[1000, 4000]]);
+		expect([look.rounds(), look.chars()]).toEqual([1, 2538]);
+		// Two new lines. Before: the anchor and them, then line 1: 2 round trips, 4,050.
+		files.set(PATH, `${files.get(PATH)}{"type":"progress","n":1001}\n{"type":"progress","n":1002}\n`);
+		look = tail.rig.mark();
+		tail.fire(500);
+		await tail.rig.idle();
+		expect(look.calls().map(({ offset, limit }) => [offset, limit])).toEqual([[1000, 4000]]);
+		expect([look.rounds(), look.chars()]).toEqual([1, 2538 + 58]);
+		expect(tail.batches.at(-1)?.lines).toEqual(['{"type":"progress","n":1001}', '{"type":"progress","n":1002}']);
+		tail.stream.close();
+	});
+
+	it('does not send a long last line again on every poll, and still checks it now and then', async () => {
+		const big = `{"type":"user","toolUseResult":"${'y'.repeat(1 << 20)}"}`;
+		const files = new Map([[PATH, session(1000, big)]]);
+		const tail = tailOn(files, 'working', { now: () => 0 });
+		await tail.rig.idle();
+		const head = (files.get(PATH) as string).indexOf('\n') + 1;
+		// Sixteen looks with nothing new. Before: 16 round trips, 16.8 MB.
+		const looks = tail.rig.mark();
+		for (let i = 0; i < 16; i++) {
+			tail.fire(500);
+			await tail.rig.idle();
+		}
+		expect(looks.rounds()).toBe(16);
+		// Line 1 and nothing past the end on fifteen, the anchor on the sixteenth.
+		expect(looks.calls().filter((call) => call.offset === 1001)).toHaveLength(15);
+		expect(looks.chars()).toBe(15 * head + big.length + 1);
+		tail.stream.close();
+	});
+
+	it('backs the working poll off as looks get slower, up to 2 s', async () => {
+		const files = new Map([[PATH, session(100)]]);
+		let clock = 0;
+		const rig = fileReadRig(files);
+		const { scope } = scopeOf('working');
+		const paced = async (msPerRead: number): Promise<number[]> => {
+			const { timers, fire, delays } = manualTimers();
+			const source = new HcTranscriptSource(
+				{
+					request: <T,>(method: string, params: unknown): Promise<T> => {
+						clock += msPerRead;
+						return rig.reader.request<T>(method, params);
+					},
+				},
+				scope,
+				{ timers, now: () => clock },
+			);
+			const stream = source.open(PATH, () => {}, { startNearEnd: true });
+			await rig.idle();
+			fire(500);
+			await rig.idle();
+			const after = delays();
+			stream.close();
+			return after;
+		};
+		// The first look reads twice (line 1, then the page): 80 ms, paced to 800.
+		expect(await paced(40)).toEqual([800]);
+		expect(await paced(400)).toEqual([2000]);
+		expect(await paced(1)).toEqual([500]);
 	});
 });

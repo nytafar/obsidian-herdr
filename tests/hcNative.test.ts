@@ -507,10 +507,13 @@ describe('the herdr-core transcript source over file.read', () => {
 		const files = new Map([[PATH_1, `${line(1)}\n${line(2)}\n`]]);
 		const tail = openTail(files);
 		await settle();
-		// Same line 2, so only the head tells the files apart.
+		// Same line 2, so only the head tells the files apart: a read from a
+		// short anchor sends line 1 beside it once in 16 looks.
 		files.set(PATH_1, `${line(9)}\n${line(2)}\n${line(3)}\n`);
-		tail.fire(15_000);
-		await settle();
+		for (let look = 0; look < 16 && !tail.batches.some((batch) => batch.restart); look++) {
+			tail.fire(15_000);
+			await settle();
+		}
 		expect(tail.batches.at(-1)).toEqual({ lines: [line(9), line(2), line(3)], restart: true });
 		tail.stream.close();
 	});
@@ -614,7 +617,7 @@ describe('the herdr-core transcript source over file.read', () => {
 		(mine as { status: { state: string } }).status.state = 'working';
 		tail.fire(15_000);
 		await settle();
-		expect(tail.delays()).toContain(2000);
+		expect(tail.delays()).toContain(500);
 		tail.stream.close();
 		expect(tail.delays()).toEqual([]);
 		expect(tail.state.listeners.size).toBe(0);

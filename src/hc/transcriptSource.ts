@@ -21,12 +21,16 @@
  * - **Delivered lines are whole lines.** The tail counts the complete lines
  *   it delivered and never delivers a partial one; the next read starts at
  *   the last complete line, which hc sends again, finished or not.
- * - **Each read re-reads the last delivered line** (the anchor), which keeps
- *   the offset valid when nothing was appended and checks that the file still
- *   says what it said. With the head fingerprint (line 1, re-read whenever
- *   something new came) and the line count, a file **replaced or truncated**
- *   under the tail is noticed and read again from the start with
- *   `restart: true`.
+ * - **One read on the core, one round trip, per look.** A look whose last
+ *   delivered line (the anchor) is short starts at it, which keeps the
+ *   offset valid when nothing was appended and checks that the file still
+ *   says what it said. A long anchor (a tool's result can be megabytes) is
+ *   not sent again on every look: the look starts after it, and line 1 (the
+ *   head, and the file's line count) goes out beside it, in the same round
+ *   trip, so "nothing new" and "shorter" are still told apart. Each kind of
+ *   look carries the other check once in {@link ANCHOR_CHECK_LOOKS} looks.
+ *   With the line count, a file **replaced or truncated** under the tail is
+ *   noticed and read again from the start with `restart: true`.
  * - **Pages** follow `last` until it reaches `lines`, so a file over 8 MB is
  *   read in pieces. A line hc cannot send at all is skipped and counted.
  *   When hc refuses even line 1 (the file over 64 MB, or line 1 over 8 MB)
@@ -35,9 +39,10 @@
  * - **Kicks, not watches.** There is nothing to watch on another machine. A
  *   `status` or `turn` event of the terminal whose session label names the
  *   file reads it (and once more a moment later, for what Claude writes just
- *   after reporting), a new snapshot reads every open file, and a slow poll
- *   runs while that agent is working, or never reported its status at all.
- *   A slower one runs otherwise, as a safety net.
+ *   after reporting), a new snapshot reads every open file, and a poll runs
+ *   while that agent is working, or never reported its status at all: every
+ *   500 ms, backing off up to 2 s as looks at a long session get slower.
+ *   A slow one runs otherwise, as a safety net.
  * - **The newest lines first**, for a tail opened with `startNearEnd` (the
  *   session model's own): every byte of a transcript crosses the connection,
  *   on a phone over mobile data, and a session runs to megabytes. The first
@@ -100,6 +105,8 @@ export interface HcTranscriptOptions {
 	settleMs?: number;
 	/** How often to read while the agent works. */
 	workingPollMs?: number;
+	/** The clock a look is timed with, in ms; `Date.now` when left out. */
+	now?: () => number;
 	/** How often to read otherwise. */
 	idlePollMs?: number;
 	/** The most lines one `file.read` asks for; hc's 8 MB cap may stop it sooner. */
@@ -115,9 +122,33 @@ export interface HcTranscriptOptions {
 
 const DEFAULT_DEBOUNCE_MS = 50;
 const DEFAULT_SETTLE_MS = 1000;
-const DEFAULT_WORKING_POLL_MS = 2000;
+/**
+ * While the agent works, the fastest poll for what it writes between the
+ * status events that kick a read: short enough that a turn reads as it is
+ * written. Each look is one round trip and, in the common case, one
+ * whole-file read on the core (`file.read` reads the whole file whatever
+ * it is asked for), so the poll backs off from this as looks get slower.
+ */
+export const DEFAULT_WORKING_POLL_MS = 500;
+/** The slowest working poll: what it was before it was paced. */
+const MAX_WORKING_POLL_MS = 2000;
+/**
+ * The working poll is this many times the last look's duration (at least
+ * the source's floor): measured on hc 0.1.22, a look at a 50 MB session
+ * takes 70-140 ms on the core, so it polls about once a second, and one at
+ * 1 MB, 4 ms, twice a second.
+ */
+const LOOK_DUTY = 10;
 const DEFAULT_IDLE_POLL_MS = 15_000;
 export const DEFAULT_PAGE_LINES = 4000;
+/** An anchor this short (in characters) is read again on every look. */
+const ANCHOR_INLINE_CHARS = 4096;
+/**
+ * A longer anchor is read again once in this many looks, and line 1 beside
+ * a short one, so a file rewritten in place, or replaced by one that
+ * happens to share the anchor, is still caught.
+ */
+const ANCHOR_CHECK_LOOKS = 16;
 /**
  * What a session opened at its tail reads first: 256 KB of its newest lines.
  * Measured on 300 recent Claude sessions, that is a turn or two of agentic
@@ -174,6 +205,7 @@ export class HcTranscriptSource implements TranscriptSource {
 	readonly debounceMs: number;
 	readonly settleMs: number;
 	readonly workingPollMs: number;
+	readonly now: () => number;
 	readonly idlePollMs: number;
 	readonly pageLines: number;
 	readonly tailBytes: number;
@@ -188,6 +220,7 @@ export class HcTranscriptSource implements TranscriptSource {
 		this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
 		this.settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
 		this.workingPollMs = options.workingPollMs ?? DEFAULT_WORKING_POLL_MS;
+		this.now = options.now ?? (() => Date.now());
 		this.idlePollMs = options.idlePollMs ?? DEFAULT_IDLE_POLL_MS;
 		this.pageLines = Math.max(1, options.pageLines ?? DEFAULT_PAGE_LINES);
 		this.tailBytes = Math.max(1, options.tailBytes ?? DEFAULT_TAIL_BYTES);
@@ -269,6 +302,12 @@ class HcTranscriptTail implements TranscriptStream {
 	/** Line 1 as delivered. */
 	private head: string | null = null;
 	private restartPending = false;
+	/** Looks since the anchor was last read again and found as it was. */
+	private looksSinceAnchor = 0;
+	/** Looks since line 1 was last read again. */
+	private looksSinceHead = 0;
+	/** How long the last look took, in ms: what the working poll is paced on. */
+	private lastLookMs = 0;
 	/** Whether the first look is still to read the file's end first (`startNearEnd`). */
 	private nearEnd: boolean;
 	/** The lines the next delivery comes after, said once with it. */
@@ -365,13 +404,25 @@ class HcTranscriptTail implements TranscriptStream {
 		if (this.closedFlag || this.paused) return;
 		// A file followed on the side (#147) names its own pace: no terminal's
 		// label names a subagent's transcript, so no status says it is written.
-		const ms = this.options.pollMs ?? (this.working() ? this.source.workingPollMs : this.source.idlePollMs);
+		const ms = this.options.pollMs ?? (this.working() ? this.workingPoll() : this.source.idlePollMs);
 		this.poll = this.source.timers.set(() => {
 			this.poll = null;
 			if (this.paused) return;
 			void this.pump();
 			this.schedulePoll();
 		}, ms);
+	}
+
+	/**
+	 * The working poll, paced on what a look costs: `file.read` reads the
+	 * whole file on the core, so a look at a long session takes longer, and
+	 * the poll backs off to keep the core's share at about one part in
+	 * {@link LOOK_DUTY}, from the source's `workingPollMs` up to
+	 * {@link MAX_WORKING_POLL_MS}.
+	 */
+	private workingPoll(): number {
+		const floor = this.source.workingPollMs;
+		return Math.max(floor, Math.min(MAX_WORKING_POLL_MS, Math.round(this.lastLookMs * LOOK_DUTY)));
 	}
 
 	private async pump(): Promise<void> {
@@ -381,8 +432,10 @@ class HcTranscriptTail implements TranscriptStream {
 			return;
 		}
 		this.reading = true;
+		const started = this.source.now();
 		try {
 			await this.readNew();
+			this.lastLookMs = Math.max(0, this.source.now() - started);
 		} catch {
 			// Not connected, the line dropped, or the core said no: the next
 			// kick or poll looks again.
@@ -401,24 +454,50 @@ class HcTranscriptTail implements TranscriptStream {
 			// Read to the file's end as its last answer counted it: nothing to follow on with yet.
 			if (read !== 'done' || this.closedFlag) return;
 		}
-		// Only this pump's first read checks the anchor; the pages after it
+		// Only this look's first read may check the anchor; the pages after it
 		// continue from what it verified.
 		let verified = false;
-		// The head is compared once per pump, and only when something is new.
-		let headChecked = false;
+		// Line 1 goes out beside a first read that does not start at the
+		// anchor, for the head and the line count: the same round trip says
+		// what is new and whether it is still the same file, where only the
+		// line count tells "nothing new" from "shorter" when the read past the
+		// end is refused. A read from the anchor proves both by itself, and
+		// line 1 goes with it only now and then.
+		let probed = false;
+		if (this.anchor !== null) this.looksSinceAnchor++;
+		if (this.head !== null) this.looksSinceHead++;
 		// What this pump may still deliver (#147); a page that crosses it is the
 		// last, and the rest waits for the next kick or poll.
 		let budget = this.options.budgetBytes ? Math.max(1, this.options.budgetBytes) : Infinity;
 		while (!this.closedFlag && budget > 0) {
-			const anchored = !verified && this.anchor !== null;
+			const anchored: boolean = !verified && this.anchorDue();
 			const offset = anchored ? this.complete : this.complete + 1;
-			let page: HcFileLines;
-			try {
-				page = await this.source.readLines(this.path, offset, this.source.pageLines);
-			} catch (error) {
+			const probing: boolean =
+				!verified &&
+				!probed &&
+				this.complete > 0 &&
+				this.head !== null &&
+				(!anchored || this.looksSinceHead >= ANCHOR_CHECK_LOOKS);
+			probed ||= probing;
+			if (probing) this.looksSinceHead = 0;
+			const [probeAnswer, readAnswer] = await Promise.allSettled([
+				probing ? this.source.readLines(this.path, 1, 1) : Promise.resolve(null),
+				this.source.readLines(this.path, offset, this.source.pageLines),
+			]);
+			if (this.closedFlag) return;
+			// A refusal of line 1 is left to the read's own diagnosis; no
+			// answer at all is the connection: look again later.
+			let probe: HcFileLines | null = null;
+			if (probeAnswer.status === 'fulfilled') probe = probeAnswer.value;
+			else if (!(probeAnswer.reason instanceof HcError)) break;
+			if (probe && this.verdict(probe, offset) === 'restart') {
+				this.restart();
+				continue;
+			}
+			if (readAnswer.status === 'rejected') {
 				// `not_found` (no file yet), or no connection: look again later.
-				if (!isInvalidParams(error)) break;
-				const verdict = await this.diagnose(offset);
+				if (!isInvalidParams(readAnswer.reason)) break;
+				const verdict = probe ? this.verdict(probe, offset) : await this.diagnose(offset);
 				if (verdict === 'refused') {
 					// Nothing to read and nothing to tell apart: say so, and look
 					// again on the next kick or poll, in case the file changed.
@@ -438,11 +517,14 @@ class HcTranscriptTail implements TranscriptStream {
 						this.complete = offset;
 					}
 					this.anchor = null;
+					verified = true;
 					continue;
 				}
+				// Nothing past the last line: the file as it was.
+				if (verdict === 'idle') this.sayProblem(null);
 				break;
 			}
-			if (this.closedFlag) return;
+			const page = readAnswer.value;
 			this.sayProblem(null);
 			if (page.lines < this.complete) {
 				this.restart();
@@ -455,6 +537,7 @@ class HcTranscriptTail implements TranscriptStream {
 					continue;
 				}
 				lines.shift();
+				this.looksSinceAnchor = 0;
 			}
 			// What this read returned is the file as it is; the next page
 			// starts right after it, at a line `page.last < page.lines` says exists.
@@ -465,20 +548,6 @@ class HcTranscriptTail implements TranscriptStream {
 				// nothing new: the next read starts past the anchor, or stops.
 				if (anchored && page.last < page.lines && lines.length === 0) continue;
 				break;
-			}
-			if (!headChecked && this.complete > 0 && offset > 1 && this.head !== null) {
-				headChecked = true;
-				let first: HcFileLines;
-				try {
-					first = await this.source.readLines(this.path, 1, 1);
-				} catch {
-					break;
-				}
-				if (this.closedFlag) return;
-				if (first.text !== this.head) {
-					this.restart();
-					continue;
-				}
 			}
 			if (this.complete === 0) this.head = whole[0] ?? null;
 			this.complete += whole.length;
@@ -585,10 +654,31 @@ class HcTranscriptTail implements TranscriptStream {
 		} catch (error) {
 			return isInvalidParams(error) ? 'refused' : 'later';
 		}
+		return this.verdict(probe, offset);
+	}
+
+	/**
+	 * What line 1 and the line count say of a read at `offset`: another file
+	 * or a shorter one (`restart`), nothing there yet (`idle`), or a line
+	 * that is there, which a refused read could not send (`skip`).
+	 */
+	private verdict(probe: HcFileLines, offset: number): 'restart' | 'skip' | 'idle' {
 		if (probe.lines < this.complete) return 'restart';
 		if (this.complete > 0 && this.head !== null && probe.text !== this.head) return 'restart';
 		if (offset > probe.lines) return 'idle';
 		return 'skip';
+	}
+
+	/**
+	 * Whether the look's first read starts at the anchor, sending it again to
+	 * check the file still says it: always for a short one, and every
+	 * {@link ANCHOR_CHECK_LOOKS} looks for a long one, which can run to
+	 * megabytes (a tool's result) and would otherwise cross the connection
+	 * on every poll while its agent works.
+	 */
+	private anchorDue(): boolean {
+		if (this.anchor === null) return false;
+		return this.anchor.length <= ANCHOR_INLINE_CHARS || this.looksSinceAnchor >= ANCHOR_CHECK_LOOKS;
 	}
 
 	/** Starts over at line 1; the next delivery says so. */
