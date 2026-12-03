@@ -505,9 +505,10 @@ describe('herdr-core: images put beside the terminal (#144)', () => {
 		const failed = hcPromptSender(() => client, () => 1800).send('t7', 'Again', three);
 		await Promise.resolve();
 		expect(answers).toHaveLength(3);
-		answers[0].answer({ path: '/state/files/t7/a.png' });
-		answers[1].refuse(new Error('disk full'));
-		answers[2].answer({ path: '/state/files/t7/c.gif' });
+		const [first, second, third] = answers as [(typeof answers)[0], (typeof answers)[0], (typeof answers)[0]];
+		first.answer({ path: '/state/files/t7/a.png' });
+		second.refuse(new Error('disk full'));
+		third.answer({ path: '/state/files/t7/c.gif' });
 		await expect(failed).rejects.toThrow('disk full');
 		expect(client.typed).toHaveLength(1);
 		expect(client.calls.filter(({ method }) => method === 'terminal.send')).toHaveLength(1);
