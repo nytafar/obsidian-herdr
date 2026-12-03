@@ -50,6 +50,7 @@ import { HcScope } from '../hc/scope';
 import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
 import { HcTranscriptSource } from '../hc/transcriptSource';
+import { HcTranscriptCache } from '../hc/transcriptCache';
 import { HcCommandCatalog } from '../hc/commandCatalog';
 import { BUILTIN_CATALOG_SOURCE } from '../agents/claude/commands';
 import { agentFormat } from '../agents/format';
@@ -124,6 +125,9 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	// Per connection, keyed by its scope, which lives exactly as long.
 	const watchers = new WeakMap<HcScope, SessionWatcher>();
 	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
+	// The newest lines of the files read over every connection, by runtime:
+	// what a view reopened, or one reconnect later, paints at once.
+	const transcriptCache = new HcTranscriptCache();
 	const remoteCatalogs = new WeakMap<HcScope, HcCommandCatalog>();
 	/** Scopes of connections over SSH, whose core may be Windows. */
 	const sshScopes = new WeakSet<HcScope>();
@@ -173,7 +177,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					source = new HcTranscriptSource(
 						{ request: (method, params) => client.request(method, params) },
 						scope,
-						{ timers: host.timers },
+						{ timers: host.timers, cache: transcriptCache, cacheKey: endpoint.id },
 					);
 					remoteTranscripts.set(scope, source);
 				}

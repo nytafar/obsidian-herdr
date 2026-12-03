@@ -499,7 +499,9 @@ async function main() {
 				const rpcBefore = main.rpcs.length;
 				const inBefore = mainProc.bytesIn;
 				wire.arm(mainProc);
-				const opened = await H.openTail(source, file.path);
+				// A source of its own each run: one that remembers the file
+				// (`src/hc/transcriptCache.ts`) would paint it with no read at all.
+				const opened = await H.openTail(H.rpcSourceWith(main, {}), file.path);
 				opens.push(opened.ms);
 				ttfb.push(mainProc.firstAfterArm - mainProc.armedAt);
 				bytes.push(mainProc.bytesIn - inBefore);
@@ -655,7 +657,7 @@ async function main() {
 				const t = now();
 				await source.read(file.path);
 				full.push(now() - t);
-				const o = await H.openTail(source, file.path);
+				const o = await H.openTail(H.rpcSourceWith(c, {}), file.path);
 				open.push(o.ms);
 				o.stream.close();
 			}
@@ -683,7 +685,7 @@ async function main() {
 				for (let i = 0; i < options.runs; i++) {
 					const rpcBefore = main.rpcs.length;
 					const inBefore = mainProc.bytesIn;
-					const opened = await H.openTail(source, file.path);
+					const opened = await H.openTail(H.rpcSourceWith(main, { tailPageLines }), file.path);
 					opens.push(opened.ms);
 					bytes.push(mainProc.bytesIn - inBefore);
 					reads.push(main.rpcs.slice(rpcBefore).filter((r) => r.method === 'file.read').length);

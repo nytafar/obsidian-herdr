@@ -811,11 +811,17 @@ session model never reopens a tail for a source that did not change.
   - An offset past the end is `invalid_params` ("offset 9: the file has 3
     lines"), not an empty answer, except offset 1 on an empty file; so is a
     single line over the 8 MB.
-  - The tail delivers only complete lines and counts them. Each read starts
-    at the last delivered line (the anchor), which keeps the offset valid and
-    checks the file still says it; line 1 (the head) is compared whenever
-    something new came. A shorter count, a different anchor or a different
-    head restarts it with `restart: true`. An `invalid_params` is diagnosed
+  - The tail delivers only complete lines and counts them. A look is one
+    round trip and, usually, one whole-file read on the core. When the last
+    delivered line (the anchor) is up to 4 KB, the look starts at it, which
+    keeps the offset valid and checks the file still says it, and line 1 (the
+    head) goes beside it once in 16 looks. A longer anchor is sent again only
+    once in 16 looks; the others start after it, with line 1 beside them in
+    the same round trip for the line count (an offset past the end is
+    refused, so the count tells "nothing new" from "shorter"). A shorter
+    count, a different anchor or a different head restarts it with
+    `restart: true`; a file rewritten in place under the same head and a
+    long anchor is caught on the next anchor check. An `invalid_params` is diagnosed
     with a one-line read of line 1: shorter or another head restarts, an
     offset past the count is "nothing new", and a line that exists but
     cannot be sent is skipped and counted. When that one-line read of line 1
@@ -827,35 +833,69 @@ session model never reopens a tail for a source that did not change.
   - Pages follow `last` to `lines`, 4000 lines at most per read.
   - **The session's own tail opens at the end** (`TailOptions.startNearEnd`,
     set by the session model; a local source ignores it): one read of line 1
-    (head and line count), then pages of 32 lines back from the end until
+    (head and line count), then a page of 160 lines back from the end, and
+    while that holds less than 256 KB, pages sized from the characters per
+    line read so far (with a margin of a quarter, at most 320 lines), until
     they hold 256 KB or reach line 2, delivered with `skipped`, the lines
-    before them. From there it is an ordinary anchored tail. The model folds
+    before them (blank lines among them counted too). When the newest answer's
+    line count is what was delivered, the look ends there; otherwise it
+    follows on as an ordinary anchored tail. Two round trips for 82% of the
+    394 sessions over 256 KB on this machine (2026-12-03; 125 lines hold
+    256 KB at the median, 175 at p90), where pages of 32 took five at the
+    median; it costs bytes, 333 KB at the median against 299 KB, and in the
+    worst case the first page's 160 lines whatever their size (one session's
+    last 160 here are 10.7 MB, which hc's 8 MB cap cuts into two reads). The model folds
     that suffix with its line count starting at `skipped`, marks the window
-    `unread`, and "Load earlier turns" reads from line 1 into one page. The
+    `unread`, and "Load earlier turns" reads from line 1 into one page:
+    only the lines before what the cache holds (below), in one request as
+    far as hc's 8 MB cap allows, then the held lines from memory, checked by
+    line 1 and the line count, and on from there as the tail. The
     first turn shown may have begun before the cut (no prompt, an id of its
     assistant message); the load brings it whole. Measured on this machine's
     transcripts through the fake `file.read` (`tests/fixtures/fakeHc.ts`),
-    characters sent on open, before and after: 1,099,898 to 299,778 (t8v's
-    session, 8 reads), 7,460,488 to 1,461,679 (one 1.3 MB line among the last
-    64), 33,419,164 to 1,496,729. One line can be over a megabyte, so pages
-    stay small rather than doubling.
+    characters sent on open with 32-line pages, against the whole file:
+    1,099,898 to 299,778 (t8v's session, 8 reads), 7,460,488 to 1,461,679
+    (one 1.3 MB line among the last 64), 33,419,164 to 1,496,729. One line
+    can be over a megabyte, so pages never double; `tests/hcTranscriptCost.test.ts`
+    pins the round trips and characters of each look.
+  - **Remembered in memory** (`src/hc/transcriptCache.ts`): what a session's
+    tail delivered is kept per runtime and path, its newest lines up to 1 MB
+    an entry, 16 entries and 4 MB in all, least recently used first out, one
+    cache for the kind on desktop and one for the device on mobile, so it
+    outlives the 30 s grace of a released model and a reconnect. The next
+    tail opened at the end of that file paints it at once, before any round
+    trip, then looks from its anchor as any tail does; a file that no longer
+    says it restarts the tail at its end, which drops the entry. Never on
+    disk: transcript text does not go under `.obsidian`. Before, a view
+    opened again after the grace read the file as on a first open.
   - **A paused tail** (`TranscriptStream.pause`, the registry once every
     holder of the model said it looks away) clears its timers, ignores kicks
     and reads once at once on `resume`. Only the mobile native view pauses,
     30 s after its tab lost its box or the app went to the background.
   - **Cost, not redesigned:** the core reads the whole file for every
     `file.read`, whatever `offset` and `limit` say. Each poll and each kick is
-    at least one whole-file read on the remote host (two when something new
-    came and the head is compared, more for a multi-page catch-up), so a
-    transcript of tens of megabytes is read in full every 2 s while its agent
-    works. Fine for the sizes sessions reach; a cheaper seam (a byte offset,
+    at least one whole-file read on the remote host (two under a long
+    anchor, sent together; more for a multi-page catch-up). Measured on hc
+    0.1.22 (2026-12): 3.5 ms on 1 MB, 17 ms on 10 MB, 71-137 ms on 50 MB,
+    against 1.7 ms for a round trip on a LAN. So the working poll is paced on
+    the last look's duration, ten times it, from 500 ms up to 2 s: twice a
+    second on a small session, about once a second on 50 MB. Fine for the sizes sessions reach; a cheaper seam (a byte offset,
     a stat) would need hc to offer one.
   - Reads are kicked by `status` and `turn` of the terminal whose label
     names the file (debounced 50 ms, and again 1 s later for what Claude
-    writes after reporting) and by every snapshot; a poll runs every 2 s
-    while that agent is `working` or never reported, every 15 s otherwise.
+    writes after reporting) and by every snapshot; a poll runs every 500 ms
+    to 2 s (paced as above) while that agent is `working` or never reported,
+    every 15 s otherwise.
   - `read(path)` (a subagent's `outputFile`, `subagents/agent-<id>.jsonl`)
     pages the whole file.
+  - `readLine(path, n)` is one line: from the cache when it holds it, else
+    `file.read {offset: n, limit: 1}`. An image's bytes (#144) are read
+    this way: the session model notes the line each image's record was
+    folded from (`"uuid":` and its id, the batch's line numbers being the
+    file's), and reads the whole file as before only when that line is not
+    the record (a blank line in the same batch shifts the count). Before, a
+    thumbnail read the whole transcript; now none for an image in the tail
+    the cache holds, one line otherwise.
   - A subagent followed while it works (#147) is a tail of its own, with
     `pollMs` (1 s) in place of the working/idle poll and `budgetBytes`: a
     look stops after the page that crosses the budget. There is no listing,

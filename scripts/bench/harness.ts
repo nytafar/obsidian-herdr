@@ -375,7 +375,10 @@ export function openTail(source: TranscriptSource, path: string): Promise<OpenRe
 				if (first) {
 					first = false;
 					clearTimeout(timer);
-					resolve({ ms: now() - started, lines: lines.length, skipped: skipped ?? 0, stream: stream!, delivered });
+					const ms = now() - started;
+					const count = lines.length;
+					// A source may deliver while it opens (from memory), before `stream` is set.
+					queueMicrotask(() => resolve({ ms, lines: count, skipped: skipped ?? 0, stream: stream!, delivered }));
 				}
 				for (const waiter of waiters.splice(0)) waiter(lines.length);
 			},
