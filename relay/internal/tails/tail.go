@@ -59,6 +59,9 @@ type Tail struct {
 	window int64
 	want   bool // partial lines wanted
 
+	sigMu       sync.Mutex // guards sending on and closing ready
+	readyClosed bool
+
 	mu       sync.Mutex
 	cursor   OpenOptions
 	answered bool   // the open has been answered
@@ -116,15 +119,31 @@ func (s *Service) Open(o OpenOptions) (*Tail, error) {
 }
 
 // Ready fires when the tail may have something to send: after Open and
-// Resume, when the file changes, and when the service closes. It holds at
-// most one signal and never blocks the watcher. On a signal, call Next until
-// it returns false.
+// Resume, and when the file changes. It holds at most one signal and never
+// blocks the watcher. On a signal, call Next until it returns false. It is
+// closed when the tail or the service is closed, which ends a range over it;
+// Next then returns ErrClosed.
 func (t *Tail) Ready() <-chan struct{} { return t.ready }
 
 func (t *Tail) signal() {
+	t.sigMu.Lock()
+	defer t.sigMu.Unlock()
+	if t.readyClosed {
+		return
+	}
 	select {
 	case t.ready <- struct{}{}:
 	default:
+	}
+}
+
+// closeReady closes Ready, once.
+func (t *Tail) closeReady() {
+	t.sigMu.Lock()
+	defer t.sigMu.Unlock()
+	if !t.readyClosed {
+		t.readyClosed = true
+		close(t.ready)
 	}
 }
 
@@ -151,7 +170,7 @@ func (t *Tail) Resume() {
 	t.signal()
 }
 
-// Close ends the tail. Next returns ErrClosed after.
+// Close ends the tail: Ready is closed, and Next returns ErrClosed after.
 func (t *Tail) Close() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -164,6 +183,7 @@ func (t *Tail) Close() error {
 	delete(t.s.tails, t)
 	t.s.mu.Unlock()
 	t.s.unref(t.e)
+	t.closeReady()
 	return nil
 }
 

@@ -104,8 +104,8 @@ func newService(cfg Config, r rules) (*Service, error) {
 }
 
 // Close stops the watcher and ends every tail: their Next returns ErrClosed
-// and their Ready channels fire once so a waiting session notices. Close
-// waits for the watcher to stop.
+// and their Ready channels are closed, so a waiting session notices and a
+// range over Ready ends. Close waits for the watcher to stop.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	if s.closed {
@@ -122,7 +122,7 @@ func (s *Service) Close() error {
 	s.mu.Unlock()
 	s.wg.Wait()
 	for _, t := range tails {
-		t.signal()
+		t.closeReady()
 	}
 	return nil
 }

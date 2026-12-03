@@ -13,7 +13,7 @@
 //	t, err := s.Open(tails.OpenOptions{Path: p, HasCursor: true, Epoch: ep, Offset: off, Window: w})
 //	// err: ErrForbidden or ErrNotFound -> tail.error
 //	buf := make([]byte, 32<<10) // limits.chunk
-//	for range t.Ready() {        // after Open, Resume, every change, and Close
+//	for range t.Ready() {        // after Open, Resume, every change; ends on Close
 //		for {
 //			c, ok, err := t.Next(buf) // c.Data aliases buf
 //			if err != nil || !ok {
@@ -34,7 +34,8 @@
 // Next is a pull: the tail keeps only the offset it has sent up to, and reads
 // at most one buffer from there per call, so a slow phone slows the reading
 // and nothing queues. Ready holds one signal and the watcher never blocks on
-// it.
+// it. Tail.Close and Service.Close close Ready, which ends the loop above; a
+// select on Ready sees it fire at once from then on, and Next says ErrClosed.
 //
 // # Cursors and epochs
 //

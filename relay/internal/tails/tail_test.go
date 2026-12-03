@@ -576,6 +576,83 @@ func TestPauseAndResume(t *testing.T) {
 	}
 }
 
+// readyLoop runs the loop the package doc shows and reports when it ends.
+func readyLoop(tl *Tail) <-chan struct{} {
+	ended := make(chan struct{})
+	go func() {
+		buf := make([]byte, 4096)
+		for range tl.Ready() {
+			for {
+				_, ok, err := tl.Next(buf)
+				if err != nil || !ok {
+					break
+				}
+			}
+		}
+		close(ended)
+	}()
+	return ended
+}
+
+// Close ends the documented "for range t.Ready()" loop: Ready is closed.
+func TestCloseEndsTheReadyLoop(t *testing.T) {
+	e := newEnv(t)
+	p := e.file("r.jsonl", "a\n")
+	tl, err := e.s.Open(OpenOptions{Path: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := readyLoop(tl)
+	time.Sleep(30 * time.Millisecond)
+	tl.Close()
+	select {
+	case <-ended:
+	case <-time.After(time.Second):
+		t.Fatal("the Ready loop still runs after Tail.Close")
+	}
+	// Closing again, and the watcher afterwards, must not panic on the
+	// closed channel.
+	tl.Close()
+	appendTo(t, p, "b\n")
+	time.Sleep(20 * time.Millisecond)
+
+	// The service's Close ends the loops of tails still open.
+	tl2, err := e.s.Open(OpenOptions{Path: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended = readyLoop(tl2)
+	time.Sleep(30 * time.Millisecond)
+	e.s.Close()
+	select {
+	case <-ended:
+	case <-time.After(time.Second):
+		t.Fatal("the Ready loop still runs after Service.Close")
+	}
+	tl2.Close()
+}
+
+// Ready may be signalled from any goroutine while the tail closes.
+func TestCloseRacesSignals(t *testing.T) {
+	e := newEnv(t)
+	p := e.file("r.jsonl", "a\n")
+	for range 50 {
+		tl, err := e.s.Open(OpenOptions{Path: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			for range 100 {
+				tl.signal()
+			}
+			close(done)
+		}()
+		tl.Close()
+		<-done
+	}
+}
+
 func TestServiceCloseEndsTails(t *testing.T) {
 	e := newEnv(t)
 	p := e.file("s.jsonl", "a\n")
