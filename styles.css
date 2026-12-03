@@ -4079,11 +4079,7 @@ button.herdr-agent-sheet-runtime {
 	position: absolute;
 }
 
-/* Cancel at one end and Stop at the other; the dot, the time and the meter between them. */
-.herdr-voice-button.herdr-is-icon:first-child {
-	margin-inline-end: auto;
-}
-
+/* Stop is at the far end. The dot, the time and the meter stay beside Cancel, with or without a note after them (Lasse, 2026-12-03). */
 .herdr-voice-button.herdr-is-icon:last-child:not(:first-child) {
 	margin-inline-start: auto;
 }
