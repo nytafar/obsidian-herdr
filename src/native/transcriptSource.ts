@@ -64,8 +64,8 @@ export interface TranscriptSource {
 	 * delivered: with a tail opened with {@link TailOptions.startNearEnd},
 	 * its first batch (or the first after a restart) comes after the lines it
 	 * did not read; after that, a source may skip a line it cannot send or a
-	 * blank one. Lines delivered and skipped add up to the file's, so two
-	 * reads of one file count the same.
+	 * blank one. Lines delivered and skipped add up to the file's, blank ones
+	 * included, so two reads of one file count the same.
 	 */
 	open(path: string, onLines: TranscriptLines, options?: TailOptions): TranscriptStream;
 }
@@ -110,10 +110,10 @@ export interface TailOptions {
 	/**
 	 * Whether the tail may begin near the file's end rather than at its start,
 	 * leaving the first lines unread and saying how many (`skipped`, {@link
-	 * TranscriptLines}). For a source whose every byte crosses a connection
-	 * (herdr-core's `file.read`), so a long session shows its newest turns
-	 * without the whole file coming over first. A source that reads its own
-	 * disk ignores it and always starts at line 1.
+	 * TranscriptLines}), so a long session shows its newest turns first. Over
+	 * a connection (herdr-core's `file.read`) that keeps the whole file from
+	 * coming over; on this machine's disk it keeps the view from drawing the
+	 * whole file a piece at a time before it gets to the end.
 	 */
 	startNearEnd?: boolean;
 }
@@ -139,6 +139,15 @@ export const DEFAULT_CHUNK_BYTES = 1024 * 1024;
  * this much are the same file.
  */
 const HEAD_BYTES = 1024;
+/**
+ * How much of a file's end a tail opened near it reads first: whole lines
+ * from the last line start at or before this many bytes from the end. The
+ * same bound as herdr-core's source (`../hc/transcriptSource.ts`), which
+ * reads 256 KB back; a few dozen lines of a real session.
+ */
+export const NEAR_END_BYTES = 256 * 1024;
+/** How much one look back for a line start reads. */
+const SCAN_BYTES = 64 * 1024;
 
 /** The transcript source for a pane on this machine. */
 export class LocalTranscriptSource implements TranscriptSource {
@@ -197,6 +206,8 @@ class LocalTranscriptTail implements TranscriptStream {
 	private restartPending = false;
 	/** The unended last line as last delivered, '' for none (#138). */
 	private shownTail = '';
+	/** Lines not delivered yet counted: those before a start near the end, and blank ones. */
+	private skippedPending = 0;
 	private watcher: FSWatcher | null = null;
 	private debounce: ReturnType<typeof setTimer> | null = null;
 	private poll: ReturnType<typeof setTimer> | null = null;
@@ -210,6 +221,7 @@ class LocalTranscriptTail implements TranscriptStream {
 	private readonly chunkBytes: number;
 	/** The most bytes one pump reads, or Infinity for no budget. */
 	private readonly budgetBytes: number;
+	private readonly nearEnd: boolean;
 
 	constructor(
 		private readonly path: string,
@@ -220,6 +232,7 @@ class LocalTranscriptTail implements TranscriptStream {
 		this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
 		this.chunkBytes = Math.max(1, options.chunkBytes ?? DEFAULT_CHUNK_BYTES);
 		this.budgetBytes = options.budgetBytes ? Math.max(1, options.budgetBytes) : Infinity;
+		this.nearEnd = options.startNearEnd === true;
 		this.watch();
 		this.schedulePoll();
 		// The file as it stands, before anything is appended to it.
@@ -313,6 +326,7 @@ class LocalTranscriptTail implements TranscriptStream {
 			handle = await nodeFsPromises().open(this.path, 'r');
 			const stats = await handle.stat();
 			if (await this.replaced(handle, stats)) this.restart();
+			if (this.nearEnd && this.offset === 0 && stats.size > NEAR_END_BYTES) await this.skipToEnd(handle, stats.size);
 			// What this look may still read: the rest waits for the next one.
 			let budget = this.budgetBytes;
 			while (!this.closed && this.offset < stats.size && budget > 0) {
@@ -339,6 +353,37 @@ class LocalTranscriptTail implements TranscriptStream {
 		} finally {
 			await handle?.close().catch(() => {});
 		}
+	}
+
+	/**
+	 * Moves a fresh read to the last line start at or before {@link
+	 * NEAR_END_BYTES} from the end, and counts the lines before it as skipped:
+	 * every newline there, so blank lines count as the file's too. The head is
+	 * taken as an ordinary read from the start would have, so a file rewritten
+	 * in place is still told apart. A file with no line start that far back
+	 * is read from its start.
+	 */
+	private async skipToEnd(handle: FileHandle, size: number): Promise<void> {
+		let cut = -1;
+		for (let end = size - NEAR_END_BYTES; end > 0 && cut === -1; end -= SCAN_BYTES) {
+			const from = Math.max(0, end - SCAN_BYTES);
+			const piece = Buffer.alloc(end - from);
+			const { bytesRead } = await handle.read(piece, 0, piece.length, from);
+			const at = piece.subarray(0, bytesRead).lastIndexOf(0x0a);
+			if (at !== -1) cut = from + at + 1;
+		}
+		if (cut <= 0 || this.closed) return;
+		let lines = 0;
+		const piece = Buffer.alloc(Math.min(this.chunkBytes, cut));
+		for (let at = 0; at < cut; ) {
+			const { bytesRead } = await handle.read(piece, 0, Math.min(piece.length, cut - at), at);
+			if (bytesRead === 0) return;
+			if (at === 0) this.head = Buffer.from(piece.subarray(0, Math.min(HEAD_BYTES, bytesRead)));
+			for (let i = piece.indexOf(0x0a); i !== -1 && i < bytesRead; i = piece.indexOf(0x0a, i + 1)) lines++;
+			at += bytesRead;
+		}
+		this.offset = cut;
+		this.skippedPending += lines;
 	}
 
 	/**
@@ -369,6 +414,7 @@ class LocalTranscriptTail implements TranscriptStream {
 		this.head = Buffer.alloc(0);
 		this.restartPending = true;
 		this.shownTail = '';
+		this.skippedPending = 0;
 	}
 
 	/**
@@ -384,17 +430,23 @@ class LocalTranscriptTail implements TranscriptStream {
 		if (lastNewline !== -1) {
 			const complete = this.pending.subarray(0, lastNewline).toString('utf8');
 			this.pending = this.pending.subarray(lastNewline + 1);
-			lines = complete.split('\n').filter((line) => line !== '');
+			const split = complete.split('\n');
+			lines = split.filter((line) => line !== '');
+			// A blank line is not delivered, and counted as skipped.
+			this.skippedPending += split.length - lines.length;
 		}
 		// A partial character at the end decodes to a replacement, which no JSON
 		// record ends in; the preview waits for the rest.
 		const tail = atEnd ? this.pending.toString('utf8') : '';
 		const tailMoved = tail !== this.shownTail;
-		if ((!lines.length && !this.restartPending && !tailMoved) || this.closed) return;
+		const skipped = this.skippedPending;
+		if ((!lines.length && !this.restartPending && !tailMoved && !skipped) || this.closed) return;
 		const restart = this.restartPending;
 		this.restartPending = false;
+		this.skippedPending = 0;
 		this.shownTail = tail;
-		if (tail || tailMoved) this.onLines(lines, restart, tail);
+		if (skipped > 0) this.onLines(lines, restart, tail || tailMoved ? tail : undefined, skipped);
+		else if (tail || tailMoved) this.onLines(lines, restart, tail);
 		else this.onLines(lines, restart);
 	}
 }

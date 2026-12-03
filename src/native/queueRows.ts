@@ -1,8 +1,11 @@
 /**
  * The queued prompts above the prompt box (issue #159).
  *
- * Two kinds of row, in the order the agent will see them:
+ * Three kinds of row, in the order the agent will see them:
  *
+ * - **Sent**: prompts the box sent that the transcript does not show yet
+ *   (`./pendingPrompts.ts`, ADR-0003 as amended): the prompt at once, plainly
+ *   not a turn, until its own turn, steer or enqueue lands.
  * - **Queued in Claude**: prompts Claude itself holds (typed in the terminal,
  *   or handed over with Send now), from their transcript enqueue until a line
  *   spends it (`pendingQueue`, #157). No actions: the TUI offers nothing
@@ -20,6 +23,7 @@
 import { Component } from 'obsidian';
 import type { AgentStatus } from '../herdr/types.gen';
 import type { PaneQueue, QueuedPrompt } from './promptQueue';
+import type { PendingPrompt } from './pendingPrompts';
 
 /** What the rows read, per draw. */
 export interface QueueRowsOptions {
@@ -31,6 +35,13 @@ export interface QueueRowsOptions {
 	heldByAgent: () => readonly string[];
 	/** Puts a row taken back into the prompt box. */
 	onEdit: (row: QueuedPrompt) => void;
+	/** Prompts sent that the transcript does not show yet, oldest first. */
+	pending?: () => readonly PendingPrompt[];
+}
+
+/** What a sent prompt's row says under its text. */
+export function pendingRowNote(row: PendingPrompt): string {
+	return row.sending ? 'Sending…' : 'Sent. Not in the transcript yet.';
 }
 
 /** What a row says under its text. */
@@ -75,11 +86,13 @@ export class QueueRows {
 		const held = status === 'working' || status === 'blocked' ? this.options.heldByAgent() : [];
 		const queue = this.options.queue();
 		const rows = queue?.rows ?? [];
+		const pending = this.options.pending?.() ?? [];
 		const shown = JSON.stringify([
 			status,
 			held,
 			queue !== null,
 			rows.map((row) => [row.id, row.sending, row.error]),
+			pending.map((row) => [row.id, row.sending]),
 		]);
 		if (shown === this.shown) return;
 		this.shown = shown;
@@ -87,11 +100,19 @@ export class QueueRows {
 		this.drawn = null;
 		const root = this.rootEl;
 		root.empty();
-		root.toggleClass('herdr-is-hidden', held.length === 0 && rows.length === 0);
-		if (!held.length && !rows.length) return;
+		root.toggleClass('herdr-is-hidden', held.length === 0 && rows.length === 0 && pending.length === 0);
+		if (!held.length && !rows.length && !pending.length) return;
 		const component = new Component();
 		component.load();
 		this.drawn = component;
+		for (const row of pending) {
+			const rowEl = root.createDiv({ cls: ['herdr-native-queue-row', 'herdr-is-pending'] });
+			const bodyEl = rowEl.createDiv({ cls: 'herdr-native-queue-body' });
+			if (row.text.trim()) bodyEl.createDiv({ cls: 'herdr-native-queue-text', text: row.text });
+			const images = imagesNote(row.images);
+			const note = pendingRowNote(row);
+			bodyEl.createDiv({ cls: 'herdr-native-queue-note', text: images ? `${images}. ${note}` : note });
+		}
 		for (const content of held) {
 			const rowEl = root.createDiv({ cls: ['herdr-native-queue-row', 'herdr-is-agent-held'] });
 			const bodyEl = rowEl.createDiv({ cls: 'herdr-native-queue-body' });

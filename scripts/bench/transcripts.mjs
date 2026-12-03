@@ -164,6 +164,64 @@ export function appendText(seed = 99) {
 	return text;
 }
 
+/** One tool call and its result, continuing a turn from `state`. */
+function toolPair(random, state) {
+	const id = `toolu_${uuid(random).replace(/-/g, '').slice(0, 24)}`;
+	const assistant = envelope(
+		random,
+		state.parent,
+		'assistant',
+		{
+			message: {
+				model: 'claude-opus-5-5',
+				id: `msg_${uuid(random).replace(/-/g, '').slice(0, 24)}`,
+				type: 'message',
+				role: 'assistant',
+				content: [{ type: 'tool_use', id, name: random() < 0.5 ? 'Read' : 'Bash', input: { command: words(random, 60) } }],
+				stop_reason: 'tool_use',
+			},
+		},
+		state.at++,
+	);
+	state.parent = assistant.uuid;
+	const result = envelope(
+		random,
+		state.parent,
+		'user',
+		{
+			message: {
+				role: 'user',
+				content: [{ type: 'tool_result', tool_use_id: id, content: words(random, 200 + Math.floor(random() * 800)), is_error: false }],
+			},
+			toolUseResult: { stdout: '', stderr: '', interrupted: false },
+		},
+		state.at++,
+	);
+	state.parent = result.uuid;
+	return `${JSON.stringify(assistant)}\n${JSON.stringify(result)}\n`;
+}
+
+/**
+ * A session whose last turn is still open with `calls` tool calls in it, as
+ * an agent deep in a long task leaves it. `more()` is the next call and its
+ * result in that same turn, for timing what one more line costs the view.
+ */
+export function openToolTurn(calls, seed = 7) {
+	const random = rng(seed);
+	const state = { parent: null, at: 0 };
+	const prompt = envelope(
+		random,
+		null,
+		'user',
+		{ message: { role: 'user', content: words(random, 200) }, permissionMode: 'auto', promptSource: 'typed' },
+		state.at++,
+	);
+	state.parent = prompt.uuid;
+	let text = `${JSON.stringify(prompt)}\n`;
+	for (let i = 0; i < calls; i++) text += toolPair(random, state);
+	return { text, more: () => toolPair(random, state) };
+}
+
 export function writeTranscript(path, bytes, seed) {
 	const text = transcriptText(bytes, seed);
 	writeFileSync(path, text);

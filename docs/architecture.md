@@ -885,7 +885,10 @@ session model never reopens a tail for a source that did not change.
     The next successful read clears it.
   - Pages follow `last` to `lines`, 4000 lines at most per read.
   - **The session's own tail opens at the end** (`TailOptions.startNearEnd`,
-    set by the session model; a local source ignores it): one read of line 1
+    set by the session model; since 0.11.0 the local source also opens at
+    the end, from the last line start at or before 256 KB from the end,
+    counting every newline before it, blank lines included). The connection
+    source: one read of line 1
     (head and line count), then a page of 160 lines back from the end, and
     while that holds less than 256 KB, pages sized from the characters per
     line read so far (with a margin of a quarter, at most 320 lines), until
