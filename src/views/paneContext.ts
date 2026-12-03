@@ -266,6 +266,7 @@ export class PaneContext {
 			parse,
 			statusMessage: () => this.glance()?.blockMessage ?? null,
 			cwd: () => this.glance()?.cwd ?? '',
+			pane: () => this.glance(),
 			claimTrust: () => answerers.claimTrust(this.trustKey()),
 			releaseTrust: () => answerers.releaseTrust(this.trustKey()),
 		};
