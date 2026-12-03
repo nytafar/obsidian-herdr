@@ -60,6 +60,7 @@ import {
 } from '../relay/protocol';
 import { scanWithCamera } from './qrScan';
 import { PairError } from '../relay/pairing';
+import { relayProtocolExpected } from '../relay/version';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, pairedRelay, sheetRelay, storedRelay } from './relayStore';
 import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from './relayPairing';
 import { PairConfirmModal, PastePairLinkModal } from './pairModal';
@@ -483,6 +484,8 @@ export default class GjetrMobilePlugin extends Plugin {
 				},
 				onPairingLost: (kind) => this.pairingLost(runtime.id, kind),
 				onRelayHello: (hello) => noteRelayVersion(this.app, runtime.id, hello.relay),
+				// A relay last heard at 1.1 or newer has one socket for everything.
+				relayProtocol: relayProtocolExpected(paired.relayVersion),
 				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
 				// Warn, never refuse (ADR-0005), as the desktop does.
 				onMismatch: (mismatch) => {

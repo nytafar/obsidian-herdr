@@ -89,3 +89,15 @@ export function relayVersionOutdated(version: string, minimum: string = MIN_RELA
 	}
 	return false;
 }
+
+/**
+ * The first relay that speaks protocol 2 (spec-relay-v2), its pre-releases
+ * included. A phone that last heard this version or a newer one expects one
+ * socket for everything and lets its terminal link wait for it.
+ */
+export const PROTOCOL_2_RELAY_VERSION = '1.1.0-0';
+
+/** The protocol a relay of `version` is expected to speak; null when the version says nothing sure. */
+export function relayProtocolExpected(version: string | null | undefined): 2 | null {
+	return version && relayVersionAtLeast(version, PROTOCOL_2_RELAY_VERSION) ? 2 : null;
+}
