@@ -39,6 +39,7 @@ import {
 	type BackendTake,
 	type FinalTextStage,
 	type ProfileReader,
+	type StageDestination,
 	type VoiceAudio,
 	type VoiceBackend,
 	type VoiceDelivery,
@@ -106,6 +107,8 @@ export interface VoiceControllerOptions {
 	finalStage?: (source: VoiceSource) => FinalTextStage | null;
 	/** How long the final text stage may take before the raw text is kept. */
 	finalStageTimeoutMs?: number;
+	/** Where the text goes, read when the final text stage runs; the prompt box when left out. */
+	destination?: () => StageDestination;
 }
 
 export const MAX_TAKE_MS = 5 * 60_000;
@@ -387,7 +390,7 @@ export class VoiceController {
 		if (stage && result.kind === 'text') {
 			const staged = await this.runStage(stage, result.text, source);
 			if (this.takeId !== id) return;
-			if (staged.ok) result = { ...result, text: staged.text };
+			if (staged.ok) result = { ...result, text: staged.text, raw: result.text };
 			else note = stageFailed(staged.reason);
 		}
 		const intent = this.intent;
@@ -420,7 +423,7 @@ export class VoiceController {
 					reject(new Error('it took too long'));
 				}, this.options.finalStageTimeoutMs ?? FINAL_STAGE_TIMEOUT_MS);
 			});
-			const text = await Promise.race([stage.run({ text: raw, audio: this.audio, profile: source.profile, secret: source.secret, signal: abort.signal }), timeout]);
+			const text = await Promise.race([stage.run({ destination: this.options.destination?.() ?? { kind: 'prompt' }, text: raw, audio: this.audio, profile: source.profile, secret: source.secret, signal: abort.signal }), timeout]);
 			if (text.trim() === '') return { ok: false, reason: 'it gave no text' };
 			return { ok: true, text };
 		} catch (error) {

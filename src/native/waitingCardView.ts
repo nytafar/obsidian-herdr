@@ -16,7 +16,6 @@ import { Component, setIcon } from 'obsidian';
 import type { AgentStatus } from '../herdr/types.gen';
 import type { KeySender } from './promptSender';
 import {
-	danglingToolUse,
 	isTypedAnswerKey,
 	optionName,
 	questionAnswer,
@@ -26,28 +25,10 @@ import {
 import { joinWrapped, type ScreenDialog } from '../agents/screenDialog';
 import { defaultAgentFormat } from '../agents/catalog';
 import type { AgentFormat } from '../agents/format';
-import {
-	withShown,
-	type AnswerOutcome,
-	type AnswerReceipt,
-	type AnswerRun,
-	type ScreenAnswer,
-	type ScreenExpectation,
-} from './screenAnswer';
+import type { ScreenAnswer } from './screenAnswer';
 import type { ScreenAnswering } from './screenAnswerers';
-import {
-	findReceipt,
-	outcomeView,
-	ownCall,
-	permissionOption2,
-	planAgrees,
-	screenRequests,
-	transcriptMark,
-	type CallKind,
-	type FoundReceipt,
-	type TranscriptMark,
-} from './screenCard';
-import { sentNothing, sessionStarted } from './trustWatch';
+import { outcomeView, permissionOption2, planAgrees } from './screenCard';
+import { screenBlock, ScreenRequest } from './screenRequest';
 import {
 	projectGrantText,
 	type PendingQuestion,
@@ -250,15 +231,6 @@ export interface WaitingCardViewOptions {
 	notify: (message: string) => void;
 }
 
-/** How many times a screen that shows no dialog yet is read before the card says so. */
-const READ_ATTEMPTS = 5;
-/** Between those reads: Claude draws its dialog shortly after it reports the block. */
-const READ_RETRY_MS = 700;
-/** How long the trust prompt must stay up before the card offers it (`./trustWatch.ts`). */
-const TRUST_SETTLE_MS = 1500;
-/** After an answer went through, how long before the card reads what the terminal shows next. */
-const NEXT_READ_MS = 1500;
-
 /**
  * What the card says when its trust button is pressed after Gjetr already
  * answered this prompt once, from a card or "Trust new folders
@@ -267,50 +239,6 @@ const NEXT_READ_MS = 1500;
  */
 export const TRUST_CLAIMED_TEXT =
 	'Gjetr has already answered this prompt once and does not answer it twice. Check the terminal and answer it there.';
-
-/**
- * A card read off the pane's screen (ADR-0009), for one block: kept while the
- * card is the same block, so what was chosen and typed on it stays.
- */
-interface ScreenState {
-	/** The block it was read for: everything in {@link ScreenState.session} and the block's own marks. */
-	key: string;
-	/** The block without its dangling call: the session, the plan, the block kind. */
-	block: string;
-	/** The session and its transcript; a change stops an answer before its next key. */
-	session: string;
-	/** The newest dangling call when the card was built, or ''. */
-	dangling: string;
-	phase: 'reading' | 'ready' | 'none';
-	/** Why the card offers no answer, while `none`. */
-	reason: string;
-	/** The request, completed with what the card's read showed, once `ready`. */
-	expectation: ScreenExpectation | null;
-	/** That read's dialog: what the card shows and offers. */
-	dialog: ScreenDialog | null;
-	/**
-	 * Where the transcript stood when the last answer was pressed: only what
-	 * Claude wrote after it (or a call open then) is that answer's receipt.
-	 * Null before a press, and for a press made while the transcript was not
-	 * read yet, whose receipt then never comes from the transcript.
-	 */
-	mark: TranscriptMark | null;
-	/** Whether a read has shown the trust prompt and the card waited before reading it again (#167). */
-	trustSeen: boolean;
-	callKind: CallKind;
-	/** The card as described before the screen was read; its title changes with what was read. */
-	card: WaitingCardModel;
-	/** The answer in flight, or null. */
-	run: AnswerRun | null;
-	/** The last answer's outcome, once one has run. */
-	outcome: AnswerOutcome | null;
-	/** The transcript line an outcome was judged by. */
-	found: FoundReceipt | null;
-}
-
-function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 /** The format a model's session is read with: absent is the default agent's (ADR-0010). */
 function modelFormat(model: SessionModelView | null): AgentFormat | null {
@@ -340,16 +268,14 @@ export class WaitingCardView {
 	private folded = false;
 	/** The block the fold belongs to; a card for another block opens unfolded. */
 	private foldedFor = '';
-	/** The card read off the screen, while the block is one (ADR-0009); null otherwise. */
-	private screenState: ScreenState | null = null;
+	/**
+	 * The request read off the screen (ADR-0009), while the block is one, and
+	 * the card as described before that read: kept while the block is the
+	 * same, so what was chosen and typed on it stays.
+	 */
+	private screen: { request: ScreenRequest; card: WaitingCardModel } | null = null;
 	/** Where the card was last drawn, for a redraw an answer or a read asks for; null while detached. */
 	private rootEl: HTMLElement | null = null;
-	/**
-	 * The screen card's pending reads (a retry, the trust prompt's wait, the
-	 * read after an answer), as window timers: cleared whenever the screen
-	 * card is dropped, so none of them reads or draws for a card that is gone.
-	 */
-	private readonly timers = new Set<number>();
 
 	constructor(private readonly options: WaitingCardViewOptions) {}
 
@@ -363,8 +289,7 @@ export class WaitingCardView {
 		this.rootEl = root;
 		if (status !== 'blocked') {
 			// ADR-0009 §5: an answer still before its first commit key stops.
-			this.screenState?.run?.cancel('Claude is no longer waiting');
-			this.dropScreen();
+			this.dropScreen('Claude is no longer waiting');
 			this.clear();
 			// The block is over: the next one is an answer of its own.
 			this.trustSent = false;
@@ -377,8 +302,7 @@ export class WaitingCardView {
 			// The session bar's own picker: no card, no read. The block's
 			// guards are left as they are; the next update after the hold
 			// reads the screen afresh.
-			this.screenState?.run?.cancel('the session bar is changing a setting');
-			this.dropScreen();
+			this.dropScreen('the session bar is changing a setting');
 			this.clear();
 			this.options.setPromptHidden(false);
 			return;
@@ -387,8 +311,7 @@ export class WaitingCardView {
 		const request = this.options.responder ? (model?.request ?? null) : null;
 		const screen = request ? null : (this.options.screen?.() ?? null);
 		if (screen && this.updateScreen(root, model, screen)) return;
-		this.screenState?.run?.cancel('the card changed');
-		this.dropScreen();
+		this.dropScreen('the card changed');
 		// The same request still waiting: the card on screen is already it.
 		if (request && request === this.waitingRequest && this.waitingEl) {
 			this.options.setPromptHidden(true);
@@ -422,26 +345,15 @@ export class WaitingCardView {
 	 * block itself (an answer already sent) are kept.
 	 */
 	detach(): void {
-		this.screenState?.run?.cancel('the view was closed');
-		this.dropScreen();
+		this.dropScreen('the view was closed');
 		this.clear();
 		this.rootEl = null;
 	}
 
-	/** Forgets the screen card and cancels its pending reads; a read already under way finds it gone. */
-	private dropScreen(): void {
-		this.screenState = null;
-		for (const timer of this.timers) window.clearTimeout(timer);
-		this.timers.clear();
-	}
-
-	/** Runs `run` after `ms`, while `state` is still the screen card. */
-	private later(state: ScreenState, run: () => void, ms: number): void {
-		const timer = window.setTimeout(() => {
-			this.timers.delete(timer);
-			if (this.screenState === state) run();
-		}, ms);
-		this.timers.add(timer);
+	/** Lets go of the screen's request: an answer stops before its next key, and no read draws for it. */
+	private dropScreen(reason: string): void {
+		this.screen?.request.stop(reason);
+		this.screen = null;
 	}
 
 	/** Drops the card and its listeners. Safe to call when there is none. */
@@ -556,9 +468,9 @@ export class WaitingCardView {
 
 	/** Everything on the card under its title bar: what folds. */
 	private renderContent(el: HTMLElement, card: WaitingCardModel, component: Component, feedback: CardFeedback): void {
-		const state = this.screenState;
-		if (state && state.card === card) {
-			this.renderScreen(el, state, component, feedback);
+		const { screen } = this;
+		if (screen?.card === card) {
+			this.renderScreen(el, screen.request, card, component, feedback);
 			return;
 		}
 		if (card.request && this.options.responder) {
@@ -926,146 +838,39 @@ export class WaitingCardView {
 			format: model?.format,
 		});
 		if (card.kind === 'auth' || !format?.screenDialog) return false;
-		const turns = model?.state.turns ?? [];
-		const dangling = danglingToolUse(turns);
-		const session = `${model?.agentSession ?? ''}\n${model?.path ?? ''}`;
-		const block = [session, model?.plan ?? '', model?.blockKind ?? ''].join('\n');
-		const key = `${block}\n${dangling?.id ?? ''}`;
-		const state = this.screenState;
-		if (state && this.waitingEl) {
-			if (state.run) {
-				if (state.session !== session) state.run.cancel('the session changed');
-				else if (
-					dangling &&
-					dangling.id !== state.dangling &&
-					state.expectation &&
-					!ownCall(dangling, state.expectation, state.callKind)
-				) {
-					state.run.cancel('Claude asked something new');
-				}
-				this.options.setPromptHidden(true);
-				return true;
-			}
-			// The card's own call landing late is the same request, not a new one.
-			const ownLanded =
-				dangling !== null &&
-				state.outcome === null &&
-				state.expectation !== null &&
-				state.block === block &&
-				ownCall(dangling, state.expectation, state.callKind);
-			if (state.key === key || ownLanded) {
-				state.key = key;
-				this.options.setPromptHidden(true);
-				return true;
-			}
+		const block = screenBlock(model);
+		if (this.screen && this.waitingEl && this.screen.request.holds(block)) {
+			this.options.setPromptHidden(true);
+			return true;
 		}
-		const fresh: ScreenState = {
-			key,
+		this.dropScreen('the card changed');
+		const request: ScreenRequest = new ScreenRequest({
 			block,
-			session,
-			dangling: dangling?.id ?? '',
-			phase: 'reading',
-			reason: '',
-			expectation: null,
-			dialog: null,
-			mark: null,
-			trustSeen: false,
+			screen,
 			callKind: (call) => format.pendingCall(call)?.kind ?? null,
-			card,
-			run: null,
-			outcome: null,
-			found: null,
-		};
-		this.dropScreen();
-		this.screenState = fresh;
+			paneId: () => this.options.paneId(),
+			model: () => this.options.model(),
+			changed: () => this.redrawScreen(request),
+			next: () => this.rereadScreen(request),
+		});
+		this.screen = { request, card };
 		this.render(root, card);
 		this.options.setPromptHidden(true);
-		void this.readScreen(fresh, screen, 0);
+		request.start();
 		return true;
 	}
 
-	/**
-	 * Reads the screen and finds the request on it (ADR-0009 §1): which dialog
-	 * is up, the requests it may be (the dangling call's first), and the first
-	 * one `ScreenAnswerer.inspect` finds, completed with what that read showed.
-	 * That read is what the card shows and what an answer must find again. A
-	 * screen with no dialog yet is read again a few times: Claude reports the
-	 * block a moment before it draws the dialog.
-	 */
-	private async readScreen(state: ScreenState, screen: ScreenAnswering, attempt: number): Promise<void> {
-		const paneId = this.options.paneId();
-		const again = (reason: string): void => {
-			if (attempt + 1 >= READ_ATTEMPTS) {
-				this.screenNone(state, reason);
-				return;
-			}
-			this.later(state, () => void this.readScreen(state, screen, attempt + 1), screen.retryMs ?? READ_RETRY_MS);
-		};
-		let raw: string;
-		try {
-			raw = await screen.screen.read(paneId);
-		} catch (error) {
-			this.screenNone(state, `Could not read the terminal (${messageOf(error)}).`);
-			return;
-		}
-		if (this.screenState !== state) return;
-		const dialog = screen.parse(raw);
-		// The trust prompt's wait counts from a read that showed it, with none
-		// between that did not.
-		if (dialog.kind !== 'trust') state.trustSeen = false;
-		const requests = screenRequests(dialog, raw, {
-			dangling: danglingToolUse(this.options.model()?.state.turns ?? []),
-			callKind: state.callKind,
-			cwd: screen.cwd(),
-			statusMessage: screen.statusMessage(),
-		});
-		if (!requests.ok) {
-			if (dialog.kind === 'unknown') again(requests.reason);
-			else this.screenNone(state, requests.reason);
-			return;
-		}
-		if (dialog.kind === 'trust' && !state.trustSeen) {
-			// Claude draws the trust prompt twice at startup, the cursor back on
-			// "No, exit" the second time (#167): offer it once it has stayed up,
-			// counted from the first read that showed it, a torn one before it
-			// or not.
-			state.trustSeen = true;
-			this.later(state, () => void this.readScreen(state, screen, attempt + 1), screen.retryMs ?? TRUST_SETTLE_MS);
-			return;
-		}
-		let detail = '';
-		for (const expectation of requests.expectations) {
-			const inspection = await screen.answerer.inspect(paneId, expectation, screen.statusMessage);
-			if (this.screenState !== state) return;
-			if (inspection.ok) {
-				state.expectation = withShown(expectation, inspection.dialog);
-				state.dialog = inspection.dialog;
-				state.phase = 'ready';
-				this.redrawScreen(state);
-				return;
-			}
-			detail = inspection.detail;
-		}
-		again(`The terminal changed while Gjetr read it (${detail}).`);
-	}
-
-	private screenNone(state: ScreenState, reason: string): void {
-		if (this.screenState !== state) return;
-		state.phase = 'none';
-		state.reason = reason;
-		this.redrawScreen(state);
-	}
-
 	/** Draws the screen card again, its title from what the read showed. */
-	private redrawScreen(state: ScreenState): void {
-		if (this.screenState !== state || !this.rootEl) return;
-		state.card = { ...state.card, title: this.screenTitle(state) };
-		this.render(this.rootEl, state.card);
+	private redrawScreen(request: ScreenRequest): void {
+		const { screen } = this;
+		if (screen?.request !== request || !this.rootEl) return;
+		screen.card = { ...screen.card, title: this.screenTitle(request, screen.card.title) };
+		this.render(this.rootEl, screen.card);
 	}
 
-	private screenTitle(state: ScreenState): string {
+	private screenTitle(request: ScreenRequest, described: string): string {
 		const name = modelFormat(this.options.model())?.name ?? 'The agent';
-		const expectation = state.phase === 'ready' ? state.expectation : null;
+		const expectation = request.phase === 'ready' ? request.expectation : null;
 		switch (expectation?.kind) {
 			case 'question':
 				return `${name} asked a question`;
@@ -1078,32 +883,32 @@ export class WaitingCardView {
 			case 'choice':
 				return `${name} is asking you to choose`;
 			default:
-				return state.card.title;
+				return described;
 		}
 	}
 
 	/** Builds the card again from a fresh read: "Read the terminal again", and after an answer went. */
-	private rereadScreen(state: ScreenState): void {
-		if (this.screenState !== state || state.run || !this.rootEl) return;
-		this.dropScreen();
+	private rereadScreen(request: ScreenRequest): void {
+		if (this.screen?.request !== request || request.answering || !this.rootEl) return;
+		this.dropScreen('the terminal is read again');
 		this.update(this.rootEl, this.options.model()?.agentStatus ?? 'unknown');
 	}
 
 	/** The card's content for a screen card: reading, nothing to offer, or the request with its answers. */
-	private renderScreen(el: HTMLElement, state: ScreenState, component: Component, feedback: CardFeedback): void {
-		if (state.phase === 'ready' && state.dialog && state.expectation) {
-			this.renderScreenRequest(el, state, state.dialog, component, feedback);
+	private renderScreen(el: HTMLElement, request: ScreenRequest, described: WaitingCardModel, component: Component, feedback: CardFeedback): void {
+		if (request.phase === 'ready' && request.dialog && request.expectation) {
+			this.renderScreenRequest(el, request, request.dialog, component, feedback);
 		} else {
-			this.describe(el, state.card, component);
+			this.describe(el, described, component);
 			el.createDiv({
 				cls: 'herdr-native-waiting-hint',
-				text: state.phase === 'reading' ? 'Reading the terminal…' : `${state.reason} Answer it in the terminal.`,
+				text: request.phase === 'reading' ? 'Reading the terminal…' : `${request.reason} Answer it in the terminal.`,
 			});
 		}
 		const actions = el.createDiv({ cls: 'herdr-native-waiting-actions' });
-		if (state.phase === 'none') {
+		if (request.phase === 'none') {
 			const again = actions.createEl('button', { cls: 'herdr-native-waiting-action', text: 'Read the terminal again' });
-			component.registerDomEvent(again, 'click', () => this.rereadScreen(state));
+			component.registerDomEvent(again, 'click', () => this.rereadScreen(request));
 		}
 		const terminalEl = actions.createEl('button', {
 			cls: ['herdr-native-waiting-action', 'herdr-native-waiting-terminal'],
@@ -1138,7 +943,7 @@ export class WaitingCardView {
 	 */
 	private renderScreenRequest(
 		el: HTMLElement,
-		state: ScreenState,
+		request: ScreenRequest,
 		dialog: ScreenDialog,
 		component: Component,
 		feedback: CardFeedback,
@@ -1146,7 +951,7 @@ export class WaitingCardView {
 		const controls: Control[] = [];
 		let refresh = (): void => {};
 		const send = (answer: ScreenAnswer): void => {
-			void this.answerScreen(state, answer, { controls, refresh: () => refresh(), feedback });
+			void this.answerScreen(request, answer, { controls, refresh: () => refresh(), feedback });
 		};
 		const button: ButtonMaker<ScreenAnswer> = (parent, text, cls, answer) => {
 			const buttonEl = parent.createEl('button', { cls: ['herdr-native-waiting-action', ...cls], text });
@@ -1183,7 +988,7 @@ export class WaitingCardView {
 			});
 			sync();
 		};
-		const expectation = state.expectation;
+		const expectation = request.expectation;
 		if (dialog.kind === 'question' && expectation?.kind === 'question') {
 			refresh = this.renderQuestions(
 				el,
@@ -1270,96 +1075,39 @@ export class WaitingCardView {
 	 * gone by the time the transcript says it.
 	 */
 	private async answerScreen(
-		state: ScreenState,
+		request: ScreenRequest,
 		answer: ScreenAnswer,
 		ui: { controls: Control[]; refresh: () => void; feedback: CardFeedback },
 	): Promise<void> {
 		const screen = this.options.screen?.() ?? null;
-		const expectation = state.expectation;
-		if (!screen || !expectation || state.run) return;
-		// One press per trust prompt, shared with the trust watch and every
-		// other tab on the pane (ADR-0009 §3): taken before any key, kept
-		// unless nothing reached the terminal.
-		if (answer.kind === 'trust' && !screen.claimTrust()) {
+		const expectation = request.expectation;
+		const sent = screen && expectation ? request.answer(answer, screen) : null;
+		if (!sent || !expectation) return;
+		if (sent === 'claimed') {
 			ui.feedback.failed(TRUST_CLAIMED_TEXT);
 			return;
 		}
 		for (const control of ui.controls) control.disabled = true;
 		ui.feedback.sending();
-		const model = this.options.model();
-		state.mark = model?.loaded ? transcriptMark(model.state.turns) : null;
-		const run = screen.answerer.answer({
-			paneId: this.options.paneId(),
-			expectation,
-			answer,
-			statusMessage: screen.statusMessage,
-			// A choice has no transcript to say what Claude received: the screen moving on is its answer.
-			...(expectation.kind === 'choice'
-				? {}
-				: { receipt: (signal: AbortSignal) => this.screenReceipt(state, expectation, signal) }),
-		});
-		state.run = run;
-		const outcome = await run.done;
-		if (answer.kind === 'trust' && sentNothing(outcome)) screen.releaseTrust();
-		state.run = null;
-		state.outcome = outcome;
+		const outcome = await sent;
 		const view = outcomeView(outcome, expectation.kind);
 		if (outcome.kind === 'misfire') this.options.notify(`Gjetr: ${view.text}`);
-		if (this.screenState !== state || !this.waitingEl) return;
+		if (this.screen?.request !== request || !this.waitingEl) return;
 		if (view.tone === 'done') {
 			ui.feedback.sent(view.text);
-			// The next dialog may follow without the block ending: read what is up then.
-			this.later(state, () => this.rereadScreen(state), screen.nextReadMs ?? NEXT_READ_MS);
 			return;
 		}
 		if (view.retry) {
-			state.outcome = null;
 			for (const control of ui.controls) control.disabled = false;
 			ui.refresh();
 		}
 		const actions: CardAction[] = [];
-		const found = state.found;
+		const found = request.found;
 		const reveal = this.options.revealTurn;
 		if (outcome.kind === 'misfire' && found && reveal) {
 			actions.push({ text: 'Show in the conversation', run: () => reveal(found.turnId) });
 		}
-		if (view.reread) actions.push({ text: 'Read the terminal again', run: () => this.rereadScreen(state) });
+		if (view.reread) actions.push({ text: 'Read the terminal again', run: () => this.rereadScreen(request) });
 		ui.feedback.failed(view.text, actions);
-	}
-
-	/**
-	 * What Claude received, from the transcript (ADR-0009 §4): resolves once
-	 * the session model holds the card's result (`findReceipt`), and stops
-	 * listening when the driver stops waiting.
-	 */
-	private screenReceipt(state: ScreenState, expectation: ScreenExpectation, signal: AbortSignal): Promise<AnswerReceipt> {
-		return new Promise((resolve) => {
-			const model = this.options.model();
-			if (!model) return;
-			let off: (() => void) | null = null;
-			const check = (): void => {
-				if (expectation.kind === 'trust') {
-					// No transcript: the session starting is the receipt (#167).
-					if (!sessionStarted(model)) return;
-					off?.();
-					off = null;
-					resolve({ kind: 'started' });
-					return;
-				}
-				const mark = state.mark;
-				const found = mark ? findReceipt(model.state.turns, expectation, mark, state.callKind) : null;
-				if (!found) return;
-				off?.();
-				off = null;
-				state.found = found;
-				resolve(found.receipt);
-			};
-			off = model.on(() => check());
-			signal.addEventListener('abort', () => {
-				off?.();
-				off = null;
-			});
-			check();
-		});
 	}
 }

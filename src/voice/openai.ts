@@ -37,6 +37,7 @@ import {
 	type TakeContext,
 	type VoiceAudio,
 	type VoiceBackend,
+	type VoiceBackendId,
 	type VoiceProfile,
 	type VoiceResult,
 } from './types';
@@ -48,12 +49,16 @@ export interface VoiceHttpRequest {
 	headers: Record<string, string>;
 	body?: ArrayBuffer;
 	contentType?: string;
+	/** The answer is audio: a 2xx body is read as bytes only. */
+	binary?: boolean;
 }
 
 /** What came back. A connection failure rejects instead. */
 export interface VoiceHttpResponse {
 	status: number;
 	text: string;
+	/** The body as bytes, for audio (`./speak.ts`); left out where it could not be read. */
+	arrayBuffer?: ArrayBuffer;
 }
 
 export type VoiceHttp = (request: VoiceHttpRequest) => Promise<VoiceHttpResponse>;
@@ -68,6 +73,14 @@ export const obsidianHttp: VoiceHttp = async (request) => {
 		...(request.contentType ? { contentType: request.contentType } : {}),
 		throw: false,
 	});
+	const ok = response.status >= 200 && response.status < 300;
+	if (request.binary && ok) {
+		try {
+			return { status: response.status, text: '', arrayBuffer: response.arrayBuffer };
+		} catch {
+			return { status: response.status, text: '' };
+		}
+	}
 	let text = '';
 	try {
 		text = response.text;
@@ -154,31 +167,38 @@ export async function encodeForm(form: FormData): Promise<{ body: ArrayBuffer; c
 }
 
 /** The authorization header for a key, or none. */
-function authHeaders(secret: string | null): Record<string, string> {
+export function authHeaders(secret: string | null): Record<string, string> {
 	return secret ? { Authorization: `Bearer ${secret}` } : {};
 }
 
-/** The text of a transcription response: `{text}` JSON, or a plain-text body. */
+/**
+ * The text of a transcription response: `{text}` JSON, or a plain-text body.
+ * Line breaks become spaces: some servers (NB-Whisper on Berget) put one
+ * after every segment, which is the model's timing, not the speaker's.
+ */
 export function transcriptText(body: string): string {
+	let text = body;
 	try {
 		const parsed: unknown = JSON.parse(body);
 		if (parsed && typeof parsed === 'object' && 'text' in parsed && typeof parsed.text === 'string') {
-			return parsed.text.trim();
+			text = parsed.text;
 		}
 	} catch {
 		// Not JSON: a server asked for `text` answers with the words alone.
 	}
-	return body.trim();
+	return text.replace(/[ \t]*\r?\n[\s]*/g, ' ').trim();
 }
 
-/** A server's own error message, from OpenAI's `{error: {message}}` or a bare `{error}`. */
-function serverMessage(body: string): string {
+/** A server's own error message: OpenAI's `{error: {message}}`, a bare `{error}`, or a `{detail}` of either shape (ElevenLabs). */
+export function serverMessage(body: string): string {
 	try {
 		const parsed = JSON.parse(body) as { error?: unknown; detail?: unknown };
 		const error = parsed.error;
 		if (typeof error === 'string') return error;
 		if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
-		if (typeof parsed.detail === 'string') return parsed.detail;
+		const detail = parsed.detail;
+		if (typeof detail === 'string') return detail;
+		if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') return detail.message;
 	} catch {
 		// Fall through to the body itself.
 	}
@@ -195,7 +215,12 @@ export type AttemptOutcome =
 
 /** The message a status gives the user. */
 export function statusMessage(status: number, body: string): string {
-	if (status === 401 || status === 403) return 'The endpoint refused the key. Check the API key in the voice profile.';
+	if (status === 401 || status === 403) {
+		// ElevenLabs answers 401 for a key out of credits or without a permission too.
+		const reason = serverMessage(body);
+		if (/quota|credit|permission/i.test(reason)) return `The endpoint answered ${status}: ${reason}`;
+		return 'The endpoint refused the key. Check the API key in the voice profile.';
+	}
 	if (status === 404) return 'The endpoint has no transcription route there. Check the base URL; it usually ends in /v1.';
 	if (status === 413) return 'The recording is too long for this endpoint.';
 	const detail = serverMessage(body);
@@ -322,11 +347,12 @@ export async function transcribeAttempt(
 	encoded: { body: ArrayBuffer; contentType: string },
 	secret: string | null,
 	timeoutMs = ATTEMPT_TIMEOUT_MS,
+	headers: (secret: string | null) => Record<string, string> = authHeaders,
 ): Promise<AttemptOutcome> {
 	let response: VoiceHttpResponse;
 	try {
 		response = await withTimeout(
-			http({ url, method: 'POST', headers: authHeaders(secret), body: encoded.body, contentType: encoded.contentType }),
+			http({ url, method: 'POST', headers: headers(secret), body: encoded.body, contentType: encoded.contentType }),
 			timeoutMs,
 			'The endpoint did not answer in time. The recording is kept; try again.',
 		);
@@ -383,6 +409,24 @@ export class WarmupPinger {
 	}
 }
 
+/** What sets one file-transcription API apart: where it is, its key header and its form. The answer is `{text}` for all. */
+export interface FileEndpoint {
+	id: VoiceBackendId;
+	/** Sentence case, for the settings. */
+	label: string;
+	url(profile: VoiceProfile): string;
+	headers(secret: string | null): Record<string, string>;
+	form(audio: VoiceAudio, profile: VoiceProfile, prompt: string): FormData;
+}
+
+const OPENAI_ENDPOINT: FileEndpoint = {
+	id: 'openai',
+	label: 'OpenAI-compatible endpoint (cloud or local)',
+	url: (profile) => transcriptionUrl(profile.baseUrl),
+	headers: authHeaders,
+	form: transcriptionForm,
+};
+
 export interface OpenAiBackendOptions {
 	http?: VoiceHttp;
 	clock?: RetryClock;
@@ -393,10 +437,15 @@ export interface OpenAiBackendOptions {
 
 /** The backend for every OpenAI-compatible endpoint, cloud or local. */
 export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend {
+	return fileBackend(OPENAI_ENDPOINT, options);
+}
+
+/** A backend that sends finished recordings, and pieces of one, to an endpoint. */
+export function fileBackend(endpoint: FileEndpoint, options: OpenAiBackendOptions = {}): VoiceBackend {
 	const http = options.http ?? obsidianHttp;
 	return {
-		id: 'openai',
-		label: 'OpenAI-compatible endpoint (cloud or local)',
+		id: endpoint.id,
+		label: endpoint.label,
 		audio: 'file',
 		delivers: 'composer',
 		unavailable(profile) {
@@ -420,9 +469,9 @@ export function openAiBackend(options: OpenAiBackendOptions = {}): VoiceBackend 
 			if (warmupUrl) report.readiness('warming');
 			warmup.start();
 			const transcribe = async (audio: VoiceAudio, mode: FinishMode, prompt: string): Promise<string> => {
-				const encoded = await encodeForm(transcriptionForm(audio, profile, prompt));
-				const url = transcriptionUrl(profile.baseUrl);
-				const attempt = (): Promise<AttemptOutcome> => transcribeAttempt(http, url, encoded, secret, options.timeoutMs);
+				const encoded = await encodeForm(endpoint.form(audio, profile, prompt));
+				const url = endpoint.url(profile);
+				const attempt = (): Promise<AttemptOutcome> => transcribeAttempt(http, url, encoded, secret, options.timeoutMs, (key) => endpoint.headers(key));
 				return mode === 'once'
 					? await attemptOnce(attempt)
 					: await withRetry(attempt, options.clock, options.policy, () => cancelled);

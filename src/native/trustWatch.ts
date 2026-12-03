@@ -14,7 +14,7 @@
  * that agent, and answers only when `ScreenAnswerer.inspect` has found the
  * trust prompt for exactly the pane's folder (the folder as the runtime
  * reports it; Claude names it absolute, never with `~`, symlinks resolved)
- * on reads at least {@link SETTLE_MS} apart.
+ * on reads far enough apart ({@link TrustSettle}).
  *
  * **What it reads.** The pane through the watcher's `glance`, which reads
  * nothing beyond what the runtime already reported: herdr's `snapshot` reads
@@ -34,26 +34,14 @@
  * (ADR-0009 §4); a refusal that sent nothing lets the next tick look again.
  */
 
-import type { AgentStatus } from '../herdr/types.gen';
 import type { PaneGlance, PaneSnapshot } from './sessionWatcher';
 import type { ScreenAnswering } from './screenAnswerers';
 import { outcomeView } from './screenCard';
-import type { AnswerOutcome, AnswerReceipt, ScreenExpectation } from './screenAnswer';
-import { setTimer } from '../hostTimers';
+import type { AnswerOutcome, ScreenExpectation } from './screenAnswer';
+import { sentNothing, sessionStarted, trustReceipt, TrustSettle } from './screenRequest';
 
 /** How many reads one pane start gets before the watch gives up on it: a minute at one a second. */
 const MAX_READS = 60;
-/**
- * How long the prompt must have been on screen before a key goes. Measured
- * 2026-11-06 on hc 0.1.18 with Claude Code 2.1.318: Claude draws the trust
- * prompt, then within half a second draws it again with the cursor back on
- * "No, exit", so a `down` that showed can be undone before its `enter`, and
- * `enter` there exits Claude. A `down` sent a second after the prompt showed
- * stayed.
- */
-const SETTLE_MS = 1500;
-/** Between looks at the pane while the answer waits for the session to start. */
-const STARTED_POLL_MS = 250;
 
 export interface TrustWatchOptions {
 	/** The "Trust new folders automatically" setting, read first on every tick. */
@@ -67,9 +55,7 @@ export interface TrustWatchOptions {
 	pane(): PaneGlance | null;
 	/** Reading and answering the screen of a pane running `agent`, or null for a kind or agent without. */
 	answering(agent: string): ScreenAnswering | null;
-	/** Claims this pane's trust prompt plugin-wide: true for the first caller only. */
-	claim(): boolean;
-	/** Gives the claim back: the session started, the agent is gone, or nothing was sent. */
+	/** Gives the pane's claim back: the session started, or the agent is gone. */
 	release(): void;
 	/** A key that went and did not do what it should. */
 	notify(message: string): void;
@@ -86,60 +72,15 @@ export function beforeSession(pane: Pick<PaneSnapshot, 'agentSession' | 'agentSt
 	return pane.agentSession === '' && (pane.agentStatus === 'blocked' || pane.agentStatus === 'unknown');
 }
 
-const STARTED: readonly AgentStatus[] = ['idle', 'working', 'done'];
-
-/** Whether the agent is past the trust prompt: a session, or a status Claude only reports once trusted. */
-export function sessionStarted(pane: Pick<PaneSnapshot, 'agentSession' | 'agentStatus'>): boolean {
-	return pane.agentSession !== '' || STARTED.includes(pane.agentStatus);
-}
-
-/**
- * The trust prompt's receipt (ADR-0009 §4): `started` once the pane is past
- * it, `exited` once the pane is gone. Polls `pane` until then, or until the
- * driver stops waiting.
- */
-export function trustReceipt(
-	pane: () => Pick<PaneSnapshot, 'agentSession' | 'agentStatus'> | null,
-	signal: AbortSignal,
-	pollMs = STARTED_POLL_MS,
-): Promise<AnswerReceipt> {
-	return new Promise((resolve) => {
-		const look = (): void => {
-			if (signal.aborted) return;
-			const now = pane();
-			if (!now) return resolve({ kind: 'exited' });
-			if (sessionStarted(now)) return resolve({ kind: 'started' });
-			setTimer(look, pollMs);
-		};
-		look();
-	});
-}
-
-/**
- * Whether an answer's outcome says nothing reached the terminal, so the trust
- * claim may go back for another press: another answer was in flight, or it
- * was refused or cancelled before any key. Anything else keeps the claim.
- */
-export function sentNothing(outcome: AnswerOutcome): boolean {
-	switch (outcome.kind) {
-		case 'busy':
-			return true;
-		case 'refused':
-		case 'cancelled':
-			return outcome.pressed === 0;
-		default:
-			return false;
-	}
-}
-
 export class TrustWatch {
 	/** Reads made for the agent start being watched. */
 	private reads = 0;
 	private running = false;
-	/** When the prompt for the pane's folder was first read, while it has stayed up; null otherwise. */
-	private seenSince: number | null = null;
+	private readonly settled: TrustSettle;
 
-	constructor(private readonly options: TrustWatchOptions) {}
+	constructor(private readonly options: TrustWatchOptions) {
+		this.settled = new TrustSettle(options.settleMs, options.now);
+	}
 
 	/** One look, on the tab's interval. Does nothing while a look or an answer is under way. */
 	tick(): void {
@@ -178,36 +119,30 @@ export class TrustWatch {
 	/** Starts the count of reads and the prompt's wait again, for the next start. */
 	private forget(): void {
 		this.reads = 0;
-		this.seenSince = null;
+		this.settled.saw(false);
 	}
 
 	private async look(pane: PaneGlance, answering: ScreenAnswering): Promise<void> {
 		const expectation: ScreenExpectation = { kind: 'trust', cwd: pane.cwd };
 		const inspection = await answering.answerer.inspect(pane.paneId, expectation, answering.statusMessage);
-		if (!inspection.ok) {
-			this.seenSince = null;
-			return;
-		}
 		// Only a prompt that has stayed up: Claude draws it twice at startup.
-		const now = (this.options.now ?? Date.now)();
-		this.seenSince ??= now;
-		if (now - this.seenSince < (this.options.settleMs ?? SETTLE_MS)) return;
-		if (!this.options.claim()) return;
+		if (!this.settled.saw(inspection.ok)) return;
+		if (!answering.claimTrust()) return;
 		const run = answering.answerer.answer({
 			paneId: pane.paneId,
 			expectation,
 			answer: { kind: 'trust' },
 			statusMessage: answering.statusMessage,
-			receipt: (signal) => trustReceipt(() => this.options.pane(), signal),
+			receipt: (signal) => trustReceipt(answering.pane, signal),
 		});
-		this.settle(await run.done, pane.cwd);
+		this.settle(await run.done, pane.cwd, answering);
 	}
 
 	/** What a run's end means for the claim, and what the user is told. */
-	private settle(outcome: AnswerOutcome, folder: string): void {
+	private settle(outcome: AnswerOutcome, folder: string, answering: ScreenAnswering): void {
 		if (sentNothing(outcome)) {
 			// Nothing reached the terminal: the next tick may look again.
-			this.options.release();
+			answering.releaseTrust();
 			return;
 		}
 		if (outcome.kind === 'answered' || (outcome.kind === 'moved-on' && outcome.final)) return;

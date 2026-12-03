@@ -228,27 +228,94 @@ repaints. A control tab therefore hands control back to herdr while hidden.
 
 ## Voice
 
-The prompt box's mic (`docs/native-view.md`, "Voice input"). The same rows
-on the desktop's **Voice** page and in the phone's settings. They are drawn
-by one renderer for both (`src/voice/settings.ts`), not by the declarative
-tab, so they are listed here rather than in a table.
+Voice input (`docs/native-view.md`, "Voice input") and read aloud, in three
+sections: **Providers**, **Voice input** and **Read aloud** (issue #205,
+ADR-0018). The same rows on the desktop's **Voice** page and in the phone's
+settings. They are drawn by one renderer for both (`src/voice/settings.ts`),
+not by the declarative tab, so they are listed here rather than in a table.
 
-- **Voice profile on this device**: Which profile the mic uses here, kept in this device's local storage. None hides the mic. A right click on the mic (desktop) or a long press (touch screen) opens a menu that switches it, or turns voice input off.
-- **Profiles**: Each with its backend, where it is kept, and why it cannot be used if it cannot. A desktop keeps the profiles it adds in `data.json` as `voiceProfiles` (vault scope, ADR-0015); a phone, which never writes `data.json`, keeps its own in local storage. Both offer the vault's.
-- **Backend**: **OpenAI-compatible endpoint**, for a cloud and a local server alike: `POST <base URL>/audio/transcriptions`, multipart, through Obsidian's `requestUrl`. **Realtime transcription (WebSocket)** streams the audio while you speak and the words come back as they are recognised (issue #201); it needs a base URL and a model. **Claude voice** is listed and not available yet (it needs the relay's audio channel).
-- **Live transcription**: OpenAI-compatible profiles only, off by default (issue #201). On, the recording is cut at pauses while it runs and each piece is sent at once, so the text appears in the box as you speak (`docs/native-view.md`, "Voice input"). A pause is 0.7 s under the level of speech after at least 1.5 s of recording, judged against the room's own noise; a piece is cut at 25 s whatever happens, and a piece with less than 0.25 s of speech is not sent, since Whisper invents text from silence. Pieces are 16 kHz mono WAV made from the live capture, so they neither overlap nor leave gaps. Each piece goes through the fallbacks the same way a whole recording does, one at a time: a fallback that is ready takes the early pieces while the chosen profile's warmup is still waiting, and the chosen profile the later ones once it answers. Each piece is sent with the profile's prompt and then the last 200 characters of the text so far, starting on a whole word, as its `prompt`; a tail shorter than four words is left out, because a single bare word makes Whisper drop the piece's first word. The whole recording runs beside the live capture: when a piece fails, when no live audio arrived, or when nothing was cut, Stop sends the whole recording instead, as without live mode, and Retry does too. Stored as `live` on the profile; profiles from 0.10.0-beta.2 and earlier load with it off.
-- **Realtime protocol**: Realtime profiles only. **Opper realtime** (base URL `https://api.opper.ai/v3`, a transcription model such as `mistral/voxtral-mini-transcribe-realtime-3-0`): a ticket from `POST <base>/realtime-sessions`, then `wss://…/v3/realtime` with the ticket as the subprotocol `opper-ticket.<ticket>` and a `session.start` with `modalities: ["text"]`, the language as `transcription_language_codes` and the prompt as `transcription_custom_vocabulary`. **OpenAI Realtime transcription** (base URL `https://api.openai.com/v1`, or a gateway that speaks the protocol, model such as `gpt-4o-mini-transcribe`): a client secret from `POST <base>/realtime/client_secrets`, then `wss://…/v1/realtime?intent=transcription` with the subprotocols `realtime` and `openai-insecure-api-key.<secret>`; with no API key set, no secret is minted and the socket opens with `realtime` alone, for a gateway on your own network. Obsidian's WebSocket cannot send headers, so the short-lived key is minted with the profile's key for every recording, and the profile's key never goes on the socket. Audio goes as base64 PCM16 at the rate the session asks for (16 kHz on Voxtral, 24 kHz on OpenAI). The same pause check commits the audio at each pause, so a segment's final text does not wait on the server's own turn detection; speech before the session has started is sent, and committed at its pauses and at Stop, once it has. When the socket fails, or a commit has no answer 4.5 s after the server last said anything (or 10 s after Stop), Stop sends the whole recording to the first ready fallback; with none, a new session gets the audio kept from the first, at once, which a realtime model reads at about the pace it was spoken (17 s for a 20 s take, measured on Voxtral), and if that fails too the take fails with the recording kept for Retry, never landing part of its text as the whole. When no live audio came at all (the device's capture tap did not load), the recording goes to the first ready fallback, and with none the take fails with the recording kept. The Opper protocol was tested live on 2026-12-02; the OpenAI one is built from its documentation and was not. Stored as `realtimeProtocol`; missing, it is `openai`.
-- **Route**: **Direct from this device**. **Through the relay** is listed and not available yet.
-- **Base URL, model, language, prompt**: The endpoint and its form fields. Language and prompt are sent only when set; a model is always sent (`whisper-1` when empty). Write a prompt or a `hotwords` value as a sentence or a list: measured against nb-whisper-api on 2026-12-02, a single bare word (`innloggingen`) made the model read the recording as its continuation and replace the first word ("Hei," became "ute"), in WebM/Opus and WAV alike and with `vad_filter` on or off; `innloggingen.` or a comma list did not.
-- **Warm up the endpoint, Warmup URL**: Off by default, since most endpoints have no warmup route. On, a post goes to the warmup URL when recording starts and every 5 seconds while it runs, for a server that sleeps; a recording stopped by the phone going to the background stops warming while it waits in the bar. The URL defaults to the base URL's origin with `/warmup` (nb-whisper-api: base `…/v1`, warmup at `…/warmup`); the field overrides it.
-- **Fallbacks**: Other profiles to try, in order, when this one is chosen (issue #200). A fallback must take the whole recording, so only OpenAI-compatible profiles serve as fallbacks; a realtime or Claude voice profile named as one is skipped. Each keeps its own connection (backend, base URL, key, model, warmup, extra fields) and takes the chosen profile's language and prompt; a fallback's own fallbacks are not followed, and one that cannot be used now (relay route, no base URL) is skipped. When recording starts, every member with warmup on is warmed. When it stops, the recording goes to the first member that is ready (its warmup has answered 200, or it has warmup off), as one attempt; a connection error, 5xx or timeout moves on to the next ready member, any other failure ends the take. The chosen profile keeps being warmed while a fallback transcribes, so the next take can use it. With no member ready, or every ready one failed, the chosen profile is waited for under the retry rule below. When a fallback answered, the bar says `Transcribed by <name>.` for a moment.
-- **Only as a fallback**: Leaves the profile out of the mic's menu (it still shows there while it is the active one). Other profiles can still fall back to it, and the **Voice profile on this device** dropdown still offers it. Stored as `fallbacks` (ids) and `hidden` on the profile; profiles from 0.10.0-beta.1 load with none and shown.
+A **provider** is a service, entered once: its API shape, base URL, key and,
+for a Modal server, a warmup. A **profile** names a provider and a model and
+has a kind: voice input (`stt`), read aloud (`tts`), or cleanup (stored only,
+for #202). The path of each request comes from what the profile asks for and
+the provider's API shape, never from the model: in the OpenAI-compatible
+shape, transcription goes to `<base>/audio/transcriptions`, speech to
+`<base>/audio/speech`, chat to `<base>/chat/completions` and the model list
+to `<base>/models`. A profile whose provider cannot do what it asks for is
+listed as not available, with the reason, and never used.
+
+Where things are kept: a desktop keeps the providers and profiles it adds in
+`data.json` as `speech` (`{providers, profiles}`, vault scope, ADR-0015); a
+phone, which never writes `data.json`, keeps its own in local storage
+(`gjetr-speech`). Both offer the vault's. The keys are in Obsidian's secret
+storage on each device, and the active profile of each kind is per device
+(`gjetr-voice-active` for voice input, as in 0.10, and
+`gjetr-speech-active-tts` for read aloud).
+
+**From 0.10.** The voice profiles are migrated without asking: each
+becomes a voice-input profile with the same id (so the active profile and
+the fallbacks still name it); profiles that share URL origin and
+key share one provider, with the OpenAI-shaped base among them (Opper's
+`/v3/compat` over the `/v3` a realtime profile had); two profiles on one
+origin and key with different paths stay two providers; a provider warms up
+if any of its profiles did, and profiles warmed at two different warmup URLs
+keep a provider each; a second service on one host gets `-2` after its id,
+in the order the profiles were listed. `voiceProfiles` in `data.json` and
+`gjetr-voice-profiles` in local storage are left as they were, so a
+downgrade to 0.10 still finds them. Changes made after the migration are not
+written back to them. Loading never writes the vault's migration: until a
+desktop adds, changes or removes a provider or profile, every device reads
+`voiceProfiles` migrated, with the same ids each time, and that first change
+writes `speech` with it. So a device that upgrades while offline cannot write
+a migration that wins the sync later and drops what another device changed.
+Choosing an active profile is not such a change. A device's own 0.10 profiles
+are migrated into `gjetr-speech` on the first load, since local storage is
+never synced. One on a service the vault already has a provider for (same
+base URL, key and warmup) uses the vault's provider; the others get a
+provider of this device's, labelled with `(this device)` after the host.
+
+### Providers
+
+- **Each provider**: its API shape and base URL, where it is kept, whether its key is set on this device, its warmup, and the profiles that use it. A provider kept in the vault's settings shows **Set key** on a phone, which cannot change it but needs the key once.
+- **API shape**: **OpenAI-compatible** (OpenAI, Opper's `/v3/compat`, Mistral, Speaches, Kokoro-FastAPI, Parakeet, nb-whisper-api). **ElevenLabs** is ElevenLabs' own API: read aloud with an exact time for each word, Scribe for recordings (`scribe_v2`, `scribe_v3`) and for realtime (`scribe_v2_realtime`, `scribe_v3_live`, with **Live transcription** on **ElevenLabs realtime**). Its base URL may be left empty. A free ElevenLabs account cannot use voices from the voice library over the API. **Claude Code** is listed and not available yet (Claude voice, #199).
+- **Base URL**: The API's base, usually ending in `/v1`. **On a phone**, a base URL whose host is `localhost`, `127.0.0.1` or `::1` is reached at the paired relay's host (its tailnet name), keeping scheme, port and path, and the provider says so; the service must listen on an interface the tailnet reaches.
+- **API key**: The id of a secret in Obsidian's secret storage, per vault and never synced: a shared provider needs its key set once on each device, under the same name. Sent as `Authorization: Bearer`, or `xi-api-key` to ElevenLabs.
+- **Warm up a Modal server, Warmup URL**: Off by default. Built for a server deployed on Modal with a warmup route, such as nb-whisper-api, not something other services have. On, a post goes to the warmup URL when recording starts and every 5 seconds while it runs, so a sleeping server is awake when the recording is done; a recording stopped by the phone going to the background stops warming while it waits in the bar. The URL defaults to the base URL's origin with `/warmup` (nb-whisper-api: base `…/v1`, warmup at `…/warmup`); the field overrides it. It warms the server, so every profile on the provider is warmed.
+- **Remove**: Refused while a profile uses the provider; the notice names those profiles. Only the profiles this device can see count: a profile kept on another device (a phone's own) can lose its provider, and that device then says the provider is gone and asks for another one to be picked for the profile.
+- **Add a provider**: Kept in the vault's settings on a desktop, on the device on a phone.
+
+### Voice input
+
+- **Voice profile on this device**: Which profile the mics in the prompt box and in notes use here. None hides them. A right click on the mic (desktop) or a long press (touch screen) opens a menu that switches it, or turns voice input off.
+- **Profiles**: Each with its model and provider, where it is kept, and why it cannot be used if it cannot.
+- **Provider, model**: The provider it sends to, and the `model` field. The model field suggests the provider's model list (`GET <base>/models`) where it answers one; any name can be typed. A model is always sent (`whisper-1` when empty).
+- **Language, prompt**: Sent only when set. Write a prompt or a `hotwords` value as a sentence or a list: measured against nb-whisper-api on 2026-12-02, a single bare word (`innloggingen`) made the model read the recording as its continuation and replace the first word ("Hei," became "ute"), in WebM/Opus and WAV alike and with `vad_filter` on or off; `innloggingen.` or a comma list did not.
+- **Live transcription**: **Off** (the default), **Cut at pauses**, **Opper realtime** or **OpenAI Realtime transcription**. **Cut at pauses** (issue #201): the recording is cut at pauses while it runs and each piece is sent at once, so the text appears in the box as you speak (`docs/native-view.md`, "Voice input"). A pause is 0.7 s under the level of speech after at least 1.5 s of recording, judged against the room's own noise; a piece is cut at 25 s whatever happens, and a piece with less than 0.25 s of speech is not sent, since Whisper invents text from silence. Pieces are 16 kHz mono WAV made from the live capture, so they neither overlap nor leave gaps. Each piece goes through the fallbacks the same way a whole recording does, one at a time: a fallback that is ready takes the early pieces while the chosen profile's warmup is still waiting, and the chosen profile the later ones once it answers. Each piece is sent with the profile's prompt and then the last 200 characters of the text so far, starting on a whole word, as its `prompt`; a tail shorter than four words is left out, because a single bare word makes Whisper drop the piece's first word. The whole recording runs beside the live capture: when a piece fails, when no live audio arrived, or when nothing was cut, Stop sends the whole recording instead, as without live mode, and Retry does too. Stored as `live` and `liveProtocol` (`pauses`, `opper`, `openai`) on the profile.
+- **The realtime protocols**: **Opper realtime** (a provider with base URL `https://api.opper.ai/v3/compat`, the same one Opper's transcription and speech use; the adapter reaches Opper's own routes under `/v3` from it, and a base of `/v3` works too; a transcription model such as `mistral/voxtral-mini-transcribe-realtime-3-0`): a ticket from `POST <base>/realtime-sessions`, then `wss://…/v3/realtime` with the ticket as the subprotocol `opper-ticket.<ticket>` and a `session.start` with `modalities: ["text"]`, the language as `transcription_language_codes` and the prompt as `transcription_custom_vocabulary`. **OpenAI Realtime transcription** (a provider with base URL `https://api.openai.com/v1`, or a gateway that speaks the protocol, model such as `gpt-4o-mini-transcribe`): a client secret from `POST <base>/realtime/client_secrets`, then `wss://…/v1/realtime?intent=transcription` with the subprotocols `realtime` and `openai-insecure-api-key.<secret>`; with no API key set, no secret is minted and the socket opens with `realtime` alone, for a gateway on your own network. Obsidian's WebSocket cannot send headers, so the short-lived key is minted with the provider's key for every recording, and the provider's key never goes on the socket. Audio goes as base64 PCM16 at the rate the session asks for (16 kHz on Voxtral, 24 kHz on OpenAI). The same pause check commits the audio at each pause, so a segment's final text does not wait on the server's own turn detection; speech before the session has started is sent, and committed at its pauses and at Stop, once it has. When the socket fails, or a commit has no answer 4.5 s after the server last said anything (or 10 s after Stop), Stop sends the whole recording to the first ready fallback; with none, a new session gets the audio kept from the first, at once, which a realtime model reads at about the pace it was spoken (17 s for a 20 s take, measured on Voxtral), and if that fails too the take fails with the recording kept for Retry, never landing part of its text as the whole. When no live audio came at all (the device's capture tap did not load), the recording goes to the first ready fallback, and with none the take fails with the recording kept. The Opper protocol was tested live on 2026-12-02; the OpenAI one is built from its documentation and was not.
+- **Route**: How the audio reaches the provider. **Direct from this device**. **Through the relay** is listed and not available yet.
+- **Fallbacks**: Other profiles to try, in order, when this one is chosen (issue #200). A fallback must take the whole recording, so only OpenAI-compatible profiles serve as fallbacks; a realtime or Claude voice profile named as one is skipped. Each keeps its own provider, model, live mode and extra fields and takes the chosen profile's language and prompt; a fallback's own fallbacks are not followed, and one that cannot be used now (relay route, a provider with no base URL or no transcription) is skipped. When recording starts, every member whose provider has warmup on is warmed. When it stops, the recording goes to the first member that is ready (its provider's warmup has answered 200, or it has none), as one attempt; a connection error, 5xx or timeout moves on to the next ready member, any other failure ends the take. The chosen profile keeps being warmed while a fallback transcribes, so the next take can use it. With no member ready, or every ready one failed, the chosen profile is waited for under the retry rule below. When a fallback answered, the bar says `Transcribed by <name>.` for a moment.
+- **Only as a fallback**: Leaves the profile out of the mic's menu (and, later, the play button's) (it still shows there while it is the active one). Other profiles can still fall back to it, and the **Voice profile on this device** dropdown still offers it. Stored as `fallbacks` (ids) and `hidden` on the profile.
 - **Extra fields**: More form fields, one `name=value` per line (`hotwords`, `beam_size`), each sent only when it has a value.
-- **API key**: The id of a secret in Obsidian's secret storage, per vault and never synced: a shared profile needs its key set once on each device, under the same name. Sent as `Authorization: Bearer`.
 - **Test microphone**: Also a command. Records four seconds and shows the format the recorder chose, the size, the length and, with a profile active, the transcript and the round trip.
+- **Show the mic in notes**: A mic in each note's header in editing view (`docs/native-view.md`, "Dictation into notes"). On by default; kept in this device's local storage (`gjetr-voice-note-mic`). The **Start or stop dictation** command works with it off.
+- **Dictating over selected text**: **Replace the selection** (the default) or **Insert after the selection**, for a take started in a note with text selected. Kept in this device's local storage (`gjetr-voice-note-selection`).
 
 A request that gets a 503 or no connection is sent again after 0.5 s,
 doubling to 4 s, for up to about a minute; another 5xx once more; a 401 or
-403 says to check the key. **Retry** reads the profile and its key again,
-and its fallbacks', so a key or base URL corrected after the failure is
-used with the recording that was kept.
+403 says to check the key. **Retry** reads the profile, its provider and its
+key again, and its fallbacks', so a key or base URL corrected after the
+failure is used with the recording that was kept.
+
+### Read aloud
+
+The play button under an answer is #206; this section sets up what it will
+use.
+
+- **Read-aloud profile on this device**: Which profile reads aloud here. Each device chooses its own.
+- **Profiles**: Each with its model, provider and voice, where it is kept, and why it cannot be used if it cannot (a provider that has no speech, or no model).
+- **Provider, model**: As for voice input; a model is required.
+- **Voice**: The `voice` field, such as `alloy` or a provider's voice id (`nb-NO-IselinNeural`). Empty sends none.
+- **Speed**: From 0.25 to 4, sent as `speed`. Empty sends none.
+- **Instructions**: How to speak, for models that take it, sent as `instructions`. Empty sends none.
+- **Fallbacks, Only as a fallback**: Other read-aloud profiles, stored for the player (#206).
+- **Test read aloud**: Speaks a short sentence through the profile on this device and says how long the audio took to arrive and its format. The request is `POST <base>/audio/speech` with a JSON body `{model, voice, input, response_format, speed, instructions}`, `response_format` `mp3` first. Some models take one format only: when the provider answers 400 naming the format it accepts (Opper: `format "mp3" is not supported by this model; it accepts: wav`), the request is sent once more in that format.

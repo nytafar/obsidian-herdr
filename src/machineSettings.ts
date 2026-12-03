@@ -16,7 +16,7 @@
  * {@link MachineStore}.
  */
 
-import { DEFAULT_HERDR_SOCKET, type RuntimeConfig } from './runtimes';
+import { RUNTIME_KIND_FACTS, type RuntimeConfig } from './runtimes';
 import type { HerdrSettings } from './settings';
 import type { StoredClaudeSession } from './claude/agents';
 
@@ -87,7 +87,7 @@ export function settingsForFile(settings: HerdrSettings, fileMachine: MachineVal
 	const runtimes = { ...fileMachine.runtimes };
 	for (const runtime of settings.runtimes) {
 		if (runtime.target !== 'local' || runtime.id in runtimes) continue;
-		runtimes[runtime.id] = { binary: '', socketPath: runtime.kind === 'herdr' ? DEFAULT_HERDR_SOCKET : '' };
+		runtimes[runtime.id] = { binary: '', socketPath: RUNTIME_KIND_FACTS[runtime.kind].socket ?? '' };
 	}
 	return withMachineValues(settings, { ...fileMachine, runtimes });
 }

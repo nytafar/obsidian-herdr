@@ -35,6 +35,7 @@
 
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { VoiceAudio } from './types';
+import { ensureMacMicrophone } from './macMicrophone';
 
 /**
  * The longest {@link MediaVoiceRecorder.start} waits for capture to be live
@@ -126,7 +127,10 @@ export interface VoiceRecorder {
 export function microphoneErrorMessage(error: unknown): string {
 	const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : '';
 	if (name === 'NotAllowedError' || name === 'SecurityError') {
-		return 'Gjetr may not use the microphone. Allow it for Obsidian in the system settings.';
+		// Our own refusal on macOS already says where to go.
+		if (error instanceof Error && error.message.startsWith('macOS ')) return error.message;
+		const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+		return `Gjetr may not use the microphone. Allow it for Obsidian in the system settings${detail}.`;
 	}
 	if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found.';
 	if (name === 'NotReadableError') return 'The microphone is in use by another app.';
@@ -157,7 +161,10 @@ export function windowMediaHost(win: Window = window): MediaHost | null {
 	const urls = (win as unknown as { URL?: typeof URL }).URL;
 	const BlobType = (win as unknown as { Blob?: typeof Blob }).Blob;
 	return {
-		getUserMedia: (constraints) => devices.getUserMedia(constraints),
+		getUserMedia: async (constraints) => {
+			await ensureMacMicrophone();
+			return devices.getUserMedia(constraints);
+		},
 		MediaRecorder: Recorder,
 		...(Context ? { AudioContext: Context } : {}),
 		...(WorkletNode ? { AudioWorkletNode: WorkletNode } : {}),

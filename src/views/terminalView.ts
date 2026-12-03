@@ -731,7 +731,7 @@ export class TerminalView extends ItemView {
 	/** The adapter for a kind: the tab's own lifecycle, or a fresh native view. */
 	private createSurface(kind: PaneSurfaceKind): PaneSurface {
 		if (kind === 'terminal') return this.terminal;
-		this.nativeBuiltFor = this.context.kind().kind;
+		this.nativeBuiltFor = this.context.kind()?.kind ?? null;
 		return new NativePaneSurface({
 			...this.context.surfaceDependencies(),
 			// The view's own app, per the Obsidian guidelines, for the Markdown it
@@ -825,7 +825,7 @@ export class TerminalView extends ItemView {
 		if (pane) this.lastTitle = terminalTabTitle(pane, paneId, this.titleContext(pane));
 		// A pane no scope lists, whose kind names it (a `claude` shell tab).
 		if (!pane && paneId) {
-			const named = this.context.kind().paneTitle?.(paneId);
+			const named = this.context.kind()?.paneTitle?.(paneId);
 			if (named) return named;
 		}
 		return this.lastTitle || terminalTabTitle(pane, paneId);
@@ -1027,7 +1027,7 @@ export class TerminalView extends ItemView {
 		const surface = this.surfaces.current;
 		if (surface && surface !== (this.terminal as PaneSurface)) {
 			// Built for another kind: dropped, and built again for this one below.
-			if (this.nativeBuiltFor !== this.context.kind().kind) await this.surfaces.release();
+			if (this.nativeBuiltFor !== (this.context.kind()?.kind ?? null)) await this.surfaces.release();
 			else await surface.setIdentity(identity);
 		}
 		await this.showSurface();
@@ -1450,7 +1450,7 @@ export class TerminalView extends ItemView {
 		// told after the swap, so a terminal has let go of the TUI first.
 		const paneId = this.terminal.identity.paneId;
 		const endpoint = this.context.endpoint();
-		if (paneId && endpoint) this.context.kind().paneViewChosen?.(endpoint, paneId, this.view());
+		if (paneId && endpoint) this.context.kind()?.paneViewChosen?.(endpoint, paneId, this.view());
 	}
 
 	/**

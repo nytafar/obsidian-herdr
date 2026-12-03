@@ -65,7 +65,7 @@ function setup(options: { active?: boolean; more?: VoiceProfile[]; recorder?: ()
 	const voice = new VoiceService({
 		store,
 		secrets: null,
-		shared: () => [profile, ...(options.more ?? [])],
+		legacy: () => [profile, ...(options.more ?? [])],
 		stopWhenHidden: true,
 		backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
 		recorder: options.recorder ?? (() => new FakeRecorder()),

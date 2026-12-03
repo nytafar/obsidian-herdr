@@ -139,7 +139,7 @@ function service(profiles: VoiceProfile[], http: VoiceHttp, options: { sockets?:
 	const voice = new VoiceService({
 		store: memoryStore(),
 		secrets: { getSecret: (id) => `key-${id}` },
-		shared: () => profiles,
+		legacy: () => profiles,
 		stopWhenHidden: false,
 		backends: voiceBackends(
 			{ http, clock: { now: () => 0, sleep: async () => undefined }, warmupEveryMs: 5 },
@@ -607,7 +607,7 @@ describe('the realtime backend', () => {
 		const voice = new VoiceService({
 			store: memoryStore(),
 			secrets: { getSecret: (id) => keys[id] ?? null },
-			shared: () => [realtime],
+			legacy: () => [realtime],
 			stopWhenHidden: false,
 			backends: voiceBackends(
 				{ http },
@@ -825,7 +825,7 @@ describe('the pending span in the prompt box', () => {
 		const voice = new VoiceService({
 			store: memoryStore(),
 			secrets: null,
-			shared: () => profiles,
+			legacy: () => profiles,
 			stopWhenHidden: false,
 			backends: voiceBackends({ http, clock: { now: () => 0, sleep: async () => undefined } }),
 			recorder: () => recorder,

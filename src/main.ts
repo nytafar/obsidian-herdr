@@ -96,8 +96,6 @@ import {
 import { SessionModelRegistry } from './native/sessionModel';
 import { PromptQueues } from './native/promptQueue';
 import { ExplorerFolderButtons } from './explorerButtons';
-import { HcClient } from './hc/client';
-import { hcHookMachine } from './sessionHook/installer';
 import { SESSION_HOOK_COMMAND_NAME } from './hc/sessionWatcher';
 import { SessionHookModal, sessionHookStatusLine, type SessionHookTarget } from './sessionHook/modal';
 import { openPowerShellWindow } from './getStarted/console';
@@ -302,16 +300,16 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	/**
-	 * The Claude session hook's machine (ADR-0006): the published herdr-core
-	 * connection's, else null. Read per use, so a reconnect is never missed.
+	 * The Claude session hook's machine (ADR-0006): the published connection's,
+	 * or null for a kind without one. Read per use, so a reconnect is never missed.
 	 */
 	private sessionHookTarget(): SessionHookTarget | null {
 		const current = this.connection.current;
-		const client = current?.client;
-		if (!current || current.endpoint.runtime.kind !== 'herdr-core' || !(client instanceof HcClient)) return null;
+		const machine = current && this.endpoints.kindOf(current.endpoint.runtime.kind).sessionHookMachine?.(current);
+		if (!current || !machine) return null;
 		return {
 			runtimeName: runtimeDisplayName(withLiveName(this.settings, current.endpoint.runtime)),
-			machine: hcHookMachine((method, params) => client.request(method, params)),
+			machine,
 		};
 	}
 
@@ -437,11 +435,14 @@ export default class HerdrPlugin extends Plugin {
 				sendOsNotification(title, body, () => void this.activateAgentList());
 			},
 		});
-		// The prompt box's mic (#193): profiles in data.json, the active one per device.
+		// Voice input and read aloud (#193, #205): providers and profiles in
+		// data.json as `speech`, 0.10.0's `voiceProfiles` read once and left
+		// for a downgrade; the active profile of each kind per device.
 		installVoice(this, {
-			shared: () => this.settings.voiceProfiles,
-			saveShared: async (profiles) => {
-				this.settings.voiceProfiles = profiles;
+			shared: () => this.settings.speech,
+			legacy: () => this.settings.voiceProfiles,
+			saveShared: async (speech) => {
+				this.settings.speech = speech;
 				await this.saveSettings();
 			},
 			stopWhenHidden: false,
@@ -753,9 +754,8 @@ export default class HerdrPlugin extends Plugin {
 			platform: process.platform,
 			settings: () => this.settings,
 			vaultPath: () => this.vaultPath(),
-			findBinary: async (name) => {
+			findBinary: async (kind, name) => {
 				// A runtime of that kind with a binary set is where the user said it is.
-				const kind = name === 'hc' ? 'herdr-core' : 'claude';
 				const configured = this.settings.runtimes.find(
 					(runtime) => runtime.kind === kind && runtime.target === 'local' && runtime.binary.trim(),
 				);
@@ -786,8 +786,7 @@ export default class HerdrPlugin extends Plugin {
 					allowOnceOnly,
 					view: 'native',
 				});
-				const paneId = (started as { paneId?: unknown } | null | undefined)?.paneId;
-				return typeof paneId === 'string' ? paneId : null;
+				return started?.paneId ?? null;
 			},
 			openShellHere: (folder, options) => this.openShellHere(folder, options),
 			...(process.platform === 'win32' ? { openConsoleWindow: (command: string, folder: string) => openPowerShellWindow(command, folder) } : {}),
@@ -1231,12 +1230,12 @@ export default class HerdrPlugin extends Plugin {
 			name: RELAY_SETUP_COMMAND_NAME,
 			callback: () => this.openRelaySetup(),
 		});
-		// ADR-0006: offered while the active runtime is herdr-core.
+		// ADR-0006: offered while the active runtime's kind has a machine for the hook.
 		this.addCommand({
 			id: 'claude-session-hook',
 			name: SESSION_HOOK_COMMAND_NAME,
 			checkCallback: (checking) => {
-				if (activeRuntimeOf(this.settings).kind !== 'herdr-core') return false;
+				if (!this.endpoints.kindOf(activeRuntimeOf(this.settings).kind).sessionHookMachine) return false;
 				if (!checking) this.openSessionHook();
 				return true;
 			},
@@ -1477,7 +1476,6 @@ export default class HerdrPlugin extends Plugin {
 			runtime,
 			unavailable: kind.unavailable,
 			details: kind.statusLines(current, { runtime, discovery, error }),
-			discovery,
 			mismatch: kind.mismatched?.(current) ?? false,
 			error,
 			state: this.connectionState(),

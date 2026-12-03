@@ -96,6 +96,17 @@ recording. A right click on the mic, or a long press on a touch screen, switches
 the device's voice profile; profiles marked **Only as a fallback** are left out of that menu. A profile with fallbacks sends to the first of them that is ready when it is not, and the bar names the fallback that answered (`Transcribed by <name>.`). The mic, the bar and their states are the same on every backend
 and device (`src/voice/`); the box only says where the text goes.
 
+One take runs at a time across Obsidian, in any prompt box or note: while
+one records or waits in its bar, the other mics are disabled. **Start or
+stop dictation** and **Cancel dictation** are commands, with no default
+hotkeys (issue #196). Start or stop stops a running take wherever focus is
+(or transcribes one kept on a phone); with none running, it starts in the
+prompt box that has focus or whose view is active, else in the active note
+("Dictation into notes" below). On desktop, Escape also cancels from the
+mic or the bar, focus stays on the mic while recording (Enter or Space
+stops), and after a take ended from the mic or the bar focus goes back to
+the box. A window losing focus does not stop a take.
+
 **Live transcription** (issue #201). With a profile in live mode (an
 OpenAI-compatible profile with **Live transcription** on, cut at pauses and
 sent piece by piece) or a realtime profile (words over a WebSocket), the
@@ -133,7 +144,105 @@ before its text is final (issue #202, not built): it is given the take's
 text, its whole recording, the profile and its key, and its answer
 replaces the span. Meanwhile the bar shows the stage's label; if it fails,
 answers nothing or takes over 20 s, the transcribed text stays and the bar
-says so.
+says so. It is also told where the text goes: `prompt`, or `note` with the
+note's title and up to 1000 characters before the landing place (#204).
+
+### Dictation into notes
+
+The same mic, bar and backends work in a note's Markdown editor (issue
+#204). Each note in editing view has a mic in its header: on desktop the
+first of the tab's header actions, on a phone in the floating pill left of
+the reading/editing toggle. It is hidden in reading view, while no usable
+voice profile is active on the device, and with **Show the mic in notes**
+off (settings, **Voice**). A tap starts a take and a second stops it; a
+right click or long press opens the profile menu. On desktop, **Dictate
+here** in the editor's right-click menu starts one at the place clicked.
+**Start or stop dictation** starts one in the active note; on a phone, put
+it in the mobile toolbar (Settings, Interface, "Configure mobile toolbar")
+or make it the pull-down Quick Action, since Obsidian hides the header
+while a note scrolls.
+
+The bar sits at the bottom of the note's tab, with the same buttons and
+words as in the prompt box; on a phone above the navigation bar, or above
+the mobile toolbar while that is open. While the take runs, its text so far
+shows faint at the landing place, and a thin mark shows the place from the
+start; the note itself is not changed until the take is final, so nothing
+half-said is saved or synced, and undo never holds partial text. Then the
+text is inserted in one step, and one undo removes exactly the take. With a
+final text stage that changed the text, it is two steps: the first undo
+gives back the text as transcribed, the second removes the take.
+
+Where the text lands is fixed when the take starts: over a selection,
+which shows struck through and is replaced (or, with **Dictating over
+selected text** set so, the text goes after it; edited inside during the
+take, nothing is replaced and the text goes after it); at a caret you
+placed; or, when the editor never had focus in the tab, at the end of the
+note as a new paragraph. The transcript is trimmed, a space goes before it
+unless it starts a line or follows whitespace or an opening bracket or
+quote, and one after it when a letter or digit follows; nothing else is
+changed. Typing during the take, also at the landing place, moves the place
+with it (text typed at the place stays before the take's text). A change
+from outside (Sync, another program) that rewrites the stretch around the
+place moves it to the end of that stretch. After landing, the caret goes
+after the text if it was still at the place.
+
+Escape does not cancel a take in a note, since Vim users press it all the
+time: use the bar's **Cancel** or **Cancel dictation**. Moving focus
+elsewhere, or switching between reading view, live preview and source mode,
+changes nothing. When the tab opens another note, or closes, the take stops
+as Stop would and its text lands in the note it started in through the
+vault, at its place when the note is as the editor left it, otherwise as a
+new paragraph at the end, with a notice (`Dictation added to <note>.`); the
+bar says which note (`Into <note>`), and when the tab closed it moves to
+the note tab in front. If that note was deleted, the words go to the
+clipboard and stay in a notice. On a phone, going to the background holds
+the take as in the prompt box. Disabling the plugin cancels the take and
+removes the mark, the bar and every mic.
+
+Nothing runs in an editor without a take: no editor extension is
+registered; the take's field and decorations are added to the one editor
+that has it and taken out when it ends, and the code for them is loaded on
+the first take. Only a note's main editor is a target; table cells, canvas
+cards and embedded editors are not.
+
+## Read aloud
+
+Under an agent's answer, beside the copy buttons, a play button reads the
+answer aloud (issue #206, ADR-0017) through the active read-aloud profile
+(settings, **Voice**, **Read aloud**). It is hidden while no read-aloud
+profile on the device can be used, and while the turn has no answer yet. The
+answer is the turn's prose after its last tool call: no tool rows, thoughts
+or prose from between the calls. Code blocks and tables are not read; a
+short phrase ("Code block.", "Table.", in Norwegian for a voice named
+`nb-NO-…`) stands in. Links read as their text, a bare URL as "link".
+
+The answer is sent a sentence at a time, one request each, the next asked
+for only once the one before is playing, so audio starts after the first
+sentence (kept short) and stopping early stops the requests and the
+spending. While it reads, the button is pause, then resume; stop sits beside
+it, and a thin bar under them shows how far the reading is. The sentence
+being read is marked in the answer, and the word in it: exactly with an
+ElevenLabs provider, which times every character, and estimated by its
+share of characters with any other. It uses the CSS Custom Highlight API, so the rendered
+Markdown is never changed; where that API is missing, nothing is marked.
+
+One reading at a time across Obsidian: a play anywhere stops the one before.
+An answer's audio is kept in memory for the session, so playing it again
+makes no request. Once its first sentence has played, an answer stays on
+the profile that spoke it: a fallback in the profile's chain is tried only
+before then, so the voice never changes mid-answer. A sentence that fails
+lets what came before it play out, then the reading ends with a notice.
+Closing the view, or a rewind removing the turn, stops the reading;
+**Stop reading aloud** stops it from anywhere (no default hotkey). On a
+phone, Obsidian going to the background pauses the reading at its place;
+press play to go on.
+
+The pieces, in `src/readAloud/`: the source (what to read and where it is
+shown; a turn's answer is the first, a note or a voice mode's updates
+later), the script (sentences with their place in the shown text), the
+synthesis chain (the one part that knows providers), the reading (fetching
+ahead, scheduling, pause, stop, the cache), the Web Audio player, and the
+follower (time to sentence and word, and the highlight).
 
 ## The waiting card
 
@@ -326,7 +435,11 @@ skills and this vault's files.
 
 **Table of contents**, in the session tab's menu, lists the turns and their
 headings as the desktop sidebar does, in a modal over the tab; tapping one
-closes it and brings that turn or heading into view.
+closes it and brings that turn or heading into view. The same list is in the
+sidebar: with an agent in front, a sidebar left on Obsidian's outline shows
+the agent's contents instead, and the outline again once a note is in front.
+**Gjetr: Show table of contents** opens it from anywhere, on the side the
+files are not on.
 
 A long session opens at its newest turns: only the end of the transcript is
 read over the connection at first (about 256 KB), the first turn shown may

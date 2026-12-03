@@ -1,8 +1,7 @@
 /**
  * The table of contents on mobile: desktop's list (`../native/tocList.ts`)
- * in a modal over the session tab, opened from the tab's menu. A phone has
- * no sidebar to keep it in, and a list beside the turns would leave no room
- * for them. Tapping a row closes the modal and brings that turn, or that
+ * in a modal over the session tab, opened from the tab's menu; the sidebar
+ * (`./tocPane.ts`) draws the same list. Tapping a row closes the modal and brings that turn, or that
  * heading, into view in the tab it was opened from.
  *
  * The modal holds the pane's session model while it is open, through the

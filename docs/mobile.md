@@ -29,7 +29,10 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   gear for [the phone's settings](#the-phones-settings). The status line at
   the bottom names the runtime and switches between runtimes when the phone
   knows several. A long press on a row offers the native view, the terminal,
-  pin and terminate. On a tablet the list sits in a sidebar instead, the
+  pin and terminate. A phone can keep the list in the left or right sidebar
+  instead (**Agent list** in the phone's settings): swipe it in, or tap the
+  agents button, which opens that sidebar on the agents whatever it showed
+  before. On a tablet the list always sits in a sidebar, the
   right one unless you choose the left in the phone's settings: a tablet's
   sidebar shows one view at a time, so on the right it leaves the files
   their own. It opens once the first time Gjetr loads on the tablet; after
@@ -280,6 +283,7 @@ the value it would have anyway:
 | Return key | Automatic: a new line on the on-screen keyboard; with a hardware keyboard (an iPad's), Return sends and Shift+Return is a new line. Or always Sends, or always New line. |
 | Terminal font size | 11 to 18 px. Larger gives fewer columns. |
 | Terminal theme | The terminal tab's colours. |
+| Agent list | Where the agents button opens the list: a sheet (the default), the left sidebar or the right. Phones only. |
 | Agent list on a tablet | The right sidebar (the default) or the left. Tablets only. |
 
 Each list's first choice keeps the phone on the value it would have anyway,

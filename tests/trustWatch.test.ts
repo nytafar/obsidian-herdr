@@ -11,7 +11,8 @@ import { parseClaudeScreen } from '../src/agents/claude/screenDialog';
 import { ScreenAnswerer, type AnswerTiming } from '../src/native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../src/native/screenAnswerers';
 import type { PaneGlance, PaneSnapshot } from '../src/native/sessionWatcher';
-import { beforeSession, sessionStarted, trustReceipt, TrustWatch } from '../src/native/trustWatch';
+import { sessionStarted, trustReceipt } from '../src/native/screenRequest';
+import { beforeSession, TrustWatch } from '../src/native/trustWatch';
 import { FakeClaudeScreen, trustDialog, type SimOptions } from './fixtures/fakeClaudeScreen';
 
 const CWD = '/var/tmp/oh-test-trust';
@@ -55,6 +56,7 @@ function setup(folder = CWD, options: SimOptions = {}, enabled = true): Setup {
 			parse: parseClaudeScreen,
 			statusMessage: () => null,
 			cwd: () => pane.cwd,
+			pane: () => pane,
 			claimTrust: () => shared.claimTrust('local\nt1'),
 			releaseTrust: () => shared.releaseTrust('local\nt1'),
 		};
@@ -66,7 +68,6 @@ function setup(folder = CWD, options: SimOptions = {}, enabled = true): Setup {
 				return pane;
 			},
 			answering: (agent) => (agent === 'claude' ? answering : null),
-			claim: () => shared.claimTrust('local\nt1'),
 			release: () => shared.releaseTrust('local\nt1'),
 			notify: (message) => notices.push(message),
 			maxReads: 4,
@@ -271,7 +272,6 @@ describe('trust watch: what it reads, and one press per prompt (#167 review)', (
 			claimed: () => claims.trustClaimed('k'),
 			pane: () => null,
 			answering: () => null,
-			claim: () => claims.claimTrust('k'),
 			release: () => claims.releaseTrust('k'),
 			notify: () => {},
 		});

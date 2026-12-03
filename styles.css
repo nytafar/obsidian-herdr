@@ -1266,6 +1266,87 @@ button.herdr-native-session-context {
 	}
 }
 
+/*
+ * Read aloud (#206): play, and stop while a reading lasts, revealed with the
+ * copy buttons and kept while reading; a thin bar under them for how far the
+ * reading is, its width from a variable the button sets.
+ */
+.herdr-read-aloud {
+	position: relative;
+	display: inline-flex;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.herdr-read-aloud.herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-turn:hover > .herdr-native-reply-actions .herdr-read-aloud,
+.herdr-native-reply-actions:focus-within .herdr-read-aloud,
+.herdr-read-aloud.is-active {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+@media (hover: none) {
+	.herdr-read-aloud {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+
+.herdr-read-aloud-stop {
+	display: none;
+}
+
+.herdr-read-aloud.is-active .herdr-read-aloud-stop {
+	display: inline-flex;
+}
+
+.herdr-read-aloud-progress {
+	position: absolute;
+	left: var(--size-4-1);
+	right: var(--size-4-1);
+	bottom: 0;
+	height: 2px;
+	border-radius: 1px;
+	background-color: var(--background-modifier-border);
+	visibility: hidden;
+}
+
+.herdr-read-aloud.is-active .herdr-read-aloud-progress {
+	visibility: visible;
+}
+
+.herdr-read-aloud-bar {
+	width: var(--herdr-read-aloud-progress, 0%);
+	height: 100%;
+	border-radius: inherit;
+	background-color: var(--interactive-accent);
+}
+
+.herdr-read-aloud.is-loading .herdr-read-aloud-bar {
+	animation: herdr-read-aloud-wait 1.2s ease-in-out infinite;
+}
+
+@keyframes herdr-read-aloud-wait {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+/* The sentence being read, and the word estimated in it. */
+::highlight(herdr-read-aloud-sentence) {
+	background-color: var(--text-highlight-bg);
+}
+
+::highlight(herdr-read-aloud-word) {
+	text-decoration: underline;
+	text-decoration-color: var(--interactive-accent);
+	text-decoration-thickness: 2px;
+}
+
 /* The runtime's own notice (#133): not the agent speaking, so muted and small. */
 .herdr-native-notice {
 	color: var(--text-muted);
@@ -3764,7 +3845,7 @@ button.herdr-agent-sheet-runtime {
 	color: var(--text-muted);
 }
 
-/* The agent list in a tablet's left sidebar (agentListPane.ts): the sheet's rows, the list scrolling under its head. */
+/* The agent list in a sidebar (agentListPane.ts): the sheet's rows, the list scrolling under its head. */
 .herdr-agent-pane {
 	display: flex;
 	flex-direction: column;
@@ -3991,15 +4072,86 @@ button.herdr-agent-sheet-runtime {
 	width: var(--icon-xs);
 }
 
-/* The phone's strip: the bar's buttons are icons, their words the aria label. */
-.herdr-mobile-surface .herdr-voice-label {
+/*
+ * The phone's strip: the bar's buttons are icons, their words the aria
+ * label. Scoped to the bar on mobile, so a note's bar (#204) is the same.
+ */
+.is-mobile .herdr-voice-bar .herdr-voice-label {
 	display: none;
 }
 
-.herdr-mobile-surface .herdr-voice-button {
+.is-mobile .herdr-voice-bar .herdr-voice-button {
 	justify-content: center;
 	min-height: 32px;
 	min-width: 32px;
+}
+
+/*
+ * Dictation into notes (#204, `src/voice/noteDictation.ts`): the mic in the
+ * note's header, hidden in reading view and, by one class on the body,
+ * while no usable profile is active or the setting is off.
+ */
+.herdr-note-mic-off .herdr-note-mic,
+.workspace-leaf-content[data-mode="preview"] .herdr-note-mic {
+	display: none;
+}
+
+.herdr-note-mic.herdr-is-recording {
+	color: var(--text-error);
+}
+
+.herdr-note-mic.herdr-is-starting {
+	color: var(--text-faint);
+}
+
+.herdr-note-mic.herdr-is-disabled {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+/*
+ * The bar at the bottom of the note's tab, after `.view-content` in the
+ * leaf's flex column, so the editor shrinks by its height. On a phone
+ * Obsidian floats its navigation bar over the bottom of the view
+ * (`--view-bottom-spacing`, nothing once the keyboard is up), and the
+ * mobile toolbar sits there while the keyboard is up: the bar keeps clear
+ * of both (see `.herdr-mobile-session` above).
+ */
+.herdr-voice-bar.herdr-note-voice-bar {
+	background-color: var(--background-primary);
+	border-top: 1px solid var(--background-modifier-border);
+	flex: none;
+}
+
+.is-phone .herdr-voice-bar.herdr-note-voice-bar {
+	margin-bottom: var(--view-bottom-spacing, 0px);
+}
+
+.is-phone.mod-toolbar-open .herdr-voice-bar.herdr-note-voice-bar {
+	margin-bottom: calc(var(--view-bottom-spacing, 0px) + var(--mobile-toolbar-height, 0px));
+}
+
+/* The take's text so far, faint, at the landing place; the note is not touched until it lands. */
+.herdr-note-dictation {
+	border-left: 2px solid var(--interactive-accent);
+	color: var(--text-faint);
+	font-style: italic;
+	padding-left: 2px;
+}
+
+.herdr-note-dictation.herdr-is-marker {
+	padding-left: 0;
+}
+
+.herdr-note-dictation.herdr-is-paragraph {
+	display: block;
+	margin-top: var(--p-spacing, 1em);
+}
+
+/* A selection the take replaces when it lands. */
+.herdr-note-dictation-replaced {
+	color: var(--text-muted);
+	text-decoration: line-through;
 }
 
 /* The voice settings inside Obsidian's settings tab: rows of their own. */

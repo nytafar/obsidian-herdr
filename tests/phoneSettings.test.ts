@@ -62,6 +62,7 @@ describe('phone settings', () => {
 			contextReadout: 'detail',
 			returnKey: 'auto',
 			agentListSide: 'right',
+			agentListPlace: 'sheet',
 			terminalFontSize: 13,
 			terminalTheme: 'nord',
 			// Shared taste with no phone choice follows the desktop (ADR-0015).

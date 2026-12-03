@@ -3,6 +3,78 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.10.1 — 2026-12-03
+
+Dictation into notes, answers read aloud, and speech services entered once as
+providers. See [docs/settings.md](docs/settings.md) ("Voice") and
+[docs/native-view.md](docs/native-view.md). The betas 0.10.1-beta.1 to
+0.10.1-beta.4 led here.
+
+### Added
+
+- **Dictation into notes** (#204). A mic in each note's header, in editing
+  view, records and puts the text where you were writing: over a selection,
+  at the cursor, or at the end of the note when you had not clicked into it.
+  The text so far shows faint in place and the note is changed only once,
+  when the take is done, so one undo removes it (two once a cleanup
+  stage, #202, is on: the first gives back the raw transcript). The recording bar sits at
+  the bottom of the note's tab. On desktop, **Dictate here** is in the
+  editor's right-click menu. Switching the tab to another note or closing it
+  stops the take and still lands its text in the note it started in.
+  Settings, **Voice**: **Show the mic in notes** (on by default) and
+  **Dictating over selected text**.
+- **Start or stop dictation** and **Cancel dictation** commands (#196,
+  #204), with no default hotkeys: they act on the running take, else the
+  focused prompt box, else the active note. On a phone, add Start or stop to
+  the mobile toolbar.
+- **Providers** (#205). A speech service is entered once, with its base
+  URL, key and API shape (OpenAI-compatible first), and every profile names
+  one: change Opper's key or URL in one place. Settings, **Voice**, has three
+  sections: **Providers**, **Voice input** and **Read aloud**. A profile's
+  model field suggests the provider's model list; any name still works.
+- **Read-aloud profiles** (#205): a provider, a model, a voice, speed and
+  instructions, one active per device, and **Test read aloud**, which speaks
+  a short sentence through it.
+- **Read aloud** (#206). A play button under an agent's answer, with the
+  copy buttons, reads the answer (its prose after the last tool call)
+  through the active read-aloud profile, a sentence at a time as the audio
+  comes. Pause and resume keep the place; stop beside it, and a thin
+  progress bar. The sentence being read is highlighted in the answer. Code
+  blocks and tables are not read. One reading at a time across Obsidian; an
+  answer played again comes from memory; an answer keeps one voice once it
+  has started. On a phone, going to the background pauses it. **Stop
+  reading aloud** command, with no default hotkey.
+- **ElevenLabs** as a provider's API shape: read aloud with an exact time for
+  each word, and Scribe for recordings and for realtime.
+- On a phone, a provider on `localhost` is reached at the paired relay's
+  host, so a model server on the relay machine works from the phone too.
+- A phone can keep the agent list in a sidebar instead of the sheet, and the
+  table of contents of the agent in front has a place in a sidebar on mobile.
+
+### Changed
+
+- One take at a time across Obsidian: while one runs, the other mics are
+  disabled.
+- Voice profiles from 0.10 are migrated once, by themselves: profiles that
+  share a service and key now share a provider, and the warmup is the
+  provider's. Warmup is for a Modal server and stays off for everything
+  else. Voice input works as before; the old settings are left in place, so
+  going back to 0.10 still finds them.
+- A provider that profiles use cannot be removed; the notice names them.
+- On desktop, Escape also cancels from the prompt box's mic and bar, and
+  focus goes back to the box after a take ended from the mic or the bar.
+- On a phone or tablet, the recording bar's buttons are icons in every bar,
+  not only in the session view.
+- The waiting card's answer to Claude's folder trust prompt follows the same
+  rules as the automatic one (#186), so its button shows a moment later.
+
+### Fixed
+
+- herdr-core and Claude runtimes no longer show herdr's socket and workspace
+  lines while they are not connected (#187).
+- A tab moved to another agent while an answer was being pressed could let
+  that agent's trust prompt be answered twice (#186).
+
 ## 0.10.0 — 2026-12-02
 
 Voice input. A mic in the native view's prompt box records what you say and

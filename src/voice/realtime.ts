@@ -3,7 +3,7 @@
  * WebSocket while the user speaks and the words come back as they are
  * recognised.
  *
- * Two protocols, one take:
+ * Three protocols, one take:
  *
  * - **`opper`**: Opper's realtime API (`wss://…/v3/realtime`), a
  *   transcription-only session (`session.start` with `modalities: ["text"]`
@@ -15,12 +15,15 @@
  *   `conversation.item.input_audio_transcription.delta|completed`), for
  *   OpenAI or a gateway that speaks it. Built from the documentation; not
  *   tested live (no key on the machine it was built on).
+ * - **`elevenlabs`**: ElevenLabs' Scribe realtime
+ *   (`wss://…/v1/speech-to-text/realtime`), set up in the URL, no first
+ *   frame. Tested live, 2026-12-03.
  *
  * **Keys:** Obsidian's WebSocket cannot send headers, so the take mints a
  * short-lived, single-use key itself with the profile's key over
  * `requestUrl` (Opper `POST …/realtime-sessions`, OpenAI
  * `POST …/realtime/client_secrets`) and presents it as a WebSocket
- * subprotocol. The long-lived key never goes on the socket.
+ * subprotocol; ElevenLabs' single-use token goes in the URL. The long-lived key never goes on the socket.
  *
  * **Audio:** the capture tap's samples, resampled to the rate the session
  * asks for (16 kHz on Opper's Voxtral, 24 kHz on OpenAI), base64 PCM16 in
@@ -52,7 +55,8 @@
 
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import { PCM_RATE, Resampler, floatToInt16, int16Base64 } from './pcm';
-import { obsidianHttp, statusMessage, type VoiceHttp } from './openai';
+import { elevenLabsHeaders } from './elevenlabs';
+import { authHeaders, obsidianHttp, statusMessage, type VoiceHttp } from './openai';
 import { PauseSegmenter, worthSending } from './segmenter';
 import { VoiceError, type BackendTake, type FinishMode, type TakeContext, type VoiceAudio, type VoiceBackend, type VoiceProfile, type VoiceResult } from './types';
 
@@ -104,7 +108,7 @@ export interface RealtimeDialect {
 	defaultRate: number;
 	/** Mints a short-lived key with the profile's own and says where to connect. */
 	connect(profile: VoiceProfile, secret: string | null, http: VoiceHttp): Promise<RealtimeConnection>;
-	/** The first frame after the socket opens. */
+	/** The first frame after the socket opens; null for a protocol set up in the URL. */
 	start(profile: VoiceProfile, rate: number): unknown;
 	append(base64: string): unknown;
 	commit(): unknown;
@@ -121,6 +125,16 @@ function trimmedBase(baseUrl: string): string {
 	return baseUrl.trim().replace(/\/+$/, '');
 }
 
+/**
+ * Opper's own API base from a provider's: Opper's OpenAI-compatible base is
+ * `…/v3/compat` and its realtime routes are under `…/v3`, so a provider
+ * entered once with the compatible base serves both (ADR-0018). That
+ * knowledge is this adapter's, not the provider's.
+ */
+export function opperApiBase(baseUrl: string): string {
+	return trimmedBase(baseUrl).replace(/\/compat$/i, '');
+}
+
 function jsonBody(value: unknown): ArrayBuffer {
 	const bytes = new TextEncoder().encode(JSON.stringify(value));
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -131,13 +145,13 @@ function str(value: unknown): string {
 }
 
 /** A mint request's answer as JSON, or the reason it failed: transient when no server answered or it failed on its side. */
-async function mint(http: VoiceHttp, url: string, secret: string, body: unknown): Promise<Record<string, unknown>> {
+async function mint(http: VoiceHttp, url: string, headers: Record<string, string>, body: unknown): Promise<Record<string, unknown>> {
 	let response;
 	try {
 		response = await http({
 			url,
 			method: 'POST',
-			headers: { Authorization: `Bearer ${secret}` },
+			headers,
 			body: jsonBody(body),
 			contentType: 'application/json',
 		});
@@ -178,14 +192,14 @@ export const OPPER_DIALECT: RealtimeDialect = {
 	defaultRate: PCM_RATE,
 	async connect(profile, secret, http) {
 		if (!secret) throw new VoiceError('Opper’s realtime API needs an API key. Set one in the voice profile.', false);
-		const base = trimmedBase(profile.baseUrl);
-		const answer = await mint(http, `${base}/realtime-sessions`, secret, {
+		const base = opperApiBase(profile.baseUrl);
+		const answer = await mint(http, `${base}/realtime-sessions`, authHeaders(secret), {
 			config: { model: profile.model.trim() },
 			ttl_seconds: 60,
 		});
 		const ticket = str(answer.client_secret);
 		if (!ticket) throw new VoiceError('The realtime endpoint gave no session key.', true);
-		return { url: `${socketBase(profile.baseUrl)}/realtime`, protocols: [`opper-ticket.${ticket}`] };
+		return { url: `${socketBase(base)}/realtime`, protocols: [`opper-ticket.${ticket}`] };
 	},
 	start(profile) {
 		const config: Record<string, unknown> = { model: profile.model.trim(), modalities: ['text'] };
@@ -234,7 +248,7 @@ export const OPENAI_DIALECT: RealtimeDialect = {
 		const url = `${socketBase(profile.baseUrl)}/realtime?intent=transcription`;
 		// A gateway on the tailnet may take no key at all.
 		if (!secret) return { url, protocols: ['realtime'] };
-		const answer = await mint(http, `${trimmedBase(profile.baseUrl)}/realtime/client_secrets`, secret, {
+		const answer = await mint(http, `${trimmedBase(profile.baseUrl)}/realtime/client_secrets`, authHeaders(secret), {
 			session: openAiSession(profile, 24_000),
 		});
 		const nested = answer.client_secret;
@@ -269,7 +283,53 @@ export const OPENAI_DIALECT: RealtimeDialect = {
 	},
 };
 
-export const REALTIME_DIALECTS = { opper: OPPER_DIALECT, openai: OPENAI_DIALECT } as const;
+/**
+ * Silence sent with each ElevenLabs commit: a commit with less than 0.3 s of
+ * audio since the last one closes the whole session (measured 2026-12-03),
+ * and a stop just after a pause leaves that little. With the silence, such a
+ * commit comes back as an empty transcript.
+ */
+const COMMIT_SILENCE_SAMPLES = PCM_RATE * 0.35;
+
+function elevenLabsChunk(audio: string, commit: boolean): unknown {
+	return { message_type: 'input_audio_chunk', audio_base_64: audio, commit, sample_rate: PCM_RATE };
+}
+
+/** ElevenLabs' Scribe realtime: a token from `/single-use-token/realtime_scribe`, in the URL. */
+export const ELEVENLABS_DIALECT: RealtimeDialect = {
+	defaultRate: PCM_RATE,
+	async connect(profile, secret, http) {
+		if (!secret) throw new VoiceError('ElevenLabs needs an API key. Set one on the provider.', false);
+		const base = trimmedBase(profile.baseUrl);
+		const answer = await mint(http, `${base}/single-use-token/realtime_scribe`, elevenLabsHeaders(secret), {});
+		const token = str(answer.token);
+		if (!token) throw new VoiceError('The realtime endpoint gave no session key.', true);
+		const query = new URLSearchParams({ model_id: profile.model.trim(), token, audio_format: `pcm_${PCM_RATE}`, commit_strategy: 'manual' });
+		if (profile.language.trim()) query.set('language_code', profile.language.trim());
+		for (const term of (profile.extraFields.keyterms ?? '').split(',')) {
+			if (term.trim()) query.append('keyterms', term.trim());
+		}
+		return { url: `${socketBase(base)}/speech-to-text/realtime?${query.toString()}`, protocols: [] };
+	},
+	start: () => null,
+	append: (audio) => elevenLabsChunk(audio, false),
+	commit: () => elevenLabsChunk(int16Base64(new Int16Array(COMMIT_SILENCE_SAMPLES)), true),
+	read(frame, segment) {
+		switch (frame.message_type) {
+			case 'session_started':
+				return { kind: 'started', rate: null };
+			case 'partial_transcript':
+				return { kind: 'text', id: segment, text: str(frame.text), replace: true };
+			case 'committed_transcript':
+				return { kind: 'final', id: segment, text: str(frame.text) };
+			default:
+				// Every failure has its own type (`auth_error`, `quota_exceeded`, …) and says why in `error`.
+				return typeof frame.error === 'string' ? { kind: 'error', message: frame.error } : { kind: 'ignore' };
+		}
+	},
+};
+
+export const REALTIME_DIALECTS = { opper: OPPER_DIALECT, openai: OPENAI_DIALECT, elevenlabs: ELEVENLABS_DIALECT } as const;
 
 /** How long the stop waits for the last words after its commit, at most. */
 export const SETTLE_MAX_MS = 10_000;
@@ -367,7 +427,10 @@ class Session {
 		this.connectTimer = setTimer(() => {
 			if (!this.started) this.fail(new VoiceError('The realtime session did not start in time.', true, true));
 		}, timeoutMs);
-		ws.onopen = () => this.sendNow(this.dialect.start(this.profile, this.rate));
+		ws.onopen = () => {
+			const first = this.dialect.start(this.profile, this.rate);
+			if (first !== null) this.sendNow(first);
+		};
 		ws.onmessage = (event) => this.receive(event.data);
 		ws.onerror = () => this.fail(new VoiceError(LIVE_FAILED, true, true));
 		ws.onclose = () => {

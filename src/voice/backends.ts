@@ -5,6 +5,8 @@
  * - `openai`: `./openai.ts`, for cloud and local endpoints alike; with a
  *   profile's live mode on, wrapped in pause-split (`./pauseSplit.ts`) by
  *   the service.
+ * - `elevenlabs`: `./elevenlabs.ts`, ElevenLabs' Scribe for finished
+ *   recordings; pause-split wraps it the same way.
  * - `realtime`: `./realtime.ts`, words over a WebSocket while recording
  *   (issue #201).
  * - `claude-voice`: Claude Code's own `/voice` dictation
@@ -17,12 +19,14 @@
  *   through {@link TakeReport.partial} on the way.
  */
 
+import { elevenLabsBackend } from './elevenlabs';
 import { openAiBackend, type OpenAiBackendOptions } from './openai';
+import { CLAUDE_CODE_NOT_BUILT } from './providers';
 import { realtimeBackend, type RealtimeBackendOptions } from './realtime';
 import { VoiceError, type BackendTake, type VoiceBackend, type VoiceBackendId } from './types';
 
-/** Why Claude voice cannot be picked yet. */
-export const CLAUDE_VOICE_UNAVAILABLE = 'Claude voice needs the relay’s audio channel, which is not built yet.';
+/** Why Claude voice cannot be picked yet; its `claude-code` provider says the same. */
+export const CLAUDE_VOICE_UNAVAILABLE = CLAUDE_CODE_NOT_BUILT;
 
 /** Claude Code's `/voice`, declared and unavailable (issue #199). */
 export function claudeVoiceBackend(): VoiceBackend {
@@ -47,6 +51,7 @@ export type VoiceBackends = Readonly<Record<VoiceBackendId, VoiceBackend>>;
 export function voiceBackends(openai: OpenAiBackendOptions = {}, realtime: RealtimeBackendOptions = {}): VoiceBackends {
 	return {
 		openai: openAiBackend(openai),
+		elevenlabs: elevenLabsBackend(openai),
 		realtime: realtimeBackend({ ...(openai.http ? { http: openai.http } : {}), ...realtime }),
 		'claude-voice': claudeVoiceBackend(),
 	};

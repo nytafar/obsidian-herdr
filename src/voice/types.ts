@@ -15,10 +15,10 @@
  */
 
 /** The backends a profile may name. */
-export type VoiceBackendId = 'openai' | 'realtime' | 'claude-voice';
+export type VoiceBackendId = 'openai' | 'elevenlabs' | 'realtime' | 'claude-voice';
 
 /** The realtime protocols the `realtime` backend speaks (issue #201). */
-export type RealtimeProtocol = 'openai' | 'opper';
+export type RealtimeProtocol = 'openai' | 'opper' | 'elevenlabs';
 
 /**
  * How the audio reaches the backend: straight from this device, or through
@@ -26,7 +26,11 @@ export type RealtimeProtocol = 'openai' | 'opper';
  */
 export type VoiceRoute = 'direct' | 'relay';
 
-/** One way to transcribe, as the user set it up. */
+/**
+ * One way to transcribe, as voice input runs it: an `stt` profile resolved
+ * against its provider (`./providers.ts`, ADR-0018), and the shape 0.10.0
+ * stored.
+ */
 export interface VoiceProfile {
 	/** Stable id, lowercase letters, digits and dashes. */
 	id: string;
@@ -96,6 +100,11 @@ export type VoiceResult =
 			text: string;
 			/** The name of the fallback profile that answered, when it was not the chosen one. */
 			via?: string;
+			/**
+			 * The text as the backend gave it, when a final text stage replaced
+			 * it: a note lands this first, so one undo gives it back (#204).
+			 */
+			raw?: string;
 	  }
 	| { kind: 'delivered' };
 
@@ -189,8 +198,17 @@ export interface VoiceBackend {
 	start(context: TakeContext): BackendTake;
 }
 
+/**
+ * Where a take's text is going (#204): the prompt box, written for an
+ * agent, or a note, written as prose, with the note's title and the text
+ * just before the landing place.
+ */
+export type StageDestination = { kind: 'prompt' } | { kind: 'note'; title: string; before: string };
+
 /** What a final text stage is given: the whole take, as text and as audio. */
 export interface FinalStageInput {
+	/** Where the text lands, so the stage can write for it. */
+	destination: StageDestination;
 	/** The take's text as the backend gave it: the live text, or the batch result. */
 	text: string;
 	/**

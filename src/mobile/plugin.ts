@@ -20,6 +20,7 @@ import { migrateRuntimes, runtimeDisplayName, type RuntimeConfig, type RuntimeSe
 import { AgentSheet, type AgentSheetHost, type AgentSheetModel } from './agentSheet';
 import { PhoneSettingTab } from './settingsPage';
 import { installVoice } from '../voice/install';
+import { relayHost } from '../voice/providers';
 import { voiceOf } from '../voice/service';
 import { AgentListPane, MOBILE_AGENTS_VIEW_TYPE } from './agentListPane';
 import { MobileConnection } from './connection';
@@ -45,6 +46,7 @@ import {
 	type SessionViewState,
 } from './sessionView';
 import { createTerminalSurface } from './lazyTerminal';
+import { MobileToc } from './tocPane';
 import { sessionTitle } from './sessionTitle';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
@@ -179,7 +181,13 @@ export default class GjetrMobilePlugin extends Plugin {
 		// The phone's settings in Obsidian's own settings too (ADR-0015).
 		// The prompt box's mic (#193): the vault's profiles read, this phone's own
 		// kept in local storage; a take stops and waits when the app is hidden.
-		installVoice(this, { shared: () => this.synced.voiceProfiles, stopWhenHidden: true });
+		// A provider on localhost is reached at the paired relay's host (ADR-0018).
+		installVoice(this, {
+			shared: () => this.synced.speech,
+			legacy: () => this.synced.voiceProfiles,
+			localHost: () => relayHost(pairedRelay(this.app, this.runtime.id)?.url),
+			stopWhenHidden: true,
+		});
 		this.settingTab = new PhoneSettingTab(this.app, this, () => this.sheetHost());
 		this.addSettingTab(this.settingTab);
 		this.addCommand({
@@ -218,6 +226,8 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.navbar = addNavbarAgentsButton(this, () => this.showAgents());
 		// The + in the navigation bar opens an empty tab; New agent starts in it.
 		addNewTabAgentAction(this, (leaf) => void this.startDefaultAgent(leaf));
+		const toc = new MobileToc(this.app.workspace);
+		toc.register(this);
 		this.registerView(
 			MOBILE_SESSION_VIEW_TYPE,
 			(leaf) =>
@@ -226,6 +236,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					onChange: (listener) => this.onChange(listener),
 					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
 					showAgents: () => this.showAgents(),
+					conversationChanged: () => toc.changed(),
 					notConnected: () => this.notConnected(),
 					elsewhere: (host) => this.elsewhere(host),
 					phone: () => this.phone(),
@@ -235,7 +246,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					},
 				}),
 		);
-		// A tablet keeps the list in the left sidebar, as the desktop does (ADR-0013).
+		// A tablet keeps the list in a sidebar, as the desktop does (ADR-0013); a phone may.
 		this.registerView(MOBILE_AGENTS_VIEW_TYPE, (leaf) => new AgentListPane(leaf, () => this.sheetHost()));
 		// Obsidian is frozen in the background on mobile and the socket goes
 		// with it; coming back in front, or back online, is when to look.
@@ -252,6 +263,8 @@ export default class GjetrMobilePlugin extends Plugin {
 				const first = this.app.loadLocalStorage(AGENT_PANE_SHOWN_KEY) === null;
 				if (first) this.app.saveLocalStorage(AGENT_PANE_SHOWN_KEY, '1');
 				void this.openAgentPane(first);
+			} else {
+				void this.openAgentPane(false);
 			}
 			void this.start();
 		});
@@ -278,8 +291,8 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
 	phoneSettingsChanged(): void {
-		// The agent list's side may have changed.
-		if (Platform.isTablet) void this.openAgentPane(false);
+		// Where the agent list is may have changed.
+		void this.openAgentPane(false);
 		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
 			if (leaf.view instanceof MobileSessionView) leaf.view.settingsChanged();
 		}
@@ -577,14 +590,27 @@ export default class GjetrMobilePlugin extends Plugin {
 		};
 	}
 
+	/** The sidebar this device keeps the agent list in; null for a phone's sheet. */
+	private agentPaneSide(): 'left' | 'right' | null {
+		const { agentListSide, agentListPlace } = this.phone();
+		if (Platform.isTablet) return agentListSide;
+		return agentListPlace === 'sheet' ? null : agentListPlace;
+	}
+
 	/**
-	 * The agent list in a tablet's sidebar, the one this device chose (right
-	 * by default): made the first time, moved when the choice changed, shown
-	 * when `reveal`. Never held: `getLeavesOfType` finds it.
+	 * The agent list in the sidebar this device chose: made the first time,
+	 * moved when the choice changed, gone when a phone went back to the sheet.
+	 * With `reveal` the sidebar opens on it, whatever it showed before. Never
+	 * held: `getLeavesOfType` finds it.
 	 */
 	private async openAgentPane(reveal: boolean): Promise<void> {
 		const workspace = this.app.workspace;
-		const right = this.phone().agentListSide === 'right';
+		const chosen = this.agentPaneSide();
+		if (chosen === null) {
+			for (const leaf of workspace.getLeavesOfType(MOBILE_AGENTS_VIEW_TYPE)) leaf.detach();
+			return;
+		}
+		const right = chosen === 'right';
 		const side = right ? workspace.rightSplit : workspace.leftSplit;
 		let leaf = workspace.getLeavesOfType(MOBILE_AGENTS_VIEW_TYPE).at(0) ?? null;
 		// On the other side: a sidebar's view cannot move, so it is made again where it belongs.
@@ -601,8 +627,8 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	private showAgents(): void {
-		// A tablet has the list in its left sidebar, and no navigation bar for the sheet's button.
-		if (Platform.isTablet) {
+		// A tablet has the list in a sidebar, and so has a phone that chose one.
+		if (this.agentPaneSide() !== null) {
 			void this.openAgentPane(true);
 			return;
 		}

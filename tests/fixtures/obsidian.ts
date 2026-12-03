@@ -215,6 +215,9 @@ export class ItemView extends View {
 	}
 }
 
+/** Only for `instanceof`: a test builds a note's view on its prototype (#204). */
+export class MarkdownView extends ItemView {}
+
 /**
  * Stand-in for the base class of the prompt box's autocomplete (#98). Only
  * loadable, like most of this fixture: the popover is Obsidian's own and what
@@ -308,7 +311,11 @@ export class SuggestModal<T> extends Modal {
 }
 
 export class Notice {
-	constructor(public message: string) {}
+	/** Every notice's message since a test cleared it. */
+	static shown: string[] = [];
+	constructor(public message: string) {
+		Notice.shown.push(message);
+	}
 }
 
 export class Plugin extends Component {}

@@ -32,6 +32,7 @@ import type {
 	ThinkingEntry,
 	ToolEntry,
 	Turn,
+	TurnEntry,
 } from './conversation';
 import { turnHeadings } from './conversation';
 import {
@@ -57,7 +58,9 @@ import {
 import { fillUriLink } from './noteLinks';
 import { progressText, renderChecklist } from './todoList';
 import { findObsidianUris } from './obsidianUri';
-import { copyButton, defaultCopier, renderReplyActions, replyMarkdown, type Copier } from './copyActions';
+import { answerEntries, answerMarkdown, copyButton, defaultCopier, renderReplyActions, replyMarkdown, type Copier } from './copyActions';
+import type { ReadAloud } from '../readAloud/controller';
+import { readAloudButton, type ReadAloudButton } from '../readAloud/button';
 import type { ToolTable } from '../agents/format';
 import { workSpan, type WorkSpan } from './turnTime';
 import { foldsPrompt, PROMPT_FOLD_KEY, SHOW_FULL_PROMPT, SHOW_LESS } from './promptFold';
@@ -209,6 +212,11 @@ export interface TurnRendererOptions {
 	 * out, a subagent at work is its line alone.
 	 */
 	openSubagent?: (call: ToolEntry) => void;
+	/**
+	 * Read aloud (#206): a play button with the copy buttons, reading the
+	 * turn's answer. Left out, or null, there is none.
+	 */
+	readAloud?: () => ReadAloud | null;
 }
 
 /** An image as the view shows it: a source an `img` takes, and what it is. */
@@ -418,6 +426,14 @@ interface DrawnTurn {
 	reply: string;
 	/** The reply's copy buttons under the turn, once it has one (#140). */
 	replyActions: { el: HTMLElement; component: Component } | null;
+	/**
+	 * The answer, the prose after the last tool call (#206): as Markdown, and
+	 * the names of the items it is drawn in. What read aloud reads and marks.
+	 */
+	answer: string;
+	answerKeys: string[];
+	/** The read-aloud button in the reply's row, once there is one. */
+	readAloud: ReadAloudButton | null;
 	/** Its items by name, in the order they are drawn. */
 	items: Map<string, DrawnItem>;
 	/**
@@ -557,6 +573,9 @@ export class TurnRenderer {
 				promptFold: null,
 				reply: '',
 				replyActions: null,
+				answer: '',
+				answerKeys: [],
+				readAloud: null,
 				items: new Map(),
 				headingToken: Symbol('draw'),
 			};
@@ -654,7 +673,12 @@ export class TurnRenderer {
 			changed = true;
 		});
 		drawn.items = next;
-		this.drawReplyActions(drawn, replyMarkdown(turn));
+		const answer = new Set<TurnEntry>(answerEntries(turn));
+		drawn.answerKeys = items.flatMap((item, index) =>
+			item.kind === 'text' && answer.has(item.entry) ? [names.keys[index] ?? ''] : [],
+		);
+		drawn.answer = answerMarkdown(turn);
+		this.drawReplyActions(drawn, turn.id, replyMarkdown(turn));
 		this.drawMeta(drawn, turn, activity, now);
 
 		this.order(drawn);
@@ -721,7 +745,7 @@ export class TurnRenderer {
 	 * when it has none. They read the reply at the click, so a reply that grows
 	 * leaves them standing.
 	 */
-	private drawReplyActions(drawn: DrawnTurn, reply: string): void {
+	private drawReplyActions(drawn: DrawnTurn, turnId: string, reply: string): void {
 		drawn.reply = reply;
 		if (reply && !drawn.replyActions) {
 			const component = new Component();
@@ -733,11 +757,33 @@ export class TurnRenderer {
 				this.options.copier ?? defaultCopier,
 			);
 			drawn.replyActions = { el, component };
+			// Read aloud reads the answer (#206), found again by the turn's id,
+			// so a turn drawn anew is followed.
+			const reader = this.options.readAloud?.() ?? null;
+			if (reader) {
+				drawn.readAloud = readAloudButton(el, component, reader, {
+					key: `turn:${turnId}`,
+					markdown: () => this.turns.get(turnId)?.answer ?? '',
+					elements: () => this.answerEls(turnId),
+				});
+			}
 		} else if (!reply && drawn.replyActions) {
 			drawn.replyActions.component.unload();
 			drawn.replyActions.el.remove();
 			drawn.replyActions = null;
+			drawn.readAloud = null;
 		}
+		drawn.readAloud?.refresh();
+	}
+
+	/** The elements a turn's answer is drawn in, in order (#206). */
+	private answerEls(turnId: string): HTMLElement[] {
+		const drawn = this.turns.get(turnId);
+		if (!drawn) return [];
+		return drawn.answerKeys.flatMap((key) => {
+			const el = drawn.items.get(key)?.el;
+			return el ? [el] : [];
+		});
 	}
 
 	/**

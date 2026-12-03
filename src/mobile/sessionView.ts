@@ -15,6 +15,7 @@ import type { ReadingPosition } from '../native/surface';
 import type { MobileConnection } from './connection';
 import { layoutLines } from './layoutProbe';
 import { followSoftKeyboard } from './softKeyboard';
+import type { MobileTocOptions } from './tocModal';
 import { drawSwitch, otherSurface, SURFACE_ICON, type SessionSurfaceKind } from './surfaceSwitch';
 
 export const MOBILE_SESSION_VIEW_TYPE = 'herdr-mobile-session';
@@ -55,6 +56,8 @@ export interface SessionSurfaceContext {
 	switchSurface?: () => void;
 	/** This phone's settings as they are now (ADR-0015); absent, every one at its baseline (a test). */
 	phone?: () => PhoneSettings;
+	/** The conversation came up or went: {@link SessionSurface.toc} answers otherwise now. */
+	conversationChanged?: () => void;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -63,6 +66,8 @@ export interface SessionSurface {
 	unmount(): void;
 	/** The conversation's own moves, where the surface shows one; null while it shows none. */
 	conversation?(): ConversationMoves | null;
+	/** The conversation's table of contents, the same object for as long as it is up; null while it shows none. */
+	toc?(): MobileTocOptions | null;
 	/** Where the reader is, where the surface keeps a position; null while it follows the end. */
 	readingPosition?(): ReadingPosition | null;
 	restoreReadingPosition?(position: ReadingPosition): void;
@@ -132,6 +137,8 @@ export interface SessionViewHost {
 	/** This phone's settings (ADR-0015), handed to each surface. */
 	phone?: () => PhoneSettings;
 	showAgents(): void;
+	/** A tab's conversation came up or went, for the table of contents in the sidebar. */
+	conversationChanged?(): void;
 	/**
 	 * Why there is no connection, when the plugin knows more than "not
 	 * connected" (a relay that revoked this phone), with "Pair again".
@@ -397,6 +404,11 @@ export class MobileSessionView extends ItemView {
 		return this.surface?.conversation?.() ?? null;
 	}
 
+	/** The table of contents of the conversation in front; null where the tab shows none. */
+	toc(): MobileTocOptions | null {
+		return this.surface?.toc?.() ?? null;
+	}
+
 	/**
 	 * Runs or checks one of the tab's commands: the render mode switch
 	 * anywhere there is an agent, the rest while a conversation is shown.
@@ -503,6 +515,7 @@ export class MobileSessionView extends ItemView {
 			owner: this,
 			onChange: (listener) => this.host.onChange(listener),
 			switchSurface: () => this.switchTo(),
+			conversationChanged: () => this.host.conversationChanged?.(),
 			...(this.host.phone ? { phone: this.host.phone } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
