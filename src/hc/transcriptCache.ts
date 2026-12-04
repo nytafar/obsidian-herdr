@@ -13,9 +13,19 @@
  * since that line is what the next read is anchored on.
  *
  * What an entry holds is what a tail delivered, whole lines with their
- * newlines, blank ones included, so line numbers stay hc's. Nothing here
- * says the file still reads so; the tail that takes an entry checks it
+ * newlines, blank ones included, so line numbers stay the file's. Nothing
+ * here says the file still reads so; the tail that takes an entry checks it
  * through its ordinary anchored read, and starts over when it does not.
+ *
+ * Which file an entry is of, and where reading goes on after its last line,
+ * are the source's own and opaque here: hc's `file.read` source names the
+ * file by its line 1 and reads on by line count; a relay's tail (spec-relay-v2,
+ * section 4.4) names it by its epoch and reads on from a byte offset. The
+ * cache compares the identity for equality and hands the position back.
+ *
+ * The phone keeps the entries across an app kill (`../mobile/tailStore.ts`),
+ * which is why the cache says when an entry changed ({@link onChange}) and
+ * takes one back without a tail ({@link seed}).
  */
 
 /** The most entries kept: a handful of agents switched between. */
@@ -26,21 +36,35 @@ export const DEFAULT_CACHE_CHARS = 4 * 1024 * 1024;
 export const DEFAULT_ENTRY_CHARS = 1024 * 1024;
 
 /** The newest lines of one file, as a tail read them. */
-export interface CachedTail {
+export interface CachedTail<P = unknown> {
 	/** The line number of `lines[0]`, from 1. */
 	readonly first: number;
 	/** Whole lines, newline and all; never empty. */
 	readonly lines: readonly string[];
-	/** Line 1 of the file, newline and all, which tells it from another. */
-	readonly head: string;
+	/**
+	 * Which file this is, as the source tells one from another at the same
+	 * path (hc: its line 1, newline and all; a relay: the epoch). Compared
+	 * for equality only.
+	 */
+	readonly identity: string;
+	/**
+	 * Where the source reads on from, just past the last line (hc: the count
+	 * of lines; a relay: a byte offset). Opaque here, and kept as data: the
+	 * phone stores it, so it must survive JSON.
+	 */
+	readonly position: P;
 }
 
 interface Entry {
 	first: number;
 	lines: string[];
-	head: string;
+	identity: string;
+	position: unknown;
 	chars: number;
 }
+
+/** Why an entry changed: new lines, the file gone or replaced, or room made for others. */
+export type CacheChange = 'record' | 'use' | 'drop' | 'evict';
 
 export interface TranscriptCacheLimits {
 	entries?: number;
@@ -50,6 +74,7 @@ export interface TranscriptCacheLimits {
 
 export class HcTranscriptCache {
 	private readonly entries = new Map<string, Entry>();
+	private readonly listeners = new Set<(key: string, change: CacheChange) => void>();
 	private chars = 0;
 	private readonly maxEntries: number;
 	private readonly maxChars: number;
@@ -67,7 +92,60 @@ export class HcTranscriptCache {
 		if (!entry) return undefined;
 		this.entries.delete(key);
 		this.entries.set(key, entry);
-		return { first: entry.first, lines: entry.lines.slice(), head: entry.head };
+		this.emit(key, 'use');
+		return copy(entry);
+	}
+
+	/** The entry for `key` (a copy), without marking it used; for keeping it elsewhere. */
+	peek(key: string): CachedTail | undefined {
+		const entry = this.entries.get(key);
+		return entry ? copy(entry) : undefined;
+	}
+
+	/** The keys held, least recently used first. */
+	keys(): string[] {
+		return [...this.entries.keys()];
+	}
+
+	/**
+	 * Puts back an entry kept elsewhere (the phone's own copy, after an app
+	 * kill), as the least recently used, unless one is held already: what
+	 * memory holds is newer. Bounded as any entry; says nothing to
+	 * {@link onChange}, since nothing changed.
+	 */
+	seed(key: string, tail: CachedTail): void {
+		if (this.entries.has(key) || !tail.lines.length) return;
+		const entry: Entry = {
+			first: tail.first,
+			lines: tail.lines.slice(),
+			identity: tail.identity,
+			position: tail.position,
+			chars: length(tail.lines),
+		};
+		const rest = [...this.entries];
+		this.entries.clear();
+		this.entries.set(key, entry);
+		for (const [other, held] of rest) this.entries.set(other, held);
+		this.chars += entry.chars;
+		this.trim(entry);
+		// Past the bounds, the seed goes first, being the least recent: what
+		// memory holds stays.
+		this.evictQuietly(rest.at(-1)?.[0] ?? key);
+	}
+
+	/** Calls `listener` with each key whose entry changed, and why; returns the release. */
+	onChange(listener: (key: string, change: CacheChange) => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	/** Forgets every entry whose key passes `test`, or all of them; says nothing to {@link onChange}. */
+	clear(test?: (key: string) => boolean): void {
+		for (const [key, entry] of [...this.entries]) {
+			if (test && !test(key)) continue;
+			this.entries.delete(key);
+			this.chars -= entry.chars;
+		}
 	}
 
 	/** Whether there is an entry for `key`, without marking it used. */
@@ -83,17 +161,19 @@ export class HcTranscriptCache {
 	}
 
 	/**
-	 * Lines `first..` of the file whose line 1 is `head`, as a tail just
-	 * delivered them. Joined onto the entry when they follow on from it or
-	 * overlap it (only the lines past its end are new); in place of it when
-	 * they leave a gap or come from another file.
+	 * Lines `first..` of the file named `identity`, as a tail just delivered
+	 * them, with the source's `position` past the last of them. Joined onto
+	 * the entry when they follow on from it or overlap it (only the lines
+	 * past its end are new); in place of it when they leave a gap or come
+	 * from another file.
 	 */
-	record(key: string, first: number, lines: readonly string[], head: string): void {
+	record(key: string, first: number, lines: readonly string[], identity: string, position: unknown): void {
 		if (!lines.length) return;
 		const entry = this.entries.get(key);
-		if (entry && entry.head === head && first <= entry.first + entry.lines.length) {
+		if (entry && entry.identity === identity && first <= entry.first + entry.lines.length) {
 			const fresh = lines.slice(entry.first + entry.lines.length - first);
 			if (!fresh.length) return;
+			entry.position = position;
 			entry.lines.push(...fresh);
 			const added = length(fresh);
 			entry.chars += added;
@@ -102,21 +182,31 @@ export class HcTranscriptCache {
 			this.entries.set(key, entry);
 			this.trim(entry);
 		} else {
-			this.drop(key);
-			const next: Entry = { first, lines: lines.slice(), head, chars: length(lines) };
+			this.remove(key);
+			const next: Entry = { first, lines: lines.slice(), identity, position, chars: length(lines) };
 			this.entries.set(key, next);
 			this.chars += next.chars;
 			this.trim(next);
 		}
+		this.emit(key, 'record');
 		this.evict(key);
 	}
 
 	/** Forgets `key`'s file: it was replaced or truncated. */
 	drop(key: string): void {
+		if (this.remove(key)) this.emit(key, 'drop');
+	}
+
+	private remove(key: string): boolean {
 		const entry = this.entries.get(key);
-		if (!entry) return;
+		if (!entry) return false;
 		this.entries.delete(key);
 		this.chars -= entry.chars;
+		return true;
+	}
+
+	private emit(key: string, change: CacheChange): void {
+		for (const listener of [...this.listeners]) listener(key, change);
 	}
 
 	/** Characters held in all, for tests and the bound. */
@@ -143,9 +233,21 @@ export class HcTranscriptCache {
 	private evict(keep: string): void {
 		for (const key of [...this.entries.keys()]) {
 			if (this.entries.size <= this.maxEntries && this.chars <= this.maxChars) return;
-			if (key !== keep) this.drop(key);
+			if (key !== keep && this.remove(key)) this.emit(key, 'evict');
 		}
 	}
+
+	/** As {@link evict}, saying nothing: a seed going in, or not fitting. */
+	private evictQuietly(keep: string): void {
+		for (const key of [...this.entries.keys()]) {
+			if (this.entries.size <= this.maxEntries && this.chars <= this.maxChars) return;
+			if (key !== keep) this.remove(key);
+		}
+	}
+}
+
+function copy(entry: Entry): CachedTail {
+	return { first: entry.first, lines: entry.lines.slice(), identity: entry.identity, position: entry.position };
 }
 
 function length(lines: readonly string[]): number {

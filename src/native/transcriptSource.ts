@@ -84,6 +84,12 @@ export interface TranscriptStream {
 	pause?(): void;
 	/** Looks at the file at once, and follows it again as before {@link pause}. */
 	resume?(): void;
+	/**
+	 * Somebody looks at the session again (an app back in front, a tab shown):
+	 * reads the file once now. Optional: a source that is told of every write
+	 * (a watched local file) need not. A paused stream waits for {@link resume}.
+	 */
+	look?(): void;
 }
 
 export interface TailOptions {

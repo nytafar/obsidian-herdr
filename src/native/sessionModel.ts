@@ -224,6 +224,11 @@ export interface SessionHandleOf<T> {
 	pause?(): void;
 	/** Looks again: the tail reads at once if it was paused. */
 	resume?(): void;
+	/**
+	 * The holder looks at the session again after looking away briefly (not
+	 * long enough to {@link pause}): the tail reads once at once.
+	 */
+	look?(): void;
 }
 
 /** What a view asks for a model: the registry, narrowed to what it uses. */
@@ -681,6 +686,11 @@ export class SessionModel implements SessionModelView {
 		this.live = live;
 		if (live) this.stream?.resume?.();
 		else this.stream?.pause?.();
+	}
+
+	/** Somebody looks again: the tail reads once now, unless it is paused (resuming reads anyway). */
+	look(): void {
+		if (this.live) this.stream?.look?.();
 	}
 
 	/** Closes the tail and drops every subscriber, here and in the runtime. */
@@ -1491,6 +1501,9 @@ export class SessionModelRegistry implements SessionModels {
 				paused = false;
 				held.paused--;
 				sync();
+			},
+			look: () => {
+				if (live && !paused) held.model.look();
 			},
 		};
 	}
