@@ -56,6 +56,6 @@ describe('the dictation host', () => {
 			onUnsupportedMethod: () => undefined,
 			isPublished: () => true,
 		});
-		expect(herdr.dictationHost).toBeUndefined();
+		expect('dictationHost' in herdr).toBe(false);
 	});
 });
