@@ -163,6 +163,25 @@ describe('the native view: earlier turns not loaded (#152)', () => {
 	});
 });
 
+describe('a prompt sent while earlier turns load', () => {
+	it('settles with its turn when that comes with the earlier ones, leaving no row behind', async () => {
+		const model = new FakeModel();
+		const { surface, host } = surfaceOn(model);
+		await surface.attach(host);
+		model.hold([turn('u8', 'Eight'), turn('u9', 'Nine')], 7);
+		// What the prompt box does on a send.
+		const pending = (surface as unknown as { pending: { add(text: string, images: number, turns: Turn[]): { sent(): void } | null; rows: unknown[] } }).pending;
+		pending.add('Ten', 0, model.state.turns)?.sent();
+		expect(pending.rows).toHaveLength(1);
+		model.hold([turn('u6', 'Six'), turn('u7', 'Seven'), turn('u8', 'Eight'), turn('u9', 'Nine'), turn('u10', 'Ten')], 5, {
+			changedTurnIds: [],
+			reset: true,
+			earlier: true,
+		});
+		expect(pending.rows).toEqual([]);
+	});
+});
+
 describe('find and the table of contents: earlier turns not loaded (#152)', () => {
 	it('find says the earlier turns were not searched', () => {
 		expect(findEmptyText(0)).toBe('No matches.');

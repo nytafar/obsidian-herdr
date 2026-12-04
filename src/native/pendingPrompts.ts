@@ -166,6 +166,22 @@ export class PendingPrompts {
 	}
 
 	/**
+	 * Earlier turns were loaded above the ones known (#152). They are old and
+	 * settle nothing, but the read that loaded them caught up with the end
+	 * and may bring a turn after the last one known, which is new and settles
+	 * a row as any new turn does; then all of them are known.
+	 */
+	earlier(turns: readonly Turn[], held: readonly string[]): void {
+		let last = -1;
+		for (let i = turns.length - 1; i >= 0 && last === -1; i--) if (this.known.has((turns[i] as Turn).id)) last = i;
+		if (this.entries.length && last !== -1) {
+			const knownTurns = turns.slice(0, last + 1).filter((turn) => this.known.has(turn.id));
+			this.settle([...knownTurns, ...turns.slice(last + 1)], held);
+		}
+		this.rebase(turns);
+	}
+
+	/**
 	 * Another session, or the same one drawn afresh: what it holds now is
 	 * what is known, and a row still waiting waits for what comes after.
 	 */

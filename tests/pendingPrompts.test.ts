@@ -103,6 +103,25 @@ describe('PendingPrompts', () => {
 		expect(texts(pending)).toEqual(['second']);
 	});
 
+	it('settles with a new turn that came with earlier turns loaded, and with none of the old ones', () => {
+		const { pending, timedOut } = setup();
+		const known = [turn('t3', 'Third'), turn('t4', 'Fourth')];
+		pending.add('Summarise the design', 0, known)?.sent();
+		pending.add('Next one', 0, known)?.sent();
+		// Old turns above, one with the same words as a row and more turns than rows: none of them is a send.
+		const older = [turn('t1', 'Summarise the design'), turn('t2', 'Second')];
+		pending.earlier([...older, ...known], []);
+		expect(texts(pending)).toEqual(['Summarise the design', 'Next one']);
+		// The read that loaded them caught up past the end: the new turn settles its row.
+		pending.earlier([...older, ...known, turn('t5', 'Summarise the design')], []);
+		expect(texts(pending)).toEqual(['Next one']);
+		// Known now: the next settle does not take it again for the other row.
+		pending.settle([...older, ...known, turn('t5', 'Summarise the design')], []);
+		expect(texts(pending)).toEqual(['Next one']);
+		vi.advanceTimersByTime(PENDING_TIMEOUT_MS);
+		expect(timedOut.map((prompt) => prompt.text)).toEqual(['Next one']);
+	});
+
 	it('matches another session by the words alone', () => {
 		const { pending } = setup();
 		pending.add('mine', 0, [])?.sent();

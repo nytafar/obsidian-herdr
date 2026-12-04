@@ -791,11 +791,12 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private applyChange(change: SessionChange): void {
 		if (!this.rootEl) return;
 		// Sent prompts the transcript now shows go before the rows are drawn
-		// again. Earlier turns loaded are old ones, and another session's say
-		// nothing about what this view sent but its own words.
+		// again. Earlier turns loaded are old ones, though the read may bring a
+		// new one after them; another session's say nothing about what this
+		// view sent but its own words.
 		const state = this.model?.state;
 		if (state) {
-			if (change.earlier) this.pending.rebase(state.turns);
+			if (change.earlier) this.pending.earlier(state.turns, state.pendingQueue ?? []);
 			else this.pending.settle(state.turns, state.pendingQueue ?? [], !change.reset);
 		}
 		if (change.reset && change.earlier) {
