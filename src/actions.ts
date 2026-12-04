@@ -21,7 +21,7 @@ import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSl
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
 import { splitPathList, windowsPanePath } from './platform';
-import { machinePhrase } from './agents/catalog';
+import { machinePhrase } from './runtimes';
 import { HerdrError } from './herdr/error';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
 import type { StartAgentOptions } from './runtime/kind';

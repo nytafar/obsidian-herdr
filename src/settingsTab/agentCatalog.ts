@@ -22,12 +22,12 @@ import type { SettingDefinition, SettingDefinitionItem, SettingDefinitionPage, S
 import type { HerdrSettings } from '../settings';
 import { activeRuntimeOf, runtimeDisplayName, RUNTIME_KIND_FACTS, type RuntimeConfig } from '../runtimes';
 import { offersNativeView } from '../agents/format';
+import { machinePhrase } from '../runtimes';
 import {
 	BUILTIN_AGENTS,
 	builtinProfiles,
 	buildCatalog,
 	DEFAULT_AGENT_KIND,
-	machinePhrase,
 	newAgentProfileId,
 	parseArgs,
 	programOf,

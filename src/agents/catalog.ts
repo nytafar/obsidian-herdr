@@ -25,7 +25,7 @@
  */
 
 import { herdrVersionAtLeast } from '../herdr/version';
-import { RUNTIME_KIND_FACTS, RUNTIME_KINDS, type RuntimeConfig, type RuntimeKind } from '../runtimes';
+import { machinePhrase, RUNTIME_KIND_FACTS, RUNTIME_KINDS, type RuntimeConfig, type RuntimeKind } from '../runtimes';
 import { agentFormat, offersNativeView, type AgentFormat } from './format';
 
 /** One of herdr's agent kinds, as the catalog ships it. */
@@ -406,11 +406,6 @@ export function programsToProbe(kind: RuntimeKind, settings: Pick<AgentCatalogSe
 	return programs;
 }
 
-/** Where the probe's answer is shown: "on this machine", "on xl". */
-export function machinePhrase(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
-	if (runtime.target === 'wsl') return `in WSL${runtime.host.trim() ? ` (${runtime.host.trim()})` : ''}`;
-	return runtime.target === 'ssh' && runtime.host.trim() ? `on ${runtime.host.trim()}` : 'on this machine';
-}
 
 /** How an entry's reason starts when the runtime's probe failed. */
 export const UNVERIFIED_PREFIX = 'could not check what is installed: ';

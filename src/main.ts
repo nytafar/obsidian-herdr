@@ -29,6 +29,7 @@ import {
 	runtimeById,
 	runtimeDisplayName,
 	runtimeVaultPath,
+	runtimeVaultRoot,
 	withLiveName,
 	type RuntimeConfig,
 	type RuntimeKind,
@@ -631,8 +632,7 @@ export default class HerdrPlugin extends Plugin {
 	 * the connection's own runtime snapshot, so it always matches the rows.
 	 */
 	herdrVaultPath(): string {
-		const runtime = this.endpoint.runtime;
-		return runtimeVaultPath(runtime, this.vaultPath()) || this.vaultPath();
+		return runtimeVaultRoot(this.endpoint.runtime, this.vaultPath());
 	}
 
 	/**
@@ -948,10 +948,7 @@ export default class HerdrPlugin extends Plugin {
 	 * the path is the runtime's (PRD S5, M19).
 	 */
 	private runtimePathOf(vaultFolder: string): string {
-		return resolveFolderPath(vaultFolder, {
-			basePath: this.vaultPath(),
-			remoteVaultPath: runtimeVaultPath(this.endpoint.runtime, this.vaultPath()),
-		});
+		return resolveFolderPath(vaultFolder, { basePath: this.herdrVaultPath() });
 	}
 
 	/** Command palette entries. No default hotkeys (PRD N1). */

@@ -14,6 +14,8 @@ import {
 	activeRuntimeOf,
 	DEFAULT_HERDR_SOCKET,
 	defaultLocalRuntime,
+	machinePhrase,
+	runtimeVaultRoot,
 	LEGACY_REMOTE_HERDR_BINARY,
 	issueSentence,
 	LOCAL_RUNTIME_ID,
@@ -515,5 +517,25 @@ describe('the WSL target (ADR-0016)', () => {
 		expect(runtimeLocation(wsl)).toBe('wsl Ubuntu');
 		expect(runtimeSummary({ ...wsl, host: '' })).toBe('herdr-core (hc) in WSL, the default distribution');
 		expect(runtimeIssues(wsl)).toEqual([]);
+	});
+});
+
+describe('runtimeVaultRoot', () => {
+	const local = '/Users/lasse/hvelv';
+	it('is this vault on a local runtime, and the remote one where an ssh runtime names it', () => {
+		expect(runtimeVaultRoot(defaultLocalRuntime(), local)).toBe(local);
+		const ssh = { ...newRuntime('herdr', 'ssh', []), host: 'xl', remoteVaultPath: ' /home/lasse/hvelv ' };
+		expect(runtimeVaultRoot(ssh, local)).toBe('/home/lasse/hvelv');
+		expect(runtimeVaultRoot({ ...ssh, remoteVaultPath: '' }, local)).toBe(local);
+	});
+});
+
+describe('machinePhrase', () => {
+	it('says where a probe looked', () => {
+		expect(machinePhrase({ target: 'local', host: '' })).toBe('on this machine');
+		expect(machinePhrase({ target: 'ssh', host: ' xl ' })).toBe('on xl');
+		expect(machinePhrase({ target: 'ssh', host: '' })).toBe('on this machine');
+		expect(machinePhrase({ target: 'wsl', host: 'Ubuntu' })).toBe('in WSL (Ubuntu)');
+		expect(machinePhrase({ target: 'wsl', host: '' })).toBe('in WSL');
 	});
 });
