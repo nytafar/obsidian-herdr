@@ -6,6 +6,7 @@
  */
 
 import { utf8Text } from '../bytes';
+import { readWindowsPathFacts, WINDOWS_PATH_FACTS_LINE, windowsLaunchDirs } from '../hc/windowsPath';
 import type { AgentProbe, HcTemplate } from './catalog';
 
 /** `machine.exec`'s own timeout for the probe, in seconds. */
@@ -139,37 +140,59 @@ export function parseWhereOutput(stdout: string, programs: readonly string[]): S
 	return found;
 }
 
+/** Bare names per `where.exe`: its time grows with names times folders, and framed calls run side by side. */
+export const WHERE_GROUP = 6;
+
 /**
  * The probe on a Windows core, which has no `sh` (`machine.exec sh` fails
  * with `spawn_failed`, "cannot start sh: program not found"; measured
- * 2026-12-03 on hc 0.1.22): `where.exe` with every bare name in one call
- * (it answers the ones it found and says nothing about the rest on stdout;
- * 182–346 ms on `pakkesel`), and one `where.exe /Q <dir>:<file>` per
- * Windows path. A `~/` or POSIX path is not a Windows program.
+ * 2026-12-03 on hc 0.1.22). It searches what the launcher searches
+ * (`../hc/windowsPath.ts`). `where.exe` with the bare names in groups of
+ * {@link WHERE_GROUP}, sent together, searches hc's own PATH (it answers
+ * the ones it found and says nothing about the rest on stdout); beside them
+ * one `cmd.exe` line reads the core's environment and the registry's Path,
+ * and the folders the launch adds to hc's PATH (`%USERPROFILE%\.local\bin`,
+ * where Claude's installer puts `claude.exe`, and what an install added to
+ * the registry since the core started) are searched with one `where.exe
+ * <dir>;<dir>:<name>…`. One `where.exe /Q <dir>:<file>` per Windows path. A
+ * `~/` or POSIX path is not a Windows program. When the launch's folders
+ * cannot be read, the probe has no answer rather than a "missing" a start
+ * would contradict.
  */
 async function probeWindowsOverHc(requester: HcProbeRequester, programs: readonly string[]): Promise<AgentProbe> {
 	type Exec = { code?: unknown; stdout?: unknown; truncated?: boolean; timed_out?: boolean } | null;
-	const names = programs.filter((program) => program.trim() && !/[\\/~]/.test(program.trim()));
-	const found = new Set<string>();
+	const exec = (params: { argv: string[] } | { line: string }): Promise<Exec> =>
+		requester.request<Exec>('machine.exec', { ...params, timeout: HC_PROBE_TIMEOUT_S });
+	/** The output of a run that finished, or null. */
+	const output = (result: Exec): string | null =>
+		!result || result.truncated || result.timed_out || typeof result.stdout !== 'string' ? null : base64Text(result.stdout);
+	const names = programs.filter((program) => program.trim() && !/[\\/~]/.test(program.trim())).map((name) => name.trim());
+	const asks: Promise<string | null>[] = [];
+	for (let i = 0; i < names.length; i += WHERE_GROUP) {
+		asks.push(exec({ argv: ['where.exe', ...names.slice(i, i + WHERE_GROUP)] }).then(output));
+	}
 	if (names.length > 0) {
-		const result = await requester.request<Exec>('machine.exec', {
-			argv: ['where.exe', ...names.map((name) => name.trim())],
-			timeout: HC_PROBE_TIMEOUT_S,
-		});
-		if (!result || result.truncated || result.timed_out || typeof result.stdout !== 'string') {
-			return { found: null, error: 'herdr-core did not finish the check' };
-		}
-		for (const program of parseWhereOutput(base64Text(result.stdout), names)) found.add(program);
+		asks.push(
+			exec({ line: WINDOWS_PATH_FACTS_LINE }).then(async (result) => {
+				const text = output(result);
+				const facts = text === null ? null : readWindowsPathFacts(text);
+				if (!facts) return null;
+				const added = windowsLaunchDirs(facts, false);
+				if (added.length === 0) return '';
+				const dirs = added.join(';');
+				return output(await exec({ argv: ['where.exe', ...names.map((name) => `${dirs}:${name}`)] }));
+			}),
+		);
 	}
-	for (const program of programs) {
+	const paths = programs.flatMap((program) => {
 		const path = windowsPath(program);
-		if (!path) continue;
-		const result = await requester.request<Exec>('machine.exec', {
-			argv: ['where.exe', '/Q', `${path.dir}:${path.file}`],
-			timeout: HC_PROBE_TIMEOUT_S,
-		});
-		if (result?.code === 0) found.add(program);
-	}
+		if (!path) return [];
+		return [exec({ argv: ['where.exe', '/Q', `${path.dir}:${path.file}`] }).then((result) => (result?.code === 0 ? program : null))];
+	});
+	const [texts, pathsFound] = await Promise.all([Promise.all(asks), Promise.all(paths)]);
+	if (texts.some((text) => text === null)) return { found: null, error: 'herdr-core did not finish the check' };
+	const found = parseWhereOutput(texts.join('\n'), names);
+	for (const program of pathsFound) if (program !== null) found.add(program);
 	return { found };
 }
 

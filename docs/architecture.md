@@ -2854,9 +2854,21 @@ about paths, PATH or executables.
   never waits for it, because on pakkesel the check, sent at prime, answered
   at 604 ms from connect while the failing `sh` sent at 465 ms came back at
   528 ms, so waiting would start `where.exe` later. With the catalog's full
-  program list `where.exe` takes about 1.3 s there. `where.exe` searches hc's own
-  PATH, not the registry Path plus `%USERPROFILE%\.local\bin` that
-  `windowsAgentArgv` launches with.
+  program list (24 names) one `where.exe` takes about 1.3 s there; its time
+  grows with names times folders. Measured 2026-12-04 on pakkesel (4 CPUs):
+  the names go in groups of six, sent together, 0.65–0.85 s each side by
+  side; beside them one `machine.exec {line: …}` (`WINDOWS_PATH_FACTS_LINE`,
+  `src/hc/windowsPath.ts`: `chcp 65001`, `set`, and `reg query` of the
+  machine's and the user's `Path`; the quotes in it reach `reg` intact)
+  gives the folders `windowsAgentArgv` launches with that hc's PATH lacks,
+  here only `C:\Users\marti\.local\bin`, which holds `claude.exe`; those
+  are searched with one `where.exe "<dir>;<dir>:<name>"…` (117 ms; a folder
+  that does not exist is skipped, not an error). The probe then finds
+  `claude` there, and takes 0.75–0.8 s on an idle connection, about 1.45 s
+  from connect against 1.85 s before (hc-bench `--only connect`). A
+  PowerShell for the same folders took 1.3 s beside the groups, and cmd's
+  own `%~$PATH:n` lookup answers all 24 names with five extensions in
+  about 0.1 s, should the probe need to be faster still.
 
 **Claude's hooks and the native view on Windows** (measured in Obsidian 1.15.1
 on pakkesel, Claude Code 2.1.332, hc 0.1.22, herdr 0.9.5, 2026-11-29)

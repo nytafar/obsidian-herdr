@@ -32,6 +32,7 @@ import {
 	type Requester,
 } from '../actions';
 import { argIssue, posixCommandIssue, programOf, windowsCommandIssue } from '../agents/catalog';
+import { WINDOWS_PATH_PREFIX } from './windowsPath';
 import { remoteVaultPathIssue } from '../runtimes';
 import type { RuntimeActions, StartAgentOptions } from '../runtime/kind';
 import {
@@ -105,15 +106,10 @@ export function agentLaunchLine(kind: string, args: readonly string[] = [], own?
  * F2), which the POSIX line refuses. A `~/` or `~\` program is under `$HOME`. No double quote anywhere, so nothing depends on how the
  * command line is re-split on its way to PowerShell.
  *
- * The PATH is first made the one a new terminal gets, the machine's and the
- * user's from the registry (the core may be older than an install), plus
- * `%USERPROFILE%\.local\bin`, where Claude's installer puts `claude.exe`
- * without adding it to the PATH (measured: `& 'claude'` was not found there
- * until this). The core's own PATH stays after them.
+ * The PATH is first made the one a new terminal gets (`WINDOWS_PATH_PREFIX`,
+ * `./windowsPath.ts`), which the agent probe searches too.
  */
-export const WINDOWS_PATH_PREFIX =
-	"$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + " +
-	"[Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:USERPROFILE + '\\.local\\bin;' + $env:Path;";
+export { WINDOWS_PATH_PREFIX };
 
 export function windowsAgentArgv(kind: string, args: readonly string[] = [], own?: string): string[] {
 	const program = own?.trim() || programOf(kind);
