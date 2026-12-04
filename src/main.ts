@@ -120,6 +120,8 @@ import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { migrateDefaultAgents, normalizeIdList, normalizeUserProfiles } from './agents/catalog';
 import { storedContextReadout } from './native/composerLook';
 import { nodeOs } from './nodeOnDemand';
+import { VaultNudger } from './vaultNudge';
+import { obsidianNudgeHost } from './vaultNudgeHost';
 import { AgentRowCache, runtimeConnectionKey } from './views/rowCache';
 
 /** Delay after a connection setting changes before reconnecting (typing). */
@@ -430,6 +432,8 @@ export default class HerdrPlugin extends Plugin {
 		changed: () => voiceOf(this.app)?.changed(),
 	});
 	private notifier!: TransitionNotifier;
+	/** Reloads an open note an agent wrote past Obsidian's watcher (#67). */
+	private readonly vaultNudger = new VaultNudger(obsidianNudgeHost(this.app));
 	private statusBarEl: HTMLElement | null = null;
 	/** Cached `document.hasFocus()`, kept fresh by focus/blur (notes/electron-node.md). */
 	private windowFocused = true;
@@ -509,6 +513,7 @@ export default class HerdrPlugin extends Plugin {
 		// A reconnect or an endpoint switch replaces the scope and the client the
 		// session models subscribe to (#94); they take the new ones.
 		this.register(this.onScopeReplaced(() => this.sessionModels.rebind()));
+		this.register(this.onScopeReplaced(() => this.vaultNudger.retainScope(this.scope)));
 		// The one poll in the plugin: herdr announces no agent status change on
 		// the stream, so a status that moved is only found by asking. No
 		// connection is no question, and an answer that holds nothing new emits
@@ -570,6 +575,7 @@ export default class HerdrPlugin extends Plugin {
 		// here on its own; `onunload` is synchronous.
 		this.connection.dispose();
 		this.localDictation.dispose();
+		this.vaultNudger.dispose();
 		this.rowCache.flush();
 		// A kind whose agents and shells are children of this plugin (ADR-0007)
 		// stops each in its own order, which runs on from here.
@@ -1493,19 +1499,27 @@ export default class HerdrPlugin extends Plugin {
 			this.rowCache.remember(endpoint.id, scope.list(), labels, runtimeConnectionKey(endpoint.runtime));
 		};
 		for (const type of ['added', 'removed', 'changed', 'workspaceResolved'] as const) scope.on(type, remember);
+		// The vault as the agents' machine names it, where their cwds are.
+		const vaultRoot = isRemoteEndpoint(endpoint) ? runtimeVaultPath(endpoint.runtime, this.vaultPath()) : this.vaultPath();
 		scope.on('changed', (_paneId, prev, next) => {
 			this.notifier.onChanged(prev, next, endpoint.id);
+			this.vaultNudger.onPane(next, scope, vaultRoot);
 			this.updateStatusBar();
 		});
 		// Agent names, which herdr's stream never carries, are the herdr
 		// kind's own business since ADR-0005 (`herdr/connect.ts`).
-		scope.on('added', () => this.updateStatusBar());
+		scope.on('added', (pane) => {
+			this.vaultNudger.onPane(pane, scope, vaultRoot);
+			this.updateStatusBar();
+		});
 		scope.on('removed', (pane) => {
 			this.notifier.forget(pane.paneId, endpoint.id);
+			this.vaultNudger.forget(pane.paneId, scope);
 			this.updateStatusBar();
 		});
 		scope.on('workspaceResolved', () => {
 			this.notifier.reset();
+			this.vaultNudger.forgetScope(scope);
 			this.updateStatusBar();
 		});
 		return scope;

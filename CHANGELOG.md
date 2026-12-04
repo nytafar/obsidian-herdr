@@ -3,6 +3,21 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## Unreleased
+
+### Added
+
+- **An open note follows what an agent writes to it** (#67). Obsidian's file
+  watcher misses some writes made beside it, on macOS and iCloud above all,
+  and a note an agent had just edited could go on showing its old text. While
+  an agent working in the vault (or in a folder holding it) is busy, and for a
+  few seconds after, Gjetr compares each open note with the disk about once a
+  second and has Obsidian reload any it missed. It never opens a note or moves
+  focus. A note with unsaved edits is left as it is, with one notice that the
+  file changed on disk. Desktop only; covers herdr, herdr-core and Claude run
+  by Obsidian on this machine, and a remote agent's writes only once a sync
+  tool has brought them here while it still works.
+
 ## 0.11.0 — 2026-12-04
 
 The performance release: Gjetr answers sooner on a phone, over SSH and in the
