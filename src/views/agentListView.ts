@@ -670,7 +670,7 @@ export class AgentListView extends ItemView {
 				}
 				// A stopped row resumes when it is opened (ADR-0007), before its tab is.
 				void plugin.actions.resumeAgent?.(ref.paneId);
-				void plugin.openTerminal(ref.paneId);
+				void plugin.terminals.open(ref.paneId);
 			},
 			focusPane: (ref) => {
 				if (onCurrentEndpoint(ref)) void plugin.actions.focusPane(ref.paneId);
@@ -719,7 +719,7 @@ export class AgentListView extends ItemView {
 				has: (paneId) => this.session()?.scope.get(paneId) !== undefined,
 				open: (paneId) => {
 					void plugin.actions.resumeAgent?.(paneId);
-					void plugin.openTerminal(paneId);
+					void plugin.terminals.open(paneId);
 				},
 				notice: (message) => {
 					new Notice(message);

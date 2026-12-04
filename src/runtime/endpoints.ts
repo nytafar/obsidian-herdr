@@ -121,6 +121,27 @@ export class EndpointResolver {
 	}
 
 	/**
+	 * What ends when the last terminal tab showing `paneId` on `endpointId`
+	 * closes, or null when nothing does. The endpoint's kind is told (a
+	 * `claude` shell ends with its last tab, ADR-0008; an agent's TUI keeps
+	 * running). When no runtime names the endpoint any more (it was removed
+	 * while the tab was open), every kind that keeps its own processes is asked
+	 * whether the pane is one of them: nothing else would end it.
+	 */
+	paneReleased(endpointId: string, paneId: string): (() => void) | null {
+		const endpoint = this.endpoint(endpointId);
+		if (endpoint) {
+			const kind = this.kindOf(endpoint.runtime.kind);
+			return kind.terminalReleased ? () => kind.terminalReleased?.(endpoint, paneId) : null;
+		}
+		const kinds = Object.values(this.deps.kinds).filter((kind) => kind.paneOrphaned !== undefined);
+		if (kinds.length === 0) return null;
+		return () => {
+			for (const kind of kinds) kind.paneOrphaned?.(paneId);
+		};
+	}
+
+	/**
 	 * What `endpointId` names on the published connection, or null when that
 	 * connection is another runtime's: a terminal pinned to one must not read
 	 * titles or labels from the other (issue #54).

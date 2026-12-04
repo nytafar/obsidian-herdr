@@ -389,7 +389,7 @@ export class ExplorerFolderButtons {
 	private run(action: FolderMenuAction, absolute: string, dataPath: string): void {
 		switch (action.kind) {
 			case 'attach':
-				void this.plugin.openTerminal(action.paneId);
+				void this.plugin.terminals.open(action.paneId);
 				return;
 			case 'start':
 				void this.plugin.actions.startAgentHere(absolute);

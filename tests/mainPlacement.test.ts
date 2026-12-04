@@ -1,7 +1,7 @@
 /**
  * What a click on an agent row does to the workspace (issues #28, #38).
  *
- * `openTerminal` is the one place the pure decisions in `terminalPlacement.ts`
+ * `TerminalTabs.open` is the one place the pure decisions in `terminalPlacement.ts`
  * become `createLeafBySplit` or `getLeaf('tab')`, and the bug this file pins was
  * in neither of them: it was in which leaf the split is taken beside.
  *
@@ -21,7 +21,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import type { Workspace } from 'obsidian';
 import HerdrPlugin from '../src/main';
+import { TerminalTabs } from '../src/views/terminalTabs';
 import { HerdrActions, type ActionHost } from '../src/actions';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
 import { FileSystemAdapter } from './fixtures/obsidian';
@@ -137,13 +139,22 @@ function harness(options: {
 			},
 		},
 	};
-	return { plugin: plugin as unknown as HerdrPlugin, calls, noteLeaf, terminalLeaf, requests };
+	// Built by a field initialiser too, wired as the plugin wires it.
+	const built = plugin as unknown as HerdrPlugin;
+	plugin.terminals = new TerminalTabs({
+		workspace: () => workspace as unknown as Workspace,
+		settings: () => built.settings,
+		listEndpointId: () => built.endpoint.id,
+		paneCwd: (paneId) => built.scope?.get(paneId)?.cwd ?? '',
+		runtimeVaultPath: () => built.herdrVaultPath(),
+	});
+	return { plugin: built, calls, noteLeaf, terminalLeaf, requests };
 }
 
 describe('openTerminal places a new terminal (issue #28)', () => {
 	it('splits beside the note the reader is in', async () => {
 		const { plugin, calls } = harness({ mostRecent: 'note' });
-		await plugin.openTerminal('w2:pB');
+		await plugin.terminals.open('w2:pB');
 		expect(calls).toEqual(['split vertical of note before=false', 'reveal placed']);
 	});
 
@@ -152,7 +163,7 @@ describe('openTerminal places a new terminal (issue #28)', () => {
 		// becomes the most recent leaf, and every agent clicked after that landed
 		// in a tab of that terminal's group instead of a split beside the note.
 		const { plugin, calls } = harness({ mostRecent: 'terminal' });
-		await plugin.openTerminal('w2:pB');
+		await plugin.terminals.open('w2:pB');
 		expect(calls).toEqual(['split vertical of note before=false', 'reveal placed']);
 	});
 
@@ -161,7 +172,7 @@ describe('openTerminal places a new terminal (issue #28)', () => {
 			mostRecent: 'terminal',
 			settings: { terminalPlacement: 'split-left' },
 		});
-		await plugin.openTerminal('w2:pB');
+		await plugin.terminals.open('w2:pB');
 		expect(calls).toEqual(['split vertical of note before=true', 'reveal placed']);
 	});
 
@@ -176,13 +187,13 @@ describe('openTerminal places a new terminal (issue #28)', () => {
 			{
 				get: (paneId: string) => ({ paneId, cwd: '/home/lasse/code/elsewhere' }),
 			};
-		await plugin.openTerminal('w2:pB');
+		await plugin.terminals.open('w2:pB');
 		expect(calls).toEqual(['tab (tab)', 'reveal placed']);
 	});
 
 	it('reveals this pane’s own terminal instead of placing a second one', async () => {
 		const { plugin, calls } = harness({ mostRecent: 'note' });
-		await plugin.openTerminal('w2:pA');
+		await plugin.terminals.open('w2:pA');
 		expect(calls).toEqual(['reveal terminal']);
 	});
 });

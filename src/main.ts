@@ -8,12 +8,8 @@ import {
 	TAbstractFile,
 	TFile,
 	TFolder,
-	type WorkspaceLeaf,
 } from 'obsidian';
 import {
-	normalizeTerminalPlacement,
-	normalizeTerminalTab,
-	type AttachMode,
 	type ConnectionState,
 	type ConnectionStatus,
 	type ConnectionStatusSource,
@@ -67,18 +63,11 @@ import {
 	PaneViewEvents,
 	TERMINAL_VIEW_TYPE,
 	TerminalView,
-	parseTerminalState,
-	stateMatchesPane,
 	switchRenderModeCommand,
 	nativeViewCommand,
 } from './views/terminalView';
 import { spawnEnv, type TerminalSetting } from './views/paneTerminal';
-import {
-	chooseNoteLeaf,
-	decideOpenTarget,
-	decidePlacement,
-	type NoteLeafCandidate,
-} from './terminalPlacement';
+import { TerminalTabs } from './views/terminalTabs';
 import { SessionModelRegistry } from './native/sessionModel';
 import { PromptQueues } from './native/promptQueue';
 import { ExplorerFolderButtons } from './explorerButtons';
@@ -117,9 +106,6 @@ const RECONNECT_DEBOUNCE_MS = 800;
  * the scope emits nothing when nothing moved.
  */
 const PANE_REFRESH_MS = 2000;
-
-/** How long after a terminal tab closes its pane is checked for other tabs. */
-const RELEASE_CHECK_MS = 1000;
 
 export default class HerdrPlugin extends Plugin {
 	settings!: HerdrSettings;
@@ -282,6 +268,14 @@ export default class HerdrPlugin extends Plugin {
 		},
 		{ set: (callback, ms) => window.setTimeout(callback, ms), clear: (handle) => window.clearTimeout(handle as number) },
 	);
+	/** The terminal tabs in the workspace: open, find, detach, fan out (`views/terminalTabs.ts`). */
+	readonly terminals = new TerminalTabs({
+		workspace: () => this.app.workspace,
+		settings: () => this.settings,
+		listEndpointId: () => this.endpoint.id,
+		paneCwd: (paneId) => this.scope?.get(paneId)?.cwd ?? '',
+		runtimeVaultPath: () => this.herdrVaultPath(),
+	});
 	/** Actions per kind, built on first use over the one action host. */
 	private readonly kindActions = new Map<RuntimeKind, RuntimeActions>();
 	/** Null until the herdr binary and socket have been discovered. */
@@ -440,7 +434,7 @@ export default class HerdrPlugin extends Plugin {
 		this.notifier = new TransitionNotifier({
 			now: () => Date.now(),
 			settings: () => this.settings.notifications,
-			isTerminalOpen: (paneId, endpointId) => this.isTerminalOpen(paneId, endpointId),
+			isTerminalOpen: (paneId, endpointId) => this.terminals.isOpen(paneId, endpointId),
 			windowFocused: () => this.windowFocused,
 			showNotice: (message) => {
 				new Notice(message);
@@ -661,7 +655,7 @@ export default class HerdrPlugin extends Plugin {
 		actions: () => this.actions,
 		switchRuntime: (id) => this.switchRuntime(id),
 		scopeReady: (id) => this.scopeReady(id),
-		detachTerminalLeaves: (paneId, endpointId) => this.detachTerminalLeaves(paneId, endpointId),
+		detachTerminalLeaves: (paneId, endpointId) => this.terminals.detach(paneId, endpointId),
 		notice: (message) => {
 			new Notice(message);
 		},
@@ -779,141 +773,6 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	/**
-	 * Opens the terminal view for a herdr pane (PRD M13, issues #28 and #38).
-	 *
-	 * One view per pane: an existing leaf for the same pane is revealed, so a
-	 * second open neither spawns a second bridge process nor carves out another
-	 * split. Under the `reuse` tab mode an open terminal for *another* pane is
-	 * switched to this one instead — its `setState` restarts the bridge, and the
-	 * pane it was showing has its session released by that restart. Only a
-	 * genuinely new terminal is placed, beside the note when that note lives
-	 * inside the agent's working directory and in a tab otherwise.
-	 *
-	 * "Same pane" means same pane id on the connected endpoint (issue #54): a
-	 * terminal pinned to the other herdr is neither revealed nor switched by a
-	 * plain open, only by the reuse mode, which is an explicit choice to point
-	 * the one terminal tab at whatever row was clicked.
-	 *
-	 * `cwd` is for a caller that knows the pane's working directory before the
-	 * scope does: "Start agent here" creates the pane and opens its terminal in
-	 * one go, and the scope only admits a pane once `pane.agent_detected` and the
-	 * `pane.list` behind it have landed, which is after `agent.start` answers.
-	 * Without it every new agent was placed as if its cwd were unknown — a tab
-	 * filling the main area — while attaching to the same folder split beside the
-	 * note (issue #28).
-	 */
-	async openTerminal(paneId: string, cwd?: string, onEndpoint?: string, view?: PaneView): Promise<void> {
-		const workspace = this.app.workspace;
-		// Rows come from the connected endpoint, so that is the one the terminal
-		// is opened on and pinned to (issue #54). A shell tab names its own.
-		const endpointId = onEndpoint ?? this.endpoint.id;
-		const existing = this.terminalLeaf(paneId, endpointId);
-		const open = workspace.getLeavesOfType(TERMINAL_VIEW_TYPE);
-		const target = decideOpenTarget({
-			mode: normalizeTerminalTab(this.settings.terminalTab),
-			hasPaneLeaf: existing !== null,
-			hasAnyLeaf: open.length > 0,
-		});
-
-		let leaf = existing;
-		if (target === 'switch') {
-			// The terminal the user is looking at, else the first loaded one.
-			// A deferred leaf is never switched: Obsidian would have to load its
-			// view first, and the tab the user last used is the one they expect
-			// to change (seen live: the first leaf in layout order was a
-			// deferred, restored tab, and the switch landed nowhere useful).
-			const active = workspace.getActiveViewOfType(TerminalView)?.leaf;
-			const reused =
-				(active && open.includes(active) && !active.isDeferred ? active : undefined) ??
-				open.find((candidate) => !candidate.isDeferred) ??
-				open.at(0);
-			if (reused) {
-				await reused.setViewState({
-					type: TERMINAL_VIEW_TYPE,
-					active: true,
-					// The mode this view is in, off its persisted state rather than
-					// `leaf.view` (PRD N1), so a manual switch to observe survives.
-					state: { paneId, mode: this.attachModeOf(reused), endpointId, ...(view ? { view } : {}) },
-				});
-				leaf = reused;
-			}
-		}
-		if (!leaf) {
-			leaf = this.leafForNewTerminal(paneId, cwd);
-			await leaf.setViewState({
-				type: TERMINAL_VIEW_TYPE,
-				active: true,
-				state: { paneId, mode: this.settings.defaultAttachMode, endpointId, ...(view ? { view } : {}) },
-			});
-		}
-		await workspace.revealLeaf(leaf);
-	}
-
-	/** The attach mode a terminal leaf persists, or the configured default. */
-	private attachModeOf(leaf: WorkspaceLeaf): AttachMode {
-		return parseTerminalState(leaf.getViewState().state)?.mode ?? this.settings.defaultAttachMode;
-	}
-
-	/**
-	 * The leaf a new terminal view takes (issue #28).
-	 *
-	 * The cwd comes from the scope when it has the pane, from the caller when it
-	 * does not: a pane an agent was just started in is not in the scope yet, and
-	 * an empty cwd contains no note and so always ended in a tab.
-	 */
-	private leafForNewTerminal(paneId: string, cwd?: string): WorkspaceLeaf {
-		const workspace = this.app.workspace;
-		const decision = decidePlacement({
-			placement: normalizeTerminalPlacement(this.settings.terminalPlacement),
-			paneCwd: this.scope?.get(paneId)?.cwd || (cwd ?? ''),
-			activeFilePath: workspace.getActiveFile()?.path ?? null,
-			// herdr's view of the vault, because the cwd is herdr's (PRD S5, M19).
-			vaultPath: this.herdrVaultPath(),
-		});
-		if (decision.kind === 'tab') return workspace.getLeaf('tab');
-		const source = this.activeNoteLeaf();
-		if (!source) return workspace.getLeaf('tab');
-		return workspace.createLeafBySplit(source, 'vertical', decision.before);
-	}
-
-	/**
-	 * The main-area leaf showing the active file, or null. `getMostRecentLeaf`
-	 * rather than the active leaf: the terminal is usually opened from the agent
-	 * list, which sits in a sidebar. That leaf is a terminal as often as a note —
-	 * attaching in control mode focuses the renderer, which activates its leaf —
-	 * so the main area is searched when it is not the note itself; the choice is
-	 * {@link chooseNoteLeaf}. The file is read off the persisted view state, not
-	 * `leaf.view`, like `terminalLeaf` does (PRD N1).
-	 */
-	private activeNoteLeaf(): WorkspaceLeaf | null {
-		const workspace = this.app.workspace;
-		const file = workspace.getActiveFile();
-		if (!file) return null;
-		const rootLeaves: NoteLeafCandidate<WorkspaceLeaf>[] = [];
-		workspace.iterateRootLeaves((leaf) => rootLeaves.push(this.noteLeafCandidate(leaf)));
-		const recent = workspace.getMostRecentLeaf();
-		return chooseNoteLeaf({
-			activeFilePath: file.path,
-			mostRecent: recent ? this.noteLeafCandidate(recent) : null,
-			rootLeaves,
-		});
-	}
-
-	/** What a leaf's persisted state says it is showing, for {@link chooseNoteLeaf}. */
-	private noteLeafCandidate(leaf: WorkspaceLeaf): NoteLeafCandidate<WorkspaceLeaf> {
-		const file = leaf.getViewState().state?.file;
-		return { leaf, file: typeof file === 'string' ? file : null };
-	}
-
-	/**
-	 * True when a terminal view for this pane on this endpoint is open, which
-	 * mutes notifications for it (PRD M12, issue #54).
-	 */
-	isTerminalOpen(paneId: string, endpointId: string): boolean {
-		return this.terminalLeaf(paneId, endpointId) !== null;
-	}
-
-	/**
 	 * Repaints every open agent list (issue #20). The settings tab calls this
 	 * after a sort or grouping change, which the list reads on each render, so the
 	 * new order appears without a reconnect. No view is stored: the leaves are
@@ -937,18 +796,12 @@ export default class HerdrPlugin extends Plugin {
 	 * they read every setting when they mount.
 	 */
 	applyTerminalSetting(setting: TerminalSetting): void {
-		for (const leaf of this.app.workspace.getLeavesOfType(TERMINAL_VIEW_TYPE)) {
-			const view = leaf.view;
-			if (view instanceof TerminalView) view.applySetting(setting);
-		}
+		this.terminals.each((view) => view.applySetting(setting));
 	}
 
 	/** The native view's presentation setting changed: redraw them (issue #95). */
 	refreshNativeViews(): void {
-		for (const leaf of this.app.workspace.getLeavesOfType(TERMINAL_VIEW_TYPE)) {
-			const view = leaf.view;
-			if (view instanceof TerminalView) view.refreshNativeSurface();
-		}
+		this.terminals.each((view) => view.refreshNativeSurface());
 	}
 
 	/** Applies the folder hover button setting, both ways (issue #30). */
@@ -964,50 +817,12 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	/**
-	 * The leaf showing this pane's terminal on this endpoint, if any. The
-	 * persisted view state is the lookup, not `leaf.view`: a background leaf may
-	 * still be deferred, and the guidelines forbid holding view references (PRD
-	 * N1). The endpoint is part of the key (issue #54): after the list switches
-	 * herdr, a row's `w4:p1` must not reveal the other server's `w4:p1`.
-	 */
-	private terminalLeaf(paneId: string, endpointId: string): WorkspaceLeaf | null {
-		for (const leaf of this.app.workspace.getLeavesOfType(TERMINAL_VIEW_TYPE)) {
-			if (stateMatchesPane(leaf.getViewState().state, paneId, endpointId)) return leaf;
-		}
-		return null;
-	}
-
-	/**
-	 * A terminal tab closed, or was pointed at another pane: when no other tab
-	 * shows `paneId` on `endpointId`, its kind is told (a `claude` shell ends
-	 * with its last tab, ADR-0008; an agent's TUI keeps running). A shell
-	 * whose runtime was removed while its tab was open ends the same way: it
-	 * is still this plugin's process, and nothing else would end it.
+	 * A terminal tab closed, or was pointed at another pane: once no other tab
+	 * shows the pane, what its release ends ends (`EndpointResolver.paneReleased`).
 	 */
 	terminalTabReleased(paneId: string, endpointId: string): void {
-		const endpoint = this.endpoints.endpoint(endpointId);
-		let released: () => void;
-		if (endpoint) {
-			const kind = this.endpoints.kindOf(endpoint.runtime.kind);
-			if (!kind.terminalReleased) return;
-			released = () => kind.terminalReleased?.(endpoint, paneId);
-		} else {
-			// No runtime names it any more: every kind that keeps its own
-			// processes is asked whether the pane is one of them.
-			const kinds = Object.values(this.kinds).filter((kind) => kind.paneOrphaned !== undefined);
-			if (kinds.length === 0) return;
-			released = () => {
-				for (const kind of kinds) kind.paneOrphaned?.(paneId);
-			};
-		}
-		// Asked a moment later, when a closed leaf has left the workspace and a
-		// tab moved to another window has opened its view again there.
-		window.setTimeout(() => {
-			const shown = this.app.workspace
-				.getLeavesOfType(TERMINAL_VIEW_TYPE)
-				.some((leaf) => stateMatchesPane(leaf.getViewState().state, paneId, endpointId));
-			if (!shown) released();
-		}, RELEASE_CHECK_MS);
+		const release = this.endpoints.paneReleased(endpointId, paneId);
+		if (release) this.terminals.whenUnshown(paneId, endpointId, release);
 	}
 
 	/**
@@ -1040,21 +855,8 @@ export default class HerdrPlugin extends Plugin {
 			return null;
 		}
 		const paneId = kind.openShell(folderAbsPath, options.command);
-		await this.openTerminal(paneId, folderAbsPath, endpointOf(runtime).id);
+		await this.terminals.open(paneId, { cwd: folderAbsPath, endpointId: endpointOf(runtime).id });
 		return paneId;
-	}
-
-	/**
-	 * Detaches every terminal leaf open for `paneId` on `endpointId` (issue #66).
-	 * Same endpoint-aware match as {@link terminalLeaf}, but over every matching
-	 * leaf instead of the first: a leaf pinned to another endpoint with the same
-	 * pane id is left alone. The endpoint is the caller's, captured before the
-	 * close it follows, not `this.endpoint` as it is now (PR #89).
-	 */
-	private detachTerminalLeaves(paneId: string, endpointId: string): void {
-		for (const leaf of this.app.workspace.getLeavesOfType(TERMINAL_VIEW_TYPE)) {
-			if (stateMatchesPane(leaf.getViewState().state, paneId, endpointId)) leaf.detach();
-		}
 	}
 
 	/** Everything `HerdrActions` needs from the plugin (PRD M19, M20). */
@@ -1090,9 +892,8 @@ export default class HerdrPlugin extends Plugin {
 			notice: (message: string) => {
 				new Notice(message);
 			},
-			openTerminal: (paneId: string, cwd?: string, view?: PaneView) => this.openTerminal(paneId, cwd, undefined, view),
-			detachTerminalLeaves: (paneId: string, endpointId: string) =>
-				this.detachTerminalLeaves(paneId, endpointId),
+			openTerminal: (paneId: string, cwd?: string, view?: PaneView) => this.terminals.open(paneId, { cwd, view }),
+			detachTerminalLeaves: (paneId: string, endpointId: string) => this.terminals.detach(paneId, endpointId),
 			// The scope of the endpoint the action was aimed at, not `this.scope`:
 			// the toolbar can switch herdrs while the close is in flight, and a
 			// same-id pane on the other one must keep its row (issue #54, PR #89).
