@@ -219,6 +219,14 @@ export interface ConnectionDeps<
 	 */
 	endpoint(): Endpoint;
 	/**
+	 * The endpoint as the connection publishes it, from the one read at the
+	 * start: an SSH runtime with no remote vault path gets the one found on
+	 * its host (issue #124). Runs beside discovery and the tunnel, and is
+	 * waited for before the client and scope are built. Never expected to
+	 * throw; one that does leaves the endpoint as it was read.
+	 */
+	prepare?(endpoint: Endpoint): Promise<Endpoint>;
+	/**
 	 * The driver of the endpoint's kind, or why that kind cannot connect. An
 	 * unavailable kind fails the attempt before anything is created, so there
 	 * is never a half-open connection to tear down.
@@ -352,12 +360,17 @@ export class ConnectionCoordinator<
 		await this.teardown;
 		if (!alive()) return;
 
-		const endpoint = this.deps.endpoint();
-		const driver = this.deps.driver(endpoint);
+		const read = this.deps.endpoint();
+		const driver = this.deps.driver(read);
 		if ('unavailable' in driver) {
 			this.fail(driver.unavailable);
 			return;
 		}
+		// Beside discovery and the tunnel, which need nothing it adds.
+		const preparing = this.deps.prepare
+			? this.deps.prepare(read).catch(() => read)
+			: Promise.resolve(read);
+		let endpoint = read;
 
 		const discovery = await driver.discover(endpoint);
 		if (!alive()) return;
@@ -384,6 +397,11 @@ export class ConnectionCoordinator<
 			if (alive()) this.fail((error as Error).message);
 			return;
 		}
+		if (!alive()) {
+			void tunnel?.stop();
+			return;
+		}
+		endpoint = await preparing;
 		if (!alive()) {
 			void tunnel?.stop();
 			return;
