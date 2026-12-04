@@ -29,6 +29,7 @@ import {
 	type Endpoint,
 	type EndpointSession,
 } from '../connection';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import { isPanePinned, pinnedPaneIds, togglePanePin, type HerdrSettings } from '../settings';
 import type { RuntimeConfig, RuntimeKind, RuntimeSettings } from '../runtimes';
 import type { TabLabels } from '../tabLabels';
@@ -62,6 +63,8 @@ export interface EndpointResolverDeps {
 	changed?(): void;
 	/** The clock a pending pin expires by; `Date.now` when absent. */
 	now?(): number;
+	/** The timer that repaints when a pending pin expires; the host's timers when absent. */
+	timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
 }
 
 /**
@@ -74,7 +77,14 @@ export const PIN_SETTLE_MS = 10_000;
 interface PendingPin {
 	pinned: boolean;
 	until: number;
+	/** Repaints once it expires, so the row does not wait for the next unrelated one. */
+	timer: unknown;
 }
+
+const HOST_TIMERS = {
+	set: (callback: () => void, ms: number): unknown => setTimer(callback, ms),
+	clear: (handle: unknown): void => clearTimer(handle as HostTimer),
+};
 
 export class EndpointResolver {
 	/** The tab-label cache's lifetime and the endpoint-match rule (issue #81). */
@@ -230,12 +240,19 @@ export class EndpointResolver {
 			const list = this.deps.listActions();
 			if (list.endpointId !== endpointId) return false;
 			const key = pinKey(endpointId, paneId);
-			const pending: PendingPin = { pinned, until: this.now() + PIN_SETTLE_MS };
+			this.dropPending(key);
+			const pending: PendingPin = { pinned, until: this.now() + PIN_SETTLE_MS, timer: null };
+			pending.timer = this.timers().set(() => {
+				pending.timer = null;
+				if (this.pendingPins.get(key) !== pending) return;
+				this.pendingPins.delete(key);
+				this.deps.changed?.();
+			}, PIN_SETTLE_MS);
 			this.pendingPins.set(key, pending);
 			this.deps.changed?.();
 			const held = (await list.actions.setPinned?.(paneId, pinned)) === true;
 			if (!held && this.pendingPins.get(key) === pending) {
-				this.pendingPins.delete(key);
+				this.dropPending(key);
 				this.deps.changed?.();
 			}
 			return held;
@@ -257,7 +274,7 @@ export class EndpointResolver {
 		const pending = this.pendingPins.get(key);
 		if (!pending) return live;
 		if (pending.pinned === live || this.now() >= pending.until) {
-			this.pendingPins.delete(key);
+			this.dropPending(key);
 			return live;
 		}
 		return pending.pinned;
@@ -265,6 +282,18 @@ export class EndpointResolver {
 
 	private now(): number {
 		return this.deps.now?.() ?? Date.now();
+	}
+
+	private timers(): NonNullable<EndpointResolverDeps['timers']> {
+		return this.deps.timers ?? HOST_TIMERS;
+	}
+
+	/** Lets a pending pin go, and its timer. */
+	private dropPending(key: string): void {
+		const pending = this.pendingPins.get(key);
+		if (!pending) return;
+		if (pending.timer !== null) this.timers().clear(pending.timer);
+		this.pendingPins.delete(key);
 	}
 
 	private sharedPins(endpointId: string): boolean {
@@ -281,6 +310,7 @@ export class EndpointResolver {
 
 	/** Unload: drops the session whatever the coordinator still reports. */
 	dispose(): void {
+		for (const key of [...this.pendingPins.keys()]) this.dropPending(key);
 		this.sessions.dispose();
 	}
 }
