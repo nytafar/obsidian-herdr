@@ -23,9 +23,9 @@
  * no plugin code may set an inline style.
  */
 
-import { Component, ItemView, type App, type WorkspaceLeaf } from 'obsidian';
-import type HerdrPlugin from '../main';
-import { TerminalView, TERMINAL_VIEW_TYPE } from '../views/terminalView';
+import { Component, ItemView, type App, type Workspace, type WorkspaceLeaf } from 'obsidian';
+import { TerminalView, type PaneViewEvents } from '../views/terminalView';
+import type { TerminalTabs } from '../views/terminalTabs';
 import type { SessionHandleOf, SessionModels, SessionModelView } from './sessionModel';
 import { drawTocList } from './tocList';
 
@@ -257,16 +257,25 @@ export function leafFacts(app: App, leaf: WorkspaceLeaf | null): ActiveLeafFacts
 	};
 }
 
+/** What the table of contents needs from the plugin. */
+export interface TocHost {
+	readonly sessionModels: SessionModels;
+	/** Tabs that swapped their surface where they stand (#105). */
+	readonly paneViews: Pick<PaneViewEvents, 'on'>;
+	readonly terminals: Pick<TerminalTabs, 'showingNative'>;
+}
+
 /** The sidebar view around {@link TocPanel}. */
 export class TocView extends ItemView {
-	private readonly plugin: HerdrPlugin;
 	private readonly panel: TocPanel;
 
-	constructor(leaf: WorkspaceLeaf, plugin: HerdrPlugin) {
+	constructor(
+		leaf: WorkspaceLeaf,
+		private readonly host: TocHost,
+	) {
 		super(leaf);
-		this.plugin = plugin;
 		this.panel = new TocPanel({
-			models: this.plugin.sessionModels,
+			models: host.sessionModels,
 			facts: (candidate) => leafFacts(this.app, candidate),
 			scrollToTurn: (leaf, endpointId, paneId, turnId) =>
 				this.scrollNative(leaf, endpointId, paneId, (view) => view.scrollNativeToTurn(turnId)),
@@ -274,7 +283,7 @@ export class TocView extends ItemView {
 				this.scrollNative(leaf, endpointId, paneId, (view) =>
 					view.scrollNativeToHeading(turnId, index),
 				),
-			shown: (endpointId, paneId) => this.nativeLeaves(endpointId, paneId).length > 0,
+			shown: (endpointId, paneId) => host.terminals.showingNative(endpointId, paneId).length > 0,
 		});
 	}
 
@@ -304,7 +313,7 @@ export class TocView extends ItemView {
 		// A tab that swapped its surface where it stands (#105): no leaf became
 		// active, so the leaf change above is silent about it.
 		this.register(
-			this.plugin.paneViews.on((leaf) =>
+			this.host.paneViews.on((leaf) =>
 				this.panel.surfaceChanged(leaf, leaf === this.app.workspace.getMostRecentLeaf()),
 			),
 		);
@@ -335,22 +344,9 @@ export class TocView extends ItemView {
 		paneId: string,
 		move: (view: TerminalView) => void,
 	): void {
-		const showing = this.nativeLeaves(endpointId, paneId);
-		const leaf = showing.find((candidate) => candidate === followed) ?? showing.at(0);
-		const view = leaf?.view;
-		if (view instanceof TerminalView) move(view);
-	}
-
-	/** The leaves showing the pane in native mode, looked up now. */
-	private nativeLeaves(endpointId: string, paneId: string): WorkspaceLeaf[] {
-		return this.app.workspace
-			.getLeavesOfType(TERMINAL_VIEW_TYPE)
-			.filter(
-				(leaf) =>
-					leaf.view instanceof TerminalView &&
-					leaf.view.nativePaneId() === paneId &&
-					leaf.view.nativeEndpointId() === endpointId,
-			);
+		const showing = this.host.terminals.showingNative(endpointId, paneId);
+		const view = showing.find((candidate) => candidate.leaf === followed) ?? showing.at(0);
+		if (view) move(view);
 	}
 }
 
@@ -359,8 +355,7 @@ export class TocView extends ItemView {
  * time. `getRightLeaf(false)` can return null, and the view is never held in a
  * field — `getLeavesOfType` is the lookup, as for the agent list.
  */
-export async function revealTocView(plugin: HerdrPlugin): Promise<void> {
-	const workspace = plugin.app.workspace;
+export async function revealTocView(workspace: Workspace): Promise<void> {
 	let leaf = workspace.getLeavesOfType(TOC_VIEW_TYPE).at(0) ?? null;
 	if (!leaf) {
 		leaf = workspace.getRightLeaf(false);

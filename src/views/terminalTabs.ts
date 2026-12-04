@@ -159,6 +159,18 @@ export class TerminalTabs {
 		}
 	}
 
+	/**
+	 * The loaded views showing this pane natively right now, for the table of
+	 * contents (#119): two tabs can be on one pane (ADR-0003).
+	 */
+	showingNative(endpointId: string, paneId: string): TerminalView[] {
+		const views: TerminalView[] = [];
+		this.each((view) => {
+			if (view.nativePaneId() === paneId && view.nativeEndpointId() === endpointId) views.push(view);
+		});
+		return views;
+	}
+
 	/** The first leaf showing this pane on this endpoint, if any. */
 	private find(paneId: string, endpointId: string): WorkspaceLeaf | null {
 		return this.showing(paneId, endpointId).at(0) ?? null;

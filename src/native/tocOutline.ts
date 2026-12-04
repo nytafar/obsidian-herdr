@@ -36,8 +36,8 @@
  * (`tests/nativeToc.test.ts`).
  */
 
-import type { Workspace, WorkspaceLeaf } from 'obsidian';
-import type HerdrPlugin from '../main';
+import type { Plugin, Workspace, WorkspaceLeaf } from 'obsidian';
+import type { PaneViewEvents } from '../views/terminalView';
 import { leafFacts, TOC_VIEW_TYPE, type ActiveLeafFacts } from './tocView';
 
 /** Obsidian's core outline view, the place this borrows. */
@@ -176,7 +176,7 @@ function inExpandedSidebar(workspace: Workspace, leaf: WorkspaceLeaf): boolean {
  * where it stands (#105), which activates no leaf and would otherwise leave the
  * sidebar showing the wrong thing for the tab the reader is in.
  */
-export function registerOutlineSwap(plugin: HerdrPlugin): void {
+export function registerOutlineSwap(plugin: Plugin, paneViews: Pick<PaneViewEvents, 'on'>): void {
 	const workspace = plugin.app.workspace;
 	const swap = new OutlineSwap({
 		facts: (leaf) => leafFacts(plugin.app, leaf),
@@ -204,7 +204,7 @@ export function registerOutlineSwap(plugin: HerdrPlugin): void {
 		workspace.on('active-leaf-change', (leaf) => void swap.activeLeafChanged(leaf)),
 	);
 	plugin.register(
-		plugin.paneViews.on((leaf) => {
+		paneViews.on((leaf) => {
 			if (leaf === workspace.getMostRecentLeaf()) void swap.activeLeafChanged(leaf);
 		}),
 	);

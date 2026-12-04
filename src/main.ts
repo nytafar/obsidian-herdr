@@ -529,7 +529,7 @@ export default class HerdrPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			// The table of contents takes the outline's place while a native tab is
 			// in front (#119); nothing happens while the outline is not open.
-			registerOutlineSwap(this);
+			registerOutlineSwap(this, this.paneViews);
 			registerFolderMenus(this, this.folderActionsHost());
 			this.refreshFolderHoverButton();
 			void this.reconnect();
@@ -954,7 +954,7 @@ export default class HerdrPlugin extends Plugin {
 			id: 'show-toc',
 			name: 'Show table of contents',
 			callback: () => {
-				void revealTocView(this);
+				void revealTocView(this.app.workspace);
 			},
 		});
 		// The menu it opens, and who may open it, belong to the view (#92).
