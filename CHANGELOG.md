@@ -3,7 +3,7 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## 0.11.0 — not released yet
+## 0.11.0 — 2026-12-04
 
 The performance release: Gjetr answers sooner on a phone, over SSH and in the
 native view. 0.11.0-beta.1 (2026-12-04) is the first beta. Times below were
