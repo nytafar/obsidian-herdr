@@ -41,6 +41,7 @@ import {
 } from './runtime/kind';
 import { EndpointResolver } from './runtime/endpoints';
 import { createKinds } from './runtime/kinds';
+import { shellTabTarget } from './runtime/shellTabs';
 import type { PluginEnv } from './pluginEnv';
 import { WakeThrottle } from './runtime/wake';
 import { LocalDictation } from './runtime/localDictation';
@@ -859,28 +860,19 @@ export default class HerdrPlugin extends Plugin {
 	 * notice when there is no such runtime or this machine has no pty.
 	 */
 	async openShellHere(folderAbsPath: string, options: { command?: string; runtimeId?: string } = {}): Promise<string | null> {
-		// A runtime whose kind has shell tabs at all (`openShell`).
-		const hasShells = (runtime: RuntimeConfig) => this.endpoints.kindOf(runtime.kind).openShell !== undefined;
-		const runtimes = this.settings.runtimes.filter(hasShells);
-		const active = activeRuntimeOf(this.settings);
-		const runtime = options.runtimeId
-			? runtimes.find((candidate) => candidate.id === options.runtimeId)
-			: hasShells(active)
-				? active
-				: runtimes.at(0);
-		// Whether this machine can run one: the kind's capability.
-		const available = Object.values(this.kinds).some((kind) => kind.openShell !== undefined && kind.capabilities.shells);
-		const kind = runtime ? this.endpoints.kindOf(runtime.kind) : null;
-		if (!runtime || !kind?.openShell || !available) {
-			new Notice(
-				available
-					? 'Gjetr: a shell tab needs a "Claude, run by Obsidian" runtime. Add one in the settings.'
-					: 'Gjetr: shell tabs are not available on this platform.',
-			);
+		const target = shellTabTarget({
+			runtimes: this.settings.runtimes,
+			active: activeRuntimeOf(this.settings),
+			...(options.runtimeId ? { runtimeId: options.runtimeId } : {}),
+			kindOf: (kind) => this.endpoints.kindOf(kind),
+			kinds: Object.values(this.kinds),
+		});
+		if ('refusal' in target) {
+			notice(target.refusal);
 			return null;
 		}
-		const paneId = kind.openShell(folderAbsPath, options.command);
-		await this.terminals.open(paneId, { cwd: folderAbsPath, endpointId: endpointOf(runtime).id });
+		const paneId = target.open(folderAbsPath, options.command);
+		await this.terminals.open(paneId, { cwd: folderAbsPath, endpointId: endpointOf(target.runtime).id });
 		return paneId;
 	}
 
