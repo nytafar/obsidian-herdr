@@ -3,6 +3,74 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.11.0 — not released yet
+
+The performance release: Gjetr answers sooner on a phone, over SSH and in the
+native view. 0.11.0-beta.1 (2026-12-04) is the first beta. Times below were
+measured on an Android phone on mobile data through the relay, and on a
+Windows herdr-core over SSH on a local network.
+
+### Changed
+
+- **Phone: a cold start is about 10 s faster.** Gjetr connects to the relay as
+  soon as it loads, from what the phone already holds, instead of waiting for
+  its settings file behind Obsidian's own startup. The agent list was live
+  after 16 s and is now live after 5, before Obsidian has finished opening, and
+  the open conversation shows its latest turns with the workspace (17 s to 6 s).
+- **Phone: last time's agents and turns show at once.** While it connects, the
+  list shows the agents from last time ("Connecting. These agents are from
+  last time."), and a conversation shows the turns it had, dimmed until the
+  relay confirms them. Opening a conversation for the first time since
+  Obsidian started takes about 60 ms instead of half a second.
+- **Phone: coming back shows what is new.** Returning to Obsidian, or to a
+  conversation's tab, reads the transcript at once: new turns show in about
+  0.2 s, where they could take up to 15 s.
+- **Phone: a terminal tab paints in about 0.15 s** instead of 0.5 s.
+- **Remote herdr-core over SSH: terminal tabs open without a new SSH
+  connection.** Every tab on a runtime shares one link, so a second tab, or a
+  tab opened again, paints in a few milliseconds instead of about 0.4 s. The
+  first tab on a runtime still waits for SSH.
+- **Remote herdr-core: long conversations open at their end.** The native view
+  reads the last turns in two round trips: a 50 MB transcript opens in 0.16 s
+  instead of 0.4 s, and a view opened again paints at once. New lines arrive
+  sooner (0.2 s to 0.13 s on 50 MB), and a busy agent's transcript costs the
+  core less to follow (about 4 % of its time instead of 10 % on 50 MB).
+  Gjetr notices a dead line when Obsidian is focused or the network comes back.
+- **Native view on this machine: long conversations open at their end** and
+  follow from there. A 50 MB transcript settles in about 50 ms instead of
+  6.5 s, a 10 MB one in about 30 ms instead of 1.7 s.
+- **Native view: a prompt you send shows at once**, as a row under the turns
+  ("Sending…", then "Sent. Not in the transcript yet.") until the agent's
+  transcript has it. If it has not shown up after 20 s, a notice says so.
+- **Agent list: the list shows last time's agents while connecting**
+  ("Connecting to {runtime}. These agents are from last time.", or
+  "Connecting to {runtime}…" when there are none). Opening one waits for the
+  connection; Gjetr says so when the agent is gone ("Gjetr: that agent is no
+  longer running.") or the connection does not come ("Gjetr: still not
+  connected, so the agent was not opened.").
+- **Agent list: Close and Pin act on the row at once** and put it back if the
+  runtime refuses.
+- **Remote herdr-core: a prompt's images are sent together**, and an image is
+  read from its own line of the transcript, not the whole file.
+
+### Added
+
+- **Keep recent turns on this phone** (phone settings, on by default): the last
+  turns of your six most recent conversations, up to 256 KB each, are kept in
+  Obsidian's own storage on the phone, so a conversation shows at once when
+  Obsidian starts again. They may hold tool output and file contents. They are
+  never written to the vault or its settings and never synced. Turning the
+  setting off deletes them, and so does forgetting the relay. The agent rows
+  and reading positions the phone keeps go when you forget or revoke the relay.
+
+### Fixed
+
+- **Closing a pinned herdr-core agent no longer reports that it could not be
+  unpinned.**
+- **The agent check works on a Windows herdr-core.** It finds the agents where
+  they are started from, Claude Code in your user folder included, instead of
+  failing and showing every agent as unchecked.
+
 ## 0.10.4 — 2026-12-03
 
 ### Changed
