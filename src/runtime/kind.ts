@@ -262,6 +262,28 @@ export interface NativeSessionAdapter<
 	): CommandCatalogSource | null;
 }
 
+/**
+ * One value per connection object (its client or scope), made on first use
+ * and dropped with that object: how a kind keeps the adapter's promise to
+ * hand back the same watcher, source or catalogue for as long as it is usable.
+ */
+export function perConnection<K extends object, V>(): (key: K, make: () => V) => V {
+	const values = new WeakMap<K, V>();
+	return (key, make) => {
+		let value = values.get(key);
+		if (value === undefined) {
+			value = make();
+			values.set(key, value);
+		}
+		return value;
+	};
+}
+
+/** What `discover` reports for a kind with no socket: only the binary, or why there is none. */
+export function binaryDiscovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
+	return { binary, status: null, identity: null, socketPath: '', error };
+}
+
 /** What every use of a herdr-core runtime said before its kind landed. */
 export const HERDR_CORE_UNAVAILABLE =
 	'herdr-core runtimes are not available in this version of the plugin yet';

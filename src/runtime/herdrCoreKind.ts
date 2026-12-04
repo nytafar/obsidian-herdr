@@ -34,7 +34,7 @@
  */
 
 import { isRemoteEndpoint, type ConnectionScope, type ConnectionTunnel } from '../connection';
-import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
+import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, primeCoreIsWindows } from '../hc/actions';
 import { HC_WIRE } from '../hc/wire';
@@ -62,7 +62,7 @@ import type { SessionWatcher } from '../native/sessionWatcher';
 import { isRemoteTarget, runtimeVaultPath, type RuntimeConfig } from '../runtimes';
 import type { HostOs } from '../platform';
 import { wslConnectArgv, wslUnavailable } from '../hc/wsl';
-import { HERDR_CORE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
+import { binaryDiscovery, HERDR_CORE_CAPABILITIES, perConnection, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
 import type { StatusLine } from '../settings';
 import { NO_SSH_HOST } from '../remoteLaunch';
 
@@ -108,10 +108,6 @@ export interface HerdrCoreKindHost {
 
 export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunnel>;
 
-/** What `discover` reports for a target; herdr's status fields stay empty. */
-function discovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
-	return { binary, status: null, identity: null, socketPath: '', error };
-}
 
 /** The transport line as the settings tab shows it. */
 export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly string[]): string {
@@ -131,12 +127,12 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	const discovered = new Map<string, string>();
 	const localTranscripts = new LocalTranscriptSource();
 	// Per connection, keyed by its scope, which lives exactly as long.
-	const watchers = new WeakMap<HcScope, SessionWatcher>();
-	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
+	const watchers = perConnection<HcScope, SessionWatcher>();
+	const remoteTranscripts = perConnection<HcScope, HcTranscriptSource>();
 	// The newest lines of the files read over every connection, by runtime:
 	// what a view reopened, or one reconnect later, paints at once.
 	const transcriptCache = new HcTranscriptCache();
-	const remoteCatalogs = new WeakMap<HcScope, HcCommandCatalog>();
+	const remoteCatalogs = perConnection<HcScope, HcCommandCatalog>();
 	/** Scopes of connections over SSH, whose core may be Windows. */
 	const sshScopes = new WeakSet<HcScope>();
 	/** The transport of a runtime on another machine: `ssh -T …` or `wsl.exe … --exec`. */
@@ -196,38 +192,30 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		nativeUnavailable: null,
 		native: {
 			transcriptAccess: (endpoint) => (isRemoteTarget(endpoint.runtime.target) ? 'rpc' : 'local'),
-			watcher: (connection) => {
-				const scope = connection.scope;
-				let watcher = watchers.get(scope);
-				if (!watcher) {
-					const client = connection.client;
-					// Over the plugin's own connection: a native view has no attach
-					// connection, so this is the one that is there while it shows.
-					watcher = hcSessionWatcher(scope, {
+			// Over the plugin's own connection: a native view has no attach
+			// connection, so this is the one that is there while it shows.
+			watcher: ({ scope, client }) =>
+				watchers(scope, () =>
+					hcSessionWatcher(scope, {
 						writeSeen: (address, turn) =>
 							client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
-					});
-					watchers.set(scope, watcher);
-				}
-				return watcher;
-			},
+					}),
+				),
 			// A local runtime's files stay readable while another runtime is
 			// active; a remote one's only through its own live connection.
 			transcripts: (endpoint, connection) => {
 				if (!isRemoteTarget(endpoint.runtime.target)) return localTranscripts;
 				if (!connection) return null;
-				const scope = connection.scope;
-				let source = remoteTranscripts.get(scope);
-				if (!source) {
-					const client = connection.client;
-					source = new HcTranscriptSource(
-						{ request: (method, params) => client.request(method, params) },
-						scope,
-						{ timers: host.timers, cache: transcriptCache, cacheKey: endpoint.id },
-					);
-					remoteTranscripts.set(scope, source);
-				}
-				return source;
+				const { scope, client } = connection;
+				return remoteTranscripts(
+					scope,
+					() =>
+						new HcTranscriptSource({ request: (method, params) => client.request(method, params) }, scope, {
+							timers: host.timers,
+							cache: transcriptCache,
+							cacheKey: endpoint.id,
+						}),
+				);
 			},
 			// The `/` list of the machine the agent runs on: this one's files on
 			// a local runtime, one `machine.exec` over the connection on an SSH
@@ -238,24 +226,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				if (!isRemoteTarget(endpoint.runtime.target)) return null;
 				if (agent !== 'claude') return { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] };
 				if (!connection) return BUILTIN_CATALOG_SOURCE;
-				const scope = connection.scope;
-				let catalog = remoteCatalogs.get(scope);
-				if (!catalog) {
-					const client = connection.client;
-					catalog = new HcCommandCatalog(
-						{ request: (method, params) => client.request(method, params) },
-						{ timers: host.timers },
-					);
-					remoteCatalogs.set(scope, catalog);
-				}
-				return catalog;
+				const { scope, client } = connection;
+				return remoteCatalogs(
+					scope,
+					() => new HcCommandCatalog({ request: (method, params) => client.request(method, params) }, { timers: host.timers }),
+				);
 			},
 		},
 		connection: {
 			discover: async (endpoint) => {
 				const runtime = endpoint.runtime;
 				// The remote binary is the remote's business; only ssh or wsl.exe runs here.
-				if (isRemoteTarget(runtime.target)) return discovery(null, null);
+				if (isRemoteTarget(runtime.target)) return binaryDiscovery(null, null);
 				const binary = await resolveHerdrBinary({
 					override: runtime.binary,
 					extraPath: host.extraPath(),
@@ -263,9 +245,9 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				});
 				if (binary) {
 					if (binary.source !== 'setting') discovered.set(runtime.id, binary.path);
-					return discovery(binary, null);
+					return binaryDiscovery(binary, null);
 				}
-				return discovery(
+				return binaryDiscovery(
 					null,
 					runtime.binary.trim() ? `hc is not executable at ${runtime.binary.trim()}` : binaryNotFound('hc', process.platform),
 				);

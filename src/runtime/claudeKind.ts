@@ -31,7 +31,7 @@
  */
 
 import type { ConnectionTunnel } from '../connection';
-import { binaryNotFound, expandHome, resolveHerdrBinary, type DiscoveryResult } from '../herdr/binary';
+import { binaryNotFound, expandHome, resolveHerdrBinary } from '../herdr/binary';
 import { ClaudeActions } from '../claude/actions';
 import { ALLOW_ONCE_NO_TERMINAL, ClaudeAgents, type ClaudeQuestion, type StoredClaudeSession } from '../claude/agents';
 import type { ClaudeSpawn, ClaudeTimers } from '../claude/process';
@@ -58,7 +58,7 @@ import { findOnPath, spawnCommand, type ShimFs } from '../platform';
 import { CLAUDE_PERMISSION_MODE_LABELS, normalizePermissionMode } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
 import { localClaudeDefaults, type StartDefaults } from './claudeDefaults';
-import { CLAUDE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
+import { binaryDiscovery, CLAUDE_CAPABILITIES, perConnection, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
 import type { StatusLine } from '../settings';
 import { nodeChildProcess, nodeCrypto, nodeFs, nodePath } from '../nodeOnDemand';
 
@@ -214,10 +214,6 @@ export type ClaudeKind = RuntimeKindAdapter<ClaudeClient, ClaudeScope, Connectio
 	dispose(): Promise<void>;
 };
 
-function discovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
-	return { binary, status: null, identity: null, socketPath: '', error };
-}
-
 /** A row id: `cl-` and eight base-36 digits, unused in `taken`. */
 export function newClaudeAgentId(taken: ReadonlySet<string>, random: () => number = Math.random): string {
 	for (;;) {
@@ -270,7 +266,7 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 	// A shell is no Claude session either: the same inherited variables go.
 	const shells = pty ? new ClaudeShells({ ...pty, timers, env: () => claudeEnv(host.spawnEnv(), '') }) : null;
 	const localTranscripts = new LocalTranscriptSource();
-	const watchers = new WeakMap<ClaudeScope, SessionWatcher>();
+	const watchers = perConnection<ClaudeScope, SessionWatcher>();
 	const refuse = (): Error => new Error(`The terminal view is ${terminalUnavailable ?? CLAUDE_TERMINAL_UNAVAILABLE}.`);
 	/** Each breakdown read here gets its own id. */
 	let contextReads = 0;
@@ -300,15 +296,8 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 		nativeUnavailable: null,
 		native: {
 			transcriptAccess: () => 'local',
-			watcher: (connection) => {
-				const scope = connection.scope;
-				let watcher = watchers.get(scope);
-				if (!watcher) {
-					watcher = claudeSessionWatcher(agents, connection.endpoint.runtime.id);
-					watchers.set(scope, watcher);
-				}
-				return watcher;
-			},
+			watcher: (connection) =>
+				watchers(connection.scope, () => claudeSessionWatcher(agents, connection.endpoint.runtime.id)),
 			// This machine's files: readable whichever runtime is active.
 			transcripts: () => localTranscripts,
 		},
@@ -321,8 +310,8 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 					binaryName: 'claude',
 					skipLoginShell: host.skipLoginShell,
 				});
-				if (binary) return discovery(binary, null);
-				return discovery(
+				if (binary) return binaryDiscovery(binary, null);
+				return binaryDiscovery(
 					null,
 					runtime.binary.trim() ? `claude is not executable at ${runtime.binary.trim()}` : binaryNotFound('claude', os),
 				);

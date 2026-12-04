@@ -43,7 +43,7 @@ import { herdrSessionWatcher, sessionBelongsTo } from '../herdr/sessionWatcher';
 import { HerdrCommandCatalog, localPaneClaudeDeps, PaneClaudeResolver } from '../herdr/paneClaude';
 import { TabLabelCache } from '../tabLabels';
 import { herdrStatusLines } from '../herdr/status';
-import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from './kind';
+import { HERDR_CAPABILITIES, perConnection, type RuntimeKindAdapter } from './kind';
 import { isWindows } from '../platform';
 import { nodeOs } from '../nodeOnDemand';
 import { NO_SSH_HOST } from '../remoteLaunch';
@@ -126,20 +126,15 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	 * session watcher and its `/` list. A connection over SSH has none: its
 	 * panes' processes are on another machine, and its native view is off.
 	 */
-	const paneClaude = new WeakMap<HerdrClient, PaneClaudeResolver>();
-	const paneCatalogs = new WeakMap<HerdrClient, HerdrCommandCatalog>();
+	const paneClaude = perConnection<HerdrClient, PaneClaudeResolver>();
+	const paneCatalogs = perConnection<HerdrClient, HerdrCommandCatalog>();
 	const resolverFor = (connection: {
 		endpoint: Endpoint;
 		client: HerdrClient;
 	}): PaneClaudeResolver | null => {
 		if (connection.endpoint.runtime.target !== 'local') return null;
 		const { client } = connection;
-		let resolver = paneClaude.get(client);
-		if (!resolver) {
-			resolver = new PaneClaudeResolver(localPaneClaudeDeps((paneId) => client.paneProcessInfo(paneId), home()));
-			paneClaude.set(client, resolver);
-		}
-		return resolver;
+		return paneClaude(client, () => new PaneClaudeResolver(localPaneClaudeDeps((paneId) => client.paneProcessInfo(paneId), home())));
 	};
 	return {
 		kind: 'herdr',
@@ -160,16 +155,15 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 				if (agent !== 'claude') return null;
 				const resolver = connection ? resolverFor(connection) : null;
 				if (!connection || !resolver) return null;
-				let catalog = paneCatalogs.get(connection.client);
-				if (!catalog) {
-					const { scope } = connection;
-					catalog = new HerdrCommandCatalog(resolver, (paneId) => {
-						const session = scope.paneInfo(paneId)?.agent_session;
-						return sessionBelongsTo(scope.get(paneId)?.agent, session?.agent) ? (session?.value ?? '') : '';
-					});
-					paneCatalogs.set(connection.client, catalog);
-				}
-				return catalog;
+				const { scope } = connection;
+				return paneCatalogs(
+					connection.client,
+					() =>
+						new HerdrCommandCatalog(resolver, (paneId) => {
+							const session = scope.paneInfo(paneId)?.agent_session;
+							return sessionBelongsTo(scope.get(paneId)?.agent, session?.agent) ? (session?.value ?? '') : '';
+						}),
+				);
 			},
 		},
 		connection: {
