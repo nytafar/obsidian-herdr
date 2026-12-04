@@ -1,13 +1,9 @@
 import {
 	addIcon,
 	FileSystemAdapter,
-	Menu,
 	Notice,
 	Plugin,
 	setTooltip,
-	TAbstractFile,
-	TFile,
-	TFolder,
 } from 'obsidian';
 import {
 	type ConnectionState,
@@ -28,6 +24,7 @@ import {
 	type Endpoint,
 } from './connection';
 import { resolveFolderPath, type ActionHost } from './actions';
+import { addFolderCommands, registerFolderMenus, type FolderActionsHost } from './folderActions';
 import {
 	activeRuntimeOf,
 	runtimeById,
@@ -517,7 +514,7 @@ export default class HerdrPlugin extends Plugin {
 			// The table of contents takes the outline's place while a native tab is
 			// in front (#119); nothing happens while the outline is not open.
 			registerOutlineSwap(this);
-			this.registerFileMenus();
+			registerFolderMenus(this, this.folderActionsHost());
 			this.refreshFolderHoverButton();
 			void this.connect();
 		});
@@ -909,20 +906,19 @@ export default class HerdrPlugin extends Plugin {
 		};
 	}
 
-	/** Absolute path herdr should use for a vault file or folder (PRD M19). */
-	private folderPathOf(file: TAbstractFile): string {
-		const folder = file instanceof TFolder ? file : (file.parent ?? null);
-		const runtime = this.endpoint.runtime;
-		return resolveFolderPath(folder?.path ?? '', {
-			basePath: this.vaultPath(),
-			remoteVaultPath: runtimeVaultPath(runtime, this.vaultPath()),
-		});
-	}
-
-	/** Folder of the active file, or null when nothing is open. */
-	private activeFolderPath(): string | null {
-		const file = this.app.workspace.getActiveFile();
-		return file ? this.folderPathOf(file) : null;
+	/** What the folder commands and menus act through (`folderActions.ts`). */
+	private folderActionsHost(): FolderActionsHost {
+		return {
+			capabilities: () => this.capabilities(),
+			actions: () => this.actions,
+			openShellHere: (path) => this.openShellHere(path),
+			// herdr's view of the vault, because the path is the runtime's (PRD S5, M19).
+			runtimePathOf: (vaultFolder) =>
+				resolveFolderPath(vaultFolder, {
+					basePath: this.vaultPath(),
+					remoteVaultPath: runtimeVaultPath(this.endpoint.runtime, this.vaultPath()),
+				}),
+		};
 	}
 
 	/** Command palette entries. No default hotkeys (PRD N1). */
@@ -990,86 +986,7 @@ export default class HerdrPlugin extends Plugin {
 				return true;
 			},
 		});
-		this.addFolderCommand('new-tab-here', 'New tab here', 'tabs', (path) =>
-			this.actions.newTabHere(path),
-		);
-		this.addFolderCommand('split-here', 'Split here', 'splits', (path) =>
-			this.actions.splitHere(path),
-		);
-		this.addFolderCommand('start-agent-here', 'Start agent here', 'startAgent', (path) =>
-			this.actions.startAgentHere(path),
-		);
-		this.addFolderCommand('open-shell-here', 'Open shell here', 'shells', (path) => this.openShellHere(path));
-	}
-
-	/**
-	 * A command acting on the active file's folder; hidden when there is none,
-	 * and while the runtime's kind cannot do it (ADR-0004).
-	 */
-	private addFolderCommand(
-		id: string,
-		name: string,
-		capability: keyof RuntimeCapabilities,
-		run: (folderAbsPath: string) => Promise<unknown>,
-	): void {
-		this.addCommand({
-			id,
-			name,
-			checkCallback: (checking) => {
-				if (!this.capabilities()[capability]) return false;
-				const path = this.activeFolderPath();
-				if (!path) return false;
-				if (!checking) void run(path);
-				return true;
-			},
-		});
-	}
-
-	/**
-	 * File explorer context menus for folders and files (PRD M19). A file means
-	 * its parent folder; the source filter keeps the items out of link, graph and
-	 * tab menus (notes/obsidian-api.md).
-	 */
-	private registerFileMenus(): void {
-		const build = (menu: Menu, file: TAbstractFile): void => {
-			if (!(file instanceof TFolder) && !(file instanceof TFile)) return;
-			const path = this.folderPathOf(file);
-			const can = this.capabilities();
-			const item = (title: string, icon: string, run: () => void): void => {
-				menu.addItem((entry) =>
-					entry
-						.setTitle(title)
-						.setIcon(icon)
-						.setSection('herdr')
-						.onClick(() => run()),
-				);
-			};
-			// What the runtime's kind cannot do is left out, not offered and refused.
-			if (can.tabs) item('Gjetr: new tab here', 'plus', () => void this.actions.newTabHere(path));
-			if (can.splits) {
-				item('Gjetr: split here', 'separator-vertical', () => void this.actions.splitHere(path));
-			}
-			if (can.startAgent) {
-				item('Gjetr: start agent here', 'bot', () => void this.actions.startAgentHere(path));
-			}
-			if (can.shells) item('Gjetr: open shell here', 'square-terminal', () => void this.openShellHere(path));
-		};
-
-		this.registerEvent(
-			this.app.workspace.on('file-menu', (menu, file, source) => {
-				if (source !== 'file-explorer-context-menu') return;
-				build(menu, file);
-			}),
-		);
-		this.registerEvent(
-			this.app.workspace.on('files-menu', (menu, files, source) => {
-				if (source !== 'file-explorer-context-menu') return;
-				// A multi-selection has one folder in common at best; the first item's
-				// folder is the only honest answer, so act on that.
-				const first = files.at(0);
-				if (first) build(menu, first);
-			}),
-		);
+		addFolderCommands(this, this.folderActionsHost());
 	}
 
 	/** Status bar counts of blocked and done agents; click reveals the list (PRD S11). */
