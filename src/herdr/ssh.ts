@@ -34,7 +34,7 @@
  * injectable, so the unit tests never invoke `ssh`.
  */
 
-import { shellQuote } from '../hc/client';
+import { remotePathWord, shCommand, sshHost } from '../remoteLaunch';
 import type { RuntimeConfig } from '../runtimes';
 
 import { clearTimer, setTimer } from '../timers';
@@ -648,7 +648,7 @@ export function remoteHerdrCommand(binary: string): string {
 	const trimmed = binary.trim();
 	let script: string;
 	if (trimmed) {
-		const path = trimmed.startsWith('~/') ? `"$HOME"/${shellQuote(trimmed.slice(2))}` : shellQuote(trimmed);
+		const path = remotePathWord(trimmed);
 		script = `exec ${path} "$@"`;
 	} else {
 		script =
@@ -659,7 +659,7 @@ export function remoteHerdrCommand(binary: string): string {
 			'exec "$p" "$@"';
 	}
 	// `$0` is `herdr`, so sh names it in its own errors.
-	return `sh -c ${shellQuote(script)} herdr`;
+	return `${shCommand(script)} herdr`;
 }
 
 /**
@@ -676,9 +676,7 @@ export function terminalArgvPrefix(
 	localHerdrPath: string,
 ): string[] {
 	if (runtime.target === 'ssh') {
-		const host = runtime.host.trim();
-		if (host.length === 0) throw new Error('the runtime has no SSH host');
-		return ['ssh', '-T', host, remoteHerdrCommand(runtime.binary)];
+		return ['ssh', '-T', sshHost(runtime.host), remoteHerdrCommand(runtime.binary)];
 	}
 	if (localHerdrPath.trim().length === 0) throw new Error('the herdr binary path is empty');
 	return [localHerdrPath];
