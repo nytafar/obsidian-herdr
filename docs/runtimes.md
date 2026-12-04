@@ -121,8 +121,8 @@ runtime's page.
   below them follow.
 - Fields of the active runtime reconnect as you type (after a short pause);
   fields of another runtime are only saved. Renaming never reconnects.
-- **Problems** on the page names anything still missing, such as an SSH host
-  or a remote vault path, as you type.
+- **Problems** on the page names anything still missing, such as an SSH host,
+  as you type.
 - **Use this runtime** on the page makes it active; on the active one the
   same row is **Reconnect**.
 - **Order** moves it up or down the list, which is the order the switcher
@@ -187,6 +187,46 @@ Syncthing or a git remote. The plugin does not sync anything itself. Tested with
 a mirrored vault on 2026-09-06; it works. The same holds for herdr-core over
 SSH: its **Remote vault path** must point at a synced copy too.
 
+### The vault on an SSH host
+
+Leave **Remote vault path** empty and the plugin finds the copy itself, for
+herdr and herdr-core over SSH alike. It gives the vault an id and writes it in
+two places, because no one place travels with every kind of sync:
+
+- **`.gjetr`** at the vault root, a small text file. git, Syncthing, rsync,
+  Dropbox, iCloud and Nextcloud copy it with the notes. Obsidian Sync does not:
+  it never syncs dotfiles outside the config folder.
+- **`vaultId`** in the plugin's `data.json`. Obsidian Sync carries it when
+  **Installed community plugins** is on, as does anything that copies the
+  config folder. A vault in git often ignores the config folder, which is why
+  this cannot be the only place.
+
+Both are written the first time an SSH runtime needs them; let them sync.
+
+When the runtime connects, one `ssh` searches the host. On macOS and Linux
+that is a `sh` script, on a Windows host (a herdr-core runtime whose remote
+hc is `hc.exe` or a `C:\…` path) PowerShell. It looks under `~/Vaults`,
+`~/vaults`, `~/Obsidian`, `~/Documents`, iCloud's Obsidian folder, the cloud
+storage folders, `~/Dropbox` (on Windows `OneDrive` and `iCloudDrive`), then
+the home folder, three folders deep (two in the home folder). It skips hidden
+folders, `node_modules`, `Library` (`AppData` on Windows) and symlinks, and
+gives up after 8 seconds. It stops at the first folder whose marker holds this
+vault's id. A host the marker has not reached yet gets the one vault (a folder
+with a config folder) named like this one, else the one folder with that name.
+Several of them is left to you.
+
+The search runs once per runtime while Obsidian runs: later connections reuse
+what it found. The runtime's page shows the result under **Vault on the
+host**. **Use this path** writes it into the field, and **Search again** asks
+the host anew. A search that found nothing, or got no answer, runs again at
+the next connection.
+
+A path you type wins and is never replaced. Connecting does not wait for it:
+the same search checks it in the background. A folder that does not exist,
+or one whose `.gjetr` holds another vault's id, is a notice and a warning on
+the page, with where this vault is if the search found it, instead of an
+empty agent list.
+
 For an always-on vault on Android, there is
 [livesync-native](https://github.com/nytafar/livesync-native), our native client
 for Self-hosted LiveSync, coming to other platforms.
@@ -202,9 +242,10 @@ for Self-hosted LiveSync, coming to other platforms.
   `/usr/local/bin` and `~/.local/bin`, since non-interactive SSH usually has a
   minimal `PATH`. Set a path, such as `/home/you/bin/herdr` or `~/bin/herdr`
   (`~/` is the remote home), only when herdr lives somewhere else.
-- **Remote vault path**: where the mirror lives on the remote host. Required:
-  without it the folder actions refuse rather than send a local path to the
-  remote host.
+- **Remote vault path**: where the mirror lives on the remote host. Leave it
+  empty to search the host for it (see above). With neither a path nor a
+  search result, the folder actions refuse rather than send a local path to
+  the remote host.
 - **Workspace ID**: as for a local runtime, on the remote server.
 
 The Status group on the runtime's settings page shows the tunnel state; a dropped link reconnects
@@ -256,7 +297,8 @@ connected through a relay on the host, not over SSH. See
    `/usr/local/bin`, `~/.local/bin` and the login shell's PATH, or give the
    full path. `hc connect` starts the core if none runs.
 3. **SSH host:** set the host (key login without a prompt; the plugin uses
-   `BatchMode=yes`), the **Remote vault path**, and leave **Remote hc binary**
+   `BatchMode=yes`), the **Remote vault path** or nothing to have it found
+   ([The vault on an SSH host](#the-vault-on-an-ssh-host)), and leave **Remote hc binary**
    empty unless hc lives somewhere unusual: the plugin then looks for `hc` or
    `herdr-core` on the non-interactive PATH and in `~/.local/bin`, as the core
    does when it adds a machine. hc must be installed on the host; nothing is

@@ -24,6 +24,7 @@
 
 import {
 	Notice,
+	type ButtonComponent,
 	type SettingDefinition,
 	type SettingDefinitionAction,
 	type SettingDefinitionControl,
@@ -60,6 +61,7 @@ import {
 	type RuntimeKind,
 } from '../runtimes';
 import { isWindows, type HostOs } from '../platform';
+import { pinnablePathOf, VAULT_MARKER_FILE, vaultStateLine, type RemoteVaultState } from '../remoteVault';
 import type { TabKey } from './effects';
 import { blockOf } from './lists';
 import { runtimeKey, type RuntimeField } from './runtimeKeys';
@@ -137,6 +139,15 @@ export interface RuntimesHost {
 	drawDefaultAgent(el: HTMLElement, runtime: RuntimeConfig): void;
 	/** Opens "Set up phone access" for a herdr-core runtime (spec-relay-daemon, section 5). */
 	openPhoneAccess?(id: string): void;
+	/**
+	 * Where the vault is on an SSH runtime's host (issue #124): what the
+	 * search said, a new search, and a path found written into the field.
+	 */
+	remoteVault?: {
+		state(runtime: RuntimeConfig): RemoteVaultState | null;
+		search(id: string): Promise<void>;
+		pin(id: string, path: string): Promise<void>;
+	};
 }
 
 /**
@@ -261,7 +272,7 @@ export function runtimePage(
 	});
 	const variant = (
 		test: (runtime: RuntimeConfig) => boolean,
-		items: SettingDefinitionControl<TabKey>[],
+		items: (SettingDefinitionControl<TabKey> | SettingDefinitionRender)[],
 	): SettingDefinitionGroup<TabKey> => ({ type: 'group', visible: when(test), items });
 	const herdrOn = (target: string) => (r: RuntimeConfig) => r.kind === 'herdr' && r.target === target;
 	const coreOn = (target: string) => (r: RuntimeConfig) => r.kind === 'herdr-core' && r.target === target;
@@ -351,7 +362,8 @@ export function runtimePage(
 				'Search the remote host',
 				'binary',
 			),
-			text('Remote vault path', REMOTE_VAULT_DESC, '/home/user/vault', 'remoteVaultPath'),
+			text('Remote vault path', REMOTE_VAULT_DESC, 'Search the remote host', 'remoteVaultPath'),
+			remoteVaultDefinition(id, runtime, host),
 			text('Workspace ID', WORKSPACE_DESC, 'Auto-detect', 'workspace'),
 		]),
 		variant(coreOn('local'), [
@@ -377,7 +389,8 @@ export function runtimePage(
 				'hc',
 				'binary',
 			),
-			text('Remote vault path', REMOTE_VAULT_DESC, '/home/user/vault', 'remoteVaultPath'),
+			text('Remote vault path', REMOTE_VAULT_DESC, 'Search the remote host', 'remoteVaultPath'),
+			remoteVaultDefinition(id, runtime, host),
 			text('Space', SPACE_DESC, 'Auto-detect', 'workspace'),
 			text(
 				'Remote relay binary',
@@ -487,8 +500,7 @@ export function runtimePage(
 
 const SSH_HOST_DESC =
 	'SSH destination, for example user@host or an alias from your SSH config. Key-based login without a passphrase prompt is required.';
-const REMOTE_VAULT_DESC =
-	'Absolute path of this vault on the remote host. Folder actions resolve note paths against it.';
+const REMOTE_VAULT_DESC = `Absolute path of this vault on the remote host; a leading ~/ is the remote home. Folder actions resolve note paths against it. Leave empty to search the host for the vault's ${VAULT_MARKER_FILE} file, then for a folder named like the vault.`;
 const WORKSPACE_DESC =
 	'Pin this runtime to one herdr workspace. Leave empty to match the workspace labelled like the vault folder, then the one whose panes run inside the vault. Ids are opaque and change between servers.';
 const SPACE_DESC =
@@ -590,6 +602,66 @@ function sessionHookDefinition(
 			});
 			return () => {
 				drawn = false;
+			};
+		},
+	};
+}
+
+/**
+ * Where the vault is on the host (issue #124): what the search said, with
+ * "Search again", and "Use this path" for a path found or suggested, which
+ * writes it into the field. Drawn again whenever the connection or a search
+ * moves.
+ */
+export function remoteVaultDefinition(
+	id: string,
+	runtime: () => RuntimeConfig | undefined,
+	host: RuntimesHost,
+): SettingDefinitionRender {
+	return {
+		name: 'Vault on the host',
+		aliases: ['remote vault', 'find vault', 'marker'],
+		render: (setting) => {
+			const vault = host.remoteVault;
+			let pin: string | null = null;
+			let searching = false;
+			setting.addButton((button) =>
+				button.setButtonText('Search again').onClick(() => {
+					if (!vault || searching) return;
+					searching = true;
+					void vault.search(id).finally(() => {
+						searching = false;
+					});
+				}),
+			);
+			let pinButton: ButtonComponent | null = null;
+			setting.addButton((button) => {
+				pinButton = button;
+				button.setButtonText('Use this path').onClick(() => {
+					if (vault && pin) void vault.pin(id, pin);
+				});
+			});
+			const draw = (): void => {
+				const current = runtime();
+				if (!current) return;
+				const state = vault?.state(current) ?? null;
+				pin = pinnablePathOf(state);
+				const line = state
+					? vaultStateLine(state, current.host)
+					: { text: 'Not searched yet: the search runs when the runtime connects.', warning: false };
+				setting.setDesc(line.text);
+				setting.descEl.toggleClass('mod-warning', line.warning);
+				// Nothing to write while there is no path, or it is already the field's.
+				pinButton?.setDisabled(pin === null || pin === current.remoteVaultPath.trim());
+			};
+			draw();
+			const stopConnection = host.connection.onChange(draw);
+			const stopWrites = host.onRuntimeWrite((changed) => {
+				if (changed === id) draw();
+			});
+			return () => {
+				stopConnection();
+				stopWrites();
 			};
 		},
 	};

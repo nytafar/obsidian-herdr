@@ -618,7 +618,10 @@ export function runtimeVaultPath(
  * With `remoteVaultPath` empty, path resolution would fall back to the local
  * base path and hand a macOS path to a Linux host. Refusing beats silently
  * running an agent in the wrong (or a non-existent) directory, so the folder
- * actions, the settings status and the runtime form all ask this.
+ * actions ask this. On `ssh` they ask it of the connection's snapshot, which
+ * carries the path the search found on the host while the field is empty
+ * (issue #124, `runtime/remoteVaults.ts`), so only a search that found
+ * nothing leaves it empty there.
  */
 export function remoteVaultPathIssue(
 	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath' | 'host'>,
@@ -627,7 +630,7 @@ export function remoteVaultPathIssue(
 	if (runtime.target === 'local') return null;
 	if (runtime.remoteVaultPath.trim()) return null;
 	if (runtime.target === 'ssh') {
-		return 'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host';
+		return 'the runtime has no remote vault path and the search did not find this vault on its host, so folder paths cannot be resolved there';
 	}
 	// `wsl`: the vault's own path as WSL mounts it, unless it has none (a
 	// network share, or a folder inside a distribution that is not named:
@@ -659,8 +662,8 @@ export function runtimeIssues(runtime: RuntimeConfig, localVaultPath?: string): 
 	if (RUNTIME_KIND_FACTS[runtime.kind].socket !== null && runtime.socketPath.trim().length === 0) {
 		issues.push('the runtime has no remote socket path');
 	}
-	const vault = remoteVaultPathIssue(runtime);
-	if (vault) issues.push(vault);
+	// An empty remote vault path is searched for on the remote host (issue
+	// #124), not missing: the runtime page's vault line says what was found.
 	return issues;
 }
 

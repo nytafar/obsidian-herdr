@@ -215,8 +215,11 @@ export class ItemView extends View {
 	}
 }
 
+/** Only for `instanceof`, like {@link MarkdownView} (#67). */
+export class TextFileView extends ItemView {}
+
 /** Only for `instanceof`: a test builds a note's view on its prototype (#204). */
-export class MarkdownView extends ItemView {}
+export class MarkdownView extends TextFileView {}
 
 /**
  * Stand-in for the base class of the prompt box's autocomplete (#98). Only

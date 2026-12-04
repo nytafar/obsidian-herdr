@@ -15,7 +15,7 @@ import { buildDefaultAgentSetting } from '../agents/settingsSection';
 import { readSetting, writeSetting, type TabKey } from './effects';
 import type { ListCallbacks } from './lists';
 import { AgentCatalogSession, isCatalogKey, readCatalogSetting, writeCatalogSetting, type CatalogKey } from './agentCatalog';
-import { parseRuntimeKey, type RuntimeField } from './runtimeKeys';
+import { parseRuntimeKey, runtimeKey, type RuntimeField } from './runtimeKeys';
 import { runtimeById } from '../runtimes';
 import { activeRuntimeLine, redrawsPage, runtimesPage, type RuntimesHost } from './runtimes';
 import { agentsPage } from './agents';
@@ -199,6 +199,15 @@ export class HerdrSettingTab extends PluginSettingTab {
 			},
 			drawDefaultAgent: (el, runtime) => buildDefaultAgentSetting(el, runtime, plugin.settings, lists),
 			openPhoneAccess: (id) => plugin.openRelaySetup(id),
+			remoteVault: {
+				state: (runtime) => plugin.remoteVaults.state(runtime),
+				search: (id) => plugin.searchRemoteVault(id),
+				// Through the one write path, so it saves and reconnects like typing it.
+				pin: async (id, path) => {
+					await this.setControlValue(runtimeKey(id, 'remoteVaultPath'), path);
+					this.update();
+				},
+			},
 		};
 	}
 

@@ -144,6 +144,8 @@ class FakeClient implements ConnectionClient {
 class FakeScope implements ConnectionScope {
 	primed = 0;
 	endpointId = '';
+	/** The remote vault path of the endpoint the scope was built for. */
+	vaultPath = '';
 	ingested: HerdrEvent[] = [];
 	setAgentNames(): void {}
 	prime(): void {
@@ -188,7 +190,12 @@ class FakeTunnel implements ConnectionTunnel {
 }
 
 function harness(
-	options: { remote?: boolean; tunnelThrows?: boolean; unavailable?: string } = {},
+	options: {
+		remote?: boolean;
+		tunnelThrows?: boolean;
+		unavailable?: string;
+		prepare?: ConnectionDeps['prepare'];
+	} = {},
 ) {
 	const discoveries: Deferred<DiscoveryResult>[] = [];
 	const clients: FakeClient[] = [];
@@ -226,6 +233,7 @@ function harness(
 		createScope: (endpoint) => {
 			const scope = new FakeScope();
 			scope.endpointId = endpoint.id;
+			scope.vaultPath = endpoint.runtime.remoteVaultPath;
 			scopes.push(scope);
 			return scope;
 		},
@@ -235,6 +243,7 @@ function harness(
 	};
 	const deps: ConnectionDeps<FakeClient, FakeScope, FakeTunnel> = {
 		endpoint: () => endpointOf(options.remote ? XL : defaultLocalRuntime()),
+		...(options.prepare ? { prepare: options.prepare } : {}),
 		driver: () => (options.unavailable ? { unavailable: options.unavailable } : driver),
 		notice: (message) => notices.push(message),
 		errorChanged: (message) => errors.push(message),
@@ -328,6 +337,73 @@ describe('ConnectionCoordinator: a plain connect', () => {
 		const event: HerdrEvent = { event: 'pane_updated', data: {} };
 		client.emit('*', event);
 		expect(h.scopes[0]?.ingested).toEqual([event]);
+	});
+});
+
+describe('ConnectionCoordinator: preparing the endpoint (issue #124)', () => {
+	it('builds the client and scope from the prepared endpoint, and publishes it', async () => {
+		const h = harness({
+			remote: true,
+			prepare: (endpoint) => Promise.resolve(endpointOf({ ...endpoint.runtime, remoteVaultPath: '/Users/lasse/Vaults/hvelv' })),
+		});
+		const connecting = h.coordinator.connect();
+		await settle();
+		h.discoveries[0]?.resolve(DISCOVERY);
+		await settle();
+		h.tunnels[0]?.started.resolve('/tmp/fwd.sock');
+		await settle();
+		h.clients[0]?.pings[0]?.resolve({ type: 'pong' });
+		await connecting;
+		expect(h.scopes[0]?.vaultPath).toBe('/Users/lasse/Vaults/hvelv');
+		expect(h.coordinator.current?.endpoint.runtime.remoteVaultPath).toBe('/Users/lasse/Vaults/hvelv');
+	});
+
+	it('waits for the search before building anything, while discovery and the tunnel go ahead', async () => {
+		const search = deferred<ReturnType<typeof endpointOf>>();
+		const h = harness({ remote: true, prepare: () => search.promise });
+		const connecting = h.coordinator.connect();
+		await settle();
+		h.discoveries[0]?.resolve(DISCOVERY);
+		await settle();
+		expect(h.tunnels).toHaveLength(1);
+		h.tunnels[0]?.started.resolve('/tmp/fwd.sock');
+		await settle();
+		expect(h.clients).toHaveLength(0);
+		search.resolve(endpointOf(XL));
+		await settle();
+		h.clients[0]?.pings[0]?.resolve({ type: 'pong' });
+		await connecting;
+		expect(h.scopes[0]?.vaultPath).toBe(XL.remoteVaultPath);
+	});
+
+	it('keeps the endpoint as read when preparing throws', async () => {
+		const h = harness({ remote: true, prepare: () => Promise.reject(new Error('boom')) });
+		const connecting = h.coordinator.connect();
+		await settle();
+		h.discoveries[0]?.resolve(DISCOVERY);
+		await settle();
+		h.tunnels[0]?.started.resolve('/tmp/fwd.sock');
+		await settle();
+		h.clients[0]?.pings[0]?.resolve({ type: 'pong' });
+		await connecting;
+		expect(h.scopes[0]?.vaultPath).toBe(XL.remoteVaultPath);
+		expect(h.notices).toEqual([]);
+	});
+
+	it('builds nothing when the attempt was disposed while the search ran', async () => {
+		const search = deferred<ReturnType<typeof endpointOf>>();
+		const h = harness({ remote: true, prepare: () => search.promise });
+		const connecting = h.coordinator.connect();
+		await settle();
+		h.discoveries[0]?.resolve(DISCOVERY);
+		await settle();
+		h.tunnels[0]?.started.resolve('/tmp/fwd.sock');
+		await settle();
+		h.coordinator.dispose();
+		search.resolve(endpointOf(XL));
+		await connecting;
+		expect(h.clients).toHaveLength(0);
+		expect(h.tunnels[0]?.stopped).toBe(true);
 	});
 });
 

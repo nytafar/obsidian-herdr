@@ -86,7 +86,12 @@ import { AgentCatalogs } from './agents/catalogs';
 import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { nodeOs } from './nodeOnDemand';
+import { VaultNudger } from './vaultNudge';
+import { obsidianNudgeHost } from './vaultNudgeHost';
 import { AgentRowCache, runtimeConnectionKey } from './views/rowCache';
+import { RemoteVaults, VaultIdentity } from './runtime/remoteVaults';
+import { VAULT_MARKER_FILE, vaultStateLine, type RemoteVaultState } from './remoteVault';
+import { defaultDeps as sshDefaultDeps } from './herdr/ssh';
 
 /** Shows `message` as an Obsidian notice. */
 function notice(message: string): void {
@@ -127,7 +132,10 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	private readonly connection = new ConnectionCoordinator(
 		{
+			// As configured: `prepare` tells an empty path, which it fills, from a typed one.
 			endpoint: () => endpointOf(activeRuntimeOf(this.settings)),
+			// An SSH runtime with no remote vault path finds the vault on its host (#124).
+			prepare: (endpoint) => this.remoteVaults.prepare(endpoint),
 			driver: (endpoint) => {
 				const kind = this.endpoints.kindOf(endpoint.runtime.kind);
 				const driver = kind.connection;
@@ -245,7 +253,62 @@ export default class HerdrPlugin extends Plugin {
 	 * connect to while no connection is published (issue #54).
 	 */
 	get endpoint(): Endpoint {
-		return this.connection.current?.endpoint ?? endpointOf(activeRuntimeOf(this.settings));
+		return this.connection.current?.endpoint ?? endpointOf(this.remoteVaults.apply(activeRuntimeOf(this.settings)));
+	}
+
+	/**
+	 * This vault's id (issue #124), settled between the `.gjetr` file at the
+	 * vault root and the settings, and written to whichever lacks it.
+	 */
+	private readonly vaultIdentity = new VaultIdentity({
+		readMarker: async () => {
+			const adapter = this.app.vault.adapter;
+			return (await adapter.exists(VAULT_MARKER_FILE)) ? adapter.read(VAULT_MARKER_FILE) : null;
+		},
+		writeMarker: (text) => this.app.vault.adapter.write(VAULT_MARKER_FILE, text),
+		settingsId: () => this.settings.vaultId ?? null,
+		saveSettingsId: async (id) => {
+			this.settings.vaultId = id;
+			await this.saveSettings();
+		},
+	});
+	/** Where this vault is on each SSH runtime's host (issue #124), searched once per runtime. */
+	readonly remoteVaults = new RemoteVaults({
+		run: (file, args, options) => sshDefaultDeps().run(file, args, options),
+		vaultId: () => this.vaultIdentity.id(),
+		vaultName: () => this.app.vault.getName(),
+		configDir: () => this.app.vault.configDir,
+		changed: (runtimeId, state) => this.remoteVaultChanged(runtimeId, state),
+	});
+
+	/**
+	 * The settings' "Search again" (#124): asks the host anew, and reconnects
+	 * the active runtime when the path it should use moved with the answer.
+	 */
+	async searchRemoteVault(runtimeId: string): Promise<void> {
+		const runtime = runtimeById(this.settings, runtimeId);
+		if (!runtime || runtime.target !== 'ssh') return;
+		await this.remoteVaults.check(runtime, true);
+		if (this.unloaded || activeRuntimeOf(this.settings).id !== runtimeId) return;
+		const wanted = this.remoteVaults.apply(activeRuntimeOf(this.settings)).remoteVaultPath.trim();
+		if (this.connection.current && this.connection.current.endpoint.runtime.remoteVaultPath !== wanted) {
+			await this.reconnect();
+		}
+	}
+
+	/**
+	 * A runtime's vault search moved: the settings redraw, and a vault the
+	 * active runtime cannot use is said once, not left to an empty list.
+	 */
+	private remoteVaultChanged(runtimeId: string, state: RemoteVaultState): void {
+		this.connectionChanged();
+		if (this.unloaded || runtimeId !== activeRuntimeOf(this.settings).id) return;
+		if (state.kind !== 'wrong' && state.kind !== 'not-found' && state.kind !== 'ambiguous') return;
+		// The settings show it already, and a path being typed is checked at each pause.
+		if (this.settingTab?.containerEl.isShown()) return;
+		const runtime = runtimeById(this.settings, runtimeId);
+		if (!runtime) return;
+		new Notice(`Gjetr: ${runtimeDisplayName(runtime)}: ${vaultStateLine(state, runtime.host).text}`);
 	}
 
 	/**
@@ -358,6 +421,8 @@ export default class HerdrPlugin extends Plugin {
 		changed: () => voiceOf(this.app)?.changed(),
 	});
 	private notifier!: TransitionNotifier;
+	/** Reloads an open note an agent wrote past Obsidian's watcher (#67). */
+	private readonly vaultNudger = new VaultNudger(obsidianNudgeHost(this.app));
 	private statusBarEl: HTMLElement | null = null;
 	/** Cached `document.hasFocus()`, kept fresh by focus/blur (notes/electron-node.md). */
 	private windowFocused = true;
@@ -432,6 +497,7 @@ export default class HerdrPlugin extends Plugin {
 		// A reconnect or an endpoint switch replaces the scope and the client the
 		// session models subscribe to (#94); they take the new ones.
 		this.register(this.onScopeReplaced(() => this.sessionModels.rebind()));
+		this.register(this.onScopeReplaced(() => this.vaultNudger.retainScope(this.scope)));
 		// The one poll in the plugin: herdr announces no agent status change on
 		// the stream, so a status that moved is only found by asking. No
 		// connection is no question, and an answer that holds nothing new emits
@@ -467,6 +533,11 @@ export default class HerdrPlugin extends Plugin {
 			registerFolderMenus(this, this.folderActionsHost());
 			this.refreshFolderHoverButton();
 			void this.reconnect();
+			// The vault's marker goes out with the next sync, ahead of the first
+			// search on a host that is not the active one yet (#124).
+			if (this.settings.runtimes.some((runtime) => runtime.target === 'ssh')) {
+				void this.vaultIdentity.id().catch(() => undefined);
+			}
 		});
 	}
 
@@ -493,6 +564,7 @@ export default class HerdrPlugin extends Plugin {
 		// here on its own; `onunload` is synchronous.
 		this.connection.dispose();
 		this.localDictation.dispose();
+		this.vaultNudger.dispose();
 		this.rowCache.flush();
 		// A kind whose agents and shells are children of this plugin (ADR-0007)
 		// stops each in its own order, which runs on from here.
@@ -529,6 +601,8 @@ export default class HerdrPlugin extends Plugin {
 		const live = this.settings;
 		const before = structuredClone(live);
 		this.settings = Object.assign(live, read);
+		// Another device may have settled the vault's id (#124).
+		if (before.vaultId !== this.settings.vaultId) this.vaultIdentity.forget();
 		applyExternalChange(before, this.settings, this);
 		voiceOf(this.app)?.changed();
 		this.settingTab?.update();
@@ -590,6 +664,7 @@ export default class HerdrPlugin extends Plugin {
 		// A removed runtime's own processes stop with it.
 		for (const kind of Object.values(this.kinds)) kind.registryChanged?.(this.settings.runtimes);
 		this.rowCache.retain(this.settings.runtimes.map((runtime) => runtime.id));
+		this.remoteVaults.retain(this.settings.runtimes.map((runtime) => runtime.id));
 		this.refreshAgentList();
 		this.updateStatusBar();
 	}
@@ -1021,19 +1096,27 @@ export default class HerdrPlugin extends Plugin {
 			this.rowCache.remember(endpoint.id, scope.list(), labels, runtimeConnectionKey(endpoint.runtime));
 		};
 		for (const type of ['added', 'removed', 'changed', 'workspaceResolved'] as const) scope.on(type, remember);
+		// The vault as the agents' machine names it, where their cwds are.
+		const vaultRoot = isRemoteEndpoint(endpoint) ? runtimeVaultPath(endpoint.runtime, this.vaultPath()) : this.vaultPath();
 		scope.on('changed', (_paneId, prev, next) => {
 			this.notifier.onChanged(prev, next, endpoint.id);
+			this.vaultNudger.onPane(next, scope, vaultRoot);
 			this.updateStatusBar();
 		});
 		// Agent names, which herdr's stream never carries, are the herdr
 		// kind's own business since ADR-0005 (`herdr/connect.ts`).
-		scope.on('added', () => this.updateStatusBar());
+		scope.on('added', (pane) => {
+			this.vaultNudger.onPane(pane, scope, vaultRoot);
+			this.updateStatusBar();
+		});
 		scope.on('removed', (pane) => {
 			this.notifier.forget(pane.paneId, endpoint.id);
+			this.vaultNudger.forget(pane.paneId, scope);
 			this.updateStatusBar();
 		});
 		scope.on('workspaceResolved', () => {
 			this.notifier.reset();
+			this.vaultNudger.forgetScope(scope);
 			this.updateStatusBar();
 		});
 		return scope;
@@ -1063,6 +1146,17 @@ export default class HerdrPlugin extends Plugin {
 		return this.connection.state;
 	}
 
+	/**
+	 * The vault line of an SSH runtime's status (#124), from the settings'
+	 * own runtime: the connection's snapshot already carries a path found.
+	 */
+	private remoteVaultLines(runtime: RuntimeConfig): { text: string; warning: boolean }[] {
+		if (runtime.target !== 'ssh') return [];
+		const configured = runtimeById(this.settings, runtime.id) ?? runtime;
+		const state = this.remoteVaults.state(configured);
+		return state ? [vaultStateLine(state, configured.host)] : [];
+	}
+
 	/** State the settings tab's root line and Status group describe (each kind words its own). */
 	private connectionStatus(): ConnectionStatus {
 		const current = this.connection.current;
@@ -1073,7 +1167,7 @@ export default class HerdrPlugin extends Plugin {
 		return {
 			runtime,
 			unavailable: kind.unavailable,
-			details: kind.statusLines(current, { runtime, discovery, error }),
+			details: [...kind.statusLines(current, { runtime, discovery, error }), ...this.remoteVaultLines(runtime)],
 			mismatch: kind.mismatched?.(current) ?? false,
 			error,
 			state: this.connectionState(),

@@ -3,6 +3,40 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.11.1 — 2026-12-05
+
+### Added
+
+- **An open note follows what an agent writes to it** (#67). Obsidian's file
+  watcher misses some writes made beside it, on macOS and iCloud above all,
+  and a note an agent had just edited could go on showing its old text. While
+  an agent working in the vault (or in a folder holding it) is busy, and for a
+  few seconds after, Gjetr compares each open note with the disk about once a
+  second and has Obsidian reload any it missed. It never opens a note or moves
+  focus. A note with unsaved edits is left as it is, with one notice that the
+  file changed on disk. Desktop only; covers herdr, herdr-core and Claude run
+  by Obsidian on this machine, and a remote agent's writes only once a sync
+  tool has brought them here while it still works.
+- **SSH runtimes find the vault on their host** (#124), herdr and herdr-core
+  alike, on macOS, Linux and Windows hosts. Leave **Remote vault path** empty
+  and the first connection searches the host once for this vault: by an id
+  the plugin writes to a `.gjetr` file at the vault root and to its own
+  settings, so whichever your sync carries, git, Syncthing or Obsidian Sync,
+  the copy is recognised; failing that, by the vault's folder name. The
+  runtime's page shows what was found under **Vault on the host**, with
+  **Use this path** and **Search again**. Measured at about 0.1 s on a Linux
+  home and 1 to 1.3 s to a Windows host, SSH included; later connections reuse
+  the answer.
+
+### Fixed
+
+- **A wrong remote vault path is reported, not an empty agent list.** A typed
+  path that does not exist on the host, or that holds another vault's
+  `.gjetr`, now gives a notice and a warning on the runtime's page with where
+  this vault is, checked in the background so connecting waits no longer. On
+  2026-11-06 a Linux home path typed for a Mac left herdr-core over SSH with
+  no agents and nowhere to start one.
+
 ## 0.11.0 — 2026-12-04
 
 The performance release: Gjetr answers sooner on a phone, over SSH and in the

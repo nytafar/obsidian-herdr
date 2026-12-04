@@ -333,15 +333,17 @@ describe('names and validation', () => {
 	});
 
 	it('names everything an SSH herdr runtime lacks, in the old messages', () => {
-		// An empty binary is not one of them: the remote host is searched.
+		// An empty binary is not one of them, nor an empty vault path: the
+		// remote host is searched for both (#124).
 		const empty = { ...newRuntime('herdr', 'ssh', []), binary: ' ', socketPath: '' };
-		expect(runtimeIssues(empty)).toEqual([
-			'the runtime has no SSH host',
-			'the runtime has no remote socket path',
-			'the runtime has no remote vault path, so folder paths cannot be resolved on the remote host',
-		]);
+		expect(runtimeIssues(empty)).toEqual(['the runtime has no SSH host', 'the runtime has no remote socket path']);
 		const ready = { ...newRuntime('herdr', 'ssh', []), host: 'xl', remoteVaultPath: '/v' };
 		expect(runtimeIssues(ready)).toEqual([]);
+		expect(runtimeIssues({ ...ready, remoteVaultPath: '' })).toEqual([]);
+		// The folder actions still refuse a snapshot the search left without one.
+		expect(remoteVaultPathIssue({ ...ready, remoteVaultPath: '' })).toBe(
+			'the runtime has no remote vault path and the search did not find this vault on its host, so folder paths cannot be resolved there',
+		);
 	});
 
 	it('needs neither socket nor binary for herdr-core over SSH', () => {
