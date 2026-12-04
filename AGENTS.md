@@ -77,7 +77,8 @@ plugin) holds general plugin conventions.
   observe --help` between the two binaries. Do not run `herdr update` from an
   agent session, and do not stop or restart the server: sessions run inside
   it.
-- herdr-core: `hc` 0.1.21 (generation 1, as of 2026-11-28) at `~/.local/bin/hc`, a symlink to
+- herdr-core: the running core is `/usr/bin/herdr-core` 0.1.23 (as of
+  2026-12-05); the `hc` on PATH is still 0.1.21 at `~/.local/bin/hc`, a symlink to
   `herdr-core`; `asher` has 0.1.17 in `/root/.local/bin`, not on its
   non-interactive SSH PATH. Live checks may start terminals named `oh-test-*`
   here and remove only those. One exception (Lasse, 2026-11-29): `npm run
