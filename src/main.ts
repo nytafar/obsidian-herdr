@@ -120,7 +120,7 @@ import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { migrateDefaultAgents, normalizeIdList, normalizeUserProfiles } from './agents/catalog';
 import { storedContextReadout } from './native/composerLook';
 import { nodeOs } from './nodeOnDemand';
-import { AgentRowCache } from './views/rowCache';
+import { AgentRowCache, runtimeConnectionKey } from './views/rowCache';
 
 /** Delay after a connection setting changes before reconnecting (typing). */
 const RECONNECT_DEBOUNCE_MS = 800;
@@ -1490,7 +1490,7 @@ export default class HerdrPlugin extends Plugin {
 		const remember = (): void => {
 			if (!scope.workspaceId) return;
 			const labels = this.endpoints.session(endpoint.id)?.tabLabels.labels() ?? new Map<string, string>();
-			this.rowCache.remember(endpoint.id, scope.list(), labels);
+			this.rowCache.remember(endpoint.id, scope.list(), labels, runtimeConnectionKey(endpoint.runtime));
 		};
 		for (const type of ['added', 'removed', 'changed', 'workspaceResolved'] as const) scope.on(type, remember);
 		scope.on('changed', (_paneId, prev, next) => {

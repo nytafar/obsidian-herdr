@@ -69,7 +69,7 @@ import { buildRows, rowActions, type RowGroup, type RowModel } from './rowModel'
 import { quickSettingsItems, type QuickSettingsItem } from './quickSettings';
 import { startButtonLabel, startMenuItems } from './startMenu';
 import { getStartedActionOf, renderGetStartedCard, runGetStartedAction } from '../getStarted/card';
-import { openWhenLive } from './rowCache';
+import { openWhenLive, runtimeConnectionKey } from './rowCache';
 import type { PaneState } from '../herdr/scope';
 
 export const AGENT_LIST_VIEW_TYPE = 'herdr-agents';
@@ -520,7 +520,8 @@ export class AgentListView extends ItemView {
 	private renderConnecting(list: HTMLElement): void {
 		const endpoint = this.plugin.endpoint;
 		const name = runtimeDisplayName(withLiveName(this.plugin.settings, endpoint.runtime));
-		const cached = this.plugin.rowCache.read(endpoint.id);
+		// Rows kept while the runtime connected elsewhere are another machine's.
+		const cached = this.plugin.rowCache.read(endpoint.id, runtimeConnectionKey(endpoint.runtime));
 		const rows = cached?.rows ?? [];
 		list.createDiv({
 			cls: ['herdr-empty', 'herdr-list-connecting'],

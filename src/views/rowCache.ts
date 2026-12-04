@@ -19,6 +19,7 @@
 
 import type { PaneState } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
+import type { RuntimeConfig } from '../runtimes';
 
 export const ROW_CACHE_KEY = 'gjetr-agent-rows';
 /** Writes are coalesced: a burst of status changes is one write. */
@@ -42,6 +43,28 @@ export interface CachedList {
 	rows: PaneState[];
 	/** Tab id to label, for grouping by tab. */
 	tabLabels: Record<string, string>;
+	/** What the runtime connected to then ({@link runtimeConnectionKey}); absent where the id says it (a phone's host). */
+	connection?: string;
+}
+
+/**
+ * What a runtime connects to and scopes its list by: its kind, target, host,
+ * binary, socket, remote vault path and workspace. Rows kept under a runtime
+ * id are another machine's once one of these is edited, and would open the
+ * wrong pane there.
+ */
+export function runtimeConnectionKey(
+	runtime: Pick<RuntimeConfig, 'kind' | 'target' | 'host' | 'binary' | 'socketPath' | 'remoteVaultPath' | 'workspace'>,
+): string {
+	return JSON.stringify([
+		runtime.kind,
+		runtime.target,
+		runtime.host.trim(),
+		runtime.binary.trim(),
+		runtime.socketPath.trim(),
+		runtime.remoteVaultPath.trim(),
+		runtime.workspace.trim(),
+	]);
 }
 
 const STATUSES: ReadonlySet<string> = new Set(['idle', 'working', 'blocked', 'done', 'unknown']);
@@ -100,7 +123,7 @@ function parseRow(value: unknown): PaneState | null {
 
 function parseList(value: unknown): CachedList | null {
 	if (!value || typeof value !== 'object') return null;
-	const raw = value as { rows?: unknown; tabLabels?: unknown };
+	const raw = value as { rows?: unknown; tabLabels?: unknown; connection?: unknown };
 	if (!Array.isArray(raw.rows)) return null;
 	const rows = raw.rows.map(parseRow).filter((row): row is PaneState => row !== null);
 	const tabLabels: Record<string, string> = {};
@@ -109,7 +132,9 @@ function parseList(value: unknown): CachedList | null {
 			if (typeof label === 'string') tabLabels[id] = label;
 		}
 	}
-	return { rows: rows.slice(0, ROW_CACHE_MAX_ROWS), tabLabels };
+	const list: CachedList = { rows: rows.slice(0, ROW_CACHE_MAX_ROWS), tabLabels };
+	if (typeof raw.connection === 'string') list.connection = raw.connection;
+	return list;
 }
 
 /** The stored lists by runtime id; anything unreadable is dropped. */
@@ -136,20 +161,29 @@ export class AgentRowCache {
 		private readonly delayMs = ROW_CACHE_SAVE_MS,
 	) {}
 
-	/** What the runtime's list showed last time it was live, or null. */
-	read(runtimeId: string): CachedList | null {
-		return this.loaded().get(runtimeId) ?? null;
+	/**
+	 * What the runtime's list showed last time it was live, or null. With
+	 * `connection`, rows kept while the runtime connected elsewhere are
+	 * dropped and read as none.
+	 */
+	read(runtimeId: string, connection?: string): CachedList | null {
+		const list = this.loaded().get(runtimeId) ?? null;
+		if (!list || connection === undefined || list.connection === connection) return list;
+		this.dropWhere((id) => id === runtimeId);
+		return null;
 	}
 
 	/**
-	 * The runtime's live rows as they are now. Kept in memory at once and
-	 * written a moment later, once per burst.
+	 * The runtime's live rows as they are now, and what it connects to
+	 * (`connection`, for {@link read}). Kept in memory at once and written a
+	 * moment later, once per burst.
 	 */
-	remember(runtimeId: string, rows: readonly PaneState[], tabLabels: ReadonlyMap<string, string>): void {
+	remember(runtimeId: string, rows: readonly PaneState[], tabLabels: ReadonlyMap<string, string>, connection?: string): void {
 		const list: CachedList = {
 			rows: rows.slice(0, ROW_CACHE_MAX_ROWS).map(cachedRow),
 			tabLabels: Object.fromEntries(tabLabels),
 		};
+		if (connection !== undefined) list.connection = connection;
 		const lists = this.loaded();
 		const serial = JSON.stringify(list);
 		if (this.written.get(runtimeId) === serial) return;

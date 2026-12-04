@@ -12,6 +12,7 @@ import {
 	ROW_CACHE_KEY,
 	openWhenLive,
 	parseCachedLists,
+	runtimeConnectionKey,
 	type RowCacheTimers,
 } from '../src/views/rowCache';
 import * as view from '../src/views/agentListView';
@@ -192,8 +193,7 @@ describe('openWhenLive', () => {
 });
 
 /** A list view on the DOM fixture, over a plugin whose connection a test moves. */
-function mountedList(cache: AgentRowCache) {
-	const runtime = defaultLocalRuntime();
+function mountedList(cache: AgentRowCache, runtime = defaultLocalRuntime()) {
 	const settings = structuredClone(DEFAULT_SETTINGS);
 	const live: { state: ConnectionState; panes: PaneState[] | null } = { state: 'connecting', panes: null };
 	const session = () =>
@@ -238,7 +238,7 @@ describe('the agent list before the connection is live', () => {
 		const runtimeId = defaultLocalRuntime().id;
 		// Last session's list, written as it would have been before quitting.
 		const seeded = new AgentRowCache(store, timers);
-		seeded.remember(runtimeId, [pane('t1'), pane('t2')], new Map());
+		seeded.remember(runtimeId, [pane('t1'), pane('t2')], new Map(), runtimeConnectionKey(defaultLocalRuntime()));
 		seeded.flush();
 
 		const list = mountedList(new AgentRowCache(store, timers));
@@ -254,6 +254,28 @@ describe('the agent list before the connection is live', () => {
 		expect(list.el.findAll('herdr-list-connecting')).toHaveLength(0);
 		expect(list.el.findAll('herdr-agent-list-cached')).toHaveLength(0);
 		expect(names(list.el)).toEqual(['agent-t1', 'agent-t3']);
+	});
+
+	it('drops the rows kept while the runtime connected elsewhere: another machine’s panes', async () => {
+		const store = memoryStore();
+		const { timers } = manualTimers();
+		const before = { ...defaultLocalRuntime(), kind: 'herdr-core' as const, target: 'ssh' as const, host: 'xl' };
+		const seeded = new AgentRowCache(store, timers);
+		seeded.remember(before.id, [pane('t1')], new Map(), runtimeConnectionKey(before));
+		seeded.remember('other', [pane('t9')], new Map(), runtimeConnectionKey({ ...before, host: 'asher' }));
+		seeded.flush();
+
+		// The same runtime, its host edited to another machine.
+		const cache = new AgentRowCache(store, timers);
+		const list = mountedList(cache, { ...before, host: 'oma' });
+		await list.open();
+		expect(list.el.findAll('herdr-agent-list-cached')).toHaveLength(0);
+		expect(list.el.find('herdr-list-connecting').textContent).not.toContain('from last time');
+		cache.flush();
+		expect(Object.keys(store.data.get(ROW_CACHE_KEY) as object)).toEqual(['other']);
+		// Unchanged fields read as before; trimmed spaces are no edit.
+		const kept = new AgentRowCache(store, timers);
+		expect(kept.read('other', runtimeConnectionKey({ ...before, host: ' asher ' }))?.rows).toHaveLength(1);
 	});
 
 	it('says it is connecting, not that nothing is there, when nothing is cached', async () => {
