@@ -351,7 +351,7 @@ function openExpr(address, lines) {
 		await new Promise((done) => setTimeout(done, 200));
 		const t0 = performance.now();
 		let viewOpen = null;
-		const opened = plugin.openTerminal(${JSON.stringify(address)}, undefined, undefined, 'native').then(() => {
+		const opened = plugin.terminals.open(${JSON.stringify(address)}, { view: 'native' }).then(() => {
 			viewOpen = performance.now();
 		});
 		// When the model has the file's lines, polled between frames too.
