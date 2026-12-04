@@ -64,7 +64,7 @@ import { NO_CONNECTION_MESSAGE, PromptHeldBack } from '../native/promptSender';
 import { deviceQueueStore } from './queueStore';
 import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
 import { agentFormat, type AgentFormat } from '../agents/format';
-import { defaultAgentFormat } from '../agents/catalog';
+import { runningFormat } from '../agents/catalog';
 import { builtinCatalog } from '../agents/claude/commands';
 import { HcCommandCatalog } from '../hc/commandCatalog';
 import type { CommandCatalogSource } from '../native/commandCatalog';
@@ -73,7 +73,6 @@ import type { PromptDraft, PromptInputAttachment } from '../native/promptBox';
 import { screenSettingsSender } from '../native/screenSettings';
 import type { SessionSettingsSender } from '../native/sessionSettings';
 import { deviceCommandUsage, saveDeviceCommandUsed } from './device';
-import { ScreenAnswerer } from '../native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
 import { deliveringSender, promptTexts, type DeliveryClient } from './promptDelivery';
 import {
@@ -336,10 +335,7 @@ export function connectionSenders(
 	const access = hcScreenAccess(client);
 	const glance = (paneId: string) => native.watcher.glance?.(paneId) ?? null;
 	// The agent the core sees running in the pane, or the default agent's.
-	const formatOf = (paneId: string): AgentFormat | null => {
-		const running = glance(paneId)?.agent ?? undefined;
-		return running ? agentFormat(running) : defaultAgentFormat();
-	};
+	const formatOf = (paneId: string): AgentFormat | null => runningFormat(glance(paneId)?.agent);
 	const remoteCatalog = new HcCommandCatalog({
 		request: <T,>(method: string, params: unknown): Promise<T> => {
 			const current = client();
@@ -382,25 +378,8 @@ export function connectionSenders(
 		},
 		// One driver per agent format, shared by every tab on this connection,
 		// so a pane has one answer in flight at a time (ADR-0009 §5).
-		screen: (paneId) => {
-			const format = formatOf(paneId);
-			const parse = format?.screenDialog;
-			if (!format || !parse) return null;
-			const trustKey = `${endpointId}\n${paneId}`;
-			return {
-				answerer: answerers.answerer(
-					`${endpointId}\nherdr-core\n${format.agent}`,
-					() => new ScreenAnswerer({ screen: access, parse }),
-				),
-				screen: access,
-				parse,
-				statusMessage: () => glance(paneId)?.blockMessage ?? null,
-				cwd: () => glance(paneId)?.cwd ?? '',
-				pane: () => glance(paneId),
-				claimTrust: () => answerers.claimTrust(trustKey),
-				releaseTrust: () => answerers.releaseTrust(trustKey),
-			};
-		},
+		screen: (paneId) =>
+			answerers.forPane({ endpointId, kind: 'herdr-core', paneId, screen: access, glance: () => glance(paneId) }),
 	};
 }
 

@@ -86,6 +86,11 @@ export function defaultAgentFormat(): AgentFormat | null {
 	return agentFormat(DEFAULT_AGENT_KIND);
 }
 
+/** The format of the agent a pane runs, or the default agent's while none is known. */
+export function runningFormat(agent: string | null | undefined): AgentFormat | null {
+	return agent ? agentFormat(agent) : defaultAgentFormat();
+}
+
 /** A user's own entry, as `data.json` stores it under `agentProfiles`. */
 export interface UserAgentProfile {
 	/** `user-…`, generated once; the default and the hidden list refer to it. */

@@ -26,11 +26,10 @@ import { normalizeTerminalPlacement, type HerdrSettings } from '../settings';
 import { nativeViewBlock, type RuntimeKindAdapter } from '../runtime/kind';
 import type { EndpointResolver } from '../runtime/endpoints';
 import { agentFormat, type AgentFormat } from '../agents/format';
-import { defaultAgentFormat } from '../agents/catalog';
+import { runningFormat } from '../agents/catalog';
 import { isRemoteTarget, runtimeVaultPath } from '../runtimes';
 import type { PaneWhere } from '../native/paneSurface';
 import type { PaneGlance, PaneSnapshot } from '../native/sessionWatcher';
-import { ScreenAnswerer } from '../native/screenAnswer';
 import type { ScreenAnswerers, ScreenAnswering } from '../native/screenAnswerers';
 import { TrustWatch } from '../native/trustWatch';
 import { imagesUnavailable, type PromptClient, type PromptSender } from '../native/promptSender';
@@ -69,7 +68,7 @@ export interface PaneContextIdentity {
 export interface PaneContextHost {
 	readonly endpoints: Pick<EndpointResolver, 'endpoint' | 'kindOf' | 'watcher' | 'client' | 'commandCatalog'>;
 	/** The plugin's one screen answer driver per runtime and agent, and the trust claims. */
-	readonly screenAnswerers: Pick<ScreenAnswerers, 'answerer' | 'claimTrust' | 'releaseTrust' | 'trustClaimed'>;
+	readonly screenAnswerers: Pick<ScreenAnswerers, 'forPane' | 'releaseTrust' | 'trustClaimed'>;
 	/** The plugin's session models and prompt queues, which outlive a view. */
 	readonly models: SessionModels;
 	readonly queues: PromptQueueSource;
@@ -131,10 +130,10 @@ export class PaneContext {
 	) {
 		this.trustWatch = new TrustWatch({
 			enabled: () => host.settings().nativeAutoTrustFolders === true,
-			claimed: () => host.screenAnswerers.trustClaimed(this.trustKey()),
+			claimed: () => host.screenAnswerers.trustClaimed(...this.paneKey()),
 			pane: () => this.glance(),
 			answering: (agent) => this.screenAnswering(agent),
-			release: () => host.screenAnswerers.releaseTrust(this.trustKey()),
+			release: () => host.screenAnswerers.releaseTrust(...this.paneKey()),
 			notify: (message) => host.notify(message),
 		});
 	}
@@ -232,9 +231,9 @@ export class PaneContext {
 	}
 
 	/** This tab's pane, plugin-wide, for the trust prompt's one claim (#167). */
-	trustKey(): string {
+	private paneKey(): [endpointId: string, paneId: string] {
 		const { endpointId, paneId } = this.identity();
-		return `${endpointId}\n${paneId}`;
+		return [endpointId, paneId];
 	}
 
 	/**
@@ -250,30 +249,16 @@ export class PaneContext {
 	 */
 	screenAnswering(agent?: string): ScreenAnswering | null {
 		const { paneId, endpointId } = this.identity();
-		const trustKey = this.trustKey();
-		const glance = (): PaneGlance | null =>
-			paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null;
 		const kind = this.kind();
-		const screen = kind?.screen?.(() => this.host.endpoints.client(endpointId));
-		const running = agent ?? glance()?.agent ?? undefined;
-		const format = running ? agentFormat(running) : defaultAgentFormat();
-		const parse = format?.screenDialog;
-		if (!kind || !screen || !format || !parse) return null;
-		const answerers = this.host.screenAnswerers;
-		const answerer = answerers.answerer(
-			`${endpointId}\n${kind.kind}\n${format.agent}`,
-			() => new ScreenAnswerer({ screen, parse }),
-		);
-		return {
-			answerer,
-			screen,
-			parse,
-			statusMessage: () => glance()?.blockMessage ?? null,
-			cwd: () => glance()?.cwd ?? '',
-			pane: glance,
-			claimTrust: () => answerers.claimTrust(trustKey),
-			releaseTrust: () => answerers.releaseTrust(trustKey),
-		};
+		if (!kind) return null;
+		return this.host.screenAnswerers.forPane({
+			endpointId,
+			kind: kind.kind,
+			paneId,
+			screen: kind.screen?.(() => this.host.endpoints.client(endpointId)),
+			glance: () => (paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null),
+			...(agent ? { agent } : {}),
+		});
 	}
 
 	/**
@@ -332,9 +317,8 @@ export class PaneContext {
 			// so the pane is read by `glance`. herdr and herdr-core drive the
 			// agent's own pickers, read by its format (#169, #170).
 			sessionSettings: () => {
-				const agent = this.glance()?.agent;
-				const format = agent ? agentFormat(agent) : defaultAgentFormat();
-				return this.kind()?.sessionSettings?.(client, format ?? null) ?? null;
+				const format = runningFormat(this.glance()?.agent);
+				return this.kind()?.sessionSettings?.(client, format) ?? null;
 			},
 			// The readout's breakdown (#171), for a kind that asks without
 			// writing to the conversation; the others send `/context`.

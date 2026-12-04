@@ -66,7 +66,7 @@ interface Setup {
 	claims: ScreenAnswerers;
 }
 
-const PANE_KEY = 'local\nw4:p1';
+const PANE_KEY = ['local', 'w4:p1'] as const;
 
 async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage: string | null = null): Promise<Setup> {
 	const model = new FakeModel();
@@ -100,8 +100,8 @@ async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage:
 		cwd: () => CWD,
 		// The runtime's word on the pane, which the model follows.
 		pane: () => ({ paneId: 'w4:p1', cwd: CWD, agent: 'claude', agentSession: model.agentSession, agentStatus: model.agentStatus }),
-		claimTrust: () => claims.claimTrust(PANE_KEY),
-		releaseTrust: () => claims.releaseTrust(PANE_KEY),
+		claimTrust: () => claims.claimTrust(...PANE_KEY),
+		releaseTrust: () => claims.releaseTrust(...PANE_KEY),
 		retryMs: 1,
 		settleMs: 1,
 		nextReadMs: 60_000,
@@ -488,7 +488,7 @@ describe('screen card: the trust prompt, one press per prompt (#167 review)', ()
 		atPrompt(s);
 		await ready(s.el, 'Claude is asking whether to trust this folder');
 		// The trust watch, or another tab, pressed first.
-		expect(s.claims.claimTrust(PANE_KEY)).toBe(true);
+		expect(s.claims.claimTrust(...PANE_KEY)).toBe(true);
 		press(s.el, 'Yes, I trust this folder');
 		await outcome(s.el, /already answered this prompt once/);
 		expect(said(s.el)).toBe(TRUST_CLAIMED_TEXT);
