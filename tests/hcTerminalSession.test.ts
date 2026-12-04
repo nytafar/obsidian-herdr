@@ -17,6 +17,7 @@ import {
 	type HcTerminalSessionOptions,
 } from '../src/hc/terminalSession';
 import type { FrameMeta } from '../src/bridge/terminalSession';
+import { HcTerminalLink } from '../src/hc/terminalLink';
 import { FakeCore, fakeSpawner, HELLO_RESULT, manualTimers, RpcError, settle } from './fixtures/fakeHc';
 
 const CAN = '\x18';
@@ -718,6 +719,46 @@ describe('the herdr-core terminal session', () => {
 			await settle();
 			expect(h.calls('terminal.label')).toEqual([]);
 		});
+	});
+});
+
+describe('a tab closed while its events.subscribe is in flight on a shared link', () => {
+	function terminalRecord(address: string) {
+		return { address, name: `oh-test-${address}`, state: 'live', cols: 80, rows: 24, labels: {}, turn: 0 };
+	}
+
+	it('closes the late subscription on the core (review reproduction)', async () => {
+		let channel = 0;
+		let subId = -1;
+		const { spawn, cores } = fakeSpawner((core) => {
+			core.handlers.set('terminal.attach', (params, c, id) => {
+				channel++;
+				return c.rpcFrame({ jsonrpc: '2.0', id, result: { channel, automatic_input: true, resize_notifications: false, terminal: terminalRecord(String(params.terminal)) } });
+			});
+			// Hold the subscribe reply.
+			core.handlers.set('events.subscribe', (_p, _c, id) => {
+				subId = id;
+				return Buffer.alloc(0);
+			});
+		});
+		const { timers } = manualTimers();
+		const link = new HcTerminalLink({ argv: ['hc', 'connect'], spawn, timers, idleMs: 60_000 });
+		const keep = link.hold(); // another tab keeps the shared link open
+		const session = new HcTerminalSession({ link, target: 't1', mode: 'control', cols: 80, rows: 24, timers, now: () => Date.now() });
+		session.on('frame', (b) => session.consumed(b.length));
+		session.start();
+		for (let i = 0; i < 5; i++) await settle();
+		const core = cores[0] as FakeCore;
+		expect(subId).toBeGreaterThan(0);
+		void session.dispose();
+		await settle();
+		channel++;
+		const subChannel = channel;
+		core.write(core.rpcFrame({ jsonrpc: '2.0', id: subId, result: { seq: 1, channel: subChannel, terminals: [terminalRecord('t1')] } }));
+		for (let i = 0; i < 5; i++) await settle();
+		expect(core.stdinEnded).toBe(false);
+		expect(core.sent(subChannel, FrameKind.Close)).toHaveLength(1);
+		keep();
 	});
 });
 

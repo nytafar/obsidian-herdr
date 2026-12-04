@@ -625,7 +625,9 @@ export class HcTerminalSession {
 				},
 			);
 			if (this.connection !== connection || this.disposed) {
-				subscription.release();
+				// Answered after the tab let go: on a shared link the core keeps
+				// a subscription until it is closed, so it is closed there too.
+				subscription.close();
 				return;
 			}
 			this.subscription = subscription;
