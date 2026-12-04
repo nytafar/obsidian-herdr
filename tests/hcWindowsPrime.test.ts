@@ -47,7 +47,7 @@ async function connected(runtime: RuntimeConfig, os: string) {
 		endpoint: () => endpointOf(runtime),
 		driver: () => driver,
 		notice: () => undefined,
-		setError: () => undefined,
+		errorChanged: () => undefined,
 		onReplaced: () => {
 			current = coordinator.current;
 		},

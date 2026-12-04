@@ -1006,7 +1006,7 @@ describe('the probe in the order a connect really runs', () => {
 				start: (client) => client.emit('connected'),
 			}),
 			notice: () => undefined,
-			setError: () => undefined,
+			errorChanged: () => undefined,
 			// As main.ts: nothing is probed at publish, the `connected` edge probes.
 			onReplaced: () => undefined,
 			onPrimed: () => {

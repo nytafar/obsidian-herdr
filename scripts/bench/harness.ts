@@ -233,7 +233,7 @@ export async function connect(options: ConnectOptions): Promise<Connected> {
 		endpoint: () => endpoint,
 		driver: () => driver,
 		notice: (message) => mark(`notice: ${message}`),
-		setError: (message) => {
+		errorChanged: (message: string | null) => {
 			if (message) {
 				mark(`error: ${message}`);
 				failed(new Error(message));

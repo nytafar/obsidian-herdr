@@ -588,7 +588,7 @@ describe('events_lost recovery through the connection', () => {
 			endpoint: () => endpointOf(defaultLocalRuntime()),
 			driver: () => driver,
 			notice: () => undefined,
-			setError: () => undefined,
+			errorChanged: () => undefined,
 			onReplaced: () => undefined,
 			onPrimed: () => undefined,
 		});

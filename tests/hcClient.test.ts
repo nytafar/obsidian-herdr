@@ -416,7 +416,7 @@ describe('the herdr-core kind', () => {
 			endpoint: () => endpointOf(ASHER),
 			driver: () => driver,
 			notice: () => undefined,
-			setError: (message) => errors.push(message),
+			errorChanged: (message) => errors.push(message),
 			onReplaced: () => undefined,
 			onPrimed: () => undefined,
 		});

@@ -237,7 +237,7 @@ function harness(
 		endpoint: () => endpointOf(options.remote ? XL : defaultLocalRuntime()),
 		driver: () => (options.unavailable ? { unavailable: options.unavailable } : driver),
 		notice: (message) => notices.push(message),
-		setError: (message) => errors.push(message),
+		errorChanged: (message) => errors.push(message),
 		onReplaced: () => {
 			replaced++;
 		},
@@ -582,7 +582,21 @@ describe('Connection: priming', () => {
 		client.snapshots[0]?.resolve(null);
 		await priming;
 		expect(h.scopes[0]?.primed).toBe(1);
-		expect(h.errors.at(-1)).toBeNull();
+		expect(h.coordinator.error).toBeNull();
+		expect(h.coordinator.state).toBe('connected');
+	});
+
+	it('is connecting until the published connection primes, and again after a reconnect', async () => {
+		const h = harness();
+		expect(h.coordinator.state).toBe('connecting');
+		const client = await connected(h);
+		expect(h.coordinator.state).toBe('connecting');
+		const priming = h.coordinator.current?.prime();
+		client.snapshots[0]?.resolve(EMPTY_SNAPSHOT);
+		await priming;
+		expect(h.coordinator.state).toBe('connected');
+		await connected(h);
+		expect(h.coordinator.state).toBe('connecting');
 	});
 
 	it('records a prime failure on the live connection only', async () => {
@@ -592,6 +606,8 @@ describe('Connection: priming', () => {
 		client.snapshots[0]?.reject(new Error('timed out'));
 		await priming;
 		expect(h.errors.at(-1)).toBe('timed out');
+		expect(h.coordinator.error).toBe('timed out');
+		expect(h.coordinator.state).toBe('not connected');
 
 		const replacedBefore = h.replaced();
 		const next = await connected(h);

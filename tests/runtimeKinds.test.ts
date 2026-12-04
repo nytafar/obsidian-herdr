@@ -562,17 +562,17 @@ describe('the plugin’s status after a rename (no reconnect)', () => {
 			runtimes: [{ ...snapshot, name: 'New name' }],
 			activeRuntime: 'local',
 		};
+		// Published, not yet primed, no error.
 		plugin.connection = {
 			current: { endpoint: endpointOf(snapshot), client: null, scope: null, tunnel: null },
 			discovery: null,
+			error: null,
+			state: 'connecting',
 		};
 		const herdr = { unavailable: null, statusLines: () => [] };
 		plugin.endpoints = { kindOf: () => herdr, kindUnavailable: () => null };
-		plugin.connectError = null;
-		plugin.primed = false;
 		const status = (plugin.connectionStatus as () => { runtime: RuntimeConfig; state: string }).call(plugin);
 		expect(status.runtime.name).toBe('New name');
-		// Published, not yet primed, no error: still connecting.
 		expect(status.state).toBe('connecting');
 	});
 

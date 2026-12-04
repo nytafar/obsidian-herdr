@@ -18,6 +18,7 @@
  * is testable with fakes (see `tests/connection.test.ts`).
  */
 import type { DiscoveryResult } from './herdr/binary';
+import type { ConnectionState } from './settings';
 import type { PaneState, ResolutionMethod, ScopeEventMap, Unsubscribe } from './herdr/scope';
 import {
 	isRemoteTarget,
@@ -226,8 +227,8 @@ export interface ConnectionDeps<
 	driver(endpoint: Endpoint): ConnectionDriver<C, S, T> | UnavailableDriver;
 	/** Something the user should see (a missing binary, a failed ping). */
 	notice(message: string): void;
-	/** Latest connection error, or null when it cleared. */
-	setError(message: string | null): void;
+	/** The connection error changed (to null when it cleared); read it from `error`. */
+	errorChanged(message: string | null): void;
 	/**
 	 * The published connection changed: a new one is up, or the current one was
 	 * retired and nothing replaced it yet (`current` is then null).
@@ -254,7 +255,7 @@ export class Connection<
 		readonly scope: S,
 		readonly tunnel: T | null,
 		private readonly load: (retired: () => boolean) => Promise<void>,
-		private readonly deps: Pick<ConnectionDeps, 'setError' | 'onPrimed'>,
+		private readonly deps: { setError(message: string | null): void; onPrimed(): void },
 	) {}
 
 	get isRetired(): boolean {
@@ -264,7 +265,7 @@ export class Connection<
 	/**
 	 * Loads the scope through the kind's driver: for herdr, workspaces, panes
 	 * and agent names from `session.snapshot` (or the three list calls); for
-	 * herdr-core, the `herdr-app` spaces. A failure lands in `setError`.
+	 * herdr-core, the `herdr-app` spaces. A failure lands in the coordinator's `error`.
 	 *
 	 * One prime runs at a time per connection. A request that lands while one is
 	 * in flight is queued: the stream's `connected` edge can fire again before
@@ -322,6 +323,17 @@ export class ConnectionCoordinator<
 	private teardown: Promise<void> = Promise.resolve();
 	/** Discovery of the newest attempt, kept for the settings status. */
 	private latestDiscovery: DiscoveryResult | null = null;
+	private latestError: string | null = null;
+	/** The published connection once its scope has loaded; anything else is not primed. */
+	private primedConnection: Connection<C, S, T> | null = null;
+	/** What each connection reports its prime through. */
+	private readonly connectionDeps = {
+		setError: (message: string | null) => this.setError(message),
+		onPrimed: () => {
+			this.primedConnection = this.connection;
+			this.deps.onPrimed();
+		},
+	};
 
 	constructor(private readonly deps: ConnectionDeps<C, S, T>) {}
 
@@ -333,11 +345,25 @@ export class ConnectionCoordinator<
 		return this.latestDiscovery;
 	}
 
+	/** The latest connection error, or null while there is none. */
+	get error(): string | null {
+		return this.latestError;
+	}
+
+	/**
+	 * Connected once a connection is published and its scope has loaded since,
+	 * not connected while an error stands, connecting otherwise.
+	 */
+	get state(): ConnectionState {
+		if (this.latestError !== null) return 'not connected';
+		return this.connection !== null && this.primedConnection === this.connection ? 'connected' : 'connecting';
+	}
+
 	/**
 	 * Retires the current connection and opens a new one from the settings as
 	 * they are now. Overlapping calls are serialised by generation: only the
 	 * newest attempt can publish, older ones dispose what they created.
-	 * Never throws; failures land in `setError` and a notice.
+	 * Never throws; failures land in `error` and a notice.
 	 */
 	async connect(): Promise<void> {
 		if (this.disposed) return;
@@ -346,7 +372,7 @@ export class ConnectionCoordinator<
 
 		this.retireCurrent();
 		this.latestDiscovery = null;
-		this.deps.setError(null);
+		this.setError(null);
 		// Wait for the previous tunnel to release its socket before starting
 		// another; an attempt that got superseded meanwhile stops here.
 		await this.teardown;
@@ -399,18 +425,18 @@ export class ConnectionCoordinator<
 			scope,
 			tunnel,
 			(retired) => driver.prime(connectionClient, scope, retired),
-			this.deps,
+			this.connectionDeps,
 		);
 		// The one place the scope is loaded: the event stream's `connected` edge,
 		// which fires on the first subscribe ack and again after every reconnect.
 		// Listing only there means nothing is missed between the two (PRD M4) and
 		// that panes closed during an outage do not stay listed forever.
 		client.on('connected', () => {
-			this.deps.setError(null);
+			this.setError(null);
 			void connection.prime();
 		});
 		client.on('disconnected', (error) => {
-			if (error && !connection.isRetired) this.deps.setError(error.message);
+			if (error && !connection.isRetired) this.setError(error.message);
 		});
 		this.connection = connection;
 		this.deps.onReplaced();
@@ -448,8 +474,14 @@ export class ConnectionCoordinator<
 		this.deps.onReplaced();
 	}
 
+	private setError(message: string | null): void {
+		if (message === this.latestError) return;
+		this.latestError = message;
+		this.deps.errorChanged(message);
+	}
+
 	private fail(message: string): void {
-		this.deps.setError(message);
+		this.setError(message);
 		this.deps.notice(`Gjetr: ${message}`);
 	}
 }

@@ -130,17 +130,12 @@ export default class HerdrPlugin extends Plugin {
 			notice: (message) => {
 				new Notice(message);
 			},
-			setError: (message) => {
-				const changed = this.connectError !== message;
-				this.connectError = message;
-				// The agent list's "Get started" card follows a failed attempt.
-				if (changed) {
-					this.refreshAgentList();
-					this.connectionChanged();
-				}
+			// The agent list's "Get started" card follows a failed attempt.
+			errorChanged: () => {
+				this.refreshAgentList();
+				this.connectionChanged();
 			},
 			onReplaced: () => {
-				this.primed = false;
 				// The caches belong to the connection that just went (#43, #81).
 				this.endpoints.sync();
 				for (const listener of [...this.scopeListeners]) listener();
@@ -151,7 +146,6 @@ export default class HerdrPlugin extends Plugin {
 				// is live (#125); again after a reconnect if the last one failed.
 				const current = this.connection.current;
 				if (current) this.agentCatalogs.connected(current);
-				this.primed = current !== null;
 				this.updateStatusBar();
 				// A list still saying "Connecting" learns it is over, rows or not.
 				this.refreshAgentList();
@@ -382,9 +376,6 @@ export default class HerdrPlugin extends Plugin {
 	private reconnectTimer = 0;
 	/** The settings tab, told when the runtimes or the active one change from outside it. */
 	private settingTab: HerdrSettingTab | null = null;
-	private connectError: string | null = null;
-	/** The published connection's scope has loaded since it was published. */
-	private primed = false;
 	/** The settings tab's status lines, told whenever the connection may have changed. */
 	private readonly connectionListeners = new Set<() => void>();
 	/** Claude voice here, whatever runtime is connected (#199). */
@@ -677,14 +668,14 @@ export default class HerdrPlugin extends Plugin {
 			runtimeCount: this.settings.runtimes.length,
 			published: this.connection.current !== null,
 			unavailable: this.endpoints.kindUnavailable(activeRuntimeOf(this.settings).kind),
-			error: this.connectError,
+			error: this.connection.error,
 		});
 	}
 
 	/** Why the card shows: the active runtime's failure, as a sentence. */
 	getStartedReason(): string {
 		const runtime = activeRuntimeOf(this.settings);
-		const why = this.endpoints.kindUnavailable(runtime.kind) ?? this.connectError ?? 'it is not connected';
+		const why = this.endpoints.kindUnavailable(runtime.kind) ?? this.connection.error ?? 'it is not connected';
 		return `${runtimeDisplayName(runtime)} is not available: ${why}`;
 	}
 
@@ -1137,8 +1128,7 @@ export default class HerdrPlugin extends Plugin {
 
 	/** Whether the plugin is connected, connecting or not ({@link ConnectionState}). */
 	connectionState(): ConnectionState {
-		if (this.connectError !== null) return 'not connected';
-		return this.connection.current && this.primed ? 'connected' : 'connecting';
+		return this.connection.state;
 	}
 
 	/** State the settings tab's root line and Status group describe (each kind words its own). */
@@ -1147,7 +1137,7 @@ export default class HerdrPlugin extends Plugin {
 		const discovery = this.connection.discovery;
 		const runtime: RuntimeConfig = withLiveName(this.settings, this.endpoint.runtime);
 		const kind = this.endpoints.kindOf(runtime.kind);
-		const error = this.connectError;
+		const error = this.connection.error;
 		return {
 			runtime,
 			unavailable: kind.unavailable,

@@ -803,7 +803,7 @@ async function connected(runtime: RuntimeConfig, terminals: unknown[], files: Ma
 		endpoint: () => endpointOf(runtime),
 		driver: () => driver,
 		notice: () => undefined,
-		setError: () => undefined,
+		errorChanged: () => undefined,
 		onReplaced: () => undefined,
 		onPrimed: () => undefined,
 	});
