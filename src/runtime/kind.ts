@@ -50,6 +50,7 @@ import type { TabLabels } from '../tabLabels';
 import type { AgentProbe } from '../agents/catalog';
 import type { AgentFormat } from '../agents/format';
 import type { HookMachine } from '../sessionHook/installer';
+import type { DictationHost } from '../voice/claudeVoice';
 
 /**
  * What a runtime of a kind can do, as the UI asks it. herdr has all of it;
@@ -566,6 +567,12 @@ export interface RuntimeKindAdapter<
 	 * (ADR-0006). Absent for a kind whose native view needs no hook.
 	 */
 	sessionHookMachine?(connection: Connection<C, S, T>): HookMachine;
+	/**
+	 * Where Claude Code's voice dictates over this connection (#199): the
+	 * runtime machine's own, in the vault's folder there (`localVaultPath` is
+	 * this machine's). Absent for a kind that cannot.
+	 */
+	dictationHost?(connection: Connection<C, S, T>, localVaultPath: string): DictationHost;
 	/**
 	 * A protocol mismatch on this connection, which the root status line
 	 * warns about (herdr's, ADR-0004: warn, never refuse).

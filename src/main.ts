@@ -3,7 +3,6 @@ import {
 	FileSystemAdapter,
 	Notice,
 	Plugin,
-	setTooltip,
 } from 'obsidian';
 import {
 	type ConnectionState,
@@ -54,7 +53,7 @@ import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
 import { TOC_VIEW_TYPE, TocView, revealTocView } from './native/tocView';
 import { registerOutlineSwap } from './native/tocOutline';
 import { HOVER_LINK_SOURCE } from './native/noteLinks';
-import { countStatuses } from './views/rowModel';
+import { renderStatusBar } from './views/statusBar';
 import { registerKindIcons } from './views/kindIcons';
 import {
 	PaneViewEvents,
@@ -89,6 +88,11 @@ import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
 import { nodeOs } from './nodeOnDemand';
 import { AgentRowCache, runtimeConnectionKey } from './views/rowCache';
+
+/** Shows `message` as an Obsidian notice. */
+function notice(message: string): void {
+	new Notice(message);
+}
 
 /** Delay after a connection setting changes before reconnecting (typing). */
 const RECONNECT_DEBOUNCE_MS = 800;
@@ -127,9 +131,7 @@ export default class HerdrPlugin extends Plugin {
 						this.wireScope(driver.createScope(attempt, client), attempt),
 				};
 			},
-			notice: (message) => {
-				new Notice(message);
-			},
+			notice: notice,
 			// The agent list's "Get started" card follows a failed attempt.
 			errorChanged: () => {
 				this.refreshAgentList();
@@ -196,9 +198,7 @@ export default class HerdrPlugin extends Plugin {
 				this.settings.claudeSessions = next;
 				void this.saveSettings();
 			},
-			notice: (message) => {
-				new Notice(message);
-			},
+			notice: notice,
 			confirm: (question) => new ConfirmModal(this.app, { ...question, warning: true }).ask(),
 		}),
 	};
@@ -231,9 +231,7 @@ export default class HerdrPlugin extends Plugin {
 			this.endpoints.kindOf(connection.endpoint.runtime.kind).probeAgents?.(connection, programs) ?? null,
 		nativeReachable: (runtime) => this.endpoints.nativeReachable(runtime),
 		changed: () => this.refreshAgentList(),
-		notice: (message) => {
-			new Notice(message);
-		},
+		notice: notice,
 	});
 	/**
 	 * Fresh per-machine agent probes for one opening of the settings tab
@@ -342,7 +340,7 @@ export default class HerdrPlugin extends Plugin {
 			const kind = this.endpoints.kind(endpointId);
 			return kind ? kind.promptSender(() => this.endpoints.client(endpointId)) : null;
 		},
-		notify: (message) => new Notice(message),
+		notify: notice,
 	});
 	/**
 	 * Tabs that swapped their surface where they stand (#100, #105). The table
@@ -424,9 +422,7 @@ export default class HerdrPlugin extends Plugin {
 			settings: () => this.settings.notifications,
 			isTerminalOpen: (paneId, endpointId) => this.terminals.isOpen(paneId, endpointId),
 			windowFocused: () => this.windowFocused,
-			showNotice: (message) => {
-				new Notice(message);
-			},
+			showNotice: notice,
 			showOsNotification: (title, body) => {
 				// Clicking the OS notification brings the agent list back up.
 				sendOsNotification(title, body, () => void this.activateAgentList());
@@ -449,11 +445,8 @@ export default class HerdrPlugin extends Plugin {
 				const local = this.localDictation.host();
 				if (local) return local;
 				const current = this.connection.current;
-				if (current?.endpoint.runtime.kind !== 'herdr-core') return null;
-				const client = current.client;
-				// On another machine, never this one's path: that folder is not there.
-				const cwd = isRemoteEndpoint(current.endpoint) ? (runtimeVaultPath(current.endpoint.runtime, this.vaultPath()) ?? '') : this.vaultPath();
-				return { id: current.endpoint.id, cwd, request: (method, params) => client.request(method, params) };
+				if (!current) return null;
+				return this.endpoints.kindOf(current.endpoint.runtime.kind).dictationHost?.(current, this.vaultPath()) ?? null;
 			},
 		});
 		this.app.workspace.onLayoutReady(() => void this.localDictation.start());
@@ -507,7 +500,7 @@ export default class HerdrPlugin extends Plugin {
 			registerOutlineSwap(this);
 			registerFolderMenus(this, this.folderActionsHost());
 			this.refreshFolderHoverButton();
-			void this.connect();
+			void this.reconnect();
 		});
 	}
 
@@ -644,9 +637,7 @@ export default class HerdrPlugin extends Plugin {
 		switchRuntime: (id) => this.switchRuntime(id),
 		scopeReady: (id) => this.scopeReady(id),
 		detachTerminalLeaves: (paneId, endpointId) => this.terminals.detach(paneId, endpointId),
-		notice: (message) => {
-			new Notice(message);
-		},
+		notice: notice,
 	});
 
 	/** Waits until `runtimeId` is published with a resolved scope; false after the timeout. */
@@ -724,9 +715,7 @@ export default class HerdrPlugin extends Plugin {
 			copy: (text) => navigator.clipboard.writeText(text),
 			openSessionHook: () => this.openSessionHook(),
 			openPhoneAccess: () => this.openRelaySetup(),
-			notice: (message) => {
-				new Notice(message);
-			},
+			notice: notice,
 			changed: () => this.refreshAgentList(),
 		};
 	}
@@ -877,9 +866,7 @@ export default class HerdrPlugin extends Plugin {
 			// existing tab instead of opening another one (issue #29).
 			agentPanes: () => this.scope?.list() ?? [],
 			vaultName: () => this.app.vault.getName(),
-			notice: (message: string) => {
-				new Notice(message);
-			},
+			notice: notice,
 			openTerminal: (paneId: string, cwd?: string, view?: PaneView) => this.terminals.open(paneId, { cwd, view }),
 			detachTerminalLeaves: (paneId: string, endpointId: string) => this.terminals.detach(paneId, endpointId),
 			// The scope of the endpoint the action was aimed at, not `this.scope`:
@@ -1000,27 +987,13 @@ export default class HerdrPlugin extends Plugin {
 	private updateStatusBar(): void {
 		// Everything that moves the counts can move the connection's state too.
 		this.connectionChanged();
-		const el = this.statusBarEl;
-		if (!el) return;
-		el.empty();
-		if (!this.settings.notifications.statusBar) return;
-		// The live name: a rename shows without waiting for a reconnect.
-		const name = runtimeDisplayName(withLiveName(this.settings, this.endpoint.runtime));
-		// Which runtime the counts are for (issue #54), always in the tooltip.
-		const where = `Gjetr agents on ${name}`;
-		setTooltip(el, where);
-		el.setAttribute('aria-label', where);
-		// With one runtime there is nothing to tell apart, and the bar stays
-		// terse; with more, the name shows even before any agent does.
-		const named = this.settings.runtimes.length > 1;
-		if (named) el.createSpan({ cls: 'herdr-status-bar-runtime', text: name });
-		const panes = this.scope?.list() ?? [];
-		if (panes.length === 0) return;
-		if (named) el.createSpan({ text: ' · ' });
-		const { blocked, done } = countStatuses(panes);
-		el.createSpan({ cls: 'herdr-status-bar-blocked', text: `${blocked} blocked` });
-		el.createSpan({ text: ' · ' });
-		el.createSpan({ cls: 'herdr-status-bar-done', text: `${done} done` });
+		if (!this.statusBarEl) return;
+		renderStatusBar(this.statusBarEl, {
+			enabled: this.settings.notifications.statusBar,
+			runtimeName: runtimeDisplayName(withLiveName(this.settings, this.endpoint.runtime)),
+			runtimeCount: this.settings.runtimes.length,
+			panes: this.scope?.list() ?? [],
+		});
 	}
 
 	/**
@@ -1056,23 +1029,16 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	/**
-	 * Tears the current connection down, tunnel included, and connects again
-	 * from the settings as they are now. Before this existed, switching the
+	 * Tears the current connection down, tunnel included, if there is one, and
+	 * connects from the settings as they are now: the first connect at layout
+	 * ready, and every one after. Never throws; failures land in the settings
+	 * status. Overlapping calls are serialised by the coordinator: only the
+	 * newest attempt publishes. Before this existed, switching the
 	 * remote profile off left the old tunnel and client alive until Obsidian
 	 * restarted, so the list kept showing the remote workspace while new
 	 * terminals already spawned locally.
 	 */
 	async reconnect(): Promise<void> {
-		await this.connection.connect();
-	}
-
-	/**
-	 * Finds herdr, opens the JSON API connection and primes the workspace scope.
-	 * Read-only: `ping`, `session.snapshot`, `pane.list` and `events.subscribe`.
-	 * Never throws; failures land in the settings status. Overlapping calls are
-	 * serialised by the coordinator: only the newest attempt publishes.
-	 */
-	private async connect(): Promise<void> {
 		await this.connection.connect();
 	}
 

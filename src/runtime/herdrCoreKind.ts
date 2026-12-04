@@ -33,7 +33,7 @@
  *   (`hc/commandCatalog.ts`).
  */
 
-import type { ConnectionScope, ConnectionTunnel } from '../connection';
+import { isRemoteEndpoint, type ConnectionScope, type ConnectionTunnel } from '../connection';
 import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
 import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess, primeCoreIsWindows } from '../hc/actions';
@@ -447,6 +447,12 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				: null,
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
+		dictationHost: ({ endpoint, client }, localVaultPath) => ({
+			id: endpoint.id,
+			// On another machine, never this one's path: that folder is not there.
+			cwd: isRemoteEndpoint(endpoint) ? (runtimeVaultPath(endpoint.runtime, localVaultPath) ?? '') : localVaultPath,
+			request: (method, params) => client.request(method, params),
+		}),
 		statusLines: (connection, context) =>
 			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
 	};
