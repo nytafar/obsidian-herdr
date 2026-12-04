@@ -10,9 +10,10 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, primeCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
+import { HcError } from '../src/hc/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
 import { SPACES_REQUEST } from '../src/hc/spaces';
 import { HERDR_CORE_CAPABILITIES, type StatusContext } from '../src/runtime/kind';
@@ -939,5 +940,30 @@ describe('herdr-core actions', () => {
 		expect(await hcCoreIsWindows(answer('%OS%\n'))).toBe(false);
 		expect(asked[0]).toEqual({ method: 'machine.exec', params: { line: 'echo %OS%', timeout: 5 } });
 		expect(await hcCoreIsWindows(async () => Promise.reject(new Error('unknown method')))).toBe(false);
+	});
+
+	it('keeps a core’s answer on Windows for the connection, and asks again after none', async () => {
+		const scope = {};
+		const replies: (() => Promise<unknown>)[] = [
+			() => Promise.reject(new Error('herdr-core connection closed')),
+			() => Promise.resolve({ stdout: btoa('Windows_NT\r\n') }),
+		];
+		let asked = 0;
+		const send = <T,>(): Promise<T> => (replies[asked++] ?? (() => Promise.reject(new Error('asked once too often'))))() as Promise<T>;
+		// The connection dropped during the check: not Windows for now, and not kept.
+		expect(await primeCoreIsWindows(scope, send)).toBe(false);
+		expect(await primeCoreIsWindows(scope, send)).toBe(true);
+		expect(await primeCoreIsWindows(scope, send)).toBe(true);
+		expect(asked).toBe(2);
+		// An error from the core is its answer: kept.
+		const other = {};
+		let refused = 0;
+		const refuse = <T,>(): Promise<T> => {
+			refused++;
+			return Promise.reject(new HcError('machine.exec', { code: -32601, message: 'unknown method', data: { kind: 'unknown_method' } }));
+		};
+		expect(await primeCoreIsWindows(other, refuse)).toBe(false);
+		expect(await primeCoreIsWindows(other, refuse)).toBe(false);
+		expect(refused).toBe(1);
 	});
 });

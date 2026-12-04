@@ -131,13 +131,22 @@ export function windowsAgentArgv(kind: string, args: readonly string[] = [], own
  * not Windows, which is how every core was treated before.
  */
 export async function hcCoreIsWindows(send: Requester): Promise<boolean> {
+	return (await askCoreIsWindows(send)) ?? false;
+}
+
+/**
+ * The core's answer to {@link hcCoreIsWindows}; null when it gave none (the
+ * connection dropped or the ask timed out), which says nothing about the
+ * core. An error the core sent is an answer: it cannot run the line.
+ */
+async function askCoreIsWindows(send: Requester): Promise<boolean | null> {
 	try {
 		const result = await send<{ stdout?: unknown } | null>('machine.exec', { line: 'echo %OS%', timeout: 5 });
 		// `atob`, not `Buffer`: this module also loads where Node does not (ADR-0012).
 		const out = typeof result?.stdout === 'string' ? atob(result.stdout) : '';
 		return out.includes('Windows_NT');
-	} catch {
-		return false;
+	} catch (error) {
+		return error instanceof HcError ? false : null;
 	}
 }
 
@@ -192,14 +201,17 @@ const windowsCores = new WeakMap<object, Promise<boolean>>();
  * in the background, so the first agent start does not wait for the
  * `machine.exec` before its `terminal.run` (0.11.0). Once per connection,
  * keyed by its scope as {@link HcActions} looks it up; a later prime asks
- * nothing more.
+ * nothing more once the core has answered.
  */
 export function primeCoreIsWindows(scope: object, send: Requester): Promise<boolean> {
-	let known = windowsCores.get(scope);
-	if (!known) {
-		known = hcCoreIsWindows(send);
-		windowsCores.set(scope, known);
-	}
+	const cached = windowsCores.get(scope);
+	if (cached) return cached;
+	// Only the core's answer is kept: an ask that got none is asked again next time.
+	const known: Promise<boolean> = askCoreIsWindows(send).then((answer) => {
+		if (answer === null && windowsCores.get(scope) === known) windowsCores.delete(scope);
+		return answer ?? false;
+	});
+	windowsCores.set(scope, known);
 	return known;
 }
 
