@@ -42,9 +42,7 @@
  * without a DOM; only the wiring below needs a real explorer.
  */
 
-import { Menu, Notice, setIcon, setTooltip, type EventRef } from 'obsidian';
-import type HerdrPlugin from './main';
-import { resolveFolderPath } from './actions';
+import { Menu, Notice, setIcon, setTooltip, type EventRef, type Workspace } from 'obsidian';
 import { trimTrailingSlashes } from './paths';
 import type { PaneState } from './herdr/scope';
 import { attachablePane } from './folderAgents';
@@ -128,15 +126,12 @@ export function vaultRelativeLabel(dataPath: string): string {
 }
 
 /**
- * Absolute path herdr should use for a row's `data-path`. `herdrVaultPath` is
- * the vault as the machine herdr runs on sees it, so a remote profile lands on
- * the remote root (PRD S5, M19). The root row's `/` is mapped to the empty
- * relative path first: {@link resolveFolderPath} would otherwise take it for an
- * absolute path and hand back the filesystem root.
+ * A row's `data-path` as a vault folder: the root row's `/` is the empty
+ * relative path, which the runtime's path of the vault root is.
  */
-export function folderAbsPath(dataPath: string, herdrVaultPath: string): string {
+export function rowFolder(dataPath: string): string {
 	const relative = vaultRelativeLabel(dataPath);
-	return resolveFolderPath(relative === '/' ? '' : relative, { basePath: herdrVaultPath });
+	return relative === '/' ? '' : relative;
 }
 
 /**
@@ -178,9 +173,24 @@ interface Watched {
 /** Where an opened menu goes: at the pointer, or under the button. */
 type MenuAnchor = (menu: Menu, button: HTMLElement) => void;
 
+/** What the hover buttons need from the plugin. */
+export interface ExplorerButtonsHost {
+	readonly app: { workspace: Pick<Workspace, 'on' | 'offref' | 'getLeavesOfType'> };
+	/** The agent panes on the list's runtime. */
+	panes(): readonly PaneState[];
+	/** Whether the list's runtime can start an agent. */
+	canStart(): boolean;
+	/** The absolute path, on the runtime's machine, of a vault folder (PRD S5, M19). */
+	runtimePathOf(vaultFolder: string): string;
+	/** Opens a pane's terminal. */
+	open(paneId: string): void;
+	/** The list's runtime's one start flow, never a copy of it. */
+	startHere(folderAbsPath: string): void;
+}
+
 /** Injects, maintains and releases the folder hover buttons. */
 export class ExplorerFolderButtons {
-	private readonly plugin: HerdrPlugin;
+	private readonly host: ExplorerButtonsHost;
 	/** One entry per file explorer view: its observer, listener and timer. */
 	private readonly watched = new Map<HTMLElement, Watched>();
 	/** Rows currently carrying a button, so `disable()` can strip them again. */
@@ -188,8 +198,8 @@ export class ExplorerFolderButtons {
 	private layoutRef: EventRef | null = null;
 	private enabled = false;
 
-	constructor(plugin: HerdrPlugin) {
-		this.plugin = plugin;
+	constructor(host: ExplorerButtonsHost) {
+		this.host = host;
 	}
 
 	/** Idempotent: the settings toggle and layout ready may both ask for this. */
@@ -198,7 +208,7 @@ export class ExplorerFolderButtons {
 		this.enabled = true;
 		// A second explorer, or one dragged into a popout, is a new container to
 		// observe; `layout-change` is the only event that says so.
-		this.layoutRef = this.plugin.app.workspace.on('layout-change', () => this.sync());
+		this.layoutRef = this.host.app.workspace.on('layout-change', () => this.sync());
 		this.sync();
 	}
 
@@ -207,7 +217,7 @@ export class ExplorerFolderButtons {
 		if (!this.enabled) return;
 		this.enabled = false;
 		if (this.layoutRef) {
-			this.plugin.app.workspace.offref(this.layoutRef);
+			this.host.app.workspace.offref(this.layoutRef);
 			this.layoutRef = null;
 		}
 		for (const watched of this.watched.values()) watched.release();
@@ -220,7 +230,7 @@ export class ExplorerFolderButtons {
 	private sync(): void {
 		if (!this.enabled) return;
 		const containers = new Set<HTMLElement>();
-		for (const leaf of this.plugin.app.workspace.getLeavesOfType(FILE_EXPLORER_VIEW_TYPE)) {
+		for (const leaf of this.host.app.workspace.getLeavesOfType(FILE_EXPLORER_VIEW_TYPE)) {
 			containers.add(leaf.view.containerEl);
 		}
 		for (const [container, watched] of [...this.watched]) {
@@ -370,10 +380,10 @@ export class ExplorerFolderButtons {
 	}
 
 	private openMenu(button: HTMLElement, dataPath: string, show: MenuAnchor): void {
-		const absolute = folderAbsPath(dataPath, this.plugin.herdrVaultPath());
-		const panes = this.plugin.scope?.list() ?? [];
+		const absolute = this.host.runtimePathOf(rowFolder(dataPath));
+		const panes = this.host.panes();
 		const menu = new Menu();
-		const canStart = this.plugin.capabilities().startAgent;
+		const canStart = this.host.canStart();
 		for (const item of menuItemsFor(absolute, panes, canStart)) {
 			menu.addItem((entry) =>
 				entry
@@ -385,14 +395,14 @@ export class ExplorerFolderButtons {
 		show(menu, button);
 	}
 
-	/** Runs a chosen entry. The start flow is `plugin.actions`, never a copy of it. */
+	/** Runs a chosen entry. The start flow is the runtime's, never a copy of it. */
 	private run(action: FolderMenuAction, absolute: string, dataPath: string): void {
 		switch (action.kind) {
 			case 'attach':
-				void this.plugin.terminals.open(action.paneId);
+				this.host.open(action.paneId);
 				return;
 			case 'start':
-				void this.plugin.actions.startAgentHere(absolute);
+				this.host.startHere(absolute);
 				return;
 			case 'copy':
 				void this.copyPath(vaultRelativeLabel(dataPath));

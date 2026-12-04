@@ -447,7 +447,14 @@ export default class HerdrPlugin extends Plugin {
 			new Notice('Gjetr: turned off the old "herdr" copy of this plugin. Its folder is kept; you can remove it.');
 		}
 		await this.loadSettings();
-		this.explorerButtons = new ExplorerFolderButtons(this);
+		this.explorerButtons = new ExplorerFolderButtons({
+			app: this.app,
+			panes: () => this.scope?.list() ?? [],
+			canStart: () => this.capabilities().startAgent,
+			runtimePathOf: (folder) => this.runtimePathOf(folder),
+			open: (paneId) => void this.terminals.open(paneId),
+			startHere: (path) => void this.actions.startAgentHere(path),
+		});
 		this.notifier = new TransitionNotifier({
 			now: () => Date.now(),
 			settings: () => this.settings.notifications,
@@ -931,13 +938,20 @@ export default class HerdrPlugin extends Plugin {
 			capabilities: () => this.capabilities(),
 			actions: () => this.actions,
 			openShellHere: (path) => this.openShellHere(path),
-			// herdr's view of the vault, because the path is the runtime's (PRD S5, M19).
-			runtimePathOf: (vaultFolder) =>
-				resolveFolderPath(vaultFolder, {
-					basePath: this.vaultPath(),
-					remoteVaultPath: runtimeVaultPath(this.endpoint.runtime, this.vaultPath()),
-				}),
+			runtimePathOf: (vaultFolder) => this.runtimePathOf(vaultFolder),
 		};
+	}
+
+	/**
+	 * The absolute path of a vault folder (vault-relative, '' for the root) on
+	 * the machine the list's runtime runs on: herdr's view of the vault, because
+	 * the path is the runtime's (PRD S5, M19).
+	 */
+	private runtimePathOf(vaultFolder: string): string {
+		return resolveFolderPath(vaultFolder, {
+			basePath: this.vaultPath(),
+			remoteVaultPath: runtimeVaultPath(this.endpoint.runtime, this.vaultPath()),
+		});
 	}
 
 	/** Command palette entries. No default hotkeys (PRD N1). */
