@@ -51,6 +51,7 @@ import type { AgentProbe } from '../agents/catalog';
 import type { AgentFormat } from '../agents/format';
 import type { HookMachine } from '../sessionHook/installer';
 import type { DictationHost } from '../voice/claudeVoice';
+import type { StatusLine } from '../settings';
 
 /**
  * What a runtime of a kind can do, as the UI asks it. herdr has all of it;
@@ -268,12 +269,6 @@ export interface NativeSessionAdapter<
 /** What every use of a herdr-core runtime said before its kind landed. */
 export const HERDR_CORE_UNAVAILABLE =
 	'herdr-core runtimes are not available in this version of the plugin yet';
-
-/** One line of the settings tab's connection status. */
-export interface StatusLine {
-	text: string;
-	warning?: boolean;
-}
 
 /** What the plugin knows of a connection that its kind's status lines may need. */
 export interface StatusContext {

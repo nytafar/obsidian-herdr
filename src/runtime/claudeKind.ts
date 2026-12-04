@@ -58,7 +58,8 @@ import { findOnPath, spawnCommand, type ShimFs } from '../platform';
 import { CLAUDE_PERMISSION_MODE_LABELS, normalizePermissionMode } from '../runtimes';
 import { clearTimer, setTimer } from '../timers';
 import { localClaudeDefaults, type StartDefaults } from './claudeDefaults';
-import { CLAUDE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
+import { CLAUDE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
+import type { StatusLine } from '../settings';
 import { nodeChildProcess, nodeCrypto, nodeFs, nodePath } from '../nodeOnDemand';
 
 type PlatformPath = import('node:path').PlatformPath;
