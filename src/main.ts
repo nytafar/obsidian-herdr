@@ -39,16 +39,15 @@ import {
 	type RuntimeKindAdapter,
 } from './runtime/kind';
 import { EndpointResolver } from './runtime/endpoints';
-import { createHerdrKind } from './runtime/herdrKind';
-import { createHerdrCoreKind } from './runtime/herdrCoreKind';
+import { createKinds } from './runtime/kinds';
+import type { PluginEnv } from './pluginEnv';
 import { WakeThrottle } from './runtime/wake';
 import { LocalDictation } from './runtime/localDictation';
-import { createClaudeKind } from './runtime/claudeKind';
 import { saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
 import { SettingsStore } from './settingsStore';
 import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
-import { TransitionNotifier, sendOsNotification, unsupportedMethodMessage } from './notify';
+import { TransitionNotifier, sendOsNotification } from './notify';
 import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
 import { TOC_VIEW_TYPE, TocView, revealTocView } from './native/tocView';
 import { registerOutlineSwap } from './native/tocOutline';
@@ -110,6 +109,17 @@ const PANE_REFRESH_MS = 2000;
 
 export default class HerdrPlugin extends Plugin {
 	settings!: HerdrSettings;
+	/** What every module built here may use of the plugin (`pluginEnv.ts`). */
+	private readonly env: PluginEnv = {
+		settings: () => this.settings,
+		saveSettings: () => this.saveSettings(),
+		vaultPath: () => this.vaultPath(),
+		vaultName: () => this.app.vault.getName(),
+		extraPath: () => this.settings.extraPath,
+		spawnEnv: () => spawnEnv(process.env, this.settings.extraPath),
+		notice,
+		confirm: (question) => new ConfirmModal(this.app, question).ask(),
+	};
 	/**
 	 * Owns every connection attempt: discovery, tunnel, client, scope and
 	 * priming (issue #57). `client`, `scope` and `tunnel` below read from the
@@ -154,54 +164,10 @@ export default class HerdrPlugin extends Plugin {
 			},
 		},
 	);
-	/**
-	 * One adapter per runtime kind (ADR-0004): everything that differs by kind
-	 * is asked of the adapter of the runtime in question, never decided here.
-	 * herdr-core runs over `hc connect` (ADR-0005).
-	 */
-	private readonly kinds: Record<RuntimeKind, RuntimeKindAdapter> = {
-		herdr: createHerdrKind({
-			extraPath: () => this.settings.extraPath,
-			vaultPath: () => this.vaultPath(),
-			onUnsupportedMethod: (method) => {
-				new Notice(unsupportedMethodMessage(method));
-			},
-			// The scope's one request (issue #75) is answered by its own
-			// connection's client, and only while that connection is published.
-			isPublished: (scope) => this.connection.current?.scope === scope,
-		}),
-		'herdr-core': createHerdrCoreKind({
-			extraPath: () => this.settings.extraPath,
-			spawnEnv: () => spawnEnv(process.env, this.settings.extraPath),
-			vaultPath: () => this.vaultPath(),
-			vaultName: () => this.app.vault.getName(),
-			// Warn, never refuse (ADR-0005): once per connection, and in the
-			// settings status for as long as it lasts.
-			onMismatch: (mismatch, runtime) => {
-				new Notice(
-					`Gjetr: ${runtimeDisplayName(runtime)} speaks herdr-core generation ${mismatch.server ?? 'unknown'}, this plugin speaks ${mismatch.expected}. Connecting anyway.`,
-				);
-			},
-			currentScope: () => this.connection.current?.scope ?? null,
-		}),
-		// ADR-0007: its agents are this plugin's own processes; unload and a
-		// removed runtime stop them (`dispose`, `registryChanged`).
-		claude: createClaudeKind({
-			extraPath: () => this.settings.extraPath,
-			spawnEnv: () => spawnEnv(process.env, this.settings.extraPath),
-			vaultPath: () => this.vaultPath(),
-			loadSessions: (runtimeId) => this.settings.claudeSessions[runtimeId] ?? [],
-			saveSessions: (runtimeId, sessions) => {
-				const next = { ...this.settings.claudeSessions };
-				if (sessions.length > 0) next[runtimeId] = sessions;
-				else delete next[runtimeId];
-				this.settings.claudeSessions = next;
-				void this.saveSettings();
-			},
-			notice: notice,
-			confirm: (question) => new ConfirmModal(this.app, { ...question, warning: true }).ask(),
-		}),
-	};
+	/** One adapter per runtime kind (ADR-0004, `runtime/kinds.ts`). */
+	private readonly kinds: Record<RuntimeKind, RuntimeKindAdapter> = createKinds(this.env, {
+		current: () => this.connection.current?.scope ?? null,
+	});
 	/**
 	 * What is behind an endpoint id (issue #182): its endpoint, kind,
 	 * connection, native adapter, client and pins, by one set of rules.
@@ -387,7 +353,7 @@ export default class HerdrPlugin extends Plugin {
 					binaryName: 'hc',
 				})
 			)?.path ?? null,
-		env: () => spawnEnv(process.env, this.settings.extraPath),
+		env: () => this.env.spawnEnv(),
 		cwd: () => this.vaultPath(),
 		changed: () => voiceOf(this.app)?.changed(),
 	});
