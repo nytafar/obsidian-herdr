@@ -48,6 +48,7 @@
  * this view with `getLeavesOfType`.
  */
 
+import { showSectionedMenu } from './sectionedMenu';
 import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf } from 'obsidian';
 import type HerdrPlugin from '../main';
 import type { ConnectionClient, ConnectionScope, EndpointSession } from '../connection';
@@ -64,7 +65,7 @@ import { ConfirmModal, PromptModal } from './modals';
 import type { RowMenuItem } from './rowMenu';
 import { RowDispatcher, type PaneRef, type RowDispatchHost } from './rowDispatch';
 import { iconForKind, isKindIcon, kindStatusLabel } from './kindIcons';
-import { SECTION_LABEL, listMenuItems, type ListMenuItem, type ListMenuSection } from './listMenu';
+import { SECTION_LABEL, listMenuItems, type ListMenuItem } from './listMenu';
 import { buildRows, rowActions, type RowGroup, type RowModel } from './rowModel';
 import { quickSettingsItems, type QuickSettingsItem } from './quickSettings';
 import { startButtonLabel, startMenuItems } from './startMenu';
@@ -300,22 +301,7 @@ export class AgentListView extends ItemView {
 	 * window away. The settings tab still explains them and owns everything else.
 	 */
 	private openQuickSettings(event: MouseEvent): void {
-		const menu = new Menu();
-		let section = '';
-		for (const item of quickSettingsItems(this.plugin.settings)) {
-			if (item.section !== section) {
-				if (section !== '') menu.addSeparator();
-				section = item.section;
-				menu.addItem((entry) => entry.setTitle(section).setIsLabel(true));
-			}
-			menu.addItem((entry) =>
-				entry
-					.setTitle(item.label)
-					.setChecked(item.checked)
-					.onClick(() => void this.applyQuickSetting(item)),
-			);
-		}
-		menu.showAtMouseEvent(event);
+		showSectionedMenu(event, quickSettingsItems(this.plugin.settings), (section) => section, (item) => void this.applyQuickSetting(item));
 	}
 
 	/** Writes one quick setting, saves it, and lets its owner react. */
@@ -332,23 +318,7 @@ export class AgentListView extends ItemView {
 	 * the browser turns it into a click, and the menu then takes the keyboard.
 	 */
 	private openListMenu(event: MouseEvent): void {
-		const menu = new Menu();
-		let section: ListMenuSection | null = null;
-		for (const item of listMenuItems(this.plugin.settings)) {
-			if (item.section !== section) {
-				if (section !== null) menu.addSeparator();
-				section = item.section;
-				const heading = SECTION_LABEL[section];
-				menu.addItem((entry) => entry.setTitle(heading).setIsLabel(true));
-			}
-			menu.addItem((entry) =>
-				entry
-					.setTitle(item.label)
-					.setChecked(item.checked)
-					.onClick(() => void this.applyMenuChoice(item)),
-			);
-		}
-		menu.showAtMouseEvent(event);
+		showSectionedMenu(event, listMenuItems(this.plugin.settings), (section) => SECTION_LABEL[section], (item) => void this.applyMenuChoice(item));
 	}
 
 	/**
