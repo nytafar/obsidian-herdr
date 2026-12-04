@@ -132,7 +132,7 @@ import {
 	type PaneWhere,
 } from '../native/paneSurface';
 import { NativePaneSurface } from '../native/surface';
-import { PromptSuggest } from '../native/promptSuggest';
+import { attachPromptSuggest } from '../native/promptSuggest';
 
 /** How often a tab looks for its pane's trust prompt while the agent has no session (#167). */
 const TRUST_WATCH_MS = 1000;
@@ -756,15 +756,7 @@ export class TerminalView extends ItemView {
 			openInTerminal: () => {
 				this.detached('open in terminal', () => this.setPaneView('terminal'));
 			},
-			onPromptInput: (inputEl) => {
-				const suggest = new PromptSuggest(inputEl, { app: this.app, ...this.context.promptSource() });
-				// The `/` list of a remote pane is read now, not on the first `/`.
-				suggest.prefetch();
-				// Closed with the box: a popover open on a mode switch or a closed
-				// tab must not outlive the text area it belongs to. `isShowing` is
-				// how the box knows the enter is the popover's, not a send (#103).
-				return { close: () => suggest.close(), isShowing: () => suggest.isShowing() };
-			},
+			onPromptInput: (inputEl) => attachPromptSuggest(inputEl, { app: this.app, ...this.context.promptSource() }),
 			// Links open beside this leaf, never in it (#114).
 			leaf: () => this.leaf,
 		});

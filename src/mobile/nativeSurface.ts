@@ -68,7 +68,7 @@ import { defaultAgentFormat } from '../agents/catalog';
 import { builtinCatalog } from '../agents/claude/commands';
 import { HcCommandCatalog } from '../hc/commandCatalog';
 import type { CommandCatalogSource } from '../native/commandCatalog';
-import { PromptSuggest, type PromptSuggestOptions } from '../native/promptSuggest';
+import { attachPromptSuggest, type PromptSuggestOptions } from '../native/promptSuggest';
 import type { PromptDraft, PromptInputAttachment } from '../native/promptBox';
 import { screenSettingsSender } from '../native/screenSettings';
 import type { SessionSettingsSender } from '../native/sessionSettings';
@@ -843,9 +843,7 @@ export class MobileNativeSurface implements SessionSurface {
 	private suggest(inputEl: HTMLTextAreaElement): PromptInputAttachment {
 		const prompt = this.options.prompt;
 		if (!prompt) return;
-		const suggest = new PromptSuggest(inputEl, { app: this.options.app, ...prompt });
-		suggest.prefetch();
-		return { close: () => suggest.close(), isShowing: () => suggest.isShowing() };
+		return attachPromptSuggest(inputEl, { app: this.options.app, ...prompt });
 	}
 
 	private detachSurface(): void {
