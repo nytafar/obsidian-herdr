@@ -171,6 +171,13 @@ export interface HerdrSettings extends RuntimeSettings {
 	 * ({@link migrateDefaultAgents}).
 	 */
 	defaultAgents: Record<string, string>;
+	/**
+	 * This vault's id (issue #124), also in the `.gjetr` file at the vault
+	 * root: an SSH runtime finds the vault on its host by it
+	 * (`remoteVault.ts`). Written the first time an SSH runtime needs it;
+	 * synced, never a machine value.
+	 */
+	vaultId?: string;
 	/** Name pattern for started agents. Supports `{folder}`, `{vault}`, `{n}`. */
 	agentNamePattern: string;
 	/** Terminal font family. Empty follows the Obsidian monospace font. */

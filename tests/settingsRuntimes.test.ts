@@ -25,6 +25,7 @@ import { defaultLocalRuntime, newRuntime, type RuntimeConfig } from '../src/runt
 import { readSetting, writeSetting, type SettingsHost } from '../src/settingsTab/effects';
 import { parseRuntimeKey, runtimeKey } from '../src/settingsTab/runtimeKeys';
 import { activeRuntimeLine, runtimesPage, type RuntimesHost } from '../src/settingsTab/runtimes';
+import type { RemoteVaultState } from '../src/remoteVault';
 
 function settingsOf(overrides: Partial<HerdrSettings> = {}): HerdrSettings {
 	return { ...structuredClone(DEFAULT_SETTINGS), ...overrides };
@@ -130,8 +131,11 @@ describe('the runtime list', () => {
 		expect(local.desc).toBe('Herdr on this machine.');
 		expect(valueOf(local.displayValue, '')).toBe('Active');
 		expect(valueOf(xl.displayValue, '')).toBe('');
-		// No remote vault path yet.
+		// No remote vault path is no warning: it is searched for (#124).
+		expect(valueOf(xl.status, null)).toBeNull();
+		settings.runtimes[1]!.host = '';
 		expect(valueOf(xl.status, null)).toBe('warning');
+		settings.runtimes[1]!.host = 'lasse@xl';
 		expect(valueOf(local.status, null)).toBeNull();
 
 		settings.runtimes[0]!.name = 'Laptop';
@@ -237,6 +241,7 @@ describe('a runtime’s page', () => {
 			'Remote socket path',
 			'Remote herdr binary',
 			'Remote vault path',
+			'Vault on the host',
 			'Workspace ID',
 			'Default agent',
 			'Problems',
@@ -257,6 +262,7 @@ describe('a runtime’s page', () => {
 			'SSH host',
 			'Remote hc binary',
 			'Remote vault path',
+			'Vault on the host',
 			'Space',
 			'Remote relay binary',
 			'Claude session hook',
@@ -338,19 +344,59 @@ describe('a runtime’s page', () => {
 		}
 	});
 
-	it('names what is missing in Problems, and draws it again after each write to the runtime', () => {
+	it('says where the vault is on the host, searches again, and pins a path found (#124)', async () => {
 		const settings = twoRuntimes();
 		const recorded = recordRuntimesHost();
-		const { setting, cleanup } = rendered(named(pageOf(settings, recorded.host, XL), 'Problems'));
+		let state: RemoteVaultState | null = null;
+		const asked: string[] = [];
+		recorded.host.remoteVault = {
+			state: (runtime) => (runtime.id === XL ? state : null),
+			search: async (id) => {
+				asked.push(`search:${id}`);
+			},
+			pin: async (id, path) => {
+				asked.push(`pin:${id}:${path}`);
+			},
+		};
+		const { setting, cleanup } = rendered(named(pageOf(settings, recorded.host, XL), 'Vault on the host'));
+		const [again, pin] = setting.components as ButtonComponent[];
+		expect(setting.desc).toBe('Not searched yet: the search runs when the runtime connects.');
+		expect(pin?.disabled).toBe(true);
+
+		state = { kind: 'found', path: '/home/lasse/hvelv', by: 'marker' };
+		recorded.connection.changed();
+		expect(setting.desc).toBe('Remote vault: found at /home/lasse/hvelv.');
+		expect(setting.descEl.classes.has('mod-warning')).toBe(false);
+		expect(pin?.disabled).toBe(false);
+		await pin?.click();
+		await again?.click();
+		expect(asked).toEqual([`pin:${XL}:/home/lasse/hvelv`, `search:${XL}`]);
+
+		// A typed path that is wrong warns, and offers where the vault is.
+		settings.runtimes[1]!.remoteVaultPath = '/home/lasse/vaults/hvelv';
+		state = { kind: 'wrong', path: '/home/lasse/vaults/hvelv', reason: 'missing', suggestion: '/home/lasse/hvelv' };
+		recorded.written(XL, 'remoteVaultPath');
 		expect(setting.desc).toBe(
-			'The runtime has no remote vault path, so folder paths cannot be resolved on the remote host.',
+			'Remote vault path /home/lasse/vaults/hvelv does not exist on lasse@xl. This vault is at /home/lasse/hvelv.',
 		);
 		expect(setting.descEl.classes.has('mod-warning')).toBe(true);
+		expect(pin?.disabled).toBe(false);
+		(cleanup as () => void)();
+		expect(recorded.connection.listeners.size).toBe(0);
+	});
 
-		settings.runtimes[1]!.remoteVaultPath = '/home/lasse/hvelv';
-		recorded.written('local', 'remoteVaultPath');
-		expect(setting.desc).toMatch(/no remote vault path/);
-		recorded.written(XL, 'remoteVaultPath');
+	it('names what is missing in Problems, and draws it again after each write to the runtime', () => {
+		const settings = twoRuntimes();
+		settings.runtimes[1]!.host = '';
+		const recorded = recordRuntimesHost();
+		const { setting, cleanup } = rendered(named(pageOf(settings, recorded.host, XL), 'Problems'));
+		expect(setting.desc).toBe('The runtime has no SSH host.');
+		expect(setting.descEl.classes.has('mod-warning')).toBe(true);
+
+		settings.runtimes[1]!.host = 'lasse@xl';
+		recorded.written('local', 'host');
+		expect(setting.desc).toMatch(/no SSH host/);
+		recorded.written(XL, 'host');
 		expect(setting.desc).toBe('None.');
 		expect(setting.descEl.classes.has('mod-warning')).toBe(false);
 		// Drawn again or closed: it stops listening.
