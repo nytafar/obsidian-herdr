@@ -14,6 +14,7 @@ import {
 	TAIL_DB_NAME,
 	TailStore,
 	utf8Length,
+	type KeptTail,
 	type TailBackend,
 } from '../src/mobile/tailStore';
 import { FakeIndexedDb } from './fixtures/fakeIndexedDb';
@@ -220,5 +221,117 @@ describe('the kept turns', () => {
 		const second = store(idb);
 		await second.tails.load();
 		expect(second.cache.keys()).toEqual(['k']);
+	});
+});
+
+describe('a clear after a failure', () => {
+	/** A backend over a map whose writes, reads or clears fail on demand. */
+	function flaky() {
+		const rows = new Map<string, KeptTail>();
+		const fail = { write: false, all: false, clear: false };
+		let dropped = 0;
+		const backend: TailBackend = {
+			all: () => (fail.all ? Promise.reject(new Error('UnknownError')) : Promise.resolve([...rows.values()])),
+			write: (put, remove) => {
+				if (fail.write) return Promise.reject(new Error('QuotaExceededError'));
+				for (const tail of put) rows.set(tail.key, tail);
+				for (const key of remove) rows.delete(key);
+				return Promise.resolve();
+			},
+			clear: (keys) => {
+				if (fail.clear) return Promise.reject(new Error('UnknownError'));
+				if (!keys) rows.clear();
+				else for (const key of keys) rows.delete(key);
+				return Promise.resolve();
+			},
+			drop: () => {
+				dropped++;
+				rows.clear();
+				return Promise.resolve();
+			},
+		};
+		return { rows, fail, backend, dropped: () => dropped };
+	}
+
+	it('still deletes what was stored after a write failed (review reproduction)', async () => {
+		const { rows, fail, backend } = flaky();
+		const cache = new HcTranscriptCache();
+		const tails = new TailStore({ cache, backend: () => backend, enabled: () => true, timers: handTimers(), now: () => 1000 });
+		await tails.load();
+		cache.record('rt\n/a.jsonl', 1, lines(1, 5), 'head\n', 5);
+		await tails.flush();
+		expect(rows.size).toBe(1);
+		fail.write = true;
+		cache.record('rt\n/b.jsonl', 1, lines(1, 5), 'head\n', 5);
+		await tails.flush();
+		// The relay is forgotten.
+		await expect(tails.clear()).resolves.toBe(true);
+		expect(rows.size).toBe(0);
+	});
+
+	it('by runtime, asks the database what it holds, after a failed read too', async () => {
+		const { rows, fail, backend } = flaky();
+		const first = new TailStore({ cache: new HcTranscriptCache(), backend: () => backend, enabled: () => true, timers: handTimers() });
+		const cache = new HcTranscriptCache();
+		const seed = new TailStore({ cache, backend: () => backend, enabled: () => true, timers: handTimers() });
+		cache.record('rt\n/a', 1, lines(1, 2), 'h\n', 2);
+		cache.record('other\n/b', 1, lines(1, 2), 'h\n', 2);
+		await seed.flush();
+		seed.dispose();
+		// The next start's read fails: the store knows nothing of what is there.
+		fail.all = true;
+		await first.load();
+		fail.all = false;
+		await expect(first.clear((key) => key.startsWith('rt\n'))).resolves.toBe(true);
+		expect([...rows.keys()]).toEqual(['other\n/b']);
+	});
+
+	it('deletes everything when the keys cannot be read, then the database when nothing else works, and says when not even that did', async () => {
+		const { rows, fail, backend, dropped } = flaky();
+		const cache = new HcTranscriptCache();
+		const tails = new TailStore({ cache, backend: () => backend, enabled: () => true, timers: handTimers() });
+		cache.record('rt\n/a', 1, lines(1, 2), 'h\n', 2);
+		cache.record('other\n/b', 1, lines(1, 2), 'h\n', 2);
+		await tails.flush();
+		fail.all = true;
+		await expect(tails.clear((key) => key.startsWith('rt\n'))).resolves.toBe(true);
+		expect(rows.size).toBe(0);
+		expect(dropped()).toBe(0);
+
+		cache.record('rt\n/c', 1, lines(1, 2), 'h\n', 2);
+		await tails.flush();
+		fail.clear = true;
+		await expect(tails.clear()).resolves.toBe(true);
+		expect(dropped()).toBe(1);
+
+		const stuck: TailBackend = { ...backend, drop: () => Promise.reject(new Error('blocked')) };
+		const other = new TailStore({ cache: new HcTranscriptCache(), backend: () => stuck, enabled: () => true, timers: handTimers() });
+		await expect(other.clear()).resolves.toBe(false);
+	});
+
+	it('in IndexedDB, opens again after a failed open, and deletes the database by name as the last resort', async () => {
+		const idb = new FakeIndexedDb();
+		const { cache, tails } = store(idb);
+		cache.record('rt\n/a', 1, lines(1, 2), 'h\n', 2);
+		await tails.flush();
+		// Storage failing for a while: the write is lost, the clear still goes through once it opens.
+		idb.failing = true;
+		cache.record('rt\n/b', 1, lines(1, 2), 'h\n', 2);
+		await tails.flush();
+		idb.failing = false;
+		await expect(tails.clear()).resolves.toBe(true);
+		expect(idb.rows(TAIL_DB_NAME, 'tails')).toEqual([]);
+
+		// One that never opens again: the database goes by name.
+		const second = store(idb);
+		second.cache.record('rt\n/c', 1, lines(1, 2), 'h\n', 2);
+		await second.tails.flush();
+		idb.throwOnOpen = true;
+		const fresh = store(idb);
+		await expect(fresh.tails.clear()).resolves.toBe(true);
+		expect(idb.deleted).toEqual([TAIL_DB_NAME]);
+		expect(idb.databases.has(TAIL_DB_NAME)).toBe(false);
+		idb.failDelete = true;
+		await expect(store(idb).tails.clear()).resolves.toBe(false);
 	});
 });

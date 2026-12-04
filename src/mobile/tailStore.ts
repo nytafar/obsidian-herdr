@@ -54,6 +54,8 @@ export interface TailBackend {
 	write(put: readonly KeptTail[], remove: readonly string[]): Promise<void>;
 	/** Deletes the keys given, or everything. */
 	clear(keys?: readonly string[]): Promise<void>;
+	/** Deletes the whole database by name: the last resort of a clear that could not be done otherwise. */
+	drop?(): Promise<void>;
 }
 
 /** The bytes `text` takes as UTF-8, which is what a stored string costs. */
@@ -138,7 +140,8 @@ export function indexedDbTails(factory: IDBFactory | null | undefined, name = TA
 	if (!factory) return null;
 	let opened: Promise<IDBDatabase> | null = null;
 	const db = (): Promise<IDBDatabase> => {
-		opened ??= new Promise<IDBDatabase>((resolve, reject) => {
+		if (opened) return opened;
+		const opening = new Promise<IDBDatabase>((resolve, reject) => {
 			const request = factory.open(name, TAIL_DB_VERSION);
 			request.onupgradeneeded = () => {
 				const base = request.result;
@@ -148,7 +151,12 @@ export function indexedDbTails(factory: IDBFactory | null | undefined, name = TA
 			request.onerror = () => reject(request.error ?? new Error('IndexedDB did not open'));
 			request.onblocked = () => reject(new Error('IndexedDB is blocked'));
 		});
-		return opened;
+		// One that failed is tried again by the next call: a clear must still reach it.
+		opening.catch(() => {
+			if (opened === opening) opened = null;
+		});
+		opened = opening;
+		return opening;
 	};
 	return {
 		async all() {
@@ -172,6 +180,19 @@ export function indexedDbTails(factory: IDBFactory | null | undefined, name = TA
 			if (keys) for (const key of keys) store.delete(key);
 			else store.clear();
 			await transactionDone(transaction);
+		},
+		async drop() {
+			const was = opened;
+			opened = null;
+			// Our own connection would block the delete.
+			if (was) await was.then((base) => base.close()).catch(() => undefined);
+			await new Promise<void>((resolve, reject) => {
+				const request = factory.deleteDatabase(name);
+				request.onsuccess = () => resolve();
+				request.onerror = () => reject(request.error ?? new Error('IndexedDB was not deleted'));
+				// Still queued behind another connection: not deleted yet, so not done.
+				request.onblocked = () => reject(new Error('IndexedDB delete is blocked'));
+			});
 		},
 	};
 }
@@ -268,25 +289,54 @@ export class TailStore {
 	 * Deletes the kept sessions whose key passes `test`, or all of them: the
 	 * relay was forgotten, revoked this phone, or the setting was turned off.
 	 * What waits to be written for them is dropped too.
+	 *
+	 * Always goes to the database, even after a write or read failed (what a
+	 * failed write left is unknown, and a failed read knows nothing of what
+	 * is there), and a filtered clear asks the database which keys it holds.
+	 * When that cannot be done, everything is deleted, and when not even that,
+	 * the database itself. Resolves false only when the copy may still be
+	 * there, for the caller to say so; never rejects.
 	 */
-	clear(test?: (key: string) => boolean): Promise<void> {
+	clear(test?: (key: string) => boolean): Promise<boolean> {
 		for (const key of [...this.dirty]) if (!test || test(key)) this.dirty.delete(key);
 		for (const key of [...this.removed]) if (!test || test(key)) this.removed.delete(key);
-		this.writing = this.writing.then(async () => {
-			const backend = this.backend();
-			if (!backend) return;
-			try {
-				// Not read yet: what is there is unknown, so a filtered clear reads it first.
-				if (test && !this.loadedFlag) await this.load();
-				await backend.clear(test ? [...this.stored.keys()].filter(test) : undefined);
-			} catch {
-				this.broken = true;
-			}
+		const done = this.writing.then(async () => {
+			const backend = this.openBackend();
+			const cleared = backend ? await this.clearIn(backend, test) : true;
 			for (const key of [...this.stored.keys()]) {
 				if (!test || test(key)) this.stored.delete(key);
 			}
+			return cleared;
 		});
-		return this.writing;
+		this.writing = done.then(() => undefined);
+		return done;
+	}
+
+	private async clearIn(backend: TailBackend, test: ((key: string) => boolean) | undefined): Promise<boolean> {
+		if (test) {
+			try {
+				const keys = new Set([...this.stored.keys()].filter(test));
+				for (const tail of await backend.all()) if (test(tail.key)) keys.add(tail.key);
+				await backend.clear([...keys]);
+				return true;
+			} catch {
+				// Which keys are there is not known: all of them go, the others being only a cache too.
+				this.broken = true;
+			}
+		}
+		try {
+			await backend.clear();
+			return true;
+		} catch {
+			this.broken = true;
+		}
+		if (!backend.drop) return false;
+		try {
+			await backend.drop();
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	/** Stops listening to the cache; what waits is written first by {@link flush}, not here. */
@@ -296,8 +346,14 @@ export class TailStore {
 		this.timer = null;
 	}
 
+	/** The backend for reads and writes: none once it failed. */
 	private backend(): TailBackend | null {
 		if (this.broken) return null;
+		return this.openBackend();
+	}
+
+	/** The backend whatever happened before: a clear always goes there. */
+	private openBackend(): TailBackend | null {
 		if (this.backendValue === undefined) {
 			try {
 				this.backendValue = this.options.backend();

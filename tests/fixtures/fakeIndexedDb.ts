@@ -4,7 +4,8 @@
  * with a key path, `getAll`, `put`, `delete`, `clear`, and transactions that
  * complete after their requests. Values are cloned on the way in and out,
  * as structured clone does. `fail` makes the next calls fail, the way a
- * WebView with its storage full or disabled does.
+ * WebView with its storage full or disabled does; `deleteDatabase` and
+ * `close` for the last resort of a clear.
  */
 
 type Handler = ((event?: unknown) => void) | null;
@@ -115,7 +116,14 @@ class FakeDatabase {
 		this.stores.set(name, { keyPath: options.keyPath, rows: new Map() });
 	}
 
+	closed = false;
+
+	close(): void {
+		this.closed = true;
+	}
+
 	transaction(_name: string, _mode: string): FakeTransaction {
+		if (this.closed) throw new Error('InvalidStateError');
 		const tx = new FakeTransaction(this, this.factory.failing);
 		// A transaction with no request still completes.
 		queueMicrotask(() => tx.finish());
@@ -129,7 +137,25 @@ export class FakeIndexedDb {
 	failing = false;
 	/** `open` throws at once, as some private modes do. */
 	throwOnOpen = false;
+	/** `deleteDatabase` fails too. */
+	failDelete = false;
 	opens = 0;
+	deleted: string[] = [];
+
+	deleteDatabase(name: string): FakeRequest<undefined> {
+		const request = new FakeRequest<undefined>();
+		queueMicrotask(() => {
+			if (this.failDelete) {
+				request.error = new Error('UnknownError');
+				request.onerror?.();
+				return;
+			}
+			this.databases.delete(name);
+			this.deleted.push(name);
+			request.onsuccess?.();
+		});
+		return request;
+	}
 
 	open(name: string, version: number): FakeRequest<FakeDatabase> {
 		if (this.throwOnOpen) throw new Error('SecurityError');

@@ -417,7 +417,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
 	phoneSettingsChanged(): void {
 		// "Keep recent turns on this phone" turned off: what was kept goes now.
-		if (!this.phone().keepTurns) void this.tails.clear();
+		if (!this.phone().keepTurns) void this.tails.clear().then((cleared) => this.keptCleared(cleared));
 		// Where the agent list is may have changed.
 		void this.openAgentPane(false);
 		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
@@ -618,7 +618,13 @@ export default class GjetrMobilePlugin extends Plugin {
 	/** What this phone kept of a runtime's host, which goes with its relay's keys. */
 	private forgetKept(runtimeId: string): void {
 		this.rows.forget(runtimeId);
-		void this.memory.forget(runtimeId);
+		void this.memory.forget(runtimeId).then((cleared) => this.keptCleared(cleared));
+	}
+
+	/** Says so when the turns kept on this phone could not be deleted; silence would be a promise not kept. */
+	private keptCleared(cleared: boolean): void {
+		if (cleared) return;
+		new Notice('Gjetr: the turns kept on this phone could not be deleted. Clearing the app’s storage deletes them.');
 	}
 
 	/** A key the relay refused: 4002 deletes it, as the spec says; 4001 keeps it for a new pairing to reuse. */

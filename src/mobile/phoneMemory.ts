@@ -85,15 +85,17 @@ export class DevicePhoneMemory implements PhoneMemory {
 	/**
 	 * Everything kept of a runtime's hosts: its relay was forgotten, or it
 	 * revoked this phone. The kept turns, the copies in memory, the
-	 * sessions and reading positions.
+	 * sessions and reading positions. False when the kept turns may still be
+	 * on the phone ({@link TailStore.clear}).
 	 */
-	async forget(runtimeId: string): Promise<void> {
+	async forget(runtimeId: string): Promise<boolean> {
 		const ofRuntime = (key: string): boolean => key.startsWith(`${runtimeId}\n`);
 		this.tabs.forget(runtimeId);
 		this.transcripts.clear(ofRuntime);
-		await this.tails.clear(ofRuntime);
+		const cleared = await this.tails.clear(ofRuntime);
 		// A load that was still running may have put some back.
 		this.transcripts.clear(ofRuntime);
+		return cleared;
 	}
 }
 
