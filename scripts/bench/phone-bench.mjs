@@ -23,7 +23,9 @@
  *                     (default lasse@100.104.237.20; `local` when run on the Mac)
  *   --serial S        adb serial (default: the only device attached)
  *   --runs N          runs of each scenario (default 5; long background: ceil(N/2))
- *   --only a,b        scenarios: short, long, cold, open, terminal (default all)
+ *   --only a,b        scenarios: short, long, cold, open, terminal (default all);
+ *                     deferred (with cold): after each cold start, open --other,
+ *                     whose tab Obsidian restored but has not loaded
  *   --short S         seconds in the background for a short return (default 5)
  *   --long S          seconds for a long return (default 70)
  *   --session PANE    the session open on screen (default: the one shown now)
@@ -694,7 +696,8 @@ async function runOpen(cdp, from, to) {
 	const marks = await cdp.eval(`__gjetrRig.take(${t0})`);
 	const shown = marks.find((m) => m.name === 'screen' && m.data.pane === to);
 	const painted = marks.find((m) => m.name === 'screen' && m.data.pane === to && filled(m.data, to));
-	return { t0, before, tab: shown ? shown.t - t0 : null, turns: painted ? painted.t - t0 : null, marks };
+	const live = marks.find((m) => m.name === 'screen' && m.data.pane === to && m.data.turns > 0 && !m.data.stale);
+	return { t0, before, tab: shown ? shown.t - t0 : null, turns: painted ? painted.t - t0 : null, confirmed: live ? live.t - t0 : null, marks };
 }
 
 async function runTerminal(cdp, pane) {
@@ -816,6 +819,13 @@ async function bench() {
 				delete r.cdp;
 				results.runs.cold.push(r);
 				log('cold', i, r, ['activityTotalTime', 'pageStart', 'attach', 'ready', 'fileCall', 'keptRows', 'kept', 'connecting', 'list', 'turns']);
+				// Right after the start, the other session's tab is restored but not loaded yet.
+				if (opts.only.includes('deferred') && other) {
+					const d = await runOpen(cdp, pane, other);
+					results.runs.deferred ??= [];
+					results.runs.deferred.push(d);
+					log('deferred', i, d, ['before', 'tab', 'turns', 'confirmed']);
+				}
 			}
 		}
 
@@ -881,6 +891,10 @@ async function bench() {
 		lines.push(row(`open other session: tab shown`, R.open.map((r) => r.tab), tally(R.open.map((r) => r.before))));
 		lines.push(row(`open other session: turns on screen`, R.open.map((r) => r.turns)));
 		lines.push(row(`back to the first session: turns on screen`, R.openBack.map((r) => r.turns), tally(R.openBack.map((r) => r.before))));
+	}
+	if (R.deferred) {
+		lines.push(row('after a cold start, open a session whose tab is not loaded: turns on screen', R.deferred.map((r) => r.turns), tally(R.deferred.map((r) => r.before))));
+		lines.push(row('after a cold start, open a session whose tab is not loaded: turns confirmed', R.deferred.map((r) => r.confirmed)));
 	}
 	if (R.terminal) {
 		lines.push(row('terminal: surface mounted', R.terminal.map((r) => r.mounted)));
