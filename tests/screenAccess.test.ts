@@ -21,7 +21,7 @@ import {
 	type ScreenKey,
 } from '../src/native/screenAccess';
 import { NO_CONNECTION_MESSAGE, type PromptClient } from '../src/native/promptSender';
-import { hcScreenAccess, hcTextKeys } from '../src/hc/actions';
+import { hcScreenAccess, hcTextKeys } from '../src/hc/wire';
 import { HcClient } from '../src/hc/client';
 import { FrameKind } from '../src/hc/frames';
 import { createHerdrKind } from '../src/runtime/herdrKind';
@@ -284,8 +284,8 @@ describe('screen access through the kind adapter', () => {
 			ptyPlatform: null,
 		});
 
-		expect(typeof herdr.screen?.(() => null).press).toBe('function');
-		expect(typeof core.screen?.(() => null).type).toBe('function');
+		expect(typeof herdr.controls(() => null).screen?.press).toBe('function');
+		expect(typeof core.controls(() => null).screen?.type).toBe('function');
 		expect('screen' in claude).toBe(false);
 		void claude.dispose();
 	});

@@ -849,14 +849,14 @@ describe('the kinds (#169, #170)', () => {
 			currentScope: () => null,
 		});
 		for (const kind of [herdr, core]) {
-			const sender: SessionSettingsSender | null | undefined = kind.sessionSettings?.(() => null, CLAUDE_FORMAT);
+			const sender: SessionSettingsSender | null | undefined = kind.controls(() => null).sessionSettings?.(CLAUDE_FORMAT);
 			expect(sender?.scopes).toEqual(['session', 'default']);
 			expect(typeof sender?.readMode).toBe('function');
 			// Every prompt the views send goes behind the pane gate (review of #169).
-			expect(typeof kind.promptSender(() => null).blocked).toBe('function');
+			expect(typeof kind.controls(() => null).prompt.blocked).toBe('function');
 			const plain = { ...CLAUDE_FORMAT, screenSettings: undefined };
-			expect(kind.sessionSettings?.(() => null, plain)).toBeNull();
-			expect(kind.sessionSettings?.(() => null, null)).toBeNull();
+			expect(kind.controls(() => null).sessionSettings?.(plain)).toBeNull();
+			expect(kind.controls(() => null).sessionSettings?.(null)).toBeNull();
 		}
 	});
 
@@ -867,7 +867,7 @@ describe('the kinds (#169, #170)', () => {
 			onUnsupportedMethod: () => undefined,
 			isPublished: () => true,
 		});
-		const sender = herdr.sessionSettings?.(() => null, CLAUDE_FORMAT);
+		const sender = herdr.controls(() => null).sessionSettings?.(CLAUDE_FORMAT);
 		await expect(sender?.setMode('w1:p1', 'plan')).rejects.toThrow('not connected');
 	});
 });

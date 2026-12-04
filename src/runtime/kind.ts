@@ -35,11 +35,8 @@ import type {
 	ConnectionTunnel,
 	Endpoint,
 } from '../connection';
-import type { KeySender, PromptClient, PromptSender } from '../native/promptSender';
-import type { WaitingResponder } from '../native/pendingRequest';
-import type { ScreenAccess } from '../native/screenAccess';
-import type { SessionSettingsSender } from '../native/sessionSettings';
-import type { ContextUsageReader } from '../native/contextBreakdown';
+import type { PromptClient } from '../native/promptSender';
+import type { AgentControls } from '../native/agentControls';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import type { CommandCatalogSource } from '../native/commandCatalog';
@@ -48,7 +45,6 @@ import { isRemoteTarget, issueSentence, type ClaudePermissionMode, type RuntimeC
 import type { DiscoveryResult } from '../herdr/binary';
 import type { TabLabels } from '../tabLabels';
 import type { AgentProbe } from '../agents/catalog';
-import type { AgentFormat } from '../agents/format';
 import type { HookMachine } from '../sessionHook/installer';
 import type { DictationHost } from '../voice/claudeVoice';
 import type { StatusLine } from '../settings';
@@ -514,39 +510,16 @@ export interface RuntimeKindAdapter<
 	 * (the `claude` kind starts Claude only). Never expected to reject.
 	 */
 	probeAgents?(connection: Connection<C, S, T>, programs: readonly string[]): Promise<AgentProbe>;
-	/** The native view's prompt box, over the client of the tab's runtime. */
-	promptSender(client: () => PromptClient | null): PromptSender;
-	/** The waiting card's key presses, over the same client. */
-	keySender(client: () => PromptClient | null): KeySender;
 	/**
-	 * The waiting card's answers to a request the runtime itself is waiting
-	 * on, over the same client; only a kind that reports such requests
-	 * (`PaneSnapshot.request`, ADR-0007) has one.
+	 * The native view's controls of a pane's agent, over the client of the
+	 * tab's runtime read per call (`../native/agentControls.ts`): the prompt
+	 * box's sender, the waiting card's keys and answers, the screen a dialog
+	 * is answered on (#164, ADR-0009), the session bar's pickers (#161) and
+	 * the context readout's breakdown (#171). Each is there only for a kind
+	 * that has it: a multiplexer builds them with `multiplexerControls`, the
+	 * `claude` kind over its own process (ADR-0007).
 	 */
-	responder?(client: () => PromptClient | null): WaitingResponder;
-	/**
-	 * Read a pane's screen, press one key, type text (#164, ADR-0009), over
-	 * the same client: how a dialog in a multiplexer pane is answered. Absent
-	 * for a kind with no screen to answer on (`claude`, whose requests come as
-	 * messages and go through {@link responder}).
-	 */
-	screen?(client: () => PromptClient | null): ScreenAccess;
-	/**
-	 * The session bar's model, effort and mode changes (#161), over the same
-	 * client: control requests on the `claude` kind (#162); on herdr and
-	 * herdr-core the agent's own pickers on its screen (#169, #170), which
-	 * the pane's agent `format` reads (`AgentFormat.screenSettings`), so null
-	 * for an agent whose format reads none. Absent, or null, and the pickers
-	 * show the value, disabled, with the reason.
-	 */
-	sessionSettings?(client: () => PromptClient | null, format: AgentFormat | null): SessionSettingsSender | null;
-	/**
-	 * The context readout's breakdown (#171), asked of the agent without
-	 * writing to the conversation: `get_context_usage` on the `claude` kind.
-	 * Absent where the agent is asked through the prompt instead (herdr and
-	 * herdr-core send the format's `contextCommand`, idle or done only).
-	 */
-	contextUsage?(client: () => PromptClient | null): ContextUsageReader;
+	controls(client: () => PromptClient | null): AgentControls;
 	/**
 	 * The tab labels views on this connection read, built once per connection.
 	 * `alive()` is true while that connection is the published one.
@@ -619,8 +592,10 @@ export function unavailableKind(
 				},
 			};
 		},
-		promptSender: () => ({ send: () => Promise.reject(refuse()) }),
-		keySender: () => ({ sendKeys: () => Promise.reject(refuse()) }),
+		controls: () => ({
+			prompt: { send: () => Promise.reject(refuse()) },
+			keys: { sendKeys: () => Promise.reject(refuse()) },
+		}),
 		createTabLabels: () => {
 			throw refuse();
 		},

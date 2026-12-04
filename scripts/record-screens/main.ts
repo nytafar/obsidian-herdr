@@ -34,7 +34,7 @@ import process from 'node:process';
 import { parseClaudeScreen } from '../../src/agents/claude/screenDialog';
 import { joinWrapped, type ScreenDialog } from '../../src/agents/screenDialog';
 import { TerminalSession } from '../../src/bridge/terminalSession';
-import { hcPromptSender, hcScreenAccess } from '../../src/hc/actions';
+import { hcPromptSender, hcScreenAccess } from '../../src/hc/wire';
 import { HcClient } from '../../src/hc/client';
 import { shellQuote } from '../../src/remoteLaunch';
 import { spawnHcProcess } from '../../src/hc/spawnProcess';

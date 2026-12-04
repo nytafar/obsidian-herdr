@@ -19,7 +19,7 @@ import {
 	type PromptSender,
 	type PromptSendOptions,
 } from '../src/native/promptSender';
-import { hcPromptSender } from '../src/hc/actions';
+import { hcPromptSender } from '../src/hc/wire';
 import { CHANGING_REASON, gatePromptSender, PaneGate } from '../src/native/paneGate';
 import { HcError } from '../src/hc/connection';
 import { HerdrError } from '../src/herdr/client';

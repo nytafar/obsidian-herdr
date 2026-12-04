@@ -32,7 +32,8 @@ import type { PaneWhere } from '../native/paneSurface';
 import type { PaneGlance, PaneSnapshot } from '../native/sessionWatcher';
 import type { ScreenAnswerers, ScreenAnswering } from '../native/screenAnswerers';
 import { TrustWatch } from '../native/trustWatch';
-import { imagesUnavailable, type PromptClient, type PromptSender } from '../native/promptSender';
+import { imagesUnavailable, type PromptSender } from '../native/promptSender';
+import type { AgentControls } from '../native/agentControls';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import type { NativePaneSurfaceOptions } from '../native/surface';
 import type { SessionModels } from '../native/sessionModel';
@@ -66,7 +67,7 @@ export interface PaneContextIdentity {
 
 /** What a pane context needs from the plugin. */
 export interface PaneContextHost {
-	readonly endpoints: Pick<EndpointResolver, 'endpoint' | 'kindOf' | 'watcher' | 'client' | 'commandCatalog'>;
+	readonly endpoints: Pick<EndpointResolver, 'endpoint' | 'kindOf' | 'watcher' | 'controls' | 'commandCatalog'>;
 	/** The plugin's one screen answer driver per runtime and agent, and the trust claims. */
 	readonly screenAnswerers: Pick<ScreenAnswerers, 'forPane' | 'releaseTrust' | 'trustClaimed'>;
 	/** The plugin's session models and prompt queues, which outlive a view. */
@@ -149,9 +150,13 @@ export class PaneContext {
 		return endpoint ? this.host.endpoints.kindOf(endpoint.runtime.kind) : null;
 	}
 
-	/** The client the tab's senders go through, read per call. */
-	private client(): PromptClient | null {
-		return this.host.endpoints.client(this.identity().endpointId);
+	/**
+	 * The controls of the tab's pane's agent, over its own runtime's client,
+	 * asked of the runtime the tab is on now; null when the settings no
+	 * longer hold it.
+	 */
+	private controls(): AgentControls | null {
+		return this.host.endpoints.controls(this.identity().endpointId);
 	}
 
 	/** The pane as its runtime's session watcher last reported it, or null. */
@@ -255,7 +260,7 @@ export class PaneContext {
 			endpointId,
 			kind: kind.kind,
 			paneId,
-			screen: kind.screen?.(() => this.host.endpoints.client(endpointId)),
+			screen: this.host.endpoints.controls(endpointId)?.screen,
 			glance: () => (paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null),
 			...(agent ? { agent } : {}),
 		});
@@ -266,10 +271,10 @@ export class PaneContext {
 	 * readers, and the plugin settings the surface reads per draw.
 	 */
 	surfaceDependencies(): PaneSurfaceDependencies {
-		const client = () => this.client();
+		const controls = () => this.controls();
 		// A tab whose runtime was removed while it showed has nothing to send through.
 		const refuse = () => Promise.reject(new Error(NATIVE_UNKNOWN_RUNTIME_REASON));
-		const prompts = (): PromptSender => this.kind()?.promptSender(client) ?? { send: refuse };
+		const prompts = (): PromptSender => controls()?.prompt ?? { send: refuse };
 		const host = this.host;
 		const settings = () => host.settings();
 		return {
@@ -297,11 +302,11 @@ export class PaneContext {
 			},
 			// The waiting card's answers, for a kind whose agents' dialogs are its
 			// own requests (ADR-0007), over the same client.
-			...(this.kind()?.responder
+			...(controls()?.responder
 				? {
 						responder: {
 							respond: (paneId: string, requestId: string, answer: WaitingAnswer) => {
-								const responder = this.kind()?.responder?.(client);
+								const responder = controls()?.responder;
 								return responder
 									? responder.respond(paneId, requestId, answer)
 									: Promise.reject(new Error('this runtime does not answer requests'));
@@ -318,15 +323,15 @@ export class PaneContext {
 			// agent's own pickers, read by its format (#169, #170).
 			sessionSettings: () => {
 				const format = runningFormat(this.glance()?.agent);
-				return this.kind()?.sessionSettings?.(client, format) ?? null;
+				return controls()?.sessionSettings?.(format) ?? null;
 			},
 			// The readout's breakdown (#171), for a kind that asks without
 			// writing to the conversation; the others send `/context`.
-			contextUsage: () => this.kind()?.contextUsage?.(client) ?? null,
+			contextUsage: () => controls()?.contextUsage ?? null,
 			// The waiting card's "Trust this folder" (#99), over the same client and
 			// only ever `Down Enter` on the workspace trust prompt.
 			keySender: {
-				sendKeys: (paneId, keys) => this.kind()?.keySender(client).sendKeys(paneId, keys) ?? refuse(),
+				sendKeys: (paneId, keys) => controls()?.keys.sendKeys(paneId, keys) ?? refuse(),
 			},
 			// Read per block, so the setting reaches an open view (#99).
 			autoTrustFolders: () => settings().nativeAutoTrustFolders === true,

@@ -195,13 +195,13 @@ function status(h: Harness, paneId: string): string | undefined {
 }
 
 async function prompt(h: Harness, paneId: string, text: string): Promise<void> {
-	await h.kind.promptSender(() => h.client).send(paneId, text);
+	await h.kind.controls(() => h.client).prompt.send(paneId, text);
 }
 
 async function answer(h: Harness, paneId: string, value: WaitingAnswer): Promise<void> {
 	const request = h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request;
 	if (!request) throw new Error('no request');
-	await h.kind.responder?.(() => h.client).respond(paneId, request.id, value);
+	await h.kind.controls(() => h.client).responder?.respond(paneId, request.id, value);
 }
 
 /** The control_response the fake read last. */
@@ -332,7 +332,7 @@ describe('the claude kind over a fake claude', () => {
 		await prompt(h, paneId, 'SLOW');
 		await prompt(h, paneId, 'next');
 		await new Promise((done) => setTimeout(done, 60));
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(() => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		// The interrupted turn's result answered only the first; the second ran as its own turn.
 		expect(statuses).toEqual(['working', 'done']);
@@ -341,7 +341,7 @@ describe('the claude kind over a fake claude', () => {
 	it('writes a held row and a Send now as the same user line, each under its uuid (#159)', async () => {
 		const h = harness();
 		const paneId = await started(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(() => h.client).prompt;
 		await sender.send(paneId, 'held row', [], { held: true });
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		await sender.send(paneId, 'sent now', [], SEND_NOW);
@@ -357,7 +357,7 @@ describe('the claude kind over a fake claude', () => {
 	it('sends a prompt’s images as image blocks after its text, and says images can go (#144)', async () => {
 		const h = harness();
 		const paneId = await started(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(() => h.client).prompt;
 		const image = { mediaType: 'image/png', data: 'iVBORw0KGgo=', name: 'shot.png' };
 
 		expect(sender.imagesUnavailable?.(paneId)).toBeNull();
@@ -508,7 +508,7 @@ describe('the claude kind over a fake claude', () => {
 		await prompt(h, paneId, 'SLOW');
 		await new Promise((done) => setTimeout(done, 60));
 		expect(status(h, paneId)).toBe('working');
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(() => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		expect(stdin(h.log).at(-1)).toMatchObject({ type: 'control_request', request: { subtype: 'interrupt' } });
 		// An interrupt's own aborted result is not an error worth a notice.
@@ -517,7 +517,7 @@ describe('the claude kind over a fake claude', () => {
 
 	describe('session settings (#162)', () => {
 		function settings(h: Harness) {
-			const sender = h.kind.sessionSettings?.(() => h.client, null);
+			const sender = h.kind.controls(() => h.client).sessionSettings?.(null);
 			if (!sender) throw new Error('no session settings');
 			return sender;
 		}
@@ -613,7 +613,7 @@ describe('the claude kind over a fake claude', () => {
 			await settings(h).setModel(paneId, 'opus', 'session');
 			expect(status(h, paneId)).toBe('working');
 			expect(info(h, paneId)?.model?.id).toBe('claude-opus-5-5');
-			await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+			await h.kind.controls(() => h.client).prompt.interrupt?.(paneId);
 			await waitFor(() => status(h, paneId) === 'done', 'done');
 		});
 
@@ -662,7 +662,7 @@ describe('the claude kind over a fake claude', () => {
 
 	describe('the context breakdown (#171)', () => {
 		function reader(h: Harness) {
-			const read = h.kind.contextUsage?.(() => h.client);
+			const read = h.kind.controls(() => h.client).contextUsage;
 			if (!read) throw new Error('no context reader');
 			return read;
 		}
@@ -698,7 +698,7 @@ describe('the claude kind over a fake claude', () => {
 			expect(status(h, paneId)).toBe('working');
 			await expect(reader(h).read(paneId)).resolves.toMatchObject({ used: '14.6k' });
 			expect(status(h, paneId)).toBe('working');
-			await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+			await h.kind.controls(() => h.client).prompt.interrupt?.(paneId);
 			await waitFor(() => status(h, paneId) === 'done', 'done');
 			await h.kind.createActions(actionHost(h)).closePane(paneId, h.runtimeId);
 			await expect(reader(h).read(paneId)).resolves.toMatchObject({ window: '1m' });
@@ -717,7 +717,7 @@ describe('the claude kind over a fake claude', () => {
 		const during = h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request;
 		expect(during).toMatchObject({ id: before?.id, stopping: true });
 		await expect(
-			h.kind.responder?.(() => h.client).respond(paneId, before?.id ?? '', { type: 'allow' }),
+			h.kind.controls(() => h.client).responder?.respond(paneId, before?.id ?? '', { type: 'allow' }),
 		).rejects.toThrow('the agent is stopping');
 		await stopping;
 		// Only the stop's own denial reached Claude.
@@ -731,7 +731,7 @@ describe('the claude kind over a fake claude', () => {
 		const paneId = await started(h);
 		await prompt(h, paneId, 'WRITE');
 		await waitFor(() => status(h, paneId) === 'blocked', 'blocked');
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(() => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		expect(h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request).toBeUndefined();
 	});

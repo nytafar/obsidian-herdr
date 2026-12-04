@@ -58,11 +58,12 @@ import type { HcClient, HcTimers } from '../hc/client';
 import { clearTimer, setTimer } from '../hostTimers';
 import { linkSourcePath } from '../native/noteLinks';
 import type { KeySender, PromptSender } from '../native/promptSender';
-import { gatePromptSender, onPaneGateChange } from '../native/paneGate';
+import { onPaneGateChange } from '../native/paneGate';
 import { PromptQueues, type PromptQueueSource, type QueueStore, type QueueTimers } from '../native/promptQueue';
 import { NO_CONNECTION_MESSAGE, PromptHeldBack } from '../native/promptSender';
 import { deviceQueueStore } from './queueStore';
-import { hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess } from '../hc/actions';
+import { HC_WIRE } from '../hc/wire';
+import { multiplexerControls } from '../native/agentControls';
 import { agentFormat, type AgentFormat } from '../agents/format';
 import { runningFormat } from '../agents/catalog';
 import { builtinCatalog } from '../agents/claude/commands';
@@ -70,7 +71,6 @@ import { HcCommandCatalog } from '../hc/commandCatalog';
 import type { CommandCatalogSource } from '../native/commandCatalog';
 import { attachPromptSuggest, type PromptSuggestOptions } from '../native/promptSuggest';
 import type { PromptDraft, PromptInputAttachment } from '../native/promptBox';
-import { screenSettingsSender } from '../native/screenSettings';
 import type { SessionSettingsSender } from '../native/sessionSettings';
 import { deviceCommandUsage, saveDeviceCommandUsed } from './device';
 import { ScreenAnswerers, type ScreenAnswering } from '../native/screenAnswerers';
@@ -298,10 +298,10 @@ export function notWorkingReason(state: string | null): string {
 }
 
 /**
- * The senders over one connection's client, as the desktop's herdr-core kind
- * and pane context build them: `terminal.send` behind the pane gate, keys
- * with `terminal.keys`, the screen with `terminal.read`. Two things a phone
- * adds:
+ * The senders over one connection's client, assembled as the desktop's
+ * herdr-core kind assembles them (`multiplexerControls` over `HC_WIRE`):
+ * `terminal.send` behind the pane gate, keys with `terminal.keys`, the screen
+ * with `terminal.read`. Two things a phone adds:
  *
  * - A prompt lost as the connection dropped is never typed twice
  *   (`./promptDelivery.ts`).
@@ -324,15 +324,18 @@ export function connectionSenders(
 			handle.release();
 		}
 	};
-	const keySender = hcKeySender(client);
-	const status = hcAgentStatus(client);
-	const delivering = deliveringSender({ client, inner: (inner) => hcPromptSender(inner), texts });
-	delivering.interrupt = async (paneId) => {
-		const state = await status(paneId);
-		if (state !== 'working') throw new Error(notWorkingReason(state));
-		await keySender.sendKeys(paneId, ['Escape']);
-	};
-	const access = hcScreenAccess(client);
+	// No start defaults: Claude's settings on the host are not read from here.
+	const controls = multiplexerControls(HC_WIRE, client, {
+		prompt: ({ typer, keys, status }) => {
+			const delivering = deliveringSender({ client, inner: typer, texts });
+			delivering.interrupt = async (paneId) => {
+				const state = await status(paneId);
+				if (state !== 'working') throw new Error(notWorkingReason(state));
+				await keys.sendKeys(paneId, ['Escape']);
+			};
+			return delivering;
+		},
+	});
 	const glance = (paneId: string) => native.watcher.glance?.(paneId) ?? null;
 	// The agent the core sees running in the pane, or the default agent's.
 	const formatOf = (paneId: string): AgentFormat | null => runningFormat(glance(paneId)?.agent);
@@ -351,35 +354,24 @@ export function connectionSenders(
 	// One per agent format, so a pane's change is locked across redraws.
 	const settings = new Map<string, SessionSettingsSender>();
 	return {
-		sender: gatePromptSender(delivering, () => client()),
-		keySender,
+		sender: controls.prompt,
+		keySender: controls.keys,
 		catalog: (agent) =>
 			agent === 'claude' ? claudeCatalog : { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] },
-		// As desktop's herdr-core kind builds them: the prompt ungated, since the
-		// driver holds the pane in the gate itself for the whole change.
+		// As desktop's herdr-core kind builds them (`multiplexerControls`).
 		sessionSettings: (paneId) => {
 			const format = formatOf(paneId);
-			const reader = format?.screenSettings;
-			if (!format || !reader) return null;
-			let sender = settings.get(format.agent);
-			if (!sender) {
-				sender = screenSettingsSender({
-					screen: access,
-					prompt: hcPromptSender(client),
-					reader,
-					status,
-					owner: () => client(),
-					...(format.models ? { models: format.models } : {}),
-					...(format.modeLabels ? { modeLabels: format.modeLabels } : {}),
-				});
-				settings.set(format.agent, sender);
-			}
+			if (!format?.screenSettings) return null;
+			const kept = settings.get(format.agent);
+			if (kept) return kept;
+			const sender = controls.sessionSettings?.(format) ?? null;
+			if (sender) settings.set(format.agent, sender);
 			return sender;
 		},
 		// One driver per agent format, shared by every tab on this connection,
 		// so a pane has one answer in flight at a time (ADR-0009 §5).
 		screen: (paneId) =>
-			answerers.forPane({ endpointId, kind: 'herdr-core', paneId, screen: access, glance: () => glance(paneId) }),
+			answerers.forPane({ endpointId, kind: 'herdr-core', paneId, screen: controls.screen, glance: () => glance(paneId) }),
 	};
 }
 
