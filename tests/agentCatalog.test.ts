@@ -52,7 +52,8 @@ import type { DiscoveryDeps } from '../src/herdr/binary';
 import type { RunCommand } from '../src/herdr/ssh';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
 import { fakeLocalStorage } from './fixtures/localStorage';
-import HerdrPlugin from '../src/main';
+import type { App } from 'obsidian';
+import { SettingsStore } from '../src/settingsStore';
 
 const HOME = '/home/test';
 
@@ -317,17 +318,17 @@ describe('migrateDefaultAgents', () => {
 		expect(migrateDefaultAgents(null, runtimes)).toEqual({ defaultAgents: {}, migrated: false });
 	});
 
-	it('keeps the choice through the plugin’s load path and drops the old key on the one save', async () => {
-		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
+	it('keeps the choice through the settings store’s load and drops the old key on the one save', async () => {
 		const saved: Record<string, unknown>[] = [];
-		plugin.app = fakeLocalStorage() as unknown as HerdrPlugin['app'];
-		plugin.loadData = () => Promise.resolve({ defaultAgentKind: 'gemini', runtimes: [LOCAL_HERDR], activeRuntime: 'local' });
-		plugin.saveData = (data: unknown) => {
-			saved.push(structuredClone(data) as Record<string, unknown>);
-			return Promise.resolve();
-		};
-		await plugin.loadSettings();
-		expect(plugin.settings.defaultAgents).toEqual({ local: 'gemini' });
+		const store = new SettingsStore(fakeLocalStorage() as unknown as App, {
+			load: () => Promise.resolve({ defaultAgentKind: 'gemini', runtimes: [LOCAL_HERDR], activeRuntime: 'local' }),
+			save: (data: unknown) => {
+				saved.push(structuredClone(data) as Record<string, unknown>);
+				return Promise.resolve();
+			},
+		});
+		const { settings } = await store.load();
+		expect(settings.defaultAgents).toEqual({ local: 'gemini' });
 		expect(saved).toHaveLength(1);
 		expect(saved[0]).not.toHaveProperty('defaultAgentKind');
 		expect(saved[0]?.defaultAgents).toEqual({ local: 'gemini' });
