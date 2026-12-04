@@ -138,6 +138,12 @@ export interface CommandCatalogSource {
 	 * pane's own agent process (a herdr pane's `CLAUDE_CONFIG_DIR`, issue #132).
 	 */
 	catalog(cwd: string, paneId?: string): CatalogEntry[] | Promise<CatalogEntry[]>;
+	/**
+	 * Starts reading the catalog for `cwd` ahead of the first `/`, for a
+	 * source that reads slowly (another machine's). Absent where reading is
+	 * cheap.
+	 */
+	prefetch?(cwd: string, paneId?: string): void;
 }
 
 /** The name a scope root would be shown under. Exported for the suggest (#98). */

@@ -6,6 +6,7 @@
  */
 
 import { utf8Text } from '../bytes';
+import { readWindowsPathFacts, WINDOWS_PATH_FACTS_LINE, windowsLaunchDirs } from '../hc/windowsPath';
 import type { AgentProbe, HcTemplate } from './catalog';
 
 /** `machine.exec`'s own timeout for the probe, in seconds. */
@@ -105,13 +106,133 @@ export async function readHcTemplates(requester: HcProbeRequester): Promise<HcTe
 	}
 }
 
-/** Which programs exist on the core's machine, in one `machine.exec`. */
+/** What a Windows shell runs a bare name as (PowerShell's and cmd's own lookup, by `PATHEXT`). */
+const WINDOWS_RUNNABLE = ['.exe', '.cmd', '.bat', '.com', '.ps1'];
+
+/** `C:\dir\x.exe` or `C:/dir/x.exe`. */
+function windowsPath(program: string): { dir: string; file: string } | null {
+	const match = /^([A-Za-z]:[\\/].*)[\\/]([^\\/]+)$/.exec(program.trim());
+	return match ? { dir: match[1] ?? '', file: match[2] ?? '' } : null;
+}
+
+/**
+ * The programs `where.exe` found, from its stdout (one full path per line):
+ * a bare name counts when a match is that name with an extension Windows
+ * runs (`codex.cmd`; npm's extensionless `codex` beside it is for sh), a
+ * name with such an extension when it matches as it stands.
+ */
+export function parseWhereOutput(stdout: string, programs: readonly string[]): Set<string> {
+	const files = new Set(
+		stdout
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter((line) => line.length > 0)
+			.map((line) => (line.split(/[\\/]/).at(-1) ?? '').toLowerCase()),
+	);
+	const found = new Set<string>();
+	for (const program of programs) {
+		const name = program.trim().toLowerCase();
+		if (!name || /[\\/]/.test(name)) continue;
+		const hasExtension = WINDOWS_RUNNABLE.some((extension) => name.endsWith(extension));
+		const hit = hasExtension ? files.has(name) : WINDOWS_RUNNABLE.some((extension) => files.has(`${name}${extension}`));
+		if (hit) found.add(program);
+	}
+	return found;
+}
+
+/** Bare names per `where.exe`: its time grows with names times folders, and framed calls run side by side. */
+export const WHERE_GROUP = 6;
+
+/**
+ * The probe on a Windows core, which has no `sh` (`machine.exec sh` fails
+ * with `spawn_failed`, "cannot start sh: program not found"; measured
+ * 2026-12-03 on hc 0.1.22). It searches what the launcher searches
+ * (`../hc/windowsPath.ts`). `where.exe` with the bare names in groups of
+ * {@link WHERE_GROUP}, sent together, searches hc's own PATH (it answers
+ * the ones it found and says nothing about the rest on stdout); beside them
+ * one `cmd.exe` line reads the core's environment and the registry's Path,
+ * and the folders the launch adds to hc's PATH (`%USERPROFILE%\.local\bin`,
+ * where Claude's installer puts `claude.exe`, and what an install added to
+ * the registry since the core started) are searched with one `where.exe
+ * <dir>;<dir>:<name>…`. One `where.exe /Q <dir>:<file>` per Windows path. A
+ * `~/` or POSIX path is not a Windows program. When the launch's folders
+ * cannot be read, the probe has no answer rather than a "missing" a start
+ * would contradict.
+ */
+async function probeWindowsOverHc(requester: HcProbeRequester, programs: readonly string[]): Promise<AgentProbe> {
+	type Exec = { code?: unknown; stdout?: unknown; truncated?: boolean; timed_out?: boolean } | null;
+	const exec = (params: { argv: string[] } | { line: string }): Promise<Exec> =>
+		requester.request<Exec>('machine.exec', { ...params, timeout: HC_PROBE_TIMEOUT_S });
+	/** The output of a run that finished, or null. */
+	const output = (result: Exec): string | null =>
+		!result || result.truncated || result.timed_out || typeof result.stdout !== 'string' ? null : base64Text(result.stdout);
+	const names = programs.filter((program) => program.trim() && !/[\\/~]/.test(program.trim())).map((name) => name.trim());
+	const asks: Promise<string | null>[] = [];
+	for (let i = 0; i < names.length; i += WHERE_GROUP) {
+		asks.push(exec({ argv: ['where.exe', ...names.slice(i, i + WHERE_GROUP)] }).then(output));
+	}
+	if (names.length > 0) {
+		asks.push(
+			exec({ line: WINDOWS_PATH_FACTS_LINE }).then(async (result) => {
+				const text = output(result);
+				const facts = text === null ? null : readWindowsPathFacts(text);
+				if (!facts) return null;
+				const added = windowsLaunchDirs(facts, false);
+				if (added.length === 0) return '';
+				const dirs = added.join(';');
+				return output(await exec({ argv: ['where.exe', ...names.map((name) => `${dirs}:${name}`)] }));
+			}),
+		);
+	}
+	const paths = programs.flatMap((program) => {
+		const path = windowsPath(program);
+		if (!path) return [];
+		return [exec({ argv: ['where.exe', '/Q', `${path.dir}:${path.file}`] }).then((result) => (result?.code === 0 ? program : null))];
+	});
+	const [texts, pathsFound] = await Promise.all([Promise.all(asks), Promise.all(paths)]);
+	if (texts.some((text) => text === null)) return { found: null, error: 'herdr-core did not finish the check' };
+	const found = parseWhereOutput(texts.join('\n'), names);
+	for (const program of pathsFound) if (program !== null) found.add(program);
+	return { found };
+}
+
+/**
+ * The answer of a promise that has settled already, without waiting for one
+ * that has not: a settled promise's reaction is queued ahead of the resolved
+ * sentinel's, so it wins the race.
+ */
+async function ifSettled(answer: Promise<boolean> | undefined): Promise<boolean | undefined> {
+	if (!answer) return undefined;
+	try {
+		return await Promise.race([answer, Promise.resolve(undefined)]);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Which programs exist on the core's machine, in one `machine.exec`: the
+ * `sh` script, or on a Windows core, which has no `sh`, `where.exe`. Either
+ * answers, so the catalog does not ask again on every reconnect (it does for
+ * a probe that failed). `windows`: whether the core runs Windows, as the
+ * connection's prime asked it (`primeCoreIsWindows`); used only when it has
+ * answered already, so a POSIX core's probe never waits on it, and a Windows
+ * core is spared the `sh` that fails.
+ */
 export async function probeOverHc(
 	requester: HcProbeRequester,
 	programs: readonly string[],
 	vaultRoot = '',
+	windows?: Promise<boolean>,
 ): Promise<AgentProbe> {
 	if (programs.length === 0) return { found: new Set() };
+	if ((await ifSettled(windows)) === true) {
+		try {
+			return await probeWindowsOverHc(requester, programs);
+		} catch (error) {
+			return { found: null, error: error instanceof Error ? error.message : String(error) };
+		}
+	}
 	try {
 		const result = await requester.request<{ stdout?: unknown; truncated?: boolean; timed_out?: boolean } | null>(
 			'machine.exec',
@@ -123,6 +244,14 @@ export async function probeOverHc(
 		const found = parseProbeOutput(base64Text(result.stdout), programs);
 		return found ? { found } : { found: null, error: 'herdr-core did not finish the check' };
 	} catch (error) {
+		// No `sh` on the core's machine: Windows.
+		if ((error as { kind?: unknown } | null)?.kind === 'spawn_failed') {
+			try {
+				return await probeWindowsOverHc(requester, programs);
+			} catch (windowsError) {
+				return { found: null, error: windowsError instanceof Error ? windowsError.message : String(windowsError) };
+			}
+		}
 		return { found: null, error: error instanceof Error ? error.message : String(error) };
 	}
 }

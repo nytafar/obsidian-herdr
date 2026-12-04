@@ -52,6 +52,7 @@ describe('the + button on a mounted list', () => {
 			endpoint: endpointOf(runtime),
 			agentCatalogs,
 			capabilities: () => ({ startAgent: true }),
+			connectionState: () => 'not connected',
 			onScopeReplaced: () => () => undefined,
 			endpoints: { session: () => null, kindUnavailable: () => null, pinnedPaneIds: () => [] },
 			showGetStarted: () => false,

@@ -10,10 +10,12 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, primeCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
+import { HcError } from '../src/hc/connection';
 import { createHerdrCoreKind, hcStatusLines, loadSpaces } from '../src/runtime/herdrCoreKind';
+import { SPACES_REQUEST } from '../src/hc/spaces';
 import { HERDR_CORE_CAPABILITIES, type StatusContext } from '../src/runtime/kind';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
@@ -122,6 +124,44 @@ describe('HcClient', () => {
 		expect(pending.size).toBe(0);
 	});
 
+	it('redials at once after losing a connection that had been up, then backs off', async () => {
+		let attempt = 0;
+		const { spawn, cores } = fakeSpawner((core) => {
+			attempt++;
+			coreWith([])(core);
+			if (attempt > 1) core.silent = true;
+		});
+		const { timers, fire, pending } = manualTimers();
+		let clock = 0;
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers, now: () => clock });
+		client.subscribe();
+		await settle();
+		expect(client.state).toBe('connected');
+		clock += 60_000;
+		cores[0]?.exit(1);
+		// No 1 s wait for the first redial.
+		expect([...pending.values()].map((entry) => entry.ms)).toEqual([0]);
+		fire(0);
+		await settle();
+		expect(cores).toHaveLength(2);
+		cores[1]?.exit(255);
+		await settle();
+		// The redial failed: from here the backoff, starting at 1 s.
+		expect([...pending.values()].map((entry) => entry.ms)).toEqual([1000]);
+		client.dispose();
+	});
+
+	it('waits the backoff when a connection drops right after coming up', async () => {
+		const { spawn, cores } = fakeSpawner(coreWith([]));
+		const { timers, pending } = manualTimers();
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers, now: () => 0 });
+		client.subscribe();
+		await settle();
+		cores[0]?.exit(1);
+		expect([...pending.values()].map((entry) => entry.ms)).toEqual([1000]);
+		client.dispose();
+	});
+
 	it('treats a stream silent past the heartbeat window as dropped', async () => {
 		const { spawn, cores } = fakeSpawner(coreWith([]));
 		const { timers, fire } = manualTimers();
@@ -221,6 +261,94 @@ describe('HcClient', () => {
 		await settle();
 		expect(client.state).toBe('connected');
 		expect(mismatches).toEqual([{ server: 2, expected: 1, version: '0.2.0' }]);
+		client.dispose();
+	});
+
+	it('sends events.subscribe and the prime’s doc.get behind the hello, before its answer', async () => {
+		const { spawn, cores } = fakeSpawner((core) => {
+			coreWith([terminal('t1')])(core);
+			core.holdHello = true;
+		});
+		const client = new HcClient({
+			argv: ['hc', 'connect'],
+			spawn,
+			timers: manualTimers().timers,
+			primeRequests: [SPACES_REQUEST],
+			subscribeEagerly: true,
+		});
+		const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv' });
+		const order: string[] = [];
+		client.on('snapshot', (_seq, terminals) => {
+			order.push('snapshot');
+			scope.reset(10, terminals);
+		});
+		// What the coordinator does on the edge: prime from the document.
+		client.on('connected', () => {
+			order.push('connected');
+			void loadSpaces(client, scope, () => false).then(() => order.push('primed'));
+		});
+		const pinged = client.ping();
+		await settle();
+		const core = cores[0] as FakeCore;
+		// All three are on the wire while the hello is still unanswered.
+		expect(core.calls.map((call) => call.method)).toEqual(['hello', 'events.subscribe', 'doc.get']);
+		core.releaseHello();
+		await pinged;
+		client.subscribe();
+		await settle();
+		await settle();
+		expect(order).toEqual(['snapshot', 'connected', 'primed']);
+		expect(scope.spacesLoaded).toBe(true);
+		// The prime took the answer that came with the subscribe; nothing was asked twice.
+		expect(core.calls.map((call) => call.method)).toEqual(['hello', 'events.subscribe', 'doc.get']);
+		// Later reads ask the core again: an answer from the connect is not served stale.
+		await loadSpaces(client, scope, () => false);
+		expect(core.calls.filter((call) => call.method === 'doc.get')).toHaveLength(2);
+		client.dispose();
+	});
+
+	it('pipelines on a redial too, with no prime request when none is configured', async () => {
+		const { spawn, cores } = fakeSpawner(coreWith([]));
+		const { timers, fire } = manualTimers();
+		const client = new HcClient({ argv: ['hc', 'connect'], spawn, timers });
+		client.subscribe();
+		await settle();
+		expect(client.state).toBe('connected');
+		cores[0]?.exit(1);
+		fire();
+		await settle();
+		await settle();
+		expect(client.state).toBe('connected');
+		expect(cores[1]?.calls.map((call) => call.method)).toEqual(['hello', 'events.subscribe']);
+		client.dispose();
+	});
+
+	it('dials again with hello alone when a core refuses the pipelined hello, and warns', async () => {
+		const { spawn, cores } = fakeSpawner((core) => {
+			coreWith([])(core);
+			core.handlers.set('hello', (params) => {
+				if (params.generation !== undefined) throw new RpcError('unsupported_generation', 'this core speaks generation 2');
+				return { ...HELLO_RESULT, generation: 2, version: '0.2.0' };
+			});
+		});
+		const mismatches: unknown[] = [];
+		const client = new HcClient({
+			argv: ['hc', 'connect'],
+			spawn,
+			timers: manualTimers().timers,
+			onMismatch: (m) => mismatches.push(m),
+			primeRequests: [SPACES_REQUEST],
+			subscribeEagerly: true,
+		});
+		await client.ping();
+		client.subscribe();
+		await settle();
+		expect(client.state).toBe('connected');
+		expect(mismatches).toEqual([{ server: 2, expected: 1, version: '0.2.0' }]);
+		// The first connection had frames behind its refused line and was dropped.
+		expect(cores).toHaveLength(2);
+		expect(cores[0]?.stdinEnded).toBe(true);
+		expect(cores[1]?.calls.map((call) => call.method)).toEqual(['hello', 'hello', 'events.subscribe', 'doc.get']);
 		client.dispose();
 	});
 
@@ -812,5 +940,30 @@ describe('herdr-core actions', () => {
 		expect(await hcCoreIsWindows(answer('%OS%\n'))).toBe(false);
 		expect(asked[0]).toEqual({ method: 'machine.exec', params: { line: 'echo %OS%', timeout: 5 } });
 		expect(await hcCoreIsWindows(async () => Promise.reject(new Error('unknown method')))).toBe(false);
+	});
+
+	it('keeps a core’s answer on Windows for the connection, and asks again after none', async () => {
+		const scope = {};
+		const replies: (() => Promise<unknown>)[] = [
+			() => Promise.reject(new Error('herdr-core connection closed')),
+			() => Promise.resolve({ stdout: btoa('Windows_NT\r\n') }),
+		];
+		let asked = 0;
+		const send = <T,>(): Promise<T> => (replies[asked++] ?? (() => Promise.reject(new Error('asked once too often'))))() as Promise<T>;
+		// The connection dropped during the check: not Windows for now, and not kept.
+		expect(await primeCoreIsWindows(scope, send)).toBe(false);
+		expect(await primeCoreIsWindows(scope, send)).toBe(true);
+		expect(await primeCoreIsWindows(scope, send)).toBe(true);
+		expect(asked).toBe(2);
+		// An error from the core is its answer: kept.
+		const other = {};
+		let refused = 0;
+		const refuse = <T,>(): Promise<T> => {
+			refused++;
+			return Promise.reject(new HcError('machine.exec', { code: -32601, message: 'unknown method', data: { kind: 'unknown_method' } }));
+		};
+		expect(await primeCoreIsWindows(other, refuse)).toBe(false);
+		expect(await primeCoreIsWindows(other, refuse)).toBe(false);
+		expect(refused).toBe(1);
 	});
 });

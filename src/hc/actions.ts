@@ -32,6 +32,7 @@ import {
 	type Requester,
 } from '../actions';
 import { argIssue, posixCommandIssue, programOf, windowsCommandIssue } from '../agents/catalog';
+import { WINDOWS_PATH_PREFIX } from './windowsPath';
 import { remoteVaultPathIssue } from '../runtimes';
 import type { RuntimeActions, StartAgentOptions } from '../runtime/kind';
 import {
@@ -105,15 +106,10 @@ export function agentLaunchLine(kind: string, args: readonly string[] = [], own?
  * F2), which the POSIX line refuses. A `~/` or `~\` program is under `$HOME`. No double quote anywhere, so nothing depends on how the
  * command line is re-split on its way to PowerShell.
  *
- * The PATH is first made the one a new terminal gets, the machine's and the
- * user's from the registry (the core may be older than an install), plus
- * `%USERPROFILE%\.local\bin`, where Claude's installer puts `claude.exe`
- * without adding it to the PATH (measured: `& 'claude'` was not found there
- * until this). The core's own PATH stays after them.
+ * The PATH is first made the one a new terminal gets (`WINDOWS_PATH_PREFIX`,
+ * `./windowsPath.ts`), which the agent probe searches too.
  */
-export const WINDOWS_PATH_PREFIX =
-	"$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + " +
-	"[Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:USERPROFILE + '\\.local\\bin;' + $env:Path;";
+export { WINDOWS_PATH_PREFIX };
 
 export function windowsAgentArgv(kind: string, args: readonly string[] = [], own?: string): string[] {
 	const program = own?.trim() || programOf(kind);
@@ -135,13 +131,22 @@ export function windowsAgentArgv(kind: string, args: readonly string[] = [], own
  * not Windows, which is how every core was treated before.
  */
 export async function hcCoreIsWindows(send: Requester): Promise<boolean> {
+	return (await askCoreIsWindows(send)) ?? false;
+}
+
+/**
+ * The core's answer to {@link hcCoreIsWindows}; null when it gave none (the
+ * connection dropped or the ask timed out), which says nothing about the
+ * core. An error the core sent is an answer: it cannot run the line.
+ */
+async function askCoreIsWindows(send: Requester): Promise<boolean | null> {
 	try {
 		const result = await send<{ stdout?: unknown } | null>('machine.exec', { line: 'echo %OS%', timeout: 5 });
 		// `atob`, not `Buffer`: this module also loads where Node does not (ADR-0012).
 		const out = typeof result?.stdout === 'string' ? atob(result.stdout) : '';
 		return out.includes('Windows_NT');
-	} catch {
-		return false;
+	} catch (error) {
+		return error instanceof HcError ? false : null;
 	}
 }
 
@@ -191,6 +196,25 @@ export interface StartedHcAgent {
  */
 const windowsCores = new WeakMap<object, Promise<boolean>>();
 
+/**
+ * Asks an SSH core whether it runs on Windows as its connection is primed,
+ * in the background, so the first agent start does not wait for the
+ * `machine.exec` before its `terminal.run` (0.11.0). Once per connection,
+ * keyed by its scope as {@link HcActions} looks it up; a later prime asks
+ * nothing more once the core has answered.
+ */
+export function primeCoreIsWindows(scope: object, send: Requester): Promise<boolean> {
+	const cached = windowsCores.get(scope);
+	if (cached) return cached;
+	// Only the core's answer is kept: an ask that got none is asked again next time.
+	const known: Promise<boolean> = askCoreIsWindows(send).then((answer) => {
+		if (answer === null && windowsCores.get(scope) === known) windowsCores.delete(scope);
+		return answer ?? false;
+	});
+	windowsCores.set(scope, known);
+	return known;
+}
+
 export class HcActions implements RuntimeActions {
 	constructor(
 		private readonly host: ActionHost,
@@ -202,19 +226,14 @@ export class HcActions implements RuntimeActions {
 
 	/**
 	 * Whether this connection's core runs on Windows: this machine's OS for a
-	 * local core, never for WSL, asked once per connection over SSH.
+	 * local core, never for WSL, asked once per connection over SSH, usually
+	 * already while it was primed ({@link primeCoreIsWindows}).
 	 */
 	private coreIsWindows(send: Requester): Promise<boolean> {
 		const target = this.host.runtime().target;
 		if (target === 'local') return Promise.resolve(this.host.platform?.() === 'win32');
 		if (target !== 'ssh' || this.host.posixCore) return Promise.resolve(false);
-		const key = this.scope() ?? this;
-		let known = windowsCores.get(key);
-		if (!known) {
-			known = hcCoreIsWindows(send);
-			windowsCores.set(key, known);
-		}
-		return known;
+		return primeCoreIsWindows(this.scope() ?? this, send);
 	}
 
 	newTabHere(): Promise<null> {
@@ -428,8 +447,8 @@ export function hcImageName(image: PromptImage, index: number, now: number): str
 /**
  * The prompt box over `terminal.send`: pasted, then Enter, one call.
  *
- * Images (#144) go as a dropped file does on Claude's terminal: each is put
- * beside the terminal with `terminal.put` (on the terminal's own machine,
+ * Images (#144) go as a dropped file does on Claude's terminal: each is put,
+ * all at once, beside the terminal with `terminal.put` (on the terminal's own machine,
  * removed with the terminal), the paths are typed as one bracketed paste with
  * no Enter ({@link HcImageClient.input}), which Claude turns into image
  * attachments, and `terminal.send` then pastes the text and presses the Enter
@@ -464,16 +483,18 @@ export function hcPromptSender(client: () => PromptClient | null, now: () => num
 					const typer = imageClient(connected);
 					if (reason || !typer) throw new Error(reason ?? 'images cannot be sent');
 					const stamp = now();
-					const paths: string[] = [];
-					for (const [index, image] of images.entries()) {
-						const put = await connected.request<{ path?: unknown } | null>('terminal.put', {
-							terminal: paneId,
-							name: hcImageName(image, index, stamp),
-							data: image.data,
-						});
-						if (typeof put?.path !== 'string' || !put.path) throw new Error('herdr-core did not say where the image went');
-						paths.push(put.path);
-					}
+					// All at once: each put is a round trip, and the paths keep the images' order.
+					const paths = await Promise.all(
+						images.map(async (image, index) => {
+							const put = await connected.request<{ path?: unknown } | null>('terminal.put', {
+								terminal: paneId,
+								name: hcImageName(image, index, stamp),
+								data: image.data,
+							});
+							if (typeof put?.path !== 'string' || !put.path) throw new Error('herdr-core did not say where the image went');
+							return put.path;
+						}),
+					);
 					await typer.input(paneId, imagePaste(paths));
 				}
 				await connected.request('terminal.send', { terminal: paneId, text, ...guard });

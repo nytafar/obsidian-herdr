@@ -36,7 +36,10 @@ import {
 import { addNavbarAgentsButton, type NavbarAgentsButton } from './navbarButton';
 import { AgentAlerts, agentBadge } from './agentAlerts';
 import { addNewTabAgentAction } from './newTabAction';
-import { createNativeSurface } from './nativeSurface';
+import { createNativeSurface, DEVICE_TRANSCRIPTS } from './nativeSurface';
+import { DevicePhoneMemory } from './phoneMemory';
+import { TabMemory } from './tabMemory';
+import { indexedDbTails, TailStore } from './tailStore';
 import {
 	MOBILE_SESSION_VIEW_TYPE,
 	MobileSessionView,
@@ -48,7 +51,7 @@ import {
 import { createTerminalSurface } from './lazyTerminal';
 import { MobileToc } from './tocPane';
 import { sessionTitle } from './sessionTitle';
-import { DEFAULT_SETTINGS, type HerdrSettings } from '../settings';
+import type { HerdrSettings } from '../settings';
 import { MobileAgents, mobileSettings } from './agentMenus';
 import {
 	base64urlEncode,
@@ -63,6 +66,9 @@ import { PairError } from '../relay/pairing';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, pairedRelay, sheetRelay, storedRelay } from './relayStore';
 import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from './relayPairing';
 import { PairConfirmModal, PastePairLinkModal } from './pairModal';
+import { PhoneRows, relayHostId, rowsLive, waitUntil } from './phoneRows';
+import { openWhenLive } from '../views/rowCache';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 
 /**
  * The runtimes mobile can reach: a core on a host, where a relay can run, and
@@ -96,6 +102,64 @@ export const DEVICE_RUNTIME: RuntimeConfig = {
 /** Set once the agent list was shown on this tablet's first load. */
 const AGENT_PANE_SHOWN_KEY = 'gjetr-agent-pane-shown';
 
+/**
+ * The runtime this device last connected with, as `data.json` and this
+ * device's choice made it, so the next start can dial before `data.json` is
+ * read. Read after layout ready on a cold start, `loadData()` waited 8 s
+ * behind Obsidian's startup scan on a phone (Galaxy S22+, 2026-12-04); read
+ * from `onload` it took 40 ms there, but nothing promises that, while local
+ * storage answers at once.
+ */
+export const LAST_RUNTIME_KEY = 'gjetr-mobile-last-runtime';
+
+/** A runtime kept under {@link LAST_RUNTIME_KEY}, or null when there is none or it is not one. */
+function keptRuntime(value: unknown): RuntimeConfig | null {
+	if (typeof value !== 'string' || !value) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(value);
+	} catch {
+		return null;
+	}
+	if (typeof parsed !== 'object' || parsed === null) return null;
+	const record = parsed as Record<string, unknown>;
+	if (typeof record.id !== 'string' || !record.id || record.kind !== 'herdr-core') return null;
+	if (record.target !== 'ssh' && record.target !== 'local') return null;
+	const fields = ['name', 'host', 'binary', 'socketPath', 'remoteVaultPath', 'workspace'] as const;
+	if (!fields.every((key) => typeof record[key] === 'string')) return null;
+	// As it was kept, every field, so the runtime read later compares equal when nothing changed.
+	return record as unknown as RuntimeConfig;
+}
+
+/** A runtime as text with its keys in order, so two that say the same compare equal. */
+function runtimeKey(runtime: RuntimeConfig): string {
+	const record = runtime as unknown as Record<string, unknown>;
+	return JSON.stringify(Object.keys(record).sort().map((key) => [key, record[key]]));
+}
+
+/** How long a row drawn from last time waits for the connection before it gives up, as on desktop. */
+const OPEN_CACHED_ROW_MS = 15_000;
+
+/** The host's timers (the window's on a phone), as the row cache and the waits take them. */
+const PHONE_TIMERS = {
+	set: (callback: () => void, ms: number): unknown => setTimer(callback, ms),
+	clear: (handle: unknown): void => clearTimer(handle as HostTimer),
+};
+
+/**
+ * Asks the WebView to keep this app's storage under pressure, where it can
+ * (spec-relay-v2 section 7): only a request, and the kept turns are a cache
+ * either way.
+ */
+function askPersistentStorage(): void {
+	const storage = typeof navigator === 'undefined' ? undefined : navigator.storage;
+	if (!storage?.persisted || !storage.persist) return;
+	void storage
+		.persisted()
+		.then((already) => (already ? true : storage.persist()))
+		.catch(() => undefined);
+}
+
 export default class GjetrMobilePlugin extends Plugin {
 	/** Which half this class is; the bundle test reads it, since minifying renames the class. */
 	static readonly half = 'mobile';
@@ -107,8 +171,44 @@ export default class GjetrMobilePlugin extends Plugin {
 	private cores: RuntimeConfig[] = [];
 	private connection: MobileConnection | null = null;
 	private readonly listeners = new Set<() => void>();
+	/** Set once the settings were read and the first connection made: before that, the phone is starting. */
+	private started = false;
+	/**
+	 * When this load reached each step of its start, in ms since the epoch:
+	 * loaded, Obsidian's layout ready, the first dial, `data.json` read and
+	 * reconciled. Nothing reads it but a timing harness, from outside.
+	 */
+	readonly timings: { onload?: number; layoutReady?: number; dial?: number; settled?: number } = {};
+	/** The agent list's rows from last time, per host, on this device (`./phoneRows.ts`). */
+	private readonly rows = new PhoneRows(
+		{
+			loadLocalStorage: (key) => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+		},
+		PHONE_TIMERS,
+	);
+	/** Rows from last time tapped before the connection was live, drawn as waiting. */
+	private readonly waitingRows = new Set<string>();
+	/** The last turns of recent sessions, kept in this app's IndexedDB across an app kill (`./tailStore.ts`). */
+	private readonly tails = new TailStore({
+		cache: DEVICE_TRANSCRIPTS,
+		backend: () => indexedDbTails(typeof indexedDB === 'undefined' ? null : indexedDB),
+		// The phone's setting; off, nothing is written or read, and what was kept is deleted.
+		enabled: () => this.phone().keepTurns,
+		timers: PHONE_TIMERS,
+		persist: () => askPersistentStorage(),
+	});
+	/** What this phone paints before its relay answers: kept turns, tab sessions, reading positions. */
+	private readonly memory = new DevicePhoneMemory(
+		DEVICE_TRANSCRIPTS,
+		new TabMemory({
+			loadLocalStorage: (key) => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+		}),
+		this.tails,
+	);
 	/** The synced settings as read at load; the mobile half never writes them. */
-	private synced: HerdrSettings = DEFAULT_SETTINGS;
+	private synced: HerdrSettings = mobileSettings(null);
 	/** Whether a `data.json` was found: the vault syncs plugin settings to this phone. */
 	private hasSynced = false;
 	/**
@@ -173,6 +273,7 @@ export default class GjetrMobilePlugin extends Plugin {
 	}
 
 	onload(): void {
+		this.timings.onload = Date.now();
 		// On a phone the ribbon is the menu behind the last button of the
 		// navigation bar; the user can make this item its quick access.
 		this.addRibbonIcon('bot', 'Show agents', () => this.showAgents());
@@ -249,8 +350,12 @@ export default class GjetrMobilePlugin extends Plugin {
 					phone: () => this.phone(),
 					agentName: (paneId) => {
 						const scope = this.connection?.scope;
-						return sessionTitle(paneId, scope?.get(paneId), scope?.terminal(paneId));
+						// The name from last time's rows until the connection names it.
+						const row = scope?.get(paneId) ?? this.rows.row(this.rowsHost(), paneId);
+						return sessionTitle(paneId, row, scope?.terminal(paneId));
 					},
+					starting: () => this.connecting(),
+					memory: this.memory,
 				}),
 		);
 		// A tablet keeps the list in a sidebar, as the desktop does (ADR-0013); a phone may.
@@ -259,9 +364,20 @@ export default class GjetrMobilePlugin extends Plugin {
 		// with it; coming back in front, or back online, is when to look.
 		this.registerDomEvent(document, 'visibilitychange', () => {
 			if (document.visibilityState === 'visible') this.connection?.resumed();
+			// Hidden is the last a phone hears before it may end the app.
+			else {
+				this.rows.flush();
+				void this.tails.flush();
+			}
 		});
 		this.registerDomEvent(window, 'online', () => this.connection?.resumed());
+		// The dial and the kept turns need neither the vault nor the workspace:
+		// they start now, while Obsidian is still loading its layout (2 s on a
+		// phone), and the session tabs it restores paint from them as they open.
+		void this.tails.load();
+		void this.start();
 		this.app.workspace.onLayoutReady(() => {
+			this.timings.layoutReady = Date.now();
 			this.agents.register(this);
 			if (Platform.isTablet) {
 				// Shown once, the first time Gjetr loads on this tablet, as the
@@ -273,7 +389,6 @@ export default class GjetrMobilePlugin extends Plugin {
 			} else {
 				void this.openAgentPane(false);
 			}
-			void this.start();
 		});
 	}
 
@@ -289,6 +404,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		this.alerts.stop();
 		this.connection?.dispose();
 		this.connection = null;
+		this.rows.flush();
+		void this.tails.flush();
+		this.tails.dispose();
 	}
 
 	/** This phone's settings as they are now (ADR-0015). */
@@ -298,6 +416,8 @@ export default class GjetrMobilePlugin extends Plugin {
 
 	/** A phone setting changed: the open tabs build their surfaces again, the sheet redraws. */
 	phoneSettingsChanged(): void {
+		// "Keep recent turns on this phone" turned off: what was kept goes now.
+		if (!this.phone().keepTurns) void this.tails.clear().then((cleared) => this.keptCleared(cleared));
 		// Where the agent list is may have changed.
 		void this.openAgentPane(false);
 		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
@@ -319,16 +439,72 @@ export default class GjetrMobilePlugin extends Plugin {
 		else this.phoneSettingsChanged();
 	}
 
-	/** Picks this device's runtime from the synced registry and connects if it has a relay address. */
+	/**
+	 * Connects to this device's runtime. Dials at once from what local storage
+	 * holds (the runtime connected with last time, and its pairing), since
+	 * `data.json` can take seconds to read on a cold start; once it is read,
+	 * the runtime it picks is compared with the one dialled: another runtime,
+	 * or the same one changed, dials again, and the same one leaves the
+	 * connection alone.
+	 */
 	private async start(): Promise<void> {
-		await this.readSettings();
+		const early = this.earlyRuntime();
+		if (early) {
+			this.runtime = early;
+			this.candidates = [early];
+			this.connect();
+		}
+		const stored = (await this.loadData()) as unknown;
 		if (this.unloaded) return;
-		this.connect();
+		const synced = JSON.stringify(this.synced);
+		this.applySettings(stored);
+		this.started = true;
+		if (!early || runtimeKey(this.runtime) !== runtimeKey(early)) this.connect();
+		else if (JSON.stringify(this.synced) !== synced) this.phoneSettingsChanged();
+		this.timings.settled = Date.now();
+	}
+
+	/**
+	 * The runtime to dial before `data.json` is read: the one connected with
+	 * last time while it is still this device's choice (or it made none), else
+	 * this device's own relay runtime when that is the choice; null when only
+	 * the synced settings can say, or when that runtime has no pairing here.
+	 */
+	private earlyRuntime(): RuntimeConfig | null {
+		const chosen = deviceActiveRuntime(this.app);
+		const last = keptRuntime(this.app.loadLocalStorage(LAST_RUNTIME_KEY));
+		let runtime: RuntimeConfig | null = null;
+		if (last && (!chosen || chosen === last.id)) runtime = last;
+		else if (!chosen || chosen === DEVICE_RUNTIME.id) runtime = this.deviceRuntime();
+		return runtime && pairedRelay(this.app, runtime.id) ? runtime : null;
+	}
+
+	/**
+	 * The host whose rows from last time are drawn: the connection's, or
+	 * before the settings are read, the one this device chose last, so the
+	 * first frame after a start has its rows.
+	 */
+	private rowsHost(): string | null {
+		if (this.connection) return this.connection.hostId;
+		if (this.started) return null;
+		const id = this.earlyRuntimeId();
+		const paired = pairedRelay(this.app, id);
+		return paired ? relayHostId(id, paired.relayKey) : null;
+	}
+
+	/** Whether a dial is under way, or about to be: what a tab says instead of "Not connected." */
+	private connecting(): boolean {
+		if (this.connection) return this.connection.state !== 'connected' && this.connection.state !== 'disposed';
+		return !this.started && this.rowsHost() !== null;
 	}
 
 	/** Reads `data.json` and picks this device's runtime; connects nothing. */
 	private async readSettings(): Promise<void> {
-		const stored = (await this.loadData()) as unknown;
+		this.applySettings((await this.loadData()) as unknown);
+	}
+
+	/** Takes `data.json` as read (`stored`) and picks this device's runtime; connects nothing. */
+	private applySettings(stored: unknown): void {
 		// Whether this vault's settings reach the phone at all: they name what "same as desktop" is.
 		this.hasSynced = typeof stored === 'object' && stored !== null;
 		this.synced = mobileSettings(stored);
@@ -410,12 +586,16 @@ export default class GjetrMobilePlugin extends Plugin {
 		}
 		// What the desktop said about the host; a runtime from the synced settings keeps its own.
 		// Another relay's facts go when its link leaves them out: they name another host.
+		// Another relay under the same runtime: what was kept of the old host goes.
 		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
 		if (link.space || !sameRelay) saveHostSpace(this.app, runtimeId, link.space ?? '');
 		saveDeviceActiveRuntime(this.app, runtimeId);
 		// Unloaded while the handshake ran: what was paired is stored, and the
 		// next load picks it up; nothing connects for this instance.
-		if (this.unloaded) return null;
+		if (this.unloaded) {
+			if (!sameRelay) this.forgetKept(runtimeId);
+			return null;
+		}
 		if (runtimeId === DEVICE_RUNTIME.id) {
 			const own = this.deviceRuntime();
 			this.candidates = [...this.candidates.filter((c) => c.id !== own.id), own];
@@ -427,22 +607,46 @@ export default class GjetrMobilePlugin extends Plugin {
 		}
 		new Notice(`Gjetr: paired with ${link.hostLabel}.`);
 		this.connect();
+		// After the old connection's tabs let go, which keeps their place (`forgetKept`).
+		if (!sameRelay) this.forgetKept(runtimeId);
 		return null;
 	}
 
 	/** "Forget this relay": the keys go, and the runtime has no relay on this device. */
 	private forgetRelay(): void {
-		forgetRelay(this.app, this.runtime.id);
+		const runtimeId = this.runtime.id;
+		forgetRelay(this.app, runtimeId);
 		this.connect();
+		this.forgetKept(runtimeId);
+	}
+
+	/**
+	 * What this phone kept of a runtime's host, which goes with its relay's
+	 * keys. Called once the connection to it is gone and its tabs have heard
+	 * so: a tab letting go keeps its reading position, and a live connection's
+	 * change keeps its rows, so earlier would write them back.
+	 */
+	private forgetKept(runtimeId: string): void {
+		this.rows.forget(runtimeId);
+		void this.memory.forget(runtimeId).then((cleared) => this.keptCleared(cleared));
+	}
+
+	/** Says so when the turns kept on this phone could not be deleted; silence would be a promise not kept. */
+	private keptCleared(cleared: boolean): void {
+		if (cleared) return;
+		new Notice('Gjetr: the turns kept on this phone could not be deleted. Clearing the app’s storage deletes them.');
 	}
 
 	/** A key the relay refused: 4002 deletes it, as the spec says; 4001 keeps it for a new pairing to reuse. */
 	private pairingLost(runtimeId: string, kind: RelayCloseKind): void {
 		if (kind !== 'revoked') return;
 		markRelayRevoked(this.app, runtimeId);
-		// After the socket's own close has run its course.
+		// After the socket's own close has run its course, which still calls
+		// the connection changed while it reads as connected; then the
+		// connection goes, and only then what was kept of the host.
 		void Promise.resolve().then(() => {
 			if (this.runtime.id === runtimeId) this.connect();
+			this.forgetKept(runtimeId);
 		});
 	}
 
@@ -467,6 +671,9 @@ export default class GjetrMobilePlugin extends Plugin {
 		// Paired: the relay's URL and keys. Revoked or never paired: nothing until a pairing.
 		const paired = pairedRelay(this.app, runtime.id);
 		if (paired) {
+			// What the next start dials before `data.json` is read.
+			this.app.saveLocalStorage(LAST_RUNTIME_KEY, JSON.stringify(this.runtime));
+			this.timings.dial ??= Date.now();
 			this.connection = new MobileConnection({
 				runtime,
 				url: paired.url,
@@ -508,6 +715,8 @@ export default class GjetrMobilePlugin extends Plugin {
 			voiceOf(this.app)?.changed();
 		}
 		this.navbar?.setBadge(agentBadge(this.connection?.agents() ?? []));
+		// What a live list shows, kept for the next start's first frame.
+		this.rows.remember(this.connection);
 		for (const listener of this.listeners) listener();
 	}
 
@@ -571,10 +780,16 @@ export default class GjetrMobilePlugin extends Plugin {
 	private model(): AgentSheetModel {
 		const runtime = this.runtime;
 		const connection = this.connection;
-		const relay = sheetRelay(this.app, runtime.id, connection?.relayHello?.relay ?? '');
+		const relay = sheetRelay(this.app, connection || this.started ? runtime.id : this.earlyRuntimeId(), connection?.relayHello?.relay ?? '');
 		const issue = connection?.relayIssue ?? null;
+		// Not live yet (a start, or a new connection still resolving its
+		// scope): the rows this phone saw last time on the host, drawn as such.
+		const cached = !rowsLive(connection) && (connection?.agents().length ?? 0) === 0 ? this.rows.read(this.rowsHost()) : null;
+		const cachedRows = cached && cached.rows.length > 0 ? cached : null;
 		let status = 'Not connected';
-		if (relay.mode === 'revoked') {
+		if (!connection && this.connecting()) {
+			status = cachedRows ? 'Connecting. These agents are from last time.' : 'Connecting…';
+		} else if (relay.mode === 'revoked') {
 			status = `This phone was revoked on ${relay.hostLabel || 'the host'}.`;
 		} else if (issue && connection?.state !== 'connected') {
 			status = issue.text;
@@ -584,7 +799,7 @@ export default class GjetrMobilePlugin extends Plugin {
 			// quietly and keep the rows, instead of an error over a full list.
 			else if (connection.agents().length > 0) status = 'Reconnecting…';
 			else if (connection.error) status = `Not connected: ${connection.error.message}`;
-			else status = 'Connecting…';
+			else status = cachedRows ? `Connecting to ${runtimeDisplayName(runtime)}. These agents are from last time.` : 'Connecting…';
 		}
 		return {
 			runtimeName: runtimeDisplayName(runtime),
@@ -594,8 +809,10 @@ export default class GjetrMobilePlugin extends Plugin {
 			pairAgain: relay.mode === 'revoked' || issue?.pairAgain === true,
 			status,
 			connected: connection?.state === 'connected',
-			agents: connection?.agents() ?? [],
-			tabLabels: this.agents.tabLabels(),
+			agents: cachedRows?.rows ?? connection?.agents() ?? [],
+			cached: cachedRows !== null,
+			waiting: this.waitingRows,
+			tabLabels: cachedRows ? new Map(Object.entries(cachedRows.tabLabels)) : this.agents.tabLabels(),
 			vaultPath: this.agents.vaultPath(),
 			listOptions: this.agents.listOptions(),
 			statusMs: (paneId) => this.agents.statusMs(paneId),
@@ -604,6 +821,50 @@ export default class GjetrMobilePlugin extends Plugin {
 			vaultGuess: this.agents.vaultGuess(),
 			startIssue: this.agents.startIssue(),
 		};
+	}
+
+	/** The runtime this device chose last, before the settings are read: what the first frame draws. */
+	private earlyRuntimeId(): string {
+		return deviceActiveRuntime(this.app) || DEVICE_RUNTIME.id;
+	}
+
+	/**
+	 * A row of the list tapped: opened at once when the list is live, else
+	 * once the connection is and if the host still has the agent, as the
+	 * desktop list opens a row from last time.
+	 */
+	private async openRow(paneId: string): Promise<void> {
+		if (rowsLive(this.connection) || (this.connection?.agents().length ?? 0) > 0) {
+			await this.openAgent(paneId);
+			return;
+		}
+		const host = this.rowsHost();
+		if (!host || this.waitingRows.has(paneId)) return;
+		this.waitingRows.add(paneId);
+		this.changed();
+		try {
+			await openWhenLive(
+				{ endpointId: host, paneId },
+				{
+					ready: (hostId) =>
+						waitUntil(
+							() => this.connection?.hostId === hostId && rowsLive(this.connection),
+							(listener) => this.onChange(listener),
+							PHONE_TIMERS,
+							OPEN_CACHED_ROW_MS,
+						),
+					currentEndpoint: () => this.rowsHost() ?? '',
+					has: (id) => this.connection?.scope.get(id) !== undefined,
+					open: (id) => void this.openAgent(id),
+					notice: (message) => {
+						new Notice(message);
+					},
+				},
+			);
+		} finally {
+			this.waitingRows.delete(paneId);
+			this.changed();
+		}
 	}
 
 	/** The sidebar this device keeps the agent list in; null for a phone's sheet. */
@@ -679,7 +940,7 @@ export default class GjetrMobilePlugin extends Plugin {
 				saveDeviceActiveRuntime(this.app, id);
 				this.connect();
 			},
-			openAgent: (paneId) => void this.openAgent(paneId),
+			openAgent: (paneId) => void this.openRow(paneId),
 			showRowMenu: (paneId, at, closeSheet) => this.agents.showRowMenu(paneId, at, closeSheet),
 			setListOptions: (options) => this.agents.setListOptions(options),
 			startAgent: () => void this.startDefaultAgent(),

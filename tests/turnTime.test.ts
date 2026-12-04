@@ -36,6 +36,18 @@ describe('turnTime', () => {
 		expect(time?.iso).toBe(ts);
 	});
 
+	it('words a time as the Date methods do, in any locale, the formats being built once', () => {
+		for (const locale of [undefined, 'en-GB', 'en-US', 'nb-NO', 'de-DE', 'ja-JP']) {
+			for (const ts of [local(2026, 11, 6, 9, 5), local(2026, 11, 2, 14, 30), local(2025, 12, 31, 8, 0)]) {
+				const date = new Date(ts);
+				const time = turnTime(ts, NOW, locale);
+				const clock = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+				expect(time?.label.endsWith(clock)).toBe(true);
+				expect(time?.full).toBe(date.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'medium' }));
+			}
+		}
+	});
+
 	it('is nothing for a missing or unreadable timestamp', () => {
 		expect(turnTime(undefined, NOW)).toBeNull();
 		expect(turnTime('', NOW)).toBeNull();

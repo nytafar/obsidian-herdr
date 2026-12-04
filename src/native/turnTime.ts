@@ -27,13 +27,38 @@ function startOfDay(date: Date): number {
 	return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
+/** The formats a turn's time is worded in, the options the `Date` methods were given. */
+const FORMATS = {
+	time: { hour: '2-digit', minute: '2-digit' },
+	full: { dateStyle: 'full', timeStyle: 'medium' },
+	day: { day: 'numeric', month: 'short' },
+	dayYear: { day: 'numeric', month: 'short', year: 'numeric' },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+/**
+ * Each format built once per locale. `toLocaleString` with options builds
+ * one on every call, about 0.15 ms, and every turn drawn words two times
+ * (measured in Obsidian: 124 ms of a 10 MB transcript's open went there).
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function format(date: Date, locale: string | undefined, which: keyof typeof FORMATS): string {
+	const key = `${locale ?? ''}\n${which}`;
+	let formatter = formatters.get(key);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat(locale, FORMATS[which]);
+		formatters.set(key, formatter);
+	}
+	return formatter.format(date);
+}
+
 /** A record's timestamp labelled for a turn, or null when it is missing or unreadable. */
 export function turnTime(ts: string | undefined, now: number, locale?: string): TurnTime | null {
 	if (!ts) return null;
 	const date = new Date(ts);
 	if (Number.isNaN(date.getTime())) return null;
-	const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-	const full = date.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'medium' });
+	const time = format(date, locale, 'time');
+	const full = format(date, locale, 'full');
 	const today = new Date(now);
 	// Rounded, so a day of 23 or 25 hours across a clock change is still one day.
 	const days = Math.round((startOfDay(today) - startOfDay(date)) / DAY_MS);
@@ -41,12 +66,7 @@ export function turnTime(ts: string | undefined, now: number, locale?: string): 
 	if (days <= 0) label = time;
 	else if (days === 1) label = `Yesterday, ${time}`;
 	else {
-		const day = date.toLocaleDateString(
-			locale,
-			date.getFullYear() === today.getFullYear()
-				? { day: 'numeric', month: 'short' }
-				: { day: 'numeric', month: 'short', year: 'numeric' },
-		);
+		const day = format(date, locale, date.getFullYear() === today.getFullYear() ? 'day' : 'dayYear');
 		label = `${day}, ${time}`;
 	}
 	return { label, full, iso: date.toISOString() };

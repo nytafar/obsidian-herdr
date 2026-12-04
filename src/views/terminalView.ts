@@ -758,6 +758,8 @@ export class TerminalView extends ItemView {
 			},
 			onPromptInput: (inputEl) => {
 				const suggest = new PromptSuggest(inputEl, { app: this.app, ...this.context.promptSource() });
+				// The `/` list of a remote pane is read now, not on the first `/`.
+				suggest.prefetch();
 				// Closed with the box: a popover open on a mode switch or a closed
 				// tab must not outlive the text area it belongs to. `isShowing` is
 				// how the box knows the enter is the popover's, not a send (#103).
@@ -1025,6 +1027,11 @@ export class TerminalView extends ItemView {
 		this.updateViewActions();
 		const host = this.hostEl;
 		if (!host) return;
+		// No pane yet: `onOpen` runs before Obsidian hands the tab its state,
+		// and a surface mounted then for no pane is torn down again a moment
+		// later, a terminal drawn and a process started for nothing before a
+		// native view. The state's `setIdentity` shows the surface.
+		if (!this.terminal.identity.paneId) return;
 		const before = this.surfaces.kind;
 		await this.surfaces.show(surfaceKindFor(this.view()), host);
 		this.updateLooking();

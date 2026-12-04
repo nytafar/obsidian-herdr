@@ -36,9 +36,10 @@
  * earlier ones; what a session costs is a page, not its length. "Load
  * earlier turns" ({@link SessionModel.loadEarlier}) reads the file again
  * beside the tail with one more page and takes the tail's place once it has
- * caught up, so nothing is shown twice or lost between the two. A source
- * that reads over a connection opens the file at its tail (`startNearEnd`,
- * `../hc/transcriptSource.ts`): the model then holds the newest turns of the
+ * caught up, so nothing is shown twice or lost between the two. The tail
+ * opens the file near its end (`startNearEnd`), over a connection
+ * (`../hc/transcriptSource.ts`) and on this machine alike
+ * (`./transcriptSource.ts`): the model then holds the newest turns of the
  * lines read, the first of them perhaps begun before them, and the window
  * says earlier turns are unread (`TurnWindow.unread`); the first load reads
  * the file from its start into the one page.
@@ -223,6 +224,11 @@ export interface SessionHandleOf<T> {
 	pause?(): void;
 	/** Looks again: the tail reads at once if it was paused. */
 	resume?(): void;
+	/**
+	 * The holder looks at the session again after looking away briefly (not
+	 * long enough to {@link pause}): the tail reads once at once.
+	 */
+	look?(): void;
 }
 
 /** What a view asks for a model: the registry, narrowed to what it uses. */
@@ -366,6 +372,12 @@ export class SessionModel implements SessionModelView {
 	private readingReports = new Set<string>();
 	/** Lines of the current file reduced so far (#135). */
 	private linesRead = 0;
+	/**
+	 * The line of the current file each image's record was folded from, by
+	 * record id, so a source that reads by line reads that one record for
+	 * its bytes rather than the file. Cleared with the file.
+	 */
+	private imageLines = new Map<string, number>();
 	/** The one read of the transcript in flight for images (#144); null between reads. */
 	private imageRead: { path: string; generation: number; text: Promise<string | null> } | null = null;
 	/**
@@ -528,6 +540,15 @@ export class SessionModel implements SessionModelView {
 		const source = this.streamSource ?? this.source;
 		if (!image.record || !path || !source) return null;
 		const generation = this.generation;
+		// The record's own line, where the source reads by line: checked by
+		// its id, and the whole file read as before when it is not that one.
+		const line = this.imageLines.get(image.record);
+		if (line !== undefined && source.readLine) {
+			const text = await source.readLine(path, line);
+			if (generation !== this.generation) return null;
+			const bytes = text ? (this.currentFormat?.readImage(text, image) ?? null) : null;
+			if (bytes) return bytes;
+		}
 		let read = this.imageRead;
 		if (!read || read.path !== path || read.generation !== generation) {
 			const text = source.read(path).catch(() => null);
@@ -665,6 +686,11 @@ export class SessionModel implements SessionModelView {
 		this.live = live;
 		if (live) this.stream?.resume?.();
 		else this.stream?.pause?.();
+	}
+
+	/** Somebody looks again: the tail reads once now, unless it is paused (resuming reads anyway). */
+	look(): void {
+		if (this.live) this.stream?.look?.();
 	}
 
 	/** Closes the tail and drops every subscriber, here and in the runtime. */
@@ -859,8 +885,8 @@ export class SessionModel implements SessionModelView {
 		// there is no gap between reading the history and following it.
 		// A closed tail delivers nothing (`TranscriptStream`), so whatever this
 		// hears is the file being shown.
-		// Its newest lines first, where the source reads over a connection: a
-		// long session shows its latest turns without the whole file crossing
+		// Its newest lines first, over a connection and on this machine alike: a
+		// long session shows its latest turns without the whole file being read
 		// first, and the earlier ones come on a load (#152).
 		this.stream = source.open(
 			path,
@@ -892,6 +918,7 @@ export class SessionModel implements SessionModelView {
 		this.blockClaim = null;
 		this.generation++;
 		this.readingReports.clear();
+		this.imageLines.clear();
 		this.linesRead = 0;
 		this.lostBefore = 0;
 		this.planReader?.reset();
@@ -1000,10 +1027,32 @@ export class SessionModel implements SessionModelView {
 				removedTurnIds: [...earlier.removedTurnIds, ...later.removedTurnIds].filter((id) => !kept.has(id)),
 			};
 		} else result = reduce(state, lines);
+		this.placeImages(result, before, lines);
 		if (!this.stopped) return result;
 		const lost = markLost(result.state);
 		const changed = new Set([...result.changedTurnIds, ...lost.changedTurnIds]);
 		return { ...result, state: lost.state, changedTurnIds: [...changed] };
+	}
+
+	/**
+	 * Notes the line each new image's record came from (#144), counted from
+	 * `before`, the lines of the file folded before these: a batch's line
+	 * numbers are the file's, blank lines aside. Only images not placed yet
+	 * are looked for, so a batch with none costs a walk of its changed turns.
+	 */
+	private placeImages(result: ReduceResult, before: number, lines: readonly string[]): void {
+		if (!lines.length || !result.changedTurnIds.length) return;
+		const changed = new Set(result.changedTurnIds);
+		for (const turn of result.state.turns) {
+			if (!changed.has(turn.id)) continue;
+			for (const entry of turn.entries) {
+				if (entry.kind !== 'image' || !entry.record || this.imageLines.has(entry.record)) continue;
+				// The record's own line, before any that names it as a parent.
+				const needle = `"uuid":${JSON.stringify(entry.record)}`;
+				const at = lines.findIndex((line) => line.includes(needle));
+				if (at !== -1) this.imageLines.set(entry.record, before + at + 1);
+			}
+		}
 	}
 
 	/** An empty state of the session's format, holding {@link pages} pages (#152). */
@@ -1452,6 +1501,9 @@ export class SessionModelRegistry implements SessionModels {
 				paused = false;
 				held.paused--;
 				sync();
+			},
+			look: () => {
+				if (live && !paused) held.model.look();
 			},
 		};
 	}

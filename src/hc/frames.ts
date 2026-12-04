@@ -118,6 +118,17 @@ export interface DecoderSink {
  */
 export class FrameDecoder {
 	private buffer: Uint8Array = EMPTY;
+	/**
+	 * Chunks held back while the frame at the head of {@link buffer} is still
+	 * incomplete: joined once, when there are enough bytes for it. Joining
+	 * every chunk onto the pending bytes as it came would copy a large frame
+	 * over and over (an 8 MB `file.read` reply in 64 KB chunks took 116 ms
+	 * that way, against a few ms now; `scripts/bench/frame-decoder.ts`).
+	 */
+	private parked: Uint8Array[] = [];
+	private parkedBytes = 0;
+	/** Bytes {@link buffer} must hold before decoding can move on; 0 for any. */
+	private need = 0;
 	private framed = false;
 	private failed = false;
 
@@ -134,7 +145,19 @@ export class FrameDecoder {
 
 	push(chunk: Uint8Array): void {
 		if (this.failed || chunk.length === 0) return;
-		this.buffer = this.buffer.length === 0 ? chunk : concatBytes([this.buffer, chunk]);
+		if (this.need > 0 && this.buffer.length + this.parkedBytes + chunk.length < this.need) {
+			this.parked.push(chunk);
+			this.parkedBytes += chunk.length;
+			return;
+		}
+		if (this.parked.length > 0) {
+			this.buffer = concatBytes([this.buffer, ...this.parked, chunk]);
+			this.parked = [];
+			this.parkedBytes = 0;
+		} else {
+			this.buffer = this.buffer.length === 0 ? chunk : concatBytes([this.buffer, chunk]);
+		}
+		this.need = 0;
 		let offset = 0;
 		for (;;) {
 			if (!this.framed) {
@@ -153,7 +176,10 @@ export class FrameDecoder {
 				if (this.failed) return;
 				continue;
 			}
-			if (this.buffer.length - offset < FRAME_HEADER_BYTES) break;
+			if (this.buffer.length - offset < FRAME_HEADER_BYTES) {
+				this.need = FRAME_HEADER_BYTES;
+				break;
+			}
 			const header = view(this.buffer);
 			const channel = header.getUint32(offset, true);
 			const kind = header.getUint8(offset + 4);
@@ -163,7 +189,10 @@ export class FrameDecoder {
 				return;
 			}
 			const end = offset + FRAME_HEADER_BYTES + length;
-			if (this.buffer.length < end) break;
+			if (this.buffer.length < end) {
+				this.need = FRAME_HEADER_BYTES + length;
+				break;
+			}
 			// A copy: the shared buffer is sliced and dropped below.
 			const payload = new Uint8Array(this.buffer.subarray(offset + FRAME_HEADER_BYTES, end));
 			offset = end;
@@ -176,6 +205,8 @@ export class FrameDecoder {
 	private fail(error: Error): void {
 		this.failed = true;
 		this.buffer = EMPTY;
+		this.parked = [];
+		this.parkedBytes = 0;
 		this.sink.error(error);
 	}
 }

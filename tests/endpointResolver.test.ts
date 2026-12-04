@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { endpointOf, type Connection } from '../src/connection';
-import { EndpointResolver } from '../src/runtime/endpoints';
+import { EndpointResolver, PIN_SETTLE_MS } from '../src/runtime/endpoints';
 import { HERDR_CAPABILITIES, HERDR_CORE_CAPABILITIES, type RuntimeKindAdapter, type TranscriptAccess } from '../src/runtime/kind';
 import { createHerdrKind } from '../src/runtime/herdrKind';
 import { createHerdrCoreKind } from '../src/runtime/herdrCoreKind';
@@ -88,6 +88,11 @@ function harness(published: RuntimeConfig | null, panes: Pane[] = []) {
 	} as unknown as Record<RuntimeKind, RuntimeKindAdapter>;
 	const sharedPinWrites: [string, boolean][] = [];
 	let saves = 0;
+	let changes = 0;
+	/** What the runtime answers a pin with, and the clock pending pins expire by. */
+	const pinAnswer: { held: Promise<boolean>; now: number } = { held: Promise.resolve(true), now: 0 };
+	/** The pending pins' expiry timers, fired by hand. */
+	const pinTimers = new Set<{ callback: () => void; ms: number }>();
 	const resolver = new EndpointResolver({
 		kinds,
 		current: () => current,
@@ -101,10 +106,24 @@ function harness(published: RuntimeConfig | null, panes: Pane[] = []) {
 			actions: {
 				setPinned: (paneId: string, pinned: boolean) => {
 					sharedPinWrites.push([paneId, pinned]);
-					return Promise.resolve(true);
+					return pinAnswer.held;
 				},
 			} as never,
 		}),
+		changed: () => {
+			changes += 1;
+		},
+		now: () => pinAnswer.now,
+		timers: {
+			set: (callback: () => void, ms: number) => {
+				const handle = { callback, ms };
+				pinTimers.add(handle);
+				return handle;
+			},
+			clear: (handle: unknown) => {
+				pinTimers.delete(handle as { callback: () => void; ms: number });
+			},
+		},
 	});
 	return {
 		resolver,
@@ -115,7 +134,11 @@ function harness(published: RuntimeConfig | null, panes: Pane[] = []) {
 		catalogCalls,
 		tabLabels,
 		sharedPinWrites,
+		pinTimers,
 		saves: () => saves,
+		changes: () => changes,
+		pinAnswer,
+		panes,
 	};
 }
 
@@ -271,5 +294,67 @@ describe('pins', () => {
 		await resolver.setPanePinned(CORE_B.id, 't2', true);
 		expect(sharedPinWrites).toEqual([['t2', true]]);
 		expect(saves()).toBe(0);
+	});
+
+	it('shows a herdr-core pin before the core answers, and keeps it once the label agrees', async () => {
+		const { resolver, pinAnswer, panes, changes } = harness(CORE_A, [{ paneId: 't1' }]);
+		let answer: (held: boolean) => void = () => undefined;
+		pinAnswer.held = new Promise((resolve) => {
+			answer = resolve;
+		});
+		const pinning = resolver.setPanePinned(CORE_A.id, 't1', true);
+		// The list repaints at once and the row reads pinned, the core not asked back yet.
+		expect(changes()).toBe(1);
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(true);
+		expect(resolver.pinnedPaneIds(CORE_A.id)).toEqual(['t1']);
+		answer(true);
+		expect(await pinning).toBe(true);
+		// Before the core's label event: still pinned.
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(true);
+		// The event lands; from here the rows say it themselves.
+		const row = panes[0];
+		if (row) row.pinned = true;
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(true);
+		if (row) row.pinned = false;
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(false);
+	});
+
+	it('puts a herdr-core pin back when the core refuses it', async () => {
+		const { resolver, pinAnswer, changes } = harness(CORE_A, [{ paneId: 't1', pinned: true }]);
+		pinAnswer.held = Promise.resolve(false);
+		const unpinning = resolver.setPanePinned(CORE_A.id, 't1', false);
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(false);
+		expect(await unpinning).toBe(false);
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(true);
+		expect(resolver.pinnedPaneIds(CORE_A.id)).toEqual(['t1']);
+		expect(changes()).toBe(2);
+	});
+
+	it('repaints when a pending pin expires, and stops its timer when it settles first', async () => {
+		const { resolver, pinAnswer, pinTimers, changes, panes } = harness(CORE_A, [{ paneId: 't1' }, { paneId: 't2' }]);
+		await resolver.setPanePinned(CORE_A.id, 't1', true);
+		expect([...pinTimers].map((timer) => timer.ms)).toEqual([PIN_SETTLE_MS]);
+		const before = changes();
+		pinAnswer.now = PIN_SETTLE_MS;
+		for (const timer of [...pinTimers]) timer.callback();
+		// The list hears of it, with no other change to repaint on.
+		expect(changes()).toBe(before + 1);
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(false);
+
+		pinTimers.clear();
+		await resolver.setPanePinned(CORE_A.id, 't2', true);
+		const row = panes[1];
+		if (row) row.pinned = true;
+		expect(resolver.isPanePinned(CORE_A.id, 't2')).toBe(true);
+		// The label agreed: nothing is left to fire.
+		expect(pinTimers.size).toBe(0);
+	});
+
+	it('lets the core’s own label rule again if its event never came', async () => {
+		const { resolver, pinAnswer } = harness(CORE_A, [{ paneId: 't1' }]);
+		await resolver.setPanePinned(CORE_A.id, 't1', true);
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(true);
+		pinAnswer.now = PIN_SETTLE_MS;
+		expect(resolver.isPanePinned(CORE_A.id, 't1')).toBe(false);
 	});
 });

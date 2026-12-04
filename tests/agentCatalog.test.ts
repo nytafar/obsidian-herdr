@@ -39,8 +39,10 @@ import {
 	sshProbeArgs,
 } from '../src/agents/probe';
 import { AgentCatalogs, PROBE_WAIT_NOTICE_MS } from '../src/agents/catalogs';
+import { parseWhereOutput, WHERE_GROUP } from '../src/agents/hcProbe';
+import { readWindowsPathFacts, WINDOWS_PATH_FACTS_LINE, windowsLaunchDirs } from '../src/hc/windowsPath';
 import { startButtonLabel, startMenuItems } from '../src/views/startMenu';
-import { agentLaunchLine, HcActions } from '../src/hc/actions';
+import { agentLaunchLine, HcActions, WINDOWS_PATH_PREFIX } from '../src/hc/actions';
 import { HerdrActions, type ActionHost } from '../src/actions';
 import { createHerdrKind } from '../src/runtime/herdrKind';
 import { createHerdrCoreKind } from '../src/runtime/herdrCoreKind';
@@ -424,6 +426,178 @@ describe('the probe commands', () => {
 		shells.length = 0;
 		await probeLocal(['claude'], {}, deps);
 		expect(shells).toEqual([]);
+	});
+
+	/**
+	 * A Windows core as hc 0.1.22 answers the probe (2026-12-03): sh cannot
+	 * start; `where.exe` lists what it found on hc's PATH, or in the folders
+	 * a pattern names; the `cmd.exe` line prints the environment and the
+	 * registry's Path values as `set` and `reg query` do.
+	 */
+	function windowsCore(options: { files: Record<string, string[]>; own: string[]; machine?: string; user?: string; facts?: (line: string) => Promise<unknown> }) {
+		const asked: unknown[] = [];
+		const where = (patterns: string[]): string => {
+			const out: string[] = [];
+			for (const pattern of patterns) {
+				const at = pattern.lastIndexOf(':');
+				const named = at > 1;
+				const dirs = named ? pattern.slice(0, at).split(';') : options.own;
+				const name = (named ? pattern.slice(at + 1) : pattern).toLowerCase();
+				for (const dir of dirs) {
+					for (const file of options.files[dir] ?? []) {
+						const lower = file.toLowerCase();
+						if (lower === name || ['.exe', '.cmd'].some((extension) => lower === `${name}${extension}`)) out.push(`${dir}\\${file}`);
+					}
+				}
+			}
+			return out.map((line) => `${line}\r\n`).join('');
+		};
+		const facts = (): string =>
+			[
+				`Path=${options.own.join(';')}`,
+				'USERPROFILE=C:\\Users\\marti',
+				'SystemRoot=C:\\WINDOWS',
+				'',
+				'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
+				...(options.machine ? [`    Path    REG_EXPAND_SZ    ${options.machine}`] : []),
+				'',
+				'HKEY_CURRENT_USER\\Environment',
+				...(options.user ? [`    Path    REG_SZ    ${options.user}`] : []),
+				'',
+			].join('\r\n');
+		const requester = {
+			request: <T,>(_method: string, params: unknown): Promise<T> => {
+				const { argv, line } = params as { argv?: string[]; line?: string };
+				asked.push(argv ?? { line });
+				const answer = (stdout: string, code = 0) => Promise.resolve({ code, stdout: Buffer.from(stdout).toString('base64'), truncated: false, timed_out: false } as T);
+				if (line !== undefined) return (options.facts?.(line) as Promise<T>) ?? answer(line === WINDOWS_PATH_FACTS_LINE ? facts() : '');
+				if (argv?.[0] === 'sh') {
+					return Promise.reject(Object.assign(new Error('cannot start sh: program not found'), { kind: 'spawn_failed' }));
+				}
+				if (argv?.[1] === '/Q') return answer('', where([argv[2] ?? '']) ? 0 : 1);
+				return answer(where(argv?.slice(1) ?? []));
+			},
+		};
+		return { requester, asked };
+	}
+
+	it('asks a Windows core, which has no sh, with where.exe, and finds what the launch finds', async () => {
+		const npm = 'C:\\Users\\marti\\AppData\\Roaming\\npm';
+		const { requester, asked } = windowsCore({
+			own: [npm, 'C:\\WINDOWS\\system32'],
+			// Claude's installer leaves claude.exe off the PATH.
+			files: { [npm]: ['codex', 'codex.cmd', 'pi'], 'C:\\Users\\marti\\.local\\bin': ['claude.exe'], 'C:\\tools': ['agent.exe'] },
+			machine: '%SystemRoot%\\system32',
+		});
+		const probe = await probeOverHc(requester, ['claude', 'codex', 'pi', 'C:\\tools\\agent.exe', 'C:\\tools\\other.exe', '~/bin/x']);
+		// pi has only the extensionless file sh would run, which Windows does not.
+		expect(probe).toEqual({ found: new Set(['claude', 'codex', 'C:\\tools\\agent.exe']) });
+		expect(asked).toEqual([
+			expect.arrayContaining(['sh']),
+			['where.exe', 'claude', 'codex', 'pi'],
+			{ line: WINDOWS_PATH_FACTS_LINE },
+			['where.exe', '/Q', 'C:\\tools:agent.exe'],
+			['where.exe', '/Q', 'C:\\tools:other.exe'],
+			// The registry's system32 is hc's own already: only the profile's folder is new.
+			['where.exe', 'C:\\Users\\marti\\.local\\bin:claude', 'C:\\Users\\marti\\.local\\bin:codex', 'C:\\Users\\marti\\.local\\bin:pi'],
+		]);
+		expect(parseWhereOutput('C:\\x\\Claude.EXE\r\n', ['claude', 'claude.exe', 'codex'])).toEqual(new Set(['claude', 'claude.exe']));
+	});
+
+	it('on Windows also finds what an install put in the registry’s Path after the core started', async () => {
+		const { requester, asked } = windowsCore({
+			own: ['C:\\WINDOWS\\system32'],
+			files: { 'C:\\Users\\marti\\AppData\\Local\\kimi': ['kimi.exe'] },
+			machine: '%SystemRoot%\\system32;%SYSTEMROOT%\\System32\\;%NOPE%\\x',
+			user: 'C:\\Users\\marti\\AppData\\Local\\kimi',
+		});
+		expect(await probeOverHc(requester, ['kimi', 'amp'], '', Promise.resolve(true))).toEqual({ found: new Set(['kimi']) });
+		expect(asked.at(-1)).toEqual([
+			'where.exe',
+			'%NOPE%\\x;C:\\Users\\marti\\AppData\\Local\\kimi;C:\\Users\\marti\\.local\\bin:kimi',
+			'%NOPE%\\x;C:\\Users\\marti\\AppData\\Local\\kimi;C:\\Users\\marti\\.local\\bin:amp',
+		]);
+	});
+
+	it('reads the launch PATH as the launcher sets it, from one definition', () => {
+		expect(WINDOWS_PATH_PREFIX).toBe(
+			"$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:USERPROFILE + '\\.local\\bin' + ';' + $env:Path;",
+		);
+		const facts = readWindowsPathFacts(
+			'Path=C:\\a;C:\\b\\\r\nUSERPROFILE=C:\\Users\\m\r\nX=C:\\x\r\n\r\nHKEY_LOCAL_MACHINE\\SYSTEM\r\n    Path    REG_EXPAND_SZ    %x%\\bin;C:\\B\r\n\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_SZ    %X%\\raw;;C:\\u\r\n',
+		);
+		expect(facts && windowsLaunchDirs(facts)).toEqual(['C:\\x\\bin', 'C:\\B', '%X%\\raw', 'C:\\u', 'C:\\Users\\m\\.local\\bin', 'C:\\a']);
+		expect(facts && windowsLaunchDirs(facts, false)).toEqual(['C:\\x\\bin', '%X%\\raw', 'C:\\u', 'C:\\Users\\m\\.local\\bin']);
+		expect(readWindowsPathFacts('Systemet finner ikke angitt bane.\r\n')).toBeNull();
+		expect(WINDOWS_PATH_FACTS_LINE).toBe(
+			'chcp 65001>nul & set & reg query "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" /v Path & reg query "HKCU\\Environment" /v Path',
+		);
+	});
+
+	it('on Windows asks in small groups sent together, with the same answer as one call', async () => {
+		const programs = Array.from({ length: 24 }, (_, i) => `agent${i}`);
+		const present = ['agent0', 'agent7', 'agent13', 'agent23'];
+		const { requester } = windowsCore({ own: ['C:\\bin'], files: { 'C:\\bin': present.map((name) => `${name}.exe`) } });
+		const calls: unknown[] = [];
+		const waiting: (() => void)[] = [];
+		const held = {
+			request: <T,>(method: string, params: unknown): Promise<T> => {
+				calls.push(params);
+				// Held until every call is out: none waits for another.
+				return new Promise<T>((resolve) => waiting.push(() => resolve(requester.request<T>(method, params))));
+			},
+		};
+		const probe = probeOverHc(held, programs, '', Promise.resolve(true));
+		await new Promise((done) => setImmediate(done));
+		const wheres = calls.map((params) => (params as { argv?: string[] }).argv).filter((argv) => argv?.[0] === 'where.exe');
+		expect(wheres.map((argv) => (argv?.length ?? 0) - 1)).toEqual([WHERE_GROUP, WHERE_GROUP, WHERE_GROUP, WHERE_GROUP]);
+		expect(wheres.flatMap((argv) => argv?.slice(1))).toEqual(programs);
+		expect(calls.filter((params) => (params as { line?: string }).line === WINDOWS_PATH_FACTS_LINE)).toHaveLength(1);
+		for (let i = 0; i < 10 && waiting.length; i++) {
+			for (const resolve of waiting.splice(0)) resolve();
+			await new Promise((done) => setImmediate(done));
+		}
+		const one = parseWhereOutput(present.map((name) => `C:\\bin\\${name}.exe`).join('\r\n'), programs);
+		expect(await probe).toEqual({ found: one });
+	});
+
+	it('on Windows has no answer, rather than a missing, when the launch’s folders cannot be read', async () => {
+		const files = { 'C:\\npm': ['codex.cmd'] };
+		const cut = windowsCore({ own: ['C:\\npm'], files, facts: () => Promise.resolve({ code: 1, stdout: '', timed_out: true }) });
+		expect(await probeOverHc(cut.requester, ['claude', 'codex'], '', Promise.resolve(true))).toEqual({
+			found: null,
+			error: 'herdr-core did not finish the check',
+		});
+		const unreadable = windowsCore({ own: ['C:\\npm'], files, facts: () => Promise.resolve({ code: 1, stdout: Buffer.from('not cmd').toString('base64') }) });
+		expect((await probeOverHc(unreadable.requester, ['claude', 'codex'], '', Promise.resolve(true))).found).toBeNull();
+		const failed = windowsCore({ own: ['C:\\npm'], files, facts: () => Promise.reject(new Error('connection lost')) });
+		expect(await probeOverHc(failed.requester, ['claude', 'codex'], '', Promise.resolve(true))).toEqual({
+			found: null,
+			error: 'connection lost',
+		});
+	});
+
+	it('skips the sh that fails when the prime already knows the core is Windows, and never waits for it to know', async () => {
+		const asked: (string[] | undefined)[] = [];
+		const requester = {
+			request: <T,>(_method: string, params: unknown): Promise<T> => {
+				const argv = (params as { argv?: string[] }).argv;
+				asked.push(argv);
+				const stdout = argv?.[0] === 'sh' ? '1\nok\n' : argv ? 'C:\\npm\\claude.cmd\r\n' : 'Path=C:\\npm\r\n';
+				return Promise.resolve({ code: 0, stdout: Buffer.from(stdout).toString('base64') } as T);
+			},
+		};
+		expect(await probeOverHc(requester, ['claude'], '', Promise.resolve(true))).toEqual({ found: new Set(['claude']) });
+		// No folder the launch adds: nothing more is asked.
+		expect(asked.map((argv) => argv?.[0] ?? 'line')).toEqual(['where.exe', 'line']);
+		asked.length = 0;
+		// Still asking: the POSIX probe goes ahead rather than wait a round trip.
+		const pending = new Promise<boolean>(() => undefined);
+		expect(await probeOverHc(requester, ['claude'], '', pending)).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv?.[0])).toEqual(['sh']);
+		asked.length = 0;
+		expect(await probeOverHc(requester, ['claude'], '', Promise.resolve(false))).toEqual({ found: new Set(['claude']) });
+		expect(asked.map((argv) => argv?.[0])).toEqual(['sh']);
 	});
 
 	it('asks herdr-core in one machine.exec, and reads its templates', async () => {

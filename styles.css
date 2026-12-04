@@ -96,6 +96,20 @@
 	padding: var(--size-4-2);
 }
 
+/* Last time's rows while the connection comes up: there, but not yet live. */
+.herdr-agent-list-cached {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	opacity: 0.6;
+}
+
+/* A cached row clicked before the connection was up: it opens once it is. */
+.herdr-agent-row.is-waiting {
+	cursor: progress;
+	opacity: 0.5;
+}
+
 /* "Get started" (ADR-0008): in the agent list and in its command's modal. */
 .herdr-get-started {
 	display: flex;
@@ -775,6 +789,11 @@ svg.svg-icon[class*='herdr-kind-'] text {
 .herdr-native-queue-row.herdr-is-agent-held {
 	border-style: dashed;
 	color: var(--text-muted);
+}
+
+/* A prompt sent and not in the transcript yet: the user's words, not a turn. */
+.herdr-native-queue-row.herdr-is-pending {
+	border-style: dashed;
 }
 
 .herdr-native-queue-row.herdr-is-failed {
@@ -3182,6 +3201,23 @@ button.herdr-agent-sheet-runtime {
 .herdr-agent-sheet-name {
 	min-width: 0;
 	font-weight: var(--font-semibold);
+}
+
+/* A conversation painted from what the phone kept, until the host confirms or replaces it. */
+.herdr-mobile-native-stale .herdr-native-turns {
+	opacity: 0.6;
+	transition: opacity 150ms ease-out;
+}
+
+/* Last time's rows while the relay is not live yet (0.11.0): there, but not live. */
+.herdr-agent-sheet-list.is-cached .herdr-agent-sheet-row {
+	opacity: 0.6;
+}
+
+/* A row from last time tapped before the connection was up: it opens once it is. */
+.herdr-agent-sheet-list .herdr-agent-sheet-row.is-waiting {
+	cursor: progress;
+	opacity: 0.4;
 }
 
 .herdr-agent-sheet-row.is-stopped .herdr-agent-sheet-name {

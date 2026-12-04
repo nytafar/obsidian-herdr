@@ -52,7 +52,14 @@ import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf } from 
 import type HerdrPlugin from '../main';
 import type { ConnectionClient, ConnectionScope, EndpointSession } from '../connection';
 import type { TabLabels } from '../tabLabels';
-import { activeRuntimeOf, issueSentence, offersPhoneAccess, runtimeSwitcher } from '../runtimes';
+import {
+	activeRuntimeOf,
+	issueSentence,
+	offersPhoneAccess,
+	runtimeDisplayName,
+	runtimeSwitcher,
+	withLiveName,
+} from '../runtimes';
 import { ConfirmModal, PromptModal } from './modals';
 import type { RowMenuItem } from './rowMenu';
 import { RowDispatcher, type PaneRef, type RowDispatchHost } from './rowDispatch';
@@ -62,6 +69,8 @@ import { buildRows, rowActions, type RowGroup, type RowModel } from './rowModel'
 import { quickSettingsItems, type QuickSettingsItem } from './quickSettings';
 import { startButtonLabel, startMenuItems } from './startMenu';
 import { getStartedActionOf, renderGetStartedCard, runGetStartedAction } from '../getStarted/card';
+import { openWhenLive, runtimeConnectionKey } from './rowCache';
+import type { PaneState } from '../herdr/scope';
 
 export const AGENT_LIST_VIEW_TYPE = 'herdr-agents';
 
@@ -79,6 +88,13 @@ export class AgentListView extends ItemView {
 	private unbindScope: (() => void)[] = [];
 	/** Turns an event on a row into an effect (issue #82). */
 	private readonly rows: RowDispatcher<MouseEvent>;
+	/**
+	 * Rows taken out ahead of the runtime's answer (a close in flight), by
+	 * endpoint and pane; one comes back if the runtime refuses.
+	 */
+	private readonly hiddenRows = new Set<string>();
+	/** Cached rows clicked before the connection was live, drawn as waiting. */
+	private readonly waitingRows = new Set<string>();
 
 	constructor(leaf: WorkspaceLeaf, plugin: HerdrPlugin) {
 		super(leaf);
@@ -440,6 +456,12 @@ export class AgentListView extends ItemView {
 			// A runtime whose kind this build cannot run says so, rather than
 			// looking like a herdr that is down (ADR-0004).
 			const unavailable = this.plugin.endpoints.kindUnavailable(activeRuntimeOf(this.plugin.settings).kind);
+			// Still coming up: last time's rows, not yet live, rather than a
+			// list that says nothing is there (0.11.0).
+			if (!unavailable && this.plugin.connectionState() === 'connecting') {
+				this.renderConnecting(list);
+				return;
+			}
 			list.createDiv({
 				cls: 'herdr-empty',
 				text: scope
@@ -450,7 +472,8 @@ export class AgentListView extends ItemView {
 			});
 			return;
 		}
-		const panes = scope.list();
+		const endpointId = this.plugin.endpoint.id;
+		const panes = scope.list().filter((pane) => !this.hiddenRows.has(rowKey(endpointId, pane.paneId)));
 		if (panes.length === 0) {
 			// A kind with no workspace of its own lists what the plugin started.
 			const text = this.plugin.capabilities().resumable
@@ -460,11 +483,22 @@ export class AgentListView extends ItemView {
 			return;
 		}
 
-		// Settings are read here, once per repaint, so changing the sort or the
-		// grouping reorders the list on the next render and never reconnects.
-		const settings = this.plugin.settings;
 		// Labels are read, never fetched, from here (issue #43).
-		const tabLabels = session.tabLabels.labels();
+		this.renderRows(list, panes, session.tabLabels.labels());
+	}
+
+	/**
+	 * Groups and draws `panes`. Settings are read here, once per repaint, so
+	 * changing the sort or the grouping reorders the list on the next render
+	 * and never reconnects.
+	 */
+	private renderRows(
+		list: HTMLElement,
+		panes: PaneState[],
+		tabLabels: ReadonlyMap<string, string>,
+		cachedPins: readonly string[] = [],
+	): void {
+		const settings = this.plugin.settings;
 		const groups = buildRows(panes, tabLabels, this.plugin.herdrVaultPath(), {
 			groupBy: settings.agentListGroupBy,
 			sort: settings.agentListSort,
@@ -472,9 +506,31 @@ export class AgentListView extends ItemView {
 			// Pins are per endpoint (issue #35): a local pane id says nothing about
 			// a remote pane that happens to share it. herdr-core keeps them on the
 			// runtime (ADR-0005); the plugin asks the right store.
-			pinnedPaneIds: this.plugin.endpoints.pinnedPaneIds(this.plugin.endpoint.id),
+			pinnedPaneIds: [...this.plugin.endpoints.pinnedPaneIds(this.plugin.endpoint.id), ...cachedPins],
 		});
 		for (const group of groups) this.renderGroup(list, group);
+	}
+
+	/**
+	 * The list while the connection comes up: a line that says so, and the
+	 * rows this device last saw on the runtime, drawn as not yet live. The
+	 * first resolved scope replaces them, so a row that has gone since simply
+	 * is not drawn again.
+	 */
+	private renderConnecting(list: HTMLElement): void {
+		const endpoint = this.plugin.endpoint;
+		const name = runtimeDisplayName(withLiveName(this.plugin.settings, endpoint.runtime));
+		// Rows kept while the runtime connected elsewhere are another machine's.
+		const cached = this.plugin.rowCache.read(endpoint.id, runtimeConnectionKey(endpoint.runtime));
+		const rows = cached?.rows ?? [];
+		list.createDiv({
+			cls: ['herdr-empty', 'herdr-list-connecting'],
+			text: rows.length > 0 ? `Connecting to ${name}. These agents are from last time.` : `Connecting to ${name}…`,
+		});
+		if (!cached || rows.length === 0) return;
+		const body = list.createDiv({ cls: 'herdr-agent-list-cached' });
+		const pins = rows.filter((row) => row.pinned === true).map((row) => row.paneId);
+		this.renderRows(body, rows, new Map(Object.entries(cached.tabLabels)), pins);
 	}
 
 	private renderGroup(parent: HTMLElement, group: RowGroup): void {
@@ -497,6 +553,7 @@ export class AgentListView extends ItemView {
 		if (model.pinned) rowClasses.push('is-pinned');
 		// A stored session with no process (ADR-0007): drawn quieter, opened alike.
 		if (model.status === 'stopped') rowClasses.push('is-stopped');
+		if (this.waitingRows.has(rowKey(this.plugin.endpoint.id, model.paneId))) rowClasses.push('is-waiting');
 		const row = parent.createDiv({ cls: rowClasses });
 		row.dataset.paneId = model.paneId;
 		row.tabIndex = 0;
@@ -591,12 +648,26 @@ export class AgentListView extends ItemView {
 				return can.resumable ? { ...can, graduation: plugin.graduation.targets() } : can;
 			},
 			pinned: (ref) => plugin.endpoints.isPanePinned(ref.endpointId, ref.paneId),
-			setPinned: (ref, pinned) => plugin.endpoints.setPanePinned(ref.endpointId, ref.paneId, pinned),
+			setPinned: async (ref, pinned) => {
+				await plugin.endpoints.setPanePinned(ref.endpointId, ref.paneId, pinned);
+			},
+			setRowHidden: (ref, hidden) => {
+				const key = rowKey(ref.endpointId, ref.paneId);
+				if (hidden) this.hiddenRows.add(key);
+				else this.hiddenRows.delete(key);
+				this.scheduleRender();
+			},
 			// The plugin acts on the published connection, so a ref captured on
 			// another endpoint must not be handed to it (issue #54). The dispatcher
 			// already notices on a stale target; these just refuse to act.
 			openTerminal: (ref) => {
 				if (!onCurrentEndpoint(ref)) return;
+				// A row painted from the cache: wait for the connection, then open
+				// it if the runtime still has it.
+				if (!this.session()?.scope.workspaceId) {
+					void this.openCachedRow(ref);
+					return;
+				}
 				// A stopped row resumes when it is opened (ADR-0007), before its tab is.
 				void plugin.actions.resumeAgent?.(ref.paneId);
 				void plugin.openTerminal(ref.paneId);
@@ -634,6 +705,32 @@ export class AgentListView extends ItemView {
 		};
 	}
 
+	/** Opens a row drawn from the cache once its runtime is live. */
+	private async openCachedRow(ref: PaneRef): Promise<void> {
+		const key = rowKey(ref.endpointId, ref.paneId);
+		if (this.waitingRows.has(key)) return;
+		this.waitingRows.add(key);
+		this.scheduleRender();
+		const plugin = this.plugin;
+		try {
+			await openWhenLive(ref, {
+				ready: (endpointId) => plugin.scopeReady(endpointId),
+				currentEndpoint: () => plugin.endpoint.id,
+				has: (paneId) => this.session()?.scope.get(paneId) !== undefined,
+				open: (paneId) => {
+					void plugin.actions.resumeAgent?.(paneId);
+					void plugin.openTerminal(paneId);
+				},
+				notice: (message) => {
+					new Notice(message);
+				},
+			});
+		} finally {
+			this.waitingRows.delete(key);
+			this.scheduleRender();
+		}
+	}
+
 	/** Draws the row menu at the pointer; what it holds is `rowMenu.ts`. */
 	private showRowMenu(
 		event: MouseEvent,
@@ -653,4 +750,9 @@ export class AgentListView extends ItemView {
 		}
 		menu.showAtMouseEvent(event);
 	}
+}
+
+/** One row's key across runtimes: pane ids are unique per runtime only (issue #54). */
+function rowKey(endpointId: string, paneId: string): string {
+	return `${endpointId}\u0000${paneId}`;
 }

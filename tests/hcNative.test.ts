@@ -507,10 +507,13 @@ describe('the herdr-core transcript source over file.read', () => {
 		const files = new Map([[PATH_1, `${line(1)}\n${line(2)}\n`]]);
 		const tail = openTail(files);
 		await settle();
-		// Same line 2, so only the head tells the files apart.
+		// Same line 2, so only the head tells the files apart: a read from a
+		// short anchor sends line 1 beside it once in 16 looks.
 		files.set(PATH_1, `${line(9)}\n${line(2)}\n${line(3)}\n`);
-		tail.fire(15_000);
-		await settle();
+		for (let look = 0; look < 16 && !tail.batches.some((batch) => batch.restart); look++) {
+			tail.fire(15_000);
+			await settle();
+		}
 		expect(tail.batches.at(-1)).toEqual({ lines: [line(9), line(2), line(3)], restart: true });
 		tail.stream.close();
 	});
@@ -614,7 +617,7 @@ describe('the herdr-core transcript source over file.read', () => {
 		(mine as { status: { state: string } }).status.state = 'working';
 		tail.fire(15_000);
 		await settle();
-		expect(tail.delays()).toContain(2000);
+		expect(tail.delays()).toContain(500);
 		tail.stream.close();
 		expect(tail.delays()).toEqual([]);
 		expect(tail.state.listeners.size).toBe(0);
@@ -665,18 +668,17 @@ describe('the herdr-core transcript source: newest lines first, and paused', () 
 		const files = new Map([[PATH_1, file(1000)]]);
 		const tail = openNearEnd(files);
 		await vi.waitFor(() => expect(tail.batches).toHaveLength(1));
-		// Pages of 8: 24 lines of about 100 characters pass 2000.
-		expect(tail.calls.slice(0, 4)).toEqual([
+		// A first page of 8, then one sized from its 110 characters a line
+		// to pass 2000 with a margin: 13 lines, 21 in all, and the look ends
+		// there, at the line count the newest answer gave.
+		expect(tail.calls).toEqual([
 			{ offset: 1, limit: 1 },
 			{ offset: 993, limit: 8 },
-			{ offset: 985, limit: 8 },
-			{ offset: 977, limit: 8 },
+			{ offset: 980, limit: 13 },
 		]);
-		expect(tail.batches[0]?.skipped).toBe(976);
+		expect(tail.batches[0]?.skipped).toBe(979);
 		expect(tail.batches[0]?.restart).toBe(false);
-		expect(tail.delivered()).toEqual(Array.from({ length: 24 }, (_, i) => padded(977 + i)));
-		// Nothing before line 977 is asked for but line 1; the rest is the anchor.
-		expect(tail.calls.every((call) => call.offset === 1 || call.offset >= 977)).toBe(true);
+		expect(tail.delivered()).toEqual(Array.from({ length: 21 }, (_, i) => padded(980 + i)));
 
 		// From there it follows the file as any tail does.
 		files.set(PATH_1, file(1001));

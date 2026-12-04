@@ -10,7 +10,7 @@ import { encodeFrame as encodeBytes, FrameDecoder, FrameKind, type Frame as Byte
 type Frame = BytesFrame & { payload: Buffer };
 const encodeFrame = (channel: number, kind: number, payload?: Uint8Array | string): Buffer =>
 	Buffer.from(encodeBytes(channel, kind, payload));
-import type { HcProcess, HcSpawn, HcTimers } from '../../src/hc/connection';
+import { HcError, type HcProcess, type HcSpawn, type HcTimers } from '../../src/hc/connection';
 
 export type Handler = (params: Record<string, unknown>, core: FakeCore, id: number) => unknown;
 
@@ -45,6 +45,12 @@ export class FakeCore {
 	silent = false;
 	/** Printed right before the `hello` reply, as a login shell's banner would be. */
 	banner = '';
+	/**
+	 * Holds the `hello` reply until {@link releaseHello}, as a slow link does;
+	 * the core still reads what follows the line as frames, as hc does.
+	 */
+	holdHello = false;
+	private heldHello: Buffer | null = null;
 	readonly pendingIds: { id: number; method: string }[] = [];
 	stdinEnded = false;
 	killed = false;
@@ -93,7 +99,12 @@ export class FakeCore {
 			}
 		}
 		this.outbox.push(...pieces);
-		if (this.delivering) return;
+		this.flush();
+	}
+
+	private flush(): void {
+		// Nothing overtakes a held `hello` reply.
+		if (this.delivering || this.heldHello !== null) return;
 		this.delivering = true;
 		try {
 			for (let piece = this.outbox.shift(); piece; piece = this.outbox.shift()) {
@@ -153,7 +164,13 @@ export class FakeCore {
 
 	private onLine(text: string): void {
 		this.plainLines.push(text);
-		const message = JSON.parse(text) as { id: number; method: string; params?: Record<string, unknown> };
+		let message: { id: number; method: string; params?: Record<string, unknown> };
+		try {
+			message = JSON.parse(text) as typeof message;
+		} catch {
+			// Frames written behind a refused `hello` read as garbage in plain mode.
+			return;
+		}
 		this.calls.push({ method: message.method, params: message.params ?? {} });
 		if (this.silent) return;
 		const handler = this.handlers.get(message.method);
@@ -172,7 +189,24 @@ export class FakeCore {
 				error: { code: error.code, message: error.message, data: { kind: error.kind } },
 			});
 		}
-		this.write(Buffer.from(`${this.banner}${reply}\n`));
+		const out = Buffer.from(`${this.banner}${reply}\n`);
+		if (this.holdHello && message.method === 'hello') {
+			this.heldHello = out;
+			return;
+		}
+		this.write(out);
+	}
+
+	/**
+	 * Sends the held `hello` reply. Calls the client wrote behind the line
+	 * were read meanwhile; their replies, held in the outbox, go after it.
+	 */
+	releaseHello(): void {
+		const held = this.heldHello;
+		this.heldHello = null;
+		this.holdHello = false;
+		if (held) this.outbox.unshift(held);
+		this.flush();
 	}
 
 	private onFrame(frame: Frame): void {
@@ -297,6 +331,99 @@ export function fileLines(
 		throw new RpcError('invalid_params', `line ${first} is over the cap`, -32602);
 	}
 	return { text: out, first, last: first + given - 1, lines: total };
+}
+
+/** One `file.read` a {@link fileReadRig} answered. */
+export interface FileReadCall {
+	path: string;
+	offset: number;
+	limit: number;
+	/** Characters of `text` it answered, 0 for an error. */
+	chars: number;
+	/** The round trip it went out in, from 1. */
+	round: number;
+}
+
+/**
+ * A `file.read` requester over in-memory files ({@link fileLines}), answered
+ * as a connection would: what goes out together comes back together. Every
+ * request made before the rig answers is in one round trip, so calls made
+ * concurrently count once and a call made after awaiting another counts
+ * again. Errors are shaped as the client shapes them, an `HcError` with the
+ * core's kind.
+ */
+export function fileReadRig(files: Map<string, string>, maxBytes?: number) {
+	const calls: FileReadCall[] = [];
+	let round = 0;
+	let queued: (() => void)[] = [];
+	let scheduled = false;
+	let down = false;
+	const flush = (): void => {
+		scheduled = false;
+		round++;
+		const batch = queued;
+		queued = [];
+		for (const answer of batch) answer();
+	};
+	const reader = {
+		request: <T>(method: string, params: unknown): Promise<T> =>
+			new Promise<T>((resolve, reject) => {
+				if (method !== 'file.read') {
+					reject(new Error(method));
+					return;
+				}
+				if (down) {
+					reject(new Error('not connected'));
+					return;
+				}
+				const p = params as { path: string; offset: number; limit: number };
+				queued.push(() => {
+					const call: FileReadCall = { path: p.path, offset: p.offset, limit: p.limit, chars: 0, round };
+					calls.push(call);
+					try {
+						const answer = fileLines(files, params as Record<string, unknown>, maxBytes);
+						call.chars = answer.text.length;
+						resolve(answer as T);
+					} catch (error) {
+						const rpc = error as RpcError;
+						reject(new HcError('file.read', { code: rpc.code, message: rpc.message, data: { kind: rpc.kind } }));
+					}
+				});
+				if (!scheduled) {
+					scheduled = true;
+					setImmediate(flush);
+				}
+			}),
+	};
+	return {
+		reader,
+		calls,
+		/** Round trips that carried at least one call so far. */
+		rounds: (): number => new Set(calls.map((call) => call.round)).size,
+		/** Characters answered so far. */
+		chars: (): number => calls.reduce((sum, call) => sum + call.chars, 0),
+		/** Whether requests fail as on a dropped connection. */
+		setDown: (value: boolean): void => {
+			down = value;
+		},
+		/** Waits until nothing is in flight for a few turns of the loop. */
+		idle: async (): Promise<void> => {
+			for (let quiet = 0; quiet < 5; ) {
+				await new Promise((resolve) => setImmediate(resolve));
+				quiet = queued.length || scheduled ? 0 : quiet + 1;
+			}
+		},
+		/** Counts from here: what the next look costs. */
+		mark: (): { calls: () => FileReadCall[]; rounds: () => number; chars: () => number } => {
+			const from = calls.length;
+			const since = (): FileReadCall[] => calls.slice(from);
+			return {
+				calls: since,
+				rounds: () => new Set(since().map((call) => call.round)).size,
+				chars: () => since().reduce((sum, call) => sum + call.chars, 0),
+			};
+		},
+	};
 }
 
 /**

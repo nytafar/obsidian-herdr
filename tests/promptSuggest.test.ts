@@ -86,6 +86,24 @@ describe('PromptSuggest: whose commands a `/` offers', () => {
 		path: null,
 	});
 
+	it('prefetches the pane’s catalog from its cwd, and not without one', () => {
+		const area = { value: '', selectionStart: 0 } as unknown as HTMLTextAreaElement;
+		const app = { vault: { getFiles: () => [] } } as unknown as App;
+		const prefetched: string[] = [];
+		let cwd = '';
+		const suggest = new PromptSuggest(area, {
+			app,
+			cwd: () => cwd,
+			vaultPath: () => '',
+			catalog: () => ({ catalog: () => [], prefetch: (at) => prefetched.push(at) }),
+		});
+		suggest.prefetch();
+		expect(prefetched).toEqual([]);
+		cwd = '/remote/repo';
+		suggest.prefetch();
+		expect(prefetched).toEqual(['/remote/repo']);
+	});
+
 	it('offers a known catalog at once, from the pane’s own cwd', () => {
 		const { suggestions, cwds } = typed('/re', () => ({ catalog: () => [entry('review'), entry('other')] }));
 

@@ -397,6 +397,31 @@ describe('a native tab nobody looks at', () => {
 		await vi.waitFor(() => expect(calls.length).toBeGreaterThan(before));
 		surface.unmount();
 	});
+
+	it('reads once at once when it is looked at again within the grace, with no poll or event', async () => {
+		const files = new Map([[PATH_1, transcript('Hello', 'Hi.', 'u1')]]);
+		const { native, calls } = rig([terminal('t1', { labels: label('s-1', 4242, PATH_1) })], files);
+		const away = manualTimers();
+		const look = presence();
+		const { surface } = mount(native, 't1', NO_SENDERS, { presence: look.presence, timers: away.timers });
+		const reads = (): number => calls.filter((call) => call.method === 'file.read').length;
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(0));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		// Still looked at (a resize, the keyboard): nothing is read.
+		let before = reads();
+		look.set(true);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(reads()).toBe(before);
+		// Away a few seconds (the app in the background), written meanwhile, and back.
+		look.set(false);
+		files.set(PATH_1, `${files.get(PATH_1) ?? ''}${transcript('Again', 'Back.', 'u2')}`);
+		before = reads();
+		look.set(true);
+		await vi.waitFor(() => expect(reads()).toBe(before + 1));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(reads()).toBe(before + 1);
+		surface.unmount();
+	});
 });
 
 describe('Stop and the screen answers on mobile', () => {

@@ -6,10 +6,19 @@
  * tails deliver when the test says, so a load can be caught mid-read.
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SessionModelRegistry, type PaneSnapshot, type SessionChange, type SessionWatcher } from '../src/native/sessionModel';
 import { earlierTurnCount, earlierUnread, hasEarlierTurns, type ToolEntry } from '../src/native/conversation';
-import type { TailOptions, TranscriptLines, TranscriptSource, TranscriptStream } from '../src/native/transcriptSource';
+import {
+	LocalTranscriptSource,
+	type TailOptions,
+	type TranscriptLines,
+	type TranscriptSource,
+	type TranscriptStream,
+} from '../src/native/transcriptSource';
 
 const PATH = '/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl';
 
@@ -329,5 +338,50 @@ describe('SessionModel: a session opened at its tail', () => {
 		source.append(turn(11));
 		expect(ids(model)).toEqual(['u10', 'u11']);
 		expect(earlierUnread(model.state)).toBe(true);
+	});
+});
+
+describe('SessionModel: a file on this machine opened at its tail', () => {
+	/** Waits for `check`, up to two seconds. */
+	async function eventually(check: () => boolean): Promise<void> {
+		for (let waited = 0; waited < 2000; waited += 10) {
+			if (check()) return;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		expect(check()).toBe(true);
+	}
+
+	it('shows the newest turns of a long file first, and loads the rest past blank lines', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'herdr-local-tail-'));
+		try {
+			const path = join(dir, 'session.jsonl');
+			// 60 turns of about 10 KB each, so the tail is a few of them, with
+			// blank lines early on, which only the load from the start reads.
+			const body = (n: number): string[] => turn(n, `Answer ${n}. ${'w'.repeat(10_000)}`);
+			const lines = [...body(1), '', ...body(2), '', ''];
+			for (let n = 3; n <= 60; n++) lines.push(...body(n));
+			writeFileSync(path, `${lines.join('\n')}\n`);
+			const snapshot = { ...PANE, transcriptPath: path };
+			const registry = new SessionModelRegistry({
+				watcher: () => ({ ...watcher(), snapshot: (paneId) => (paneId === PANE.paneId ? snapshot : null) }),
+				source: () => new LocalTranscriptSource(),
+				home: '/home/lasse',
+				page: { turns: 100, bytes: Infinity },
+			});
+			const handle = registry.acquire('local', PANE.paneId);
+			const { model } = handle;
+			await eventually(() => model.loaded && ids(model).includes('u60'));
+			expect(earlierUnread(model.state)).toBe(true);
+			expect(model.state.turns.length).toBeLessThan(40);
+
+			model.loadEarlier();
+			await eventually(() => !model.loadingEarlier && ids(model)[0] === 'u1');
+			expect(ids(model)).toHaveLength(60);
+			expect(earlierUnread(model.state)).toBe(false);
+			handle.release();
+			registry.dispose();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });

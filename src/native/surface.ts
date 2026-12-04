@@ -30,6 +30,7 @@ import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './co
 import { PromptBox, type PromptBoxOptions, type PromptDraft, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
+import { PendingPrompts } from './pendingPrompts';
 import type { KeySender, PromptSender } from './promptSender';
 import { SessionBar } from './sessionBar';
 import type { ComposerLook } from './composerLook';
@@ -253,6 +254,12 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private pendingDraft: PromptDraft | null = null;
 	/** The queued prompts above the prompt box (#159); null while detached. */
 	private queueRows: QueueRows | null = null;
+	/** Prompts sent from this view that the transcript does not show yet. */
+	private readonly pending = new PendingPrompts({
+		onChange: () => this.queueRows?.render(),
+		onTimeout: () =>
+			this.notify('Gjetr: the prompt was sent, but it has not shown up in the transcript. The terminal shows what the agent got.'),
+	});
 	/** The pane's queue while bound, and how to stop listening to it. */
 	private queue: PaneQueue | null = null;
 	private queueOff: (() => void) | null = null;
@@ -409,6 +416,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			status: () => this.model?.agentStatus ?? 'unknown',
 			heldByAgent: () => this.model?.state.pendingQueue ?? [],
 			onEdit: (row) => this.promptBox?.restore(row.text, row.images),
+			pending: () => this.pending.rows,
 		});
 		this.promptBox = new PromptBox({
 			paneId: () => this.identity.paneId,
@@ -416,6 +424,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			...(this.options.iconsOnly ? { iconsOnly: true } : {}),
 			sender: this.options.sender,
 			queue: () => this.queue,
+			pending: (text, images) => this.pending.add(text, images, this.model?.state.turns ?? []),
 			onInput: this.options.onPromptInput,
 			notify: (message) => this.notify(message),
 			// The `+` holds the permission mode in every style, which has no pill of its own.
@@ -768,6 +777,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.subagentHold = null;
 		this.unsubscribe?.();
 		this.unsubscribe = null;
+		this.pending.clear();
 		this.handle?.release();
 		this.handle = null;
 		this.clearTurns();
@@ -780,6 +790,15 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	/** Draws a change: a reset redraws everything, else only the turns named. */
 	private applyChange(change: SessionChange): void {
 		if (!this.rootEl) return;
+		// Sent prompts the transcript now shows go before the rows are drawn
+		// again. Earlier turns loaded are old ones, though the read may bring a
+		// new one after them; another session's say nothing about what this
+		// view sent but its own words.
+		const state = this.model?.state;
+		if (state) {
+			if (change.earlier) this.pending.earlier(state.turns, state.pendingQueue ?? []);
+			else this.pending.settle(state.turns, state.pendingQueue ?? [], !change.reset);
+		}
 		if (change.reset && change.earlier) {
 			// The same session with earlier turns loaded (#152): drawn above the
 			// turn the reader had first, which stays where they saw it. A session

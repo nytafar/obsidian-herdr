@@ -53,6 +53,13 @@ export interface AgentSheetModel {
 	status: string;
 	connected: boolean;
 	agents: PaneState[];
+	/**
+	 * The rows are the ones this phone saw last time, while the connection
+	 * is not live yet: drawn dimmed, and a tap waits for the connection.
+	 */
+	cached?: boolean;
+	/** Rows from last time tapped before the connection was live, by pane id. */
+	waiting?: ReadonlySet<string>;
 	/** herdr-app tab id to name, for grouping by tab. */
 	tabLabels: ReadonlyMap<string, string>;
 	/** The vault's root on the host, for vault-relative folders; empty shortens them. */
@@ -191,7 +198,7 @@ export class AgentListBody {
 		if (model.agents.length === 0 && model.connected) {
 			contentEl.createDiv({ cls: 'herdr-agent-sheet-empty', text: 'No agents are running here.' });
 		}
-		const list = contentEl.createDiv({ cls: 'herdr-agent-sheet-list' });
+		const list = contentEl.createDiv({ cls: ['herdr-agent-sheet-list', ...(model.cached ? ['is-cached'] : [])] });
 		const groups = sheetGroups({
 			agents: model.agents,
 			tabLabels: model.tabLabels,
@@ -199,7 +206,7 @@ export class AgentListBody {
 			options: model.listOptions,
 			statusMs: (paneId) => model.statusMs(paneId),
 		});
-		for (const group of groups) this.renderGroup(list, group);
+		for (const group of groups) this.renderGroup(list, group, model.waiting);
 		// A live update rebuilds the rows; the reader keeps their place.
 		list.scrollTop = scrolled;
 	}
@@ -253,13 +260,13 @@ export class AgentListBody {
 		menu.showAtPosition({ x: box.left, y: box.bottom });
 	}
 
-	private renderGroup(parent: HTMLElement, group: RowGroup): void {
+	private renderGroup(parent: HTMLElement, group: RowGroup, waiting?: ReadonlySet<string>): void {
 		// An empty label is grouping "none", or agents in no herdr-app tab: no header.
 		if (group.label) {
 			const label = parent.createDiv({ cls: 'herdr-agent-sheet-group', text: group.label });
 			if (group.tooltip) label.setAttribute('aria-label', group.tooltip);
 		}
-		for (const row of group.rows) this.renderRow(parent, row);
+		for (const row of group.rows) this.renderRow(parent, row, waiting?.has(row.paneId) === true);
 	}
 
 	/**
@@ -267,10 +274,12 @@ export class AgentListBody {
 	 * countdown, the name and the pin, with the state at the right; under it
 	 * the terminal title and the folder, cut short rather than wrapped.
 	 */
-	private renderRow(parent: HTMLElement, model: RowModel): void {
+	private renderRow(parent: HTMLElement, model: RowModel, waiting: boolean): void {
 		const classes = ['herdr-agent-sheet-row'];
 		if (model.pinned) classes.push('is-pinned');
 		if (model.status === 'stopped') classes.push('is-stopped');
+		// Tapped before the connection was live: it opens once it is.
+		if (waiting) classes.push('is-waiting');
 		const row = parent.createDiv({ cls: classes, attr: { role: 'button', tabindex: '0' } });
 		row.dataset.paneId = model.paneId;
 

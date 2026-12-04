@@ -313,15 +313,54 @@ describe('HcCommandCatalog: cache and fallback', () => {
 		const entries = await second;
 		expect(entries.map((entry) => entry.name)).toContain('remote-only');
 
-		// Known now, synchronously, until the TTL runs out.
+		// Known now, synchronously, and nothing is read again until the TTL runs out.
 		now += CATALOG_TTL_MS - 1;
 		expect(catalog.catalog('/repo')).toBe(entries);
-		now += 1;
-		const stale = catalog.catalog('/repo');
+		expect(calls).toHaveLength(1);
+	});
+
+	it('serves a stale catalog at once and reads it again behind it', async () => {
+		const { requester, calls } = controlled();
+		const { timers } = handTimers();
+		let now = 0;
+		const catalog = new HcCommandCatalog(requester, { timers, now: () => now });
+		const first = catalog.catalog('/repo');
+		calls[0]?.resolve(snapshotWith('old'));
+		const entries = await first;
+
+		now += CATALOG_TTL_MS;
+		// Past the TTL: still synchronous, no waiting on the remote.
+		expect(catalog.catalog('/repo')).toBe(entries);
 		expect(calls).toHaveLength(2);
-		// A slow refresh keeps what this cwd had: the remote's, not the built-ins.
-		fire(CATALOG_DEADLINE_MS);
-		expect(await stale).toBe(entries);
+		// Asked again while the refresh is in flight: no second read.
+		expect(catalog.catalog('/repo')).toBe(entries);
+		expect(calls).toHaveLength(2);
+
+		calls[1]?.resolve(snapshotWith('new'));
+		await settle();
+		const fresh = catalog.catalog('/repo');
+		expect(Array.isArray(fresh)).toBe(true);
+		expect((fresh as { name: string }[]).map((entry) => entry.name)).toContain('new');
+		expect((fresh as { name: string }[]).map((entry) => entry.name)).not.toContain('old');
+	});
+
+	it('prefetches once, so the first `/` is known', async () => {
+		const { requester, calls } = controlled();
+		let now = 0;
+		const catalog = new HcCommandCatalog(requester, { timers: handTimers().timers, now: () => now });
+		catalog.prefetch('/repo');
+		catalog.prefetch('/repo');
+		expect(calls).toHaveLength(1);
+		calls[0]?.resolve(snapshotWith('early'));
+		await settle();
+		const known = catalog.catalog('/repo');
+		expect(Array.isArray(known)).toBe(true);
+		// Fresh: a prefetch reads nothing more until the TTL has run out.
+		catalog.prefetch('/repo');
+		expect(calls).toHaveLength(1);
+		now += CATALOG_TTL_MS;
+		catalog.prefetch('/repo');
+		expect(calls).toHaveLength(2);
 	});
 
 	it('keeps one catalog per cwd', async () => {
