@@ -25,7 +25,7 @@ import { pairWithRelay } from '../../src/relay/pairing';
 import { parsePairLinkText, ClientHandshake } from '../../src/relay/protocol';
 import { generateKeyPair, HandshakeState, openTransport, sealTransport } from '../../src/relay/noise';
 import { deliveringSender } from '../../src/mobile/promptDelivery';
-import { hcPromptSender } from '../../src/hc/actions';
+import { hcPromptSender } from '../../src/hc/wire';
 import type { RuntimeConfig } from '../../src/runtimes';
 import { openTail, kickAndWait } from './harness';
 import { performance } from 'node:perf_hooks';

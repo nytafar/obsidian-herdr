@@ -36,11 +36,11 @@
 import { isRemoteEndpoint, type ConnectionScope, type ConnectionTunnel } from '../connection';
 import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
-import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess, primeCoreIsWindows } from '../hc/actions';
-import { screenSettingsSender } from '../native/screenSettings';
+import { HcActions, primeCoreIsWindows } from '../hc/actions';
+import { HC_WIRE } from '../hc/wire';
+import { multiplexerControls } from '../native/agentControls';
 import { hcClaudeDefaults } from './claudeDefaults';
 import { hcHookMachine } from '../sessionHook/installer';
-import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { type HcMismatch, type HcSpawn } from '../hc/connection';
 import { spawnHcProcess } from '../hc/spawnProcess';
@@ -421,32 +421,19 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			]);
 			return { ...probe, templates };
 		},
-		// Behind the pane gate, as on herdr (review of #169).
-		promptSender: (client) => gatePromptSender(hcPromptSender(client), () => client()),
-		keySender: (client) => hcKeySender(client),
-		screen: (client) => hcScreenAccess(client),
-		// The session bar's pickers (#169, #170), as on herdr.
-		sessionSettings: (client, format) =>
-			format?.screenSettings
-				? screenSettingsSender({
-						screen: hcScreenAccess(client),
-						prompt: hcPromptSender(client),
-						reader: format.screenSettings,
-						status: hcAgentStatus(client),
-						owner: () => client(),
-						models: format.models,
-						modeLabels: format.modeLabels,
-						// Claude's effort default per model, from its settings on the core's machine.
-						...(format.agent === 'claude'
-							? {
-									startDefaults: hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
-										const current = client();
-										return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
-									}),
-								}
-							: {}),
-					})
-				: null,
+		// The prompt behind the pane gate, keys, screen and the session bar's
+		// pickers (#169, #170), as on herdr. Claude's effort default per model
+		// comes from its settings on the core's machine.
+		controls: (client) =>
+			multiplexerControls(HC_WIRE, client, {
+				startDefaults: (format) =>
+					format.agent === 'claude'
+						? hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
+								const current = client();
+								return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
+							})
+						: undefined,
+			}),
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		dictationHost: ({ endpoint, client }, localVaultPath) => ({

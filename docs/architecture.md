@@ -562,7 +562,8 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   `herdr.pinned=1` and remove it with an empty value: measured, the `labels`
   event came back and the row repainted pinned, then unpinned. Prompts are
   `terminal.send {terminal, text}`; keys are `terminal.keys` with hc's names
-  (`Down` becomes `down`, `C-c` becomes `ctrl+c`).
+  (`Down` becomes `down`, `C-c` becomes `ctrl+c`); both live in
+  `src/hc/wire.ts`.
 - **Terminal tabs** (`src/hc/terminalSession.ts`, behind `PaneSession`, on
   the runtime's terminal link `src/hc/terminalLink.ts`, ADR-0020). Every tab
   of a runtime attaches on one framed `hc connect` of its own (`ssh -T …` on

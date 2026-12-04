@@ -17,8 +17,8 @@
  *   kind's own last discovery of that runtime found, else it is discovered
  *   when the tab starts. Never the active connection's discovery: that may be
  *   another kind's binary, or none (an SSH herdr-core runtime).
- * - **Actions and prompts.** herdr's JSON API methods (`actions.ts`,
- *   `native/promptSender.ts`).
+ * - **Actions and prompts.** herdr's JSON API methods (`actions.ts`, and
+ *   `herdr/wire.ts` assembled by `native/agentControls.ts`).
  * - **Native view.** A session watcher over the connection's scope and
  *   client (`herdr/sessionWatcher.ts`) and this machine's transcript files,
  *   on a `local` target only: herdr over SSH has no transcript adapter, so
@@ -35,11 +35,9 @@ import { SCOPE_SUBSCRIPTIONS, WorkspaceScope } from '../herdr/scope';
 import { primeHerdrScope, startHerdrStream } from '../herdr/connect';
 import { defaultDeps as sshDefaultDeps, SshTunnel, terminalArgvPrefix, type RunCommand } from '../herdr/ssh';
 import { probeLocal, probeOverSsh } from '../agents/probe';
-import { clientKeySender, clientPromptSender } from '../native/promptSender';
-import { herdrAgentStatus, herdrScreenAccess } from '../native/screenAccess';
-import { screenSettingsSender } from '../native/screenSettings';
+import { multiplexerControls } from '../native/agentControls';
+import { HERDR_WIRE } from '../herdr/wire';
 import { localClaudeDefaults } from './claudeDefaults';
-import { gatePromptSender } from '../native/paneGate';
 import { LocalTranscriptSource } from '../native/transcriptSource';
 import { herdrSessionWatcher, sessionBelongsTo } from '../herdr/sessionWatcher';
 import { HerdrCommandCatalog, localPaneClaudeDeps, PaneClaudeResolver } from '../herdr/paneClaude';
@@ -274,30 +272,15 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 					: await probeLocal(programs, { extraPath: host.extraPath(), vaultRoot: host.vaultPath() }, deps());
 			return { ...probe, herdrVersion: connection.client.serverVersion };
 		},
-		// Behind the pane gate: nothing is typed into a picker the session bar
-		// opened (review of #169). The settings driver sends unwrapped.
-		promptSender: (client) => gatePromptSender(clientPromptSender(client), () => client()),
-		keySender: (client) => clientKeySender(client),
-		screen: (client) => herdrScreenAccess(client),
-		// The session bar's pickers (#169, #170): Claude's own pickers and
-		// footer on the pane's screen, for an agent whose format reads them.
-		sessionSettings: (client, format) =>
-			format?.screenSettings
-				? screenSettingsSender({
-						screen: herdrScreenAccess(client),
-						prompt: clientPromptSender(client),
-						reader: format.screenSettings,
-						status: herdrAgentStatus(client),
-						owner: () => client(),
-						models: format.models,
-						modeLabels: format.modeLabels,
-						// Claude's effort default per model, from its settings on this machine;
-						// not for a herdr over SSH, whose files this side cannot read.
-						...(format.agent === 'claude' && !overSsh(client())
-							? { startDefaults: localClaudeDefaults() }
-							: {}),
-					})
-				: null,
+		// The prompt behind the pane gate, keys, screen and the session bar's
+		// pickers (#169, #170), assembled as on every multiplexer. Claude's
+		// effort default per model comes from its settings on this machine; not
+		// for a herdr over SSH, whose files this side cannot read.
+		controls: (client) =>
+			multiplexerControls(HERDR_WIRE, client, {
+				startDefaults: (format) =>
+					format.agent === 'claude' && !overSsh(client()) ? localClaudeDefaults() : undefined,
+			}),
 		// One `tab.list` cache per connection (issue #43), over its own client
 		// and scope.
 		createTabLabels: (connection, alive) => {

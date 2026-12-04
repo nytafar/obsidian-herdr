@@ -33,7 +33,7 @@ import {
 	imagesUnavailable,
 	type PromptSender,
 } from '../src/native/promptSender';
-import { hcImagesUnavailable, hcPromptSender } from '../src/hc/actions';
+import { hcImagesUnavailable, hcPromptSender } from '../src/hc/wire';
 import { userMessage } from '../src/claude/protocol';
 import { SessionModel, type PaneSnapshot, type SessionWatcher } from '../src/native/sessionModel';
 import type { TranscriptLines, TranscriptSource, TranscriptStream } from '../src/native/transcriptSource';

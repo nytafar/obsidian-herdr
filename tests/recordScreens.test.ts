@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseClaudeScreen } from '../src/agents/claude/screenDialog';
-import { hcTextKeys } from '../src/hc/actions';
+import { hcTextKeys } from '../src/hc/wire';
 import { NARROW_TEXTS, sessions } from '../scripts/record-screens/scenario';
 import {
 	dialogRegion,

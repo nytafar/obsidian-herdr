@@ -68,6 +68,8 @@ function harness(published: RuntimeConfig | null, panes: Pane[] = []) {
 			tabLabels.push(connection.endpoint.id);
 			return { dispose: () => undefined };
 		},
+		// The controls, as the kind builds them, over the client it was given.
+		controls: (over: () => unknown) => ({ kind: name, over }),
 		...extra,
 	});
 	const kinds = {
@@ -213,6 +215,19 @@ describe('an unknown endpoint id', () => {
 		expect(resolver.commandCatalog('rt-gone', 'claude')).toBeNull();
 		expect(resolver.client('rt-gone')).toBeNull();
 		expect(resolver.pinnedPaneIds('rt-gone')).toEqual([]);
+	});
+});
+
+describe('the controls', () => {
+	it('are the endpoint’s kind’s, over its own client read per call, and none for an unknown id', () => {
+		const { resolver, client } = harness(CORE_A);
+		const own = resolver.controls(CORE_A.id) as unknown as { kind: string; over: () => unknown };
+		expect(own.kind).toBe('herdr-core');
+		expect(own.over()).toBe(client);
+		// Another runtime of the same kind never gets the published client.
+		const other = resolver.controls(CORE_B.id) as unknown as { over: () => unknown };
+		expect(other.over()).toBeNull();
+		expect(resolver.controls('rt-gone')).toBeNull();
 	});
 });
 

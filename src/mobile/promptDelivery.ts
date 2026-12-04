@@ -19,7 +19,7 @@
  */
 import { HcError } from '../hc/connection';
 import type { HcClientState } from '../hc/client';
-import type { HcImageClient } from '../hc/actions';
+import type { HcImageClient } from '../hc/wire';
 import type { PromptClient, PromptSender } from '../native/promptSender';
 import type { ConversationState } from '../native/conversation';
 

@@ -9,7 +9,7 @@
  *   format: text}`, `agent.send_keys` with **one key per call** (herdr merges
  *   printable keys sent in one call, so `["1", "3"]` reaches Claude as `13`),
  *   and `pane.send_text`, which types exactly.
- * - **herdr-core** (`hcScreenAccess` in `hc/actions.ts`): `terminal.read
+ * - **herdr-core** (`hcScreenAccess` in `hc/wire.ts`): `terminal.read
  *   {lines: 0}`, `terminal.keys` with one key, and text as one
  *   AUTOMATIC_INPUT frame on a short resumed `terminal.attach` at the
  *   terminal's own grid (`HcClient.input`): `terminal.keys` lowercases
