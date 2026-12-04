@@ -587,13 +587,15 @@ export default class GjetrMobilePlugin extends Plugin {
 		// What the desktop said about the host; a runtime from the synced settings keeps its own.
 		// Another relay's facts go when its link leaves them out: they name another host.
 		// Another relay under the same runtime: what was kept of the old host goes.
-		if (!sameRelay) this.forgetKept(runtimeId);
 		if (link.vaultPath || !sameRelay) saveHostVaultFolder(this.app, runtimeId, link.vaultPath ?? '');
 		if (link.space || !sameRelay) saveHostSpace(this.app, runtimeId, link.space ?? '');
 		saveDeviceActiveRuntime(this.app, runtimeId);
 		// Unloaded while the handshake ran: what was paired is stored, and the
 		// next load picks it up; nothing connects for this instance.
-		if (this.unloaded) return null;
+		if (this.unloaded) {
+			if (!sameRelay) this.forgetKept(runtimeId);
+			return null;
+		}
 		if (runtimeId === DEVICE_RUNTIME.id) {
 			const own = this.deviceRuntime();
 			this.candidates = [...this.candidates.filter((c) => c.id !== own.id), own];
@@ -605,17 +607,25 @@ export default class GjetrMobilePlugin extends Plugin {
 		}
 		new Notice(`Gjetr: paired with ${link.hostLabel}.`);
 		this.connect();
+		// After the old connection's tabs let go, which keeps their place (`forgetKept`).
+		if (!sameRelay) this.forgetKept(runtimeId);
 		return null;
 	}
 
 	/** "Forget this relay": the keys go, and the runtime has no relay on this device. */
 	private forgetRelay(): void {
-		forgetRelay(this.app, this.runtime.id);
-		this.forgetKept(this.runtime.id);
+		const runtimeId = this.runtime.id;
+		forgetRelay(this.app, runtimeId);
 		this.connect();
+		this.forgetKept(runtimeId);
 	}
 
-	/** What this phone kept of a runtime's host, which goes with its relay's keys. */
+	/**
+	 * What this phone kept of a runtime's host, which goes with its relay's
+	 * keys. Called once the connection to it is gone and its tabs have heard
+	 * so: a tab letting go keeps its reading position, and a live connection's
+	 * change keeps its rows, so earlier would write them back.
+	 */
 	private forgetKept(runtimeId: string): void {
 		this.rows.forget(runtimeId);
 		void this.memory.forget(runtimeId).then((cleared) => this.keptCleared(cleared));
@@ -631,10 +641,12 @@ export default class GjetrMobilePlugin extends Plugin {
 	private pairingLost(runtimeId: string, kind: RelayCloseKind): void {
 		if (kind !== 'revoked') return;
 		markRelayRevoked(this.app, runtimeId);
-		this.forgetKept(runtimeId);
-		// After the socket's own close has run its course.
+		// After the socket's own close has run its course, which still calls
+		// the connection changed while it reads as connected; then the
+		// connection goes, and only then what was kept of the host.
 		void Promise.resolve().then(() => {
 			if (this.runtime.id === runtimeId) this.connect();
+			this.forgetKept(runtimeId);
 		});
 	}
 

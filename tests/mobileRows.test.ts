@@ -12,6 +12,7 @@ import { PhoneRows, relayHostId, rowsLive, waitUntil } from '../src/mobile/phone
 import { savePairedRelay, type PairedRelay } from '../src/mobile/relayStore';
 import type { AgentSheetModel } from '../src/mobile/agentSheet';
 import { generateKeyPair } from '../src/relay/noise';
+import { READING_POSITIONS_KEY, TAB_SESSIONS_KEY } from '../src/mobile/tabMemory';
 import { ROW_CACHE_KEY } from '../src/views/rowCache';
 import { fakeLocalStorage } from './fixtures/localStorage';
 
@@ -230,5 +231,68 @@ describe('the sheet before the connection is live', () => {
 		await opening;
 		expect(open).toHaveBeenCalledWith('t1');
 		expect(inner.model().waiting?.has('t1')).toBe(false);
+	});
+});
+
+describe('a forget or a revoke writes nothing of the host back', () => {
+	/**
+	 * A phone live on `rt` with one tab open on t1: the tab keeps its
+	 * reading position when its connection changes, as a session tab's
+	 * unmount does, and the rows of the live list are kept.
+	 */
+	function livePhone() {
+		const relay = paired();
+		const host = relayHostId('rt', relay.relayKey);
+		const { plugin, inner, store } = phone(relay);
+		const tab = plugin as unknown as {
+			onChange(listener: () => void): () => void;
+			memory: { rememberReading(host: string, paneId: string, position: unknown): void; rememberSession(host: string, paneId: string, session: unknown): void };
+			forgetRelay(): void;
+			pairingLost(runtimeId: string, kind: string): void;
+			rows: { flush(): void };
+			runtime: { id: string };
+		};
+		// The runtime the settings would have made active.
+		tab.runtime = { ...tab.runtime, id: 'rt' };
+		inner.started = true;
+		const connection = { ...live(host, [row('t1')]), dispose: vi.fn() };
+		inner.connection = connection;
+		let mountedOn: unknown = connection;
+		tab.onChange(() => {
+			if (inner.connection === mountedOn) return;
+			if (mountedOn) tab.memory.rememberReading(host, 't1', { turnId: 'u1', offset: 40 });
+			mountedOn = inner.connection;
+		});
+		tab.memory.rememberSession(host, 't1', { session: 's', path: '/a', cwd: '/' });
+		inner.changed();
+		tab.rows.flush();
+		expect(Object.keys(store.store.get(ROW_CACHE_KEY) as object)).toEqual([host]);
+		return { host, store, tab, connection };
+	}
+
+	const settle = (): Promise<void> => new Promise((done) => setImmediate(done));
+
+	it('on a revoke: the close still calls the live connection changed, and the tab lets go after', async () => {
+		const { store, tab, connection } = livePhone();
+		// What `MobileConnection.closed` does on 4002: pairing lost, then changed, still connected.
+		tab.pairingLost('rt', 'revoked');
+		(tab as unknown as { changed(): void }).changed();
+		await settle();
+		tab.rows.flush();
+		expect(connection.dispose).toHaveBeenCalled();
+		expect(store.store.has(ROW_CACHE_KEY)).toBe(false);
+		expect(store.store.has(TAB_SESSIONS_KEY)).toBe(false);
+		expect(store.store.has(READING_POSITIONS_KEY)).toBe(false);
+	});
+
+	it('on Forget this relay: the tab letting go of the connection keeps no reading position', async () => {
+		const { store, tab, connection } = livePhone();
+		tab.forgetRelay();
+		await settle();
+		tab.rows.flush();
+		expect(connection.dispose).toHaveBeenCalled();
+		expect(store.store.has(ROW_CACHE_KEY)).toBe(false);
+		expect(store.store.has(TAB_SESSIONS_KEY)).toBe(false);
+		expect(store.store.has(READING_POSITIONS_KEY)).toBe(false);
 	});
 });

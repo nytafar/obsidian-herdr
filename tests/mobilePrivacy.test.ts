@@ -134,6 +134,8 @@ describe('forgetting a relay', () => {
 		delete proto.app;
 		Object.assign(second, { app, unloaded: true });
 		(second as unknown as typeof inner).pairingLost('other', 'revoked');
+		// Once the socket's close has run its course.
+		await Promise.resolve();
 		(second as unknown as typeof inner).rows.flush();
 		expect(store.store.has(ROW_CACHE_KEY)).toBe(false);
 		expect(store.store.has(TAB_SESSIONS_KEY)).toBe(false);
