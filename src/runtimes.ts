@@ -24,6 +24,7 @@
  */
 
 import { wslPathOf, wslShareDistro } from './platform';
+import { NO_SSH_HOST } from './remoteLaunch';
 
 /** What runs on the target. */
 export type RuntimeKind = 'herdr' | 'herdr-core' | 'claude';
@@ -653,7 +654,7 @@ export function runtimeIssues(runtime: RuntimeConfig, localVaultPath?: string): 
 		return vault ? [vault] : [];
 	}
 	if (runtime.target !== 'ssh') return issues;
-	if (runtime.host.trim().length === 0) issues.push('the runtime has no SSH host');
+	if (runtime.host.trim().length === 0) issues.push(NO_SSH_HOST);
 	// An empty remote binary is searched for on the remote host, not missing.
 	if (RUNTIME_KIND_FACTS[runtime.kind].socket !== null && runtime.socketPath.trim().length === 0) {
 		issues.push('the runtime has no remote socket path');

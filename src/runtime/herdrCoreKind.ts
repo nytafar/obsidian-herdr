@@ -64,6 +64,7 @@ import type { HostOs } from '../platform';
 import { wslConnectArgv, wslUnavailable } from '../hc/wsl';
 import { HERDR_CORE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
 import type { StatusLine } from '../settings';
+import { NO_SSH_HOST } from '../remoteLaunch';
 
 export { HERDR_APP_DOC, loadSpaces };
 
@@ -272,7 +273,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			discoveryIssue: (endpoint, found) => {
 				const runtime = endpoint.runtime;
 				if (runtime.target === 'ssh') {
-					return runtime.host.length === 0 ? 'the runtime has no SSH host' : null;
+					return runtime.host.length === 0 ? NO_SSH_HOST : null;
 				}
 				if (runtime.target === 'wsl') {
 					return wslUnavailable(host.platform ?? process.platform, host.spawnEnv(), host.exists);

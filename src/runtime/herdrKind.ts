@@ -48,6 +48,7 @@ import { herdrStatusLines } from '../herdr/status';
 import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from './kind';
 import { isWindows } from '../platform';
 import { nodeOs } from '../nodeOnDemand';
+import { NO_SSH_HOST } from '../remoteLaunch';
 
 /** What the herdr kind needs from the plugin; everything Obsidian-shaped is here. */
 export interface HerdrKindHost {
@@ -197,7 +198,7 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 				if (runtime.target !== 'ssh') return null;
 				// The attempt's own snapshot, not the live settings: a host typed
 				// meanwhile belongs to the next attempt.
-				if (runtime.host.length === 0) throw new Error('the runtime has no SSH host');
+				if (runtime.host.length === 0) throw new Error(NO_SSH_HOST);
 				return new SshTunnel({
 					host: runtime.host,
 					remoteSocketPath: runtime.socketPath,

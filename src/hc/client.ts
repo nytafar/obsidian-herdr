@@ -29,6 +29,7 @@ import {
 	type HcMismatch,
 	type HcSpawn,
 } from './connection';
+import { remotePathWord, shCommand, sshHost } from '../remoteLaunch';
 import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
 import {
 	attachTerminal,
@@ -571,12 +572,6 @@ export class HcClient {
 	}
 }
 
-/** POSIX single-quoting for one word of a remote command line. */
-export function shellQuote(word: string): string {
-	if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word)) return word;
-	return `'${word.replace(/'/g, `'\\''`)}'`;
-}
-
 /**
  * The remote half of `ssh -T host …`: the runtime's binary when it names one
  * (a leading `~/` is the remote home), else herdr-core's own lookup — `hc` or
@@ -588,7 +583,7 @@ export function shellQuote(word: string): string {
 export function remoteConnectCommand(binary: string): string {
 	const windows = windowsRemoteConnectCommand(binary);
 	if (windows) return windows;
-	return `sh -c ${shellQuote(remoteConnectScript(binary))}`;
+	return shCommand(remoteConnectScript(binary));
 }
 
 /**
@@ -611,7 +606,7 @@ export function windowsRemoteConnectCommand(binary: string): string | null {
 export function remoteConnectScript(binary: string): string {
 	const trimmed = binary.trim();
 	if (trimmed) {
-		const path = trimmed.startsWith('~/') ? `"$HOME"/${shellQuote(trimmed.slice(2))}` : shellQuote(trimmed);
+		const path = remotePathWord(trimmed);
 		return `exec ${path} connect`;
 	}
 	return (
@@ -635,7 +630,5 @@ export const HC_SSH_OPTIONS = [
 
 /** `ssh -T <options> <host> sh -c '… connect'`: the same transport, remotely. */
 export function sshConnectArgv(host: string, binary: string): string[] {
-	const target = host.trim();
-	if (!target) throw new Error('the runtime has no SSH host');
-	return ['ssh', '-T', ...HC_SSH_OPTIONS, target, remoteConnectCommand(binary)];
+	return ['ssh', '-T', ...HC_SSH_OPTIONS, sshHost(host), remoteConnectCommand(binary)];
 }
