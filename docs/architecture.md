@@ -1163,6 +1163,20 @@ after; and on a tty through util-linux `script` in
   an `HcStreamChild` on it exited with "the terminal no longer runs the
   agent" after 10 s, and the `$(touch …)` prompt queued meanwhile was never
   written.
+- **Windows.** The PowerShell pump does the same: the record, the start
+  line, the answered line and `working` (written by the gate thread under the
+  pump's lock before the answer goes in), a new 7577 report on an `init`
+  naming another session, and `OSC7577_TOKEN` removed from Claude's
+  environment. Its C# now travels as a single-quoted PowerShell string (`"`
+  written as a backtick and put back with `.Replace`) instead of base64,
+  which brings the 7577 frame from about 8.9 KB, over hc's 8192, to about
+  6.9 KB. Claude there already runs on a hidden console of its own
+  (`CreateNoWindow`), so its tools never reach the wrapper's ConPTY.
+  Measured on pakkesel (hc 0.1.22) with a node stand-in for Claude over an
+  `ssh … hc connect` link: the pump compiled, the record was listed, the
+  stand-in saw no token, a 4 s "tool" after the answer read `working`
+  throughout, and two 7577 reports named `--resume` with the first session
+  and then the one the second `init` named. Not run with real Claude there.
 
 ### Start, rows and the view switch (#216 slices 3 and 5)
 
