@@ -18,6 +18,7 @@
 
 import { isUnder, stripTitleSpinner, type ControlledSession, type PaneState, type ResolutionMethod } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
+import { WRAPPER_RECORD_APP, WRAPPER_RECORD_ID } from '../claude/streamWrapper';
 import type { HcEvent } from './streams';
 
 /** Labels herdr clients share (herdr-app `docs/labels.md`). */
@@ -61,6 +62,17 @@ export function streamSessionOf(labels: Readonly<Record<string, string>> | undef
 /** Which face a controlled terminal runs, from {@link LABEL_STREAM_VIEW}: absent or unknown is `stream`. */
 export function streamViewOf(labels: Readonly<Record<string, string>> | undefined): 'stream' | 'tui' {
 	return labels?.[LABEL_STREAM_VIEW] === 'tui' ? 'tui' : 'stream';
+}
+
+/**
+ * Whether the controlled-Claude wrapper runs in the terminal now: its own
+ * 7501 record is there (`../claude/streamWrapper.ts`, `WRAPPER_RECORD_ID`),
+ * which hc drops when the program ends. `status.app` alone is Claude's word,
+ * which a Claude TUI started by hand in the shell hc left after a rapid
+ * loss says too; a JSON line typed into that would be a prompt (#216).
+ */
+export function streamWrapperRuns(terminal: Pick<HcTerminal, 'records'> | undefined): boolean {
+	return terminal?.records?.[WRAPPER_RECORD_ID]?.app === WRAPPER_RECORD_APP;
 }
 
 /** A terminal's controlled session, or null when it is not a controlled agent's. */
@@ -108,6 +120,11 @@ export interface HcTerminal {
 	foreground: HcForeground | null;
 	/** Null when the program never reported, or cleared it on exit. */
 	status: HcStatus | null;
+	/**
+	 * The program's other 7501 records, by id (hc `records`, absent when it
+	 * keeps none): the controlled-Claude wrapper's own, {@link streamWrapperRuns}.
+	 */
+	records?: Record<string, HcStatus>;
 	reported: boolean;
 	turn: number;
 	title: string;
@@ -164,6 +181,24 @@ export function parseStatus(value: unknown): HcStatus | null {
 	return { state: source.state, app: str(source.app), ...(kind ? { kind } : {}), ...(msg ? { msg } : {}) };
 }
 
+/** hc's `records` as `{records}` to spread, or nothing when there are none. */
+function recordsOf(value: unknown): { records?: Record<string, HcStatus> } {
+	const source = record(value);
+	if (!source) return {};
+	const records: Record<string, HcStatus> = {};
+	for (const [id, raw] of Object.entries(source)) {
+		const status = parseStatus(raw);
+		if (status) records[id] = status;
+	}
+	return Object.keys(records).length > 0 ? { records } : {};
+}
+
+function withoutRecords(terminal: HcTerminal): HcTerminal {
+	if (!terminal.records) return terminal;
+	const { records: _records, ...rest } = terminal;
+	return rest;
+}
+
 /** A Terminal record, or null when it has no address. */
 export function parseTerminal(value: unknown): HcTerminal | null {
 	const source = record(value);
@@ -177,6 +212,7 @@ export function parseTerminal(value: unknown): HcTerminal | null {
 		labels: labelsOf(source.labels),
 		foreground: parseForeground(source.foreground),
 		status: parseStatus(source.status),
+		...recordsOf(source.records),
 		reported: source.reported === true,
 		turn: typeof source.turn === 'number' ? source.turn : 0,
 		title: str(source.title),
@@ -246,7 +282,7 @@ export class TerminalStore {
 				next = { ...current, foreground: parseForeground(event.data) };
 				break;
 			case 'status':
-				next = { ...current, status: parseStatus(data.status), reported: data.reported === true };
+				next = { ...withoutRecords(current), status: parseStatus(data.status), ...recordsOf(data.records), reported: data.reported === true };
 				break;
 			case 'turn':
 				next = { ...current, turn: typeof data.turn === 'number' ? data.turn : current.turn };
@@ -261,7 +297,7 @@ export class TerminalStore {
 				next = { ...current, foreground: null };
 				break;
 			case 'finished':
-				next = { ...current, state: 'finished', foreground: null, status: null };
+				next = { ...withoutRecords(current), state: 'finished', foreground: null, status: null };
 				break;
 			default:
 				// `size`, `keep` and anything newer: nothing the rows read.

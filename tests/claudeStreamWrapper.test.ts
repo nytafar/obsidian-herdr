@@ -4,7 +4,9 @@
  * status reporter run through the real `awk`, the resume report's mac
  * against herdr-core's own test vectors (`resume/protocol.rs` at v0.1.23),
  * and the whole wrapper run with a fake `claude`, its OSC 7577 frame checked
- * the way hc checks it.
+ * the way hc checks it, once on a real tty (#216: Claude off the tty and
+ * without the token, working while an answered tool runs, a new session
+ * reported again, Claude ended with the terminal).
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,6 +22,7 @@ import {
 	contextUsageRequest,
 	encodeLine,
 	interruptRequest,
+	parseStreamLine,
 	sessionControlRequest,
 	userMessage,
 } from '../src/claude/protocol';
@@ -28,7 +31,8 @@ import {
 	cleanStreamLine,
 	coreTakesResumeReport,
 	OSC7577_FRAME_LIMIT,
-	RESUME_MAC_SH,
+	isWrapperRecord,
+	RESUME_HASHER_SH,
 	resumeFrameBytes,
 	STATUS_REPORTER_AWK,
 	STDIN_GATE_AWK,
@@ -39,6 +43,8 @@ import {
 const SESSION = '3b3ad50c-0000-4000-8000-000000000001';
 const ESC = '\x1b';
 const ST = `${ESC}\\`;
+/** The byte the gate frames an answer's request id with. */
+const RS = '\x1e';
 
 function options(overrides: Partial<ClaudeWrapperOptions> = {}): ClaudeWrapperOptions {
 	return {
@@ -134,15 +140,19 @@ describe('the wrapper argv', () => {
 	it('stays well under 8 KB, its resume report included', () => {
 		const argv = claudeWrapperArgv(options({ binary: '/Users/someone/.local/bin/claude' }));
 		const total = argv.reduce((sum, word) => sum + Buffer.byteLength(word) + 1, 0);
-		expect(total).toBeLessThan(4096);
-		expect(resumeFrameBytes(argv)).toBeLessThan(OSC7577_FRAME_LIMIT / 2);
+		expect(total).toBeLessThan(4608);
+		// Room left for a longer binary path and extra arguments.
+		expect(resumeFrameBytes(argv)).toBeLessThan(OSC7577_FRAME_LIMIT - 2048);
 		expect(argv.length).toBeLessThan(32);
 	});
 
-	it('leaves the report out unless asked, and then nothing in it names the token', () => {
-		const script = claudeWrapperArgv(options({ resumeReport: false }))[4] ?? '';
-		expect(script).not.toContain('OSC7577_TOKEN');
-		expect(claudeWrapperArgv(options())[4]).toContain('OSC7577_TOKEN');
+	it('leaves the report out unless asked, and never hands Claude the token', () => {
+		const plain = claudeWrapperArgv(options({ resumeReport: false }))[4] ?? '';
+		expect(plain).not.toContain('"$OSC7577_TOKEN"');
+		expect(claudeWrapperArgv(options())[4]).toContain('"$OSC7577_TOKEN"');
+		for (const script of [plain, claudeWrapperArgv(options())[4] ?? '']) {
+			expect(script).toContain('unset OSC7577_TOKEN');
+		}
 	});
 
 	it('refuses arguments a resume report could not carry, and takes them without one', () => {
@@ -213,73 +223,194 @@ describe('the stdin gate', () => {
 	});
 });
 
+
+describe("the stdin gate's answers", () => {
+	it("tells the reporter each answer's request id on stderr, and nothing else", () => {
+		const lines = [
+			encodeLine(userMessage('hi')).slice(0, -1),
+			encodeLine(controlResponse('req-7', { behavior: 'allow', updatedInput: { request_id: 'inner' } })).slice(0, -1),
+			encodeLine(sessionControlRequest('oh-model-2', { setting: 'model', model: 'haiku' })).slice(0, -1),
+			encodeLine(controlError('req-8', 'not handled')).slice(0, -1),
+			'{"type":"control_response","response":{"request_id":"typed"',
+		];
+		const run = spawnSync('awk', [STDIN_GATE_AWK], { input: lines.map((line) => `${line}\n`).join('') });
+		expect(run.stdout.toString('utf8')).toBe(lines.slice(0, 4).map((line) => `${line}\n`).join(''));
+		expect(run.stderr.toString('utf8')).toBe(`${RS}areq-7${RS}\n${RS}areq-8${RS}\n`);
+	});
+});
+
 describe('the status reporter', () => {
 	const status = (state: string, kind?: string): string =>
 		`${ESC}]7501;state=${state}${kind ? `:kind=${kind}` : ''}:app=claude-code${ST}`;
-	const permission = (tool: string): string =>
+	const RECORD = `${ESC}]7501;state=idle:id=gjetr:app=gjetr-stream${ST}`;
+	const start = (session = ''): string => `{"type":"gjetr_wrapper","event":"start","session_id":"${session}"}\n`;
+	const answered = (id: string): string => `{"type":"gjetr_wrapper","event":"answered","request_id":"${id}"}\n`;
+	const permission = (tool: string, id = 'r1'): string =>
 		JSON.stringify({
 			type: 'control_request',
-			request_id: 'r1',
-			request: { subtype: 'can_use_tool', tool_name: tool, input: {} },
+			request_id: id,
+			request: { subtype: 'can_use_tool', tool_name: tool, input: { request_id: 'not-this' } },
 		});
+	const answer = (id: string): string => `${RS}a${id}${RS}`;
 
-	it('reports idle, working, blocked and done on transitions, and passes every line', () => {
+	it('opens with its own record, a start line and idle, which the stream parser reads', () => {
+		const { out } = awk(STATUS_REPORTER_AWK, [], { s: SESSION });
+		expect(out).toBe(`${RECORD}${start(SESSION)}${status('idle')}`);
+		expect(oscBodies(out, '7501').filter((body) => isWrapperRecord(body))).toHaveLength(1);
+		expect(parseStreamLine(start(SESSION).trim())).toEqual({ type: 'wrapper-start', sessionId: SESSION });
+		expect(parseStreamLine(answered('r1').trim())).toEqual({ type: 'wrapper-answered', requestId: 'r1' });
+		expect(isWrapperRecord('state=idle:app=claude-code')).toBe(false);
+	});
+
+	it('reports working as an answer goes in, not at the tool result, and says the answer in a line', () => {
 		const lines = [
 			'{"type":"system","subtype":"init","session_id":"s"}',
 			'{"type":"stream_event","event":{}}',
 			'{"type":"stream_event","event":{}}',
 			'{"type":"assistant","message":{"content":[{"type":"text","text":"\\"type\\":\\"result\\""}]}}',
 			permission('Write'),
+			answer('r1'),
 			'{"type":"user","message":{}}',
 			// Claude's key order is not stable: a result starts with its timing.
 			'{"duration_api_ms":120,"type":"result","subtype":"success","is_error":false}',
-			permission('AskUserQuestion'),
+			permission('AskUserQuestion', 'r2'),
+			answer('r2'),
 			'{"type":"stream_event","event":{}}',
-			permission('ExitPlanMode'),
+			permission('ExitPlanMode', 'r3'),
+			'{"type":"control_cancel_request","request_id":"r3"}',
+			answer('r3'),
+			'{"duration_api_ms":1,"type":"result","subtype":"error_during_execution"}',
 		];
 		const { out, status: code } = awk(STATUS_REPORTER_AWK, lines);
 		expect(code).toBe(0);
+		const line = (n: number): string => `${lines[n]}\n`;
 		expect(out).toBe(
 			[
+				RECORD,
+				start(),
 				status('idle'),
-				lines[0],
-				'\n',
+				line(0),
 				status('working'),
-				lines[1],
-				'\n',
-				lines[2],
-				'\n',
-				lines[3],
-				'\n',
+				line(1),
+				line(2),
+				line(3),
 				status('blocked', 'permission'),
-				lines[4],
-				'\n',
+				line(4),
+				answered('r1'),
 				status('working'),
-				lines[5],
-				'\n',
+				line(6),
 				status('done'),
-				lines[6],
-				'\n',
+				line(7),
 				status('blocked', 'question'),
-				lines[7],
-				'\n',
+				line(8),
+				answered('r2'),
 				status('working'),
-				lines[8],
-				'\n',
+				line(10),
 				status('blocked', 'question'),
-				lines[9],
-				'\n',
+				line(11),
+				// Withdrawn: a late answer to it says nothing; the result ends the turn.
+				line(12),
+				status('done'),
+				line(14),
 			].join(''),
 		);
 	});
 
-	it('opens with the resume report when it has one', () => {
-		const { out } = awk(STATUS_REPORTER_AWK, [], { b: 'pid=5:time=7:argv=Yg==', k: 'f'.repeat(64) });
-		expect(out).toBe(`${ESC}]7577;pid=5:time=7:argv=Yg==:mac=${'f'.repeat(64)}${ST}${status('idle')}`);
+	it('stays blocked while a parallel request waits, and says each answer once', () => {
+		const lines = [
+			permission('Bash', 'r1'),
+			permission('Bash', 'r2'),
+			answer('r1'),
+			'{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}',
+			answer('r1'),
+			answer('nobody'),
+			answer('r2'),
+			'{"type":"stream_event","event":{}}',
+		];
+		const { out } = awk(STATUS_REPORTER_AWK, lines);
+		expect(out).toBe(
+			[
+				RECORD,
+				start(),
+				status('idle'),
+				status('blocked', 'permission'),
+				`${lines[0]}\n`,
+				`${lines[1]}\n`,
+				answered('r1'),
+				`${lines[3]}\n`,
+				answered('r2'),
+				status('working'),
+				`${lines[7]}\n`,
+			].join(''),
+		);
 	});
 
-	it("exits with Claude's code when the wrapper says it", () => {
-		expect(awk(STATUS_REPORTER_AWK, ['claude exited with code 3']).status).toBe(3);
+	it("puts back together a line of Claude's the gate's answer landed inside", () => {
+		const input = `${permission('Bash')}\n{"type":"stream_event","x":"aaa${answer('r1')}\n${answer('nobody')}\nbbb"}\n`;
+		const run = spawnSync('awk', [STATUS_REPORTER_AWK], { input });
+		expect(run.stdout.toString('utf8')).toBe(
+			[
+				RECORD,
+				start(),
+				status('idle'),
+				status('blocked', 'permission'),
+				`${permission('Bash')}\n`,
+				answered('r1'),
+				status('working'),
+				'{"type":"stream_event","x":"aaabbb"}\n',
+			].join(''),
+		);
+	});
+
+	it("exits with Claude's code when the script says it, saying it only when it is not 0", () => {
+		const failed = awk(STATUS_REPORTER_AWK, ['', 'claude exited with code 3', '{"type":"stream_event"}']);
+		expect(failed.status).toBe(3);
+		expect(failed.out.endsWith(`${status('idle')}claude exited with code 3\n`)).toBe(true);
+		const fine = awk(STATUS_REPORTER_AWK, ['{"partial', '', 'claude exited with code 0']);
+		expect(fine.status).toBe(0);
+		expect(fine.out.endsWith(`{"partial\n`)).toBe(true);
+	});
+
+	it('publishes the resume report hc takes as it starts, and again for a new session', () => {
+		const TOKEN = 'secret-token';
+		const prefix = ['sh', '-c', 'eval "$1"', 'gjetr-claude', 'script', 'gate', 'reporter', '--resume'];
+		const after = ['claude', '-p'];
+		const b64 = (word: string): string => Buffer.from(word).toString('base64');
+		const other = '3b3ad50c-0000-4000-8000-000000000002';
+		const run = spawnSync(
+			'awk',
+			[
+				...['-v', `a=${prefix.map(b64).join(',')}`, '-v', `z=,${after.map(b64).join(',')}`],
+				...['-v', `s=${SESSION}`, '-v', 'h=sha256sum', '-v', 'p=4242', STATUS_REPORTER_AWK],
+			],
+			{
+				input: [
+					`{"type":"system","subtype":"init","session_id":"${SESSION}"}`,
+					`{"type":"system","subtype":"init","session_id":"${other}"}`,
+					`{"type":"system","subtype":"init","session_id":"${other}"}`,
+				]
+					.map((line) => `${line}\n`)
+					.join(''),
+				env: { ...process.env, OSC7577_TOKEN: TOKEN },
+			},
+		);
+		const out = run.stdout.toString('utf8');
+		const frames = oscBodies(out, '7577');
+		expect(frames).toHaveLength(2);
+		const now = Math.floor(Date.now() / 1000);
+		expect(authenticate(frames[0] ?? '', TOKEN, now)).toEqual({ pid: 4242, argv: [...prefix, SESSION, ...after] });
+		expect(authenticate(frames[1] ?? '', TOKEN, now)).toEqual({ pid: 4242, argv: [...prefix, other, ...after] });
+		// The first frame comes before anything else, the second right before the init that named the session.
+		expect(out.startsWith(`${ESC}]7577;`)).toBe(true);
+		expect(out.indexOf(`${ESC}]7577;`, 1)).toBeLessThan(out.indexOf(other));
+	});
+
+	it('makes no report without a token, or for a session id that is not one', () => {
+		const run = spawnSync('awk', ['-v', 'a=YQ==', '-v', 'h=sha256sum', '-v', 'p=1', '-v', 's=x;touch', STATUS_REPORTER_AWK], {
+			input: '',
+			env: { ...process.env, OSC7577_TOKEN: 'secret' },
+		});
+		expect(oscBodies(run.stdout.toString('utf8'), '7577')).toEqual([]);
 	});
 });
 
@@ -293,14 +424,17 @@ describe("the resume report's mac", () => {
 		'pid=74877:time=1795543200:clear=1:mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93',
 	];
 
+	/** The reporter's mac pipeline (`rep` in its program), the body unquoted as it runs it. */
 	const macOf = (body: string, path?: string): string => {
-		const run = spawnSync('/bin/sh', ['-c', `${RESUME_MAC_SH}; printf %s "$k"`], {
-			env: { ...process.env, ...(path ? { PATH: path } : {}), b: body, OSC7577_TOKEN: TOKEN },
+		const run = spawnSync('/bin/sh', ['-c', `${RESUME_HASHER_SH}; printf %s:%s ${body} "$OSC7577_TOKEN" | $h | cut -c1-64`], {
+			env: { ...process.env, ...(path ? { PATH: path } : {}), OSC7577_TOKEN: TOKEN },
 		});
-		return run.stdout.toString('utf8');
+		// awk's getline drops the newline `cut` ends with.
+		return run.stdout.toString('utf8').replace(/\n$/, '');
 	};
 
 	it('matches the vectors with sha256sum', () => {
+		expect(STATUS_REPORTER_AWK).toContain('" \\"$OSC7577_TOKEN\\" | " h " | cut -c1-64"');
 		for (const vector of VECTORS) {
 			const [body, mac] = vector.split(':mac=') as [string, string];
 			expect(macOf(body)).toBe(mac);
@@ -398,9 +532,11 @@ describe('the whole wrapper with a fake claude', () => {
 		expect(result.code).toBe(3);
 		expect(oscBodies(result.out, '7577')).toEqual([]);
 		expect(oscBodies(result.out, '7501')).toEqual([
+			'state=idle:id=gjetr:app=gjetr-stream',
 			'state=idle:app=claude-code',
 			'state=done:app=claude-code',
 		]);
+		expect(result.out).toContain(`{"type":"gjetr_wrapper","event":"start","session_id":"${SESSION}"}\n`);
 		expect(result.out).toContain('claude exited with code 3\n');
 	});
 
@@ -409,7 +545,7 @@ describe('the whole wrapper with a fake claude', () => {
 		mkdirSync(join(home, '.local', 'bin'), { recursive: true });
 		const claude = fakeClaude(join(home, '.local', 'bin'), 0);
 		expect(claude).toBe(join(home, '.local', 'bin', 'claude'));
-		// A PATH with the wrapper's tools and no claude of this machine's.
+		// A PATH with the wrapper's tools and no claude of this machine's (nor perl or setsid: Claude stays on the terminal).
 		const bin = mkdtempSync(join(tmpdir(), 'oh-bin-'));
 		for (const tool of ['sh', 'awk', 'stty']) {
 			const found = spawnSync('/bin/sh', ['-c', `command -v ${tool}`]).stdout.toString('utf8').trim();
@@ -421,6 +557,137 @@ describe('the whole wrapper with a fake claude', () => {
 		expect(result.out).toContain(`--session-id ${SESSION}"}`);
 	});
 });
+
+/**
+ * The wrapper on a real tty, through util-linux `script` (Linux only): what
+ * the plugin writes, what Claude and its tools can reach, and how it ends.
+ */
+const linuxScript =
+	process.platform === 'linux' && spawnSync('/bin/sh', ['-c', 'script --version']).stdout.toString('utf8').includes('util-linux');
+
+describe.runIf(linuxScript)('the wrapper on a tty', () => {
+	/**
+	 * A `claude` that says whether it can open the tty and whether it has the
+	 * token, asks one permission, takes a while over the "tool" once answered,
+	 * starts a new session, then waits for input until it is ended.
+	 */
+	function fakeClaude(dir: string): string {
+		const path = join(dir, 'claude');
+		writeFileSync(
+			path,
+			[
+				'#!/bin/sh',
+				// What it was started with, read before the shell forks anything.
+				'while IFS= read -r x; do case $x in SigIgn:*) i=${x#SigIgn:};; esac; done </proc/$$/status',
+				'eval "s=\\${$#}"',
+				'printf \'{"type":"system","subtype":"init","session_id":"%s"}\\n\' "$s"',
+				'IFS= read -r l',
+				'if (: </dev/tty) 2>/dev/null; then t=open; else t=none; fi',
+				'printf \'{"type":"stream_event","tty":"%s","token":"%s","pid":%s,"sid":%s,"ignored":"%s"}\\n\' "$t" "${OSC7577_TOKEN:-}" $$ $(ps -o sid= -p $PPID) $i',
+				'echo \'{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}\'',
+				'IFS= read -r l',
+				'sleep 1',
+				'echo \'{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}\'',
+				'echo \'{"type":"result","subtype":"success"}\'',
+				'printf \'{"type":"system","subtype":"init","session_id":"%s"}\\n\' 3b3ad50c-0000-4000-8000-0000000000ff',
+				'while IFS= read -r l; do :; done',
+				'',
+			].join('\n'),
+		);
+		chmodSync(path, 0o755);
+		return path;
+	}
+
+	const quote = (word: string): string => `'${word.replace(/'/g, `'\\''`)}'`;
+	const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+	const alive = (pid: number): boolean => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	/** A PATH with what the wrapper and the fake need, and perl only when asked. */
+	function toolPath(perl: boolean): string {
+		const bin = mkdtempSync(join(tmpdir(), 'oh-tty-bin-'));
+		const tools = ['sh', 'awk', 'stty', 'base64', 'tr', 'cut', 'sha256sum', 'date', 'ps', 'sleep', 'setsid'];
+		for (const tool of perl ? [...tools, 'perl'] : tools) {
+			const found = spawnSync('/bin/sh', ['-c', `command -v ${tool}`]).stdout.toString('utf8').trim();
+			if (found.startsWith('/')) symlinkSync(found, join(bin, tool));
+		}
+		return bin;
+	}
+
+	const hasSetsid = spawnSync('/bin/sh', ['-c', 'command -v setsid']).status === 0;
+	const hasPerl = spawnSync('/bin/sh', ['-c', 'command -v perl']).status === 0;
+	it.each([
+		{ how: 'perl', run: hasPerl },
+		{ how: 'setsid', run: hasSetsid },
+	])('keeps Claude off the tty ($how) and without the token, reports working while the tool runs, and ends Claude with it', async ({ how, run }) => {
+		if (!run) return;
+		const dir = mkdtempSync(join(tmpdir(), 'oh-tty-'));
+		const argv = claudeWrapperArgv(options({ binary: fakeClaude(dir) }));
+		const child = spawn('/usr/bin/script', ['-qfec', argv.map(quote).join(' '), '/dev/null'], {
+			env: { ...process.env, PATH: toolPath(how === 'perl'), SHELL: '/bin/sh', OSC7577_TOKEN: 'secret-token' },
+			stdio: ['pipe', 'pipe', 'ignore'],
+			detached: true,
+		});
+		let out = '';
+		child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString('utf8')));
+		const waitFor = async (text: string): Promise<number> => {
+			for (let i = 0; i < 500 && !out.includes(text); i++) await sleep(20);
+			if (!out.includes(text)) throw new Error(`no ${text} in ${JSON.stringify(out.slice(-400))}`);
+			return out.indexOf(text);
+		};
+		const send = (message: object): void => {
+			child.stdin.write(`\n${encodeLine(message)}`);
+		};
+		try {
+			await waitFor('"event":"start"');
+			send(userMessage('hi'));
+			await waitFor('"tty":');
+			const facts = JSON.parse(/\{"type":"stream_event","tty".*\}/.exec(out)?.[0] ?? '{}') as {
+				tty: string;
+				ignored: string;
+				token: string;
+				pid: number;
+				sid: number;
+			};
+			expect(facts.tty).toBe('none');
+			expect(facts.token).toBe('');
+			// perl puts SIGINT back for Claude and its tools (util-linux setsid cannot); SIGQUIT is not
+			// read here, since bash, this fake, ignores it itself as it starts.
+			if (how === 'perl') expect(Number.parseInt(facts.ignored.trim(), 16) & 0x2).toBe(0);
+			await waitFor('"can_use_tool"');
+			send(controlResponse('r1', { behavior: 'allow', updatedInput: {} }));
+			const working = await waitFor(`"answered","request_id":"r1"}\r\n${ESC}]7501;state=working`);
+			// The tool takes a second; the status says working all through it.
+			const result = await waitFor('"tool_result"');
+			expect(working).toBeLessThan(result);
+			expect(out.slice(working, result)).not.toContain('state=blocked');
+			// The new session is reported again for resume.
+			await waitFor('0000000000ff"}');
+			const reports = oscBodies(out, '7577').map((body) => authenticate(body, 'secret-token', Math.floor(Date.now() / 1000)));
+			expect(reports.map((report) => report?.argv[8])).toEqual([SESSION, '3b3ad50c-0000-4000-8000-0000000000ff']);
+			// hc ends a terminal by signalling its session: that reaches Claude too.
+			expect(alive(facts.pid)).toBe(true);
+			process.kill(-facts.sid, 'SIGHUP');
+			for (let i = 0; i < 100 && alive(facts.pid); i++) await sleep(20);
+			expect(alive(facts.pid)).toBe(false);
+		} finally {
+			if (child.pid) {
+				try {
+					process.kill(-child.pid, 'SIGKILL');
+				} catch {
+					// Gone already.
+				}
+			}
+		}
+	}, 20_000);
+});
+
 
 describe('a stream line, cleaned', () => {
 	it('loses the CR and the wrapper reports in front of it', () => {

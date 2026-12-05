@@ -11,6 +11,7 @@ import {
 	parseTerminal,
 	resolveHcScope,
 	spaceTabLabels,
+	streamWrapperRuns,
 	TerminalStore,
 	type HcTerminal,
 } from '../src/hc/model';
@@ -175,6 +176,24 @@ describe('the reducer', () => {
 		expect(store.get('t9')).toMatchObject({ state: 'finished', foreground: null, status: null });
 		store.apply({ seq: 107, type: 'removed', terminal: 't9', data: {} });
 		expect(store.get('t9')).toBeUndefined();
+	});
+
+	it("keeps the program's other 7501 records, and tells the stream wrapper's own from Claude's status", () => {
+		const store = new TerminalStore();
+		const wrapper = { state: 'idle', app: 'gjetr-stream' };
+		store.reset(1, [record({ status: { state: 'idle', app: 'claude-code' }, records: { gjetr: wrapper } })]);
+		expect(store.get('t2')?.records).toEqual({ gjetr: wrapper });
+		expect(streamWrapperRuns(store.get('t2'))).toBe(true);
+		// A Claude TUI someone started in the shell hc left: Claude's status, no record of the wrapper's.
+		store.apply({ seq: 2, type: 'status', terminal: 't2', data: { status: { state: 'idle', app: 'claude-code' }, records: {}, reported: true } });
+		expect(store.get('t2')?.records).toBeUndefined();
+		expect(streamWrapperRuns(store.get('t2'))).toBe(false);
+		store.apply({ seq: 3, type: 'status', terminal: 't2', data: { status: null, records: { gjetr: wrapper, x: { app: 'y' } }, reported: true } });
+		expect(store.get('t2')?.records).toEqual({ gjetr: wrapper });
+		store.apply({ seq: 4, type: 'finished', terminal: 't2', data: { reason: 'exited' } });
+		expect(streamWrapperRuns(store.get('t2'))).toBe(false);
+		expect(streamWrapperRuns(undefined)).toBe(false);
+		expect(streamWrapperRuns(parseTerminal(record({ records: { gjetr: { state: 'idle', app: 'other' } } })) ?? undefined)).toBe(false);
 	});
 
 	it('replaces everything on `missed`', () => {

@@ -11,7 +11,6 @@ import { ClaudeProcess } from '../src/claude/process';
 import { encodeLine, userMessage, type StreamEvent } from '../src/claude/protocol';
 import {
 	HcStreamChild,
-	hcStreamSpawn,
 	NOT_THE_AGENT,
 	TAIL_LINES,
 	WRAPPER_REPORT_MS,
@@ -23,7 +22,8 @@ import { FakeCore, fakeSpawner, manualTimers, RpcError, settle } from './fixture
 
 const ESC = '\x1b';
 const ST = `${ESC}\\`;
-const STATUS = `${ESC}]7501;state=idle:app=claude-code${ST}`;
+/** The status records a paint ends with while the wrapper runs: its root status and its own record. */
+const STATUS = `${ESC}]7501;state=idle:app=claude-code${ST}${ESC}]7501;state=idle:id=gjetr:app=gjetr-stream${ST}`;
 
 /**
  * A paint as hc 0.1.23 writes it (`viewers.rs`, `paint_state`): CAN, modes,
@@ -52,7 +52,7 @@ interface Rig {
 	automaticInput: boolean;
 }
 
-function setup(options: { run?: boolean } = {}) {
+function setup() {
 	const rig: Rig = {
 		paints: [],
 		attachErrors: [],
@@ -63,7 +63,6 @@ function setup(options: { run?: boolean } = {}) {
 	};
 	const { spawn, cores } = fakeSpawner((core) => {
 		let channel = 0;
-		core.handlers.set('terminal.run', () => ({ ...rig.record }));
 		core.handlers.set('terminal.attach', (_params, c, id) => {
 			const error = rig.attachErrors.shift();
 			if (error) throw error;
@@ -91,8 +90,7 @@ function setup(options: { run?: boolean } = {}) {
 	const resyncs: StreamResync[] = [];
 	const child = new HcStreamChild({
 		link,
-		terminal: options.run ? 'oh-test-sj' : 't5',
-		run: options.run ? { argv: ['sh', '-c', 'wrapper'], cwd: '/vault', labels: { 'gjetr.stream': '1' }, keep: true } : undefined,
+		terminal: 'oh-test-sj',
 		timers,
 		onResync: (reason) => resyncs.push(reason),
 	});
@@ -121,23 +119,17 @@ async function settled(): Promise<void> {
 }
 
 describe('the hc stream child', () => {
-	it('starts the wrapper with terminal.run and attaches to its address, unpainted and not as an observer', async () => {
-		const t = setup({ run: true });
+	it('attaches to the terminal unpainted and not as an observer, then follows its address, not its name', async () => {
+		const t = setup();
 		await settled();
 		const calls = t.core().calls.map((call) => call.method);
-		expect(calls).toEqual(['hello', 'terminal.run', 'terminal.attach']);
-		expect(t.core().calls[1]?.params).toEqual({
-			argv: ['sh', '-c', 'wrapper'],
-			cwd: '/vault',
-			labels: { 'gjetr.stream': '1' },
-			keep: true,
-			name: 'oh-test-sj',
-		});
-		const attach = t.core().calls[2]?.params ?? {};
-		expect(attach).toMatchObject({ terminal: 't5', cols: 200, rows: 120, history: 0, resumed: true });
+		expect(calls).toEqual(['hello', 'terminal.attach']);
+		const attach = t.core().calls[1]?.params ?? {};
+		expect(attach).toMatchObject({ terminal: 'oh-test-sj', cols: 200, rows: 120, history: 0, resumed: true });
 		expect(attach.observe).toBeUndefined();
-		expect(t.child.address).toBe('t5');
 		expect(t.out).toEqual([]);
+		await t.child.readTail();
+		expect(t.core().calls.at(-1)).toMatchObject({ method: 'terminal.read', params: { terminal: 't5' } });
 	});
 
 	it('skips the paint, whole JSON rows on it included, and reads the live lines after it', async () => {
@@ -219,19 +211,23 @@ describe('the hc stream child', () => {
 		const line = encodeLine(userMessage('one'));
 		t.child.stdin.write(line);
 		expect(t.written()).toEqual([]);
-		t.live(`${ESC}]7501;state=idle:app=claude`);
+		// Claude's status alone is not the wrapper's: a hand-started TUI reports it too.
+		t.live(`${ESC}]7501;state=idle:app=claude-code${ST}`);
 		expect(t.written()).toEqual([]);
-		t.live(`-code${ST}`);
+		t.live(`${ESC}]7501;state=idle:id=gjetr:app=gjetr`);
+		expect(t.written()).toEqual([]);
+		t.live(`-stream${ST}`);
 		expect(t.written()).toEqual([`\n${line}`]);
 		expect(t.fire(WRAPPER_REPORT_MS)).toBe(0);
 	});
 
-	it("exits without writing a thing when a shell took the agent's place", async () => {
+	it("exits without writing a thing when a shell, or a Claude TUI started in one, took the agent's place", async () => {
 		const t = setup();
 		t.rig.paints.push([paint(['lasse@oma ~ $ '], { row: 1, col: 15 }, '')]);
 		await settled();
 		t.child.stdin.write(encodeLine(userMessage('$(touch pwned)')));
 		t.live(`${ESC}]7501;state=idle:app=other${ST}${ESC}]0;title\x07`);
+		t.live(`${ESC}]7501;state=idle:app=claude-code${ST}${ESC}]7501;state=idle:id=other:app=gjetr-stream${ST}`);
 		expect(t.fire(WRAPPER_REPORT_MS)).toBe(1);
 		expect(t.written()).toEqual([]);
 		expect(t.exits).toEqual([[null, null]]);
@@ -367,7 +363,6 @@ describe('ClaudeProcess over the hc stream child', () => {
 	function run() {
 		const { spawn, cores } = fakeSpawner((core) => {
 			let channel = 0;
-			core.handlers.set('terminal.run', () => ({ address: 't9', name: 'oh-test-cp' }));
 			core.handlers.set('terminal.attach', (_params, c, id) => {
 				channel++;
 				return Buffer.concat([
@@ -390,7 +385,7 @@ describe('ClaudeProcess over the hc stream child', () => {
 			argv: ['sh', '-c', 'eval "$1"', 'gjetr-claude'],
 			cwd: '/vault',
 			env: {},
-			spawn: hcStreamSpawn({ link, name: 'oh-test-cp', timers, run: { keep: true } }),
+			spawn: () => new HcStreamChild({ link, terminal: 'oh-test-cp', timers }),
 			timers,
 			onEvent: (event) => events.push(event),
 			onExit: (info) => exits.push(info),
@@ -405,13 +400,10 @@ describe('ClaudeProcess over the hc stream child', () => {
 		return { process, events, exits, core, live, written, fire };
 	}
 
-	it('runs the argv it is given, reads events and writes messages', async () => {
+	it('attaches, reads events and writes messages', async () => {
 		const t = run();
 		await settled();
-		expect(t.core().calls[1]).toEqual({
-			method: 'terminal.run',
-			params: { keep: true, argv: ['sh', '-c', 'eval "$1"', 'gjetr-claude'], cwd: '/vault', name: 'oh-test-cp' },
-		});
+		expect(t.core().calls[1]).toMatchObject({ method: 'terminal.attach', params: { terminal: 'oh-test-cp' } });
 		t.live('{"type":"system","subtype":"init","session_id":"s1","cwd":"/vault"}\r\n');
 		expect(t.events[0]).toMatchObject({ type: 'init', sessionId: 's1' });
 		t.process.send(userMessage('hi'));

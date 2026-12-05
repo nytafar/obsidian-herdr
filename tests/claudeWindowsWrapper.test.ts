@@ -35,11 +35,10 @@ function command(over: Partial<WindowsWrapperOptions> = {}): string {
 	return argv[argv.length - 1] ?? '';
 }
 
-/** The C# the command line carries, decoded. */
+/** The C# the command line carries, as PowerShell turns it back. */
 function pumpIn(text: string): string {
-	const b64 = /FromBase64String\('([A-Za-z0-9+/=]+)'\)/.exec(text)?.[1] ?? '';
-	const binary = atob(b64);
-	return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+	const quoted = /-TypeDefinition \('([^']*)'\.Replace\(\[char\]96,\[char\]34\)\);/.exec(text)?.[1] ?? '';
+	return quoted.replace(/`/g, '"');
 }
 
 describe('windowsClaudeWrapperArgv', () => {
@@ -76,7 +75,7 @@ describe('windowsClaudeWrapperArgv', () => {
 		);
 		expect(args?.[2]).toBe('true');
 		// The pump's resume report swaps exactly this, once.
-		expect(text.split(' --session-id ')).toHaveLength(2);
+		expect(text.split(` --session-id ${SESSION}`)).toHaveLength(2);
 		expect(command({ resume: true })).toContain(` --resume ${SESSION} `);
 	});
 
@@ -123,11 +122,35 @@ describe('resumeFrameBytes', () => {
 });
 
 describe('the pump', () => {
+	it('travels in a single-quoted string: no single quote, backtick or control character of its own', () => {
+		expect(WINDOWS_PUMP_SOURCE).not.toMatch(/['`\p{Cc}]/u);
+	});
+
 	it('makes the console transparent and ignores interrupts', () => {
 		// Line input, echo and processed input off; VT input on, which keeps LF.
 		expect(WINDOWS_PUMP_SOURCE).toContain('SetConsoleMode(I,(m&~7u)|0x200)');
 		expect(WINDOWS_PUMP_SOURCE).toContain('SetConsoleCtrlHandler(IntPtr.Zero,true)');
 		expect(WINDOWS_PUMP_SOURCE).toContain('CreateNoWindow=true');
+		// No tool Claude runs can sign a resume report.
+		expect(WINDOWS_PUMP_SOURCE).toContain('f.EnvironmentVariables.Remove("OSC7577_TOKEN")');
+	});
+
+	it('opens with its own record and a start line, as the sh reporter does (#216)', () => {
+		const record = WINDOWS_PUMP_SOURCE.indexOf('state=idle:id=gjetr:app=gjetr-stream');
+		expect(record).toBeGreaterThan(-1);
+		expect(record).toBeLessThan(WINDOWS_PUMP_SOURCE.indexOf('p.Start();'));
+		expect(WINDOWS_PUMP_SOURCE).toContain('Y("start","session_id",Q);');
+		expect(WINDOWS_PUMP_SOURCE).toContain('{\\"type\\":\\"gjetr_wrapper\\",\\"event\\":\\""+e+"\\",');
+	});
+
+	it('goes working as the gate passes an answer to a waiting request, saying so in a line, before Claude has it', () => {
+		const answer = WINDOWS_PUMP_SOURCE.indexOf('if(P.Remove(d)){Y("answered","request_id",d);if(P.Count==0)St("working","");}');
+		expect(answer).toBeGreaterThan(-1);
+		expect(answer).toBeLessThan(WINDOWS_PUMP_SOURCE.indexOf('i.Write(s+"\\n")'));
+		// A request is kept until answered, withdrawn, or the turn ends; content keeps blocked while one waits.
+		expect(WINDOWS_PUMP_SOURCE).toContain('if(d!="")P.Add(d);');
+		expect(WINDOWS_PUMP_SOURCE).toContain('P.Remove(V(x,"request_id"))');
+		expect(WINDOWS_PUMP_SOURCE).toContain('else if(n&&P.Count==0)St("working","");');
 	});
 
 	it('reports idle as it starts, before the first line, as the sh reporter does (#216)', () => {
@@ -154,14 +177,15 @@ describe('the pump', () => {
 		}
 	});
 
-	it('signs the resume report as hc checks it', () => {
+	it('signs the resume report as hc checks it, and again for a new session', () => {
 		expect(WINDOWS_PUMP_SOURCE).toContain('Environment.GetEnvironmentVariable("OSC7577_TOKEN")');
-		expect(WINDOWS_PUMP_SOURCE).toContain('Replace(" --session-id "," --resume ")');
-		expect(WINDOWS_PUMP_SOURCE).toContain('Encoding.UTF8.GetBytes(b+":"+t)');
+		expect(WINDOWS_PUMP_SOURCE).toContain('Replace(" --session-id "+Q," --resume "+d).Replace(" --resume "+Q," --resume "+d)');
+		expect(WINDOWS_PUMP_SOURCE).toContain('Encoding.UTF8.GetBytes(b+":"+T)');
+		expect(WINDOWS_PUMP_SOURCE).toContain('if(d!=""&&d!=C){C=d;R(d);}');
 	});
 
 	it('is ASCII, so the base64 the command line holds is the source byte for byte', () => {
-		const outside = [...WINDOWS_PUMP_SOURCE].filter((c) => c !== '\n' && (c < ' ' || c > '~'));
+		const outside = [...WINDOWS_PUMP_SOURCE].filter((c) => c < ' ' || c > '~');
 		expect(outside).toEqual([]);
 	});
 });

@@ -39,6 +39,15 @@ function result(session = SESSION): string {
 	return JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'pong' });
 }
 
+/** The wrapper's own lines (`src/claude/streamWrapper.ts`). */
+function answered(id: string): string {
+	return JSON.stringify({ type: 'gjetr_wrapper', event: 'answered', request_id: id });
+}
+
+function wrapperStart(session: string): string {
+	return JSON.stringify({ type: 'gjetr_wrapper', event: 'start', session_id: session });
+}
+
 function partial(): string {
 	return JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta' } });
 }
@@ -88,6 +97,18 @@ describe('the stream ledger', () => {
 		expect([...fold([canUse('r1', 'Write', 'tu1'), init(CLEARED)]).pending.keys()]).toEqual([]);
 		expect(fold([init(), result(CLEARED)]).sessionId).toBe(CLEARED);
 	});
+
+	it("drops a request the wrapper says was answered, while its tool still runs, and keeps its sibling", () => {
+		const ledger = fold([init(), canUse('r1', 'Bash', 'tu1'), canUse('r2', 'Bash', 'tu2'), answered('r1')]);
+		expect([...ledger.pending.keys()]).toEqual(['r2']);
+	});
+
+	it('drops what a process before left waiting when the wrapper starts again, on the session it names', () => {
+		const ledger = fold([init(), canUse('r1', 'Write', 'tu1'), wrapperStart(CLEARED)]);
+		expect([...ledger.pending.keys()]).toEqual([]);
+		expect(ledger.sessionId).toBe(CLEARED);
+		expect(fold([init(), wrapperStart('not-a-session')]).sessionId).toBe(SESSION);
+	});
 });
 
 describe('a controlled Claude agent', () => {
@@ -135,6 +156,26 @@ describe('a controlled Claude agent', () => {
 		t.fake().line(result());
 		expect(t.agent.request).toBeNull();
 		expect(t.fake().written).toEqual([]);
+	});
+
+	it("clears the card as soon as the wrapper passes another client's answer on, and after a reload during the tool", async () => {
+		const t = setup();
+		await t.fake().tail([init()]);
+		t.fake().line(canUse('r1', 'Bash', 'tu1'));
+		expect(t.agent.request?.id).toBe('r1');
+		t.fake().line(answered('r1'));
+		expect(t.agent.request).toBeNull();
+		// Another Obsidian reloads while the tool runs: the tail ends in the answer, not the request.
+		const later = setup();
+		await later.fake().tail([init(), canUse('r1', 'Bash', 'tu1'), answered('r1')]);
+		expect(later.agent.request).toBeNull();
+	});
+
+	it('shows no card for a request the process before a resume left in the scrollback', async () => {
+		const t = setup();
+		await t.fake().tail([init(), canUse('r1', 'Bash', 'tu1'), wrapperStart(SESSION)]);
+		expect(t.agent.request).toBeNull();
+		expect(t.agent.sessionId).toBe(SESSION);
 	});
 
 	it('denies nothing by itself: an undeclared control request is left to another client, and detaching answers nothing', async () => {
@@ -261,7 +302,6 @@ describe('detaching a Claude process', () => {
 		expect((child as FakeChild | null)?.detached).toBe(true);
 		expect(exits).toEqual([]);
 		expect(process.alive).toBe(false);
-		expect(process.isDetached).toBe(true);
 	});
 
 	it('does nothing for a child it cannot let go of', () => {

@@ -17,16 +17,19 @@
  *   alone, and so is a request no view shows: another client may answer it.
  *   Detaching denies nothing either.
  * - **First answer wins.** Every client sees every request and answers
- *   whichever it likes; Claude takes the first and ignores the rest, and no
- *   line says a request was answered. A request leaves the ledger when this
- *   client answers it, when Claude withdraws it, when the tool call it asked
- *   for ends (a `user` line with that call's `tool_result`, which is what
- *   moves the wrapper's 7501 status out of `blocked`), and when the turn ends
- *   or a new one starts. These come in the stream's own order, so a status
- *   event that races on the other connection never clears a newer request,
- *   and a parallel request outlives its sibling's answer. When the 7501
- *   status does leave `blocked` while a request is still held, the tail is
- *   read again (below) and decides.
+ *   whichever it likes; Claude takes the first and ignores the rest. The
+ *   wrapper writes an answered line (`wrapper-answered`) as it passes the
+ *   first answer on, before the tool runs, and moves its 7501 status out of
+ *   `blocked` then. A request leaves the ledger when this client answers
+ *   it, at that line, when Claude withdraws it, when the tool call it asked
+ *   for ends (a `user` line with that call's `tool_result`), when the turn
+ *   ends or a new one starts, and when a new wrapper starts
+ *   (`wrapper-start`: a resumed process holds none of the old one's
+ *   requests). These come in the stream's own order, so a status event that
+ *   races on the other connection never clears a newer request, and a
+ *   parallel request outlives its sibling's answer. When the 7501 status
+ *   does leave `blocked` while a request is still held, the tail is read
+ *   again (below) and decides; the answered line is in it.
  * - **The tail, not the paint.** On attach, on every resync the child
  *   reports, and on that status change, the ledger, the session and its
  *   settings are rebuilt from `terminal.read` (about 600 KB, where a pending
@@ -123,7 +126,12 @@ export class StreamLedger {
 			case 'permission':
 				this.pending.set(event.request.requestId, event.request);
 				return true;
+			case 'wrapper-start':
+				// A new process: what the scrollback shows of the one before no longer waits.
+				if (SESSION_ID_RE.test(event.sessionId)) this.sessionId = event.sessionId;
+				return this.clear();
 			case 'cancel':
+			case 'wrapper-answered':
 				return this.pending.delete(event.requestId);
 			case 'tool-results': {
 				let moved = false;
@@ -190,7 +198,12 @@ export class ControlledClaude {
 		return !this.ended && this.process.alive;
 	}
 
-	/** The session the stream last named; empty before an `init` or `result` said one. */
+	/**
+	 * The session the stream last named (an `init`, a `result`, the wrapper's
+	 * start line), which after a `/clear` is no longer the one the terminal
+	 * was started on and labelled with; empty before any said one. A change
+	 * is told as `session`.
+	 */
 	get sessionId(): string {
 		return this.ledger.sessionId;
 	}

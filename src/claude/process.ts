@@ -126,7 +126,6 @@ function exitReason(stderr: string, code: number | null, signal: string | null):
 export class ClaudeProcess {
 	private child: ClaudeChild | null = null;
 	private exited = false;
-	private detached = false;
 	private stopping: Promise<void> | null = null;
 	private readonly splitter = new LineSplitter(Number.POSITIVE_INFINITY);
 	private stderr = '';
@@ -294,17 +293,11 @@ export class ClaudeProcess {
 		const child = this.child;
 		if (!child?.detach || this.exited) return false;
 		this.exited = true;
-		this.detached = true;
 		child.detach();
 		this.release(this.exitWaiters);
 		this.release(this.resultWaiters);
 		for (const control of [...this.controls.values()]) control.settle(new Error(CONTROL_DETACHED));
 		return true;
-	}
-
-	/** True once {@link detach} let go of the agent. */
-	get isDetached(): boolean {
-		return this.detached;
 	}
 
 	/** True when the awaited thing happened, false on the timeout; true too once exited. */

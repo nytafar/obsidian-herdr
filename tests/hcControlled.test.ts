@@ -255,7 +255,7 @@ describe('the controlled watcher', () => {
 });
 
 const ESC = '\x1b';
-const BLOCKED_STATUS = `${ESC}]7501;state=blocked:kind=permission:app=claude-code${ESC}\\`;
+const BLOCKED_STATUS = `${ESC}]7501;state=blocked:kind=permission:app=claude-code${ESC}\\${ESC}]7501;state=idle:id=gjetr:app=gjetr-stream${ESC}\\`;
 /** A paint as hc writes it: CAN, the screen, the end marker, then the status record. */
 const PAINT = `\x18${ESC}[H${ESC}[2J${ESC}[1;1H${ESC}[?9001l${BLOCKED_STATUS}`;
 

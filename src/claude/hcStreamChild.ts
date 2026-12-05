@@ -42,10 +42,12 @@
  *   comes back as a shell (hc's rapid-loss guard), and so does one whose
  *   report hc could not use; a JSON line typed into a shell is a command
  *   line, `$(…)` in a prompt included. So no write goes out on an attach
- *   until its bytes have shown the wrapper's own OSC 7501 report
- *   (`app=claude-code`, which the paint repeats and the reporter writes as
- *   it starts); without one within {@link WRAPPER_REPORT_MS} the child
- *   exits, saying so on stderr, and leaves the terminal alone.
+ *   until its bytes have shown the wrapper's own OSC 7501 record
+ *   (`id=gjetr:app=gjetr-stream`, `isWrapperRecord`, which the reporter
+ *   writes as it starts and the paint repeats; `app=claude-code` alone would
+ *   pass a Claude TUI someone started in that shell); without one within
+ *   {@link WRAPPER_REPORT_MS} the child exits, saying so on stderr, and
+ *   leaves the terminal alone.
  *
  * No Node and no Obsidian: the link and the timers are injected (ADR-0012).
  */
@@ -56,8 +58,8 @@ import { HC_HEADLESS_SIZE, attachTerminal, type HcAttachStream, type HcCloseReas
 import type { HcTerminalLink } from '../hc/terminalLink';
 import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer } from '../hostTimers';
 import { utf8Bytes } from '../bytes';
-import type { ClaudeChild, ClaudeSpawn } from './process';
-import { cleanStreamLine } from './streamWrapper';
+import type { ClaudeChild } from './process';
+import { cleanStreamLine, isWrapperRecord } from './streamWrapper';
 
 /** First and longest wait before attaching again. */
 export const STREAM_RETRY_INITIAL_MS = 1000;
@@ -80,7 +82,6 @@ export const WRAPPER_REPORT_MS = 10_000;
 /** What the child says (as Claude's stderr would) when the terminal runs something else now. */
 export const NOT_THE_AGENT = 'the terminal no longer runs the agent: herdr-core gave it a shell in its place';
 const STATUS_OPEN = '\x1b]7501;';
-const WRAPPER_APP = ':app=claude-code';
 /** A status report longer than this is not the wrapper's. */
 const MAX_STATUS_BYTES = 1024;
 /** Error kinds that say "not now" rather than "never". */
@@ -109,14 +110,8 @@ export interface StreamTail {
 
 export interface HcStreamChildOptions {
 	link: HcTerminalLink;
-	/** The terminal to attach to (an address or a name); with `run`, the name it is started under. */
+	/** The terminal to attach to (an address or a name), which runs the wrapper already. */
 	terminal: string;
-	/**
-	 * `terminal.run` params to start it with first (the wrapper's `argv`,
-	 * `cwd`, `name`, `labels`, `keep`); without, the child attaches to a
-	 * terminal that runs already.
-	 */
-	run?: Record<string, unknown>;
 	timers?: HcTimers;
 	/** The child attached again, or hc repainted: read {@link HcStreamChild.readTail}. */
 	onResync?(reason: StreamResync): void;
@@ -179,12 +174,7 @@ export class HcStreamChild implements ClaudeChild {
 		};
 		this.stdout = { on: (_event, handler) => this.outHandlers.push(handler) };
 		this.stderr = { on: (_event, handler) => this.errHandlers.push(handler) };
-		void this.begin();
-	}
-
-	/** The terminal's address (`t7`), once the first attach has named it. */
-	get address(): string | null {
-		return this.terminalAddress;
+		void this.connect();
 	}
 
 	on(event: 'exit', handler: ExitHandler): this;
@@ -242,24 +232,6 @@ export class HcStreamChild implements ClaudeChild {
 
 	private get target(): string {
 		return this.terminalAddress ?? this.options.terminal;
-	}
-
-	private async begin(): Promise<void> {
-		if (this.options.run) {
-			try {
-				const connection = await this.options.link.open();
-				const result = await connection.request<{ terminal?: { address?: unknown }; address?: unknown }>(
-					'terminal.run',
-					{ ...this.options.run, name: this.options.terminal },
-				);
-				const address = result?.terminal?.address ?? result?.address;
-				if (typeof address === 'string' && address) this.terminalAddress = address;
-			} catch (error) {
-				this.failStart(error);
-				return;
-			}
-		}
-		await this.connect();
 	}
 
 	private async connect(): Promise<void> {
@@ -372,7 +344,7 @@ export class HcStreamChild implements ClaudeChild {
 		while (at !== -1) {
 			const end = statusEnd(text, at + STATUS_OPEN.length);
 			if (end === -1) break;
-			if (text.slice(at, end).includes(WRAPPER_APP)) {
+			if (isWrapperRecord(statusBody(text.slice(at + STATUS_OPEN.length, end)))) {
 				this.verified = true;
 				this.seen = '';
 				this.clearVerify();
@@ -604,23 +576,6 @@ export class HcStreamChild implements ClaudeChild {
 	}
 }
 
-/**
- * A {@link ClaudeSpawn} that starts the agent in an hc terminal: `argv` is
- * the wrapper's (`claudeWrapperArgv`), run with `terminal.run` under `name`
- * in `cwd`, plus whatever `run` adds (labels, `keep`). The environment is
- * the core's, not the plugin's, so `env` is not passed.
- */
-export function hcStreamSpawn(
-	options: Omit<HcStreamChildOptions, 'terminal' | 'run'> & { name: string; run?: Record<string, unknown> },
-): ClaudeSpawn {
-	return (argv, { cwd }) =>
-		new HcStreamChild({
-			...options,
-			terminal: options.name,
-			run: { ...options.run, argv: [...argv], cwd },
-		});
-}
-
 /** Where the paint's end marker ends in `paint`, searching from `from`; -1 when not there yet. */
 function findPaintEnd(paint: readonly number[], from: number): number {
 	const last = paint.length - PAINT_END.length - 1;
@@ -663,6 +618,12 @@ function statusEnd(text: string, from: number): number {
 		if (text[i] === '\x1b') return i + 1 < text.length ? i + 2 : -1;
 	}
 	return -1;
+}
+
+/** An OSC's body without its terminator (BEL, or ESC and backslash). */
+function statusBody(osc: string): string {
+	if (osc.endsWith('\x07')) return osc.slice(0, -1);
+	return osc.endsWith('\x1b\\') ? osc.slice(0, -2) : osc;
 }
 
 function isJsonObject(line: string): boolean {

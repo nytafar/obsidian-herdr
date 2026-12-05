@@ -67,6 +67,14 @@ export const CLAUDE_STREAM_ARGS: readonly string[] = Object.freeze([
 	'stdio',
 ]);
 
+/**
+ * The `type` of the lines the controlled-Claude wrapper writes among
+ * Claude's own (`./streamWrapper.ts`): `{"type":"gjetr_wrapper","event":
+ * "start","session_id":…}` as it starts, and `"event":"answered",
+ * "request_id":…` for each answer it passes on. Claude never writes it.
+ */
+export const WRAPPER_LINE_TYPE = 'gjetr_wrapper';
+
 /** A session id as `--session-id` takes it: a UUID. */
 export const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -339,6 +347,14 @@ export type StreamEvent =
 	 * clients see each other's answers only this way).
 	 */
 	| { type: 'tool-results'; toolUseIds: string[] }
+	/**
+	 * The controlled-Claude wrapper started (`./streamWrapper.ts`, a
+	 * {@link WRAPPER_LINE_TYPE} line): a fresh process on `sessionId`, so a
+	 * request an earlier process left in the scrollback no longer waits.
+	 */
+	| { type: 'wrapper-start'; sessionId: string }
+	/** The wrapper passed an answer to this request on to Claude, whichever client wrote it. */
+	| { type: 'wrapper-answered'; requestId: string }
 	/** Anything else: assistant and other user messages, hooks, partials, rate limits. */
 	| { type: 'other' };
 
@@ -442,6 +458,12 @@ export function parseStreamLine(line: string): StreamEvent | null {
 			// `get_context_usage` names its model too, which is no model set.
 			if (context) return { type: 'response', requestId, ok, model: '', mode: '', context };
 			return { type: 'response', requestId, ok, model: text(payload?.model), mode: text(payload?.mode) };
+		}
+		case WRAPPER_LINE_TYPE: {
+			if (message.event === 'start') return { type: 'wrapper-start', sessionId: text(message.session_id) };
+			const requestId = text(message.request_id);
+			if (message.event === 'answered' && requestId) return { type: 'wrapper-answered', requestId };
+			return { type: 'other' };
 		}
 		default:
 			return { type: 'other' };

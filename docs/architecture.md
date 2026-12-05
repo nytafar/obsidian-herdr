@@ -1046,8 +1046,9 @@ machine, Claude Code with `--model haiku`, terminals `oh-test-sj*`, removed
 after:
 
 - **The wrapper's shape.** `sh -c 'eval "$1"' gjetr-claude <script> <gate>
-  <reporter> <--session-id|--resume> <id> claude <args…>`, 1,937 bytes in
-  all; its OSC 7577 report is about 2.6 KB of the 8,192 hc takes. The script
+  <reporter> <--session-id|--resume> <id> claude <args…>`, about 4 KB in
+  all since the review fixes below (1,937 bytes before); its OSC 7577 report
+  is about 5.5 KB of the 8,192 hc takes. The script
   reads its own text as `$1`, so the report names the same argv with
   `--resume`, and a resumed wrapper reports that argv again: a second loss
   (11 s after the first resume) resumed on the same session too. hc runs a
@@ -1080,9 +1081,10 @@ after:
   of a resume restarts as the login shell (`resume.rs`, `RAPID_LOSS_MS`), and
   a JSON line typed into a shell is a command line. So the child writes
   nothing on an attach until that attach's bytes show the wrapper's own
-  `OSC 7501 …:app=claude-code` (the paint repeats the record; hc clears it on
-  a loss, and the reporter writes `idle` as it starts), and exits after 10 s
-  without one. Measured: SIGTERM 3 s after a resume brought back `bash` with
+  7501 record, `id=gjetr:app=gjetr-stream` (the paint repeats it; hc clears
+  it on a loss, and the reporter writes it as it starts), and exits after
+  10 s without one. Claude's own `app=claude-code` is not enough: a Claude
+  TUI someone starts in that shell reports it too (below). Measured: SIGTERM 3 s after a resume brought back `bash` with
   no status; the child exited with "the terminal no longer runs the agent",
   and a prompt holding `$(touch …)` sent meanwhile never reached the shell.
 - **Live, both transports:** `system:init` carried the given session id; a
@@ -1094,6 +1096,73 @@ after:
   next prompt; SIGTERM to the root (local) resumed in 3 s on the same session
   and address; stop sent `interrupt` mid-turn (`error_during_execution`),
   then `terminal.kill`, and the stream closed `killed`.
+
+**Review fixes** (2026-12-05, after two reviews of the branch). Measured
+against the local core (0.1.23), Claude Code with `--model haiku` in
+permission mode `manual`, through the plugin's own `HcTerminalLink`,
+`HcStreamChild` and `ControlledClaude`, terminals `oh-test-216*`, removed
+after; and on a tty through util-linux `script` in
+`tests/claudeStreamWrapper.test.ts`:
+
+- **Working while an answered tool runs.** Claude writes nothing between
+  taking an answer and the tool's `tool_result`, and the answer goes into
+  stdin, which the reporter never sees; so hc said `blocked` for a whole
+  `Bash` run. The gate now tells the reporter each `control_response`'s
+  request id before passing it on: on its stderr, which the script points at
+  the reporter's input (fd 4), as `RS a <id> RS` (byte 30, never raw in JSON;
+  the reporter joins a line of Claude's it landed inside). The reporter keeps
+  the ids of the `can_use_tool` requests it saw; for one still waiting it
+  writes `{"type":"gjetr_wrapper","event":"answered","request_id":…}` and,
+  once none waits, `working`. A second answer to the same id writes nothing.
+  Content lines no longer move it out of `blocked` while a request waits. As
+  the gate holds the reporter's pipe open, the reporter exits on the script's
+  `claude exited with code N` line, now written for every exit. Measured: a
+  `sleep 20 && touch …` tool answered `allow` read `working` at every
+  one-second poll from 1 s to 21 s, then `done`; the only `blocked` was the
+  poll in the same millisecond as the answer.
+- **The answer survives a reload.** The answered line is in the
+  `terminal.read` tail, and the ledger drops a request at it
+  (`wrapper-answered` in `parseStreamLine`). A second client attaching 5 s
+  into that tool run found no card.
+- **A resume clears what the dead process asked.** The reporter writes
+  `{"type":"gjetr_wrapper","event":"start","session_id":…}` as it starts;
+  the ledger clears its requests there (`wrapper-start`). Measured: a `Bash`
+  request pending, SIGTERM to the root; the attached client lost the card
+  3 s later from the resumed wrapper's start line, and a new client reading
+  the tail showed none.
+- **A new session is resumed, not the old one.** An `init` naming another
+  session makes the reporter publish its 7577 report again with that id (the
+  sh script hands it the argv in base64 on either side of the session word;
+  the reporter fills in the session, `date`, the base64 and the mac through
+  `getline`). Measured: `/clear` sent as a prompt moved the session (init
+  with a new id); SIGTERM to the root then resumed on the new session (the
+  resumed wrapper's start line named it, and the next client's ledger took
+  it). The current session is `ControlledClaude.sessionId`.
+- **Claude off the tty.** Anything Claude runs that opens `/dev/tty` (sudo,
+  ssh and git prompts, `read </dev/tty`) shared the gate's controlling tty
+  and could take the plugin's next line. Claude now runs in a session of its
+  own: perl's `POSIX::setsid` where there is perl (macOS ships it, and has
+  no setsid program), putting back SIGINT and SIGQUIT, which a background
+  command starts ignored; else util-linux `setsid` (those two stay ignored);
+  with neither, as before. hc ends a terminal by signalling its session
+  (`runtime.rs` `kill`: HUP, TERM, KILL to the session's group and the
+  foreground group), which no longer reaches Claude, so Claude's stage runs
+  it in the background and passes HUP or TERM to Claude's process group.
+  Claude gets no `OSC7577_TOKEN`; the reporter keeps it. Measured: a tool
+  `read -t 15 x </dev/tty; echo "rc=$? … token=${OSC7577_TOKEN:-none}"` gave
+  `rc=1 got=[] token=none` at once, and a `get_context_usage` request written
+  meanwhile was answered; after `terminal.kill`, no process named the
+  session.
+- **The wrapper's own mark.** The reporter writes a 7501 child record,
+  `state=idle:id=gjetr:app=gjetr-stream`, as it starts. hc keeps it in the
+  terminal's `records` (in `terminal.get`, the snapshot and `status`
+  events), repeats it in the paint, and drops it when the program ends;
+  child records change no turn or status. `streamWrapperRuns` (`hc/model.ts`)
+  and the child's check read it. Measured: a plain `claude --model haiku`
+  terminal reported `{"state":"idle","app":"claude-code"}` and no records;
+  an `HcStreamChild` on it exited with "the terminal no longer runs the
+  agent" after 10 s, and the `$(touch …)` prompt queued meanwhile was never
+  written.
 
 ### Start, rows and the view switch (#216 slices 3 and 5)
 
