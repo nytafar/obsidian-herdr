@@ -860,6 +860,7 @@ export class PromptBox {
 	async interrupt(): Promise<void> {
 		const sender = this.options.sender;
 		if (!sender.interrupt || this.status !== 'working') return;
+		if (sender.canInterrupt && !sender.canInterrupt(this.options.paneId())) return;
 		try {
 			await sender.interrupt(this.options.paneId());
 		} catch (error) {
@@ -1137,7 +1138,8 @@ export class PromptBox {
 		// Only a running turn has anything to stop.
 		const stopEl = this.stopEl;
 		if (stopEl) {
-			stopEl.toggleClass('herdr-is-hidden', this.status !== 'working');
+			const reaches = this.options.sender.canInterrupt?.(this.options.paneId()) ?? true;
+			stopEl.toggleClass('herdr-is-hidden', this.status !== 'working' || !reaches);
 			const label = sendButtonLabel('Stop the running turn', null, this.boxStyle, this.options.iconsOnly === true);
 			if (label) stopEl.setAttr('aria-label', label);
 			else stopEl.removeAttribute('aria-label');

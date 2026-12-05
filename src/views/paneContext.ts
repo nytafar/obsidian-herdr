@@ -307,7 +307,11 @@ export class PaneContext {
 				blocked: (paneId) => prompts().blocked?.(paneId) ?? null,
 				// Stop, for a kind with a real interrupt (ADR-0007).
 				...(prompts().interrupt
-					? { interrupt: (paneId: string) => prompts().interrupt?.(paneId) ?? Promise.resolve() }
+					? {
+							interrupt: (paneId: string) => prompts().interrupt?.(paneId) ?? Promise.resolve(),
+							// Per pane where the kind says so: herdr-core's controlled agents only.
+							canInterrupt: (paneId: string) => prompts().canInterrupt?.(paneId) ?? true,
+						}
 					: {}),
 			},
 			// The waiting card's answers, for a kind whose agents' dialogs are its
@@ -334,11 +338,11 @@ export class PaneContext {
 			sessionSettings: () => {
 				const agent = this.glance()?.agent;
 				const format = agent ? agentFormat(agent) : defaultAgentFormat();
-				return this.kind()?.sessionSettings?.(client, format ?? null) ?? null;
+				return this.kind()?.sessionSettings?.(client, format ?? null, this.identity().paneId) ?? null;
 			},
 			// The readout's breakdown (#171), for a kind that asks without
 			// writing to the conversation; the others send `/context`.
-			contextUsage: () => this.kind()?.contextUsage?.(client) ?? null,
+			contextUsage: () => this.kind()?.contextUsage?.(client, this.identity().paneId) ?? null,
 			// The waiting card's "Trust this folder" (#99), over the same client and
 			// only ever `Down Enter` on the workspace trust prompt.
 			keySender: {
