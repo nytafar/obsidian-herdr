@@ -197,4 +197,12 @@ export interface SessionWatcher {
 	 * its own seen state, and a herdr tab is unaffected.
 	 */
 	looking?(paneId: string, viewer: object, looking: boolean): void;
+	/**
+	 * A session model follows this pane from now until the returned call: a
+	 * kind that attaches to an agent to read and answer it does so while
+	 * anything follows it, and lets go after (herdr-core's controlled Claude
+	 * agents, ADR-0021, which a closed view detaches from and never stops).
+	 * Absent where the runtime reports every pane whether followed or not.
+	 */
+	follow?(paneId: string): Unsubscribe;
 }

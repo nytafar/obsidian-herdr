@@ -543,14 +543,21 @@ export interface RuntimeKindAdapter<
 	 * for an agent whose format reads none. Absent, or null, and the pickers
 	 * show the value, disabled, with the reason.
 	 */
-	sessionSettings?(client: () => PromptClient | null, format: AgentFormat | null): SessionSettingsSender | null;
+	sessionSettings?(
+		client: () => PromptClient | null,
+		format: AgentFormat | null,
+		/** The tab's pane: herdr-core drives a controlled agent's by protocol (ADR-0021). */
+		paneId?: string,
+	): SessionSettingsSender | null;
 	/**
 	 * The context readout's breakdown (#171), asked of the agent without
 	 * writing to the conversation: `get_context_usage` on the `claude` kind.
 	 * Absent where the agent is asked through the prompt instead (herdr and
-	 * herdr-core send the format's `contextCommand`, idle or done only).
+	 * herdr-core send the format's `contextCommand`, idle or done only), and
+	 * null for a pane asked that way (herdr-core's TUI panes beside its
+	 * controlled agents, ADR-0021).
 	 */
-	contextUsage?(client: () => PromptClient | null): ContextUsageReader;
+	contextUsage?(client: () => PromptClient | null, paneId?: string): ContextUsageReader | null;
 	/**
 	 * The tab labels views on this connection read, built once per connection.
 	 * `alive()` is true while that connection is the published one.

@@ -31,6 +31,13 @@
  *   The prompt box's `/` list follows the same rule: this machine's files on
  *   a local runtime, the remote's through one `machine.exec` on an SSH one
  *   (`hc/commandCatalog.ts`).
+ * - **Controlled Claude** (ADR-0021). A terminal running Claude in
+ *   stream-json mode behind the wrapper is read and answered as the `claude`
+ *   kind's agents are: the watcher lays the stream over hc's
+ *   (`hc/controlledWatcher.ts`), and prompts, Stop, cards, pickers and the
+ *   context breakdown go by protocol (`claude/nativeSenders.ts`) through the
+ *   connection's controlled agents (`hc/controlledAgents.ts`), each on its
+ *   own channel of the runtime's terminal link. Every other pane is as before.
  */
 
 import type { ConnectionScope, ConnectionTunnel } from '../connection';
@@ -52,6 +59,16 @@ import { clearTimer, setTimer } from '../timers';
 import { HcScope } from '../hc/scope';
 import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
+import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
+import { controlledSessionWatcher } from '../hc/controlledWatcher';
+import {
+	protocolContextUsage,
+	protocolPromptSender,
+	protocolResponder,
+	protocolSessionSettings,
+} from '../claude/nativeSenders';
+import { localSettingsTarget, nodeProjectRootEnv } from '../claude/projectRoot';
+import { imagesUnavailable, type PromptClient, type PromptSender } from '../native/promptSender';
 import { HcTranscriptSource } from '../hc/transcriptSource';
 import { HcTranscriptCache } from '../hc/transcriptCache';
 import { HcCommandCatalog } from '../hc/commandCatalog';
@@ -130,6 +147,22 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	const localTranscripts = new LocalTranscriptSource();
 	// Per connection, keyed by its scope, which lives exactly as long.
 	const watchers = new WeakMap<HcScope, SessionWatcher>();
+	/**
+	 * The controlled agents of each connection (ADR-0021), by its client and
+	 * by its scope, which live exactly as long; let go of, never stopped,
+	 * when the connection is retired or the plugin unloads.
+	 */
+	const controlled = new WeakMap<object, HcControlledAgents>();
+	const liveControlled = new Set<HcControlledAgents>();
+	const controlledOf = (client: PromptClient | null): HcControlledAgents | null =>
+		client ? (controlled.get(client) ?? null) : null;
+	/** The `agent.*` client of a connection's controlled agents, as the `claude` kind's senders speak to. */
+	const controlledClientOf = (client: () => PromptClient | null) => (): PromptClient | null => {
+		const agents = controlledOf(client());
+		return agents ? controlledClient(agents) : null;
+	};
+	const isControlled = (client: () => PromptClient | null, paneId: string): boolean =>
+		controlledOf(client())?.controls(paneId) ?? false;
 	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
 	// The newest lines of the files read over every connection, by runtime:
 	// what a view reopened, or one reconnect later, paints at once.
@@ -205,6 +238,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						writeSeen: (address, turn) =>
 							client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 					});
+					const agents = controlled.get(scope);
+					if (agents) watcher = controlledSessionWatcher(watcher, scope, agents);
 					watchers.set(scope, watcher);
 				}
 				return watcher;
@@ -289,6 +324,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				// tab opened then attaches without a handshake (ADR-0020).
 				const link = linkFor(runtime);
 				let releaseLink: (() => void) | null = null;
+				// Where Claude writes a project rule is known on this machine only.
+				const local = !isRemoteTarget(runtime.target);
+				const agents = new HcControlledAgents({
+					link,
+					timers: NODE_SESSION_TIMERS,
+					...(local ? { settings: (cwd: string) => localSettingsTarget(cwd, nodeProjectRootEnv()) } : {}),
+				});
+				liveControlled.add(agents);
 				const client = new HcClient({
 					argv,
 					env: host.spawnEnv(),
@@ -300,10 +343,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					primeRequests: [SPACES_REQUEST],
 					subscribeEagerly: true,
 					onDispose: () => {
+						// Its controlled agents run on; this connection lets go of them.
+						agents.dispose();
+						liveControlled.delete(agents);
 						releaseLink?.();
 						releaseLink = null;
 					},
 				});
+				controlled.set(client, agents);
 				client.on('connected', () => {
 					releaseLink ??= link.hold();
 					// After a redial the link may have gone down with the runtime's
@@ -321,6 +368,11 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
 				if (runtime.target === 'ssh') sshScopes.add(scope);
+				const agents = controlled.get(client);
+				if (agents) {
+					agents.setTerminals((address) => scope.terminal(address));
+					controlled.set(scope, agents);
+				}
 				// herdr-app wrote its document: spaces or tab names may have moved.
 				// A failure here is a dropped connection, which redials and primes.
 				scope.onDocChanged(() => {
@@ -373,6 +425,9 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		},
 		// The plugin unloads: every link closes, and the tabs on it with it.
 		dispose: () => {
+			// Controlled agents are let go of before their links close: none is stopped.
+			for (const agents of liveControlled) agents.dispose();
+			liveControlled.clear();
 			for (const { link } of links.values()) link.dispose();
 			links.clear();
 			return Promise.resolve();
@@ -419,13 +474,27 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			]);
 			return { ...probe, templates };
 		},
-		// Behind the pane gate, as on herdr (review of #169).
-		promptSender: (client) => gatePromptSender(hcPromptSender(client), () => client()),
+		// Behind the pane gate, as on herdr (review of #169); a controlled
+		// agent's prompts and Stop go by protocol instead (ADR-0021).
+		promptSender: (client) => controlledPromptSender(
+			gatePromptSender(hcPromptSender(client), () => client()),
+			protocolPromptSender(controlledClientOf(client)),
+			(paneId) => isControlled(client, paneId),
+		),
 		keySender: (client) => hcKeySender(client),
 		screen: (client) => hcScreenAccess(client),
-		// The session bar's pickers (#169, #170), as on herdr.
-		sessionSettings: (client, format) =>
-			format?.screenSettings
+		// A controlled agent's cards come with its requests (`PaneSnapshot.request`).
+		responder: (client) => protocolResponder(controlledClientOf(client)),
+		// The context breakdown by `get_context_usage` for a controlled agent;
+		// every other pane is sent the format's `/context`.
+		contextUsage: (client, paneId) =>
+			paneId && isControlled(client, paneId) ? protocolContextUsage(controlledClientOf(client)) : null,
+		// The session bar's pickers: by control request on a controlled agent,
+		// else Claude's own pickers on its screen (#169, #170), as on herdr.
+		sessionSettings: (client, format, paneId) =>
+			paneId && isControlled(client, paneId)
+				? protocolSessionSettings(controlledClientOf(client), hcStartDefaults(client), 'A controlled agent')
+				: format?.screenSettings
 				? screenSettingsSender({
 						screen: hcScreenAccess(client),
 						prompt: hcPromptSender(client),
@@ -435,14 +504,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						models: format.models,
 						modeLabels: format.modeLabels,
 						// Claude's effort default per model, from its settings on the core's machine.
-						...(format.agent === 'claude'
-							? {
-									startDefaults: hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
-										const current = client();
-										return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
-									}),
-								}
-							: {}),
+						...(format.agent === 'claude' ? { startDefaults: hcStartDefaults(client) } : {}),
 					})
 				: null,
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
@@ -451,6 +513,37 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
 	};
 }
+
+/** Claude's start values from its user settings on the core's machine, over the connection. */
+function hcStartDefaults(client: () => PromptClient | null) {
+	return hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
+		const current = client();
+		return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
+	});
+}
+
+/**
+ * herdr-core's prompt box sender: a controlled agent's (ADR-0021) by
+ * protocol, with images and Stop; every other pane's as before.
+ */
+export function controlledPromptSender(
+	plain: PromptSender,
+	protocol: ReturnType<typeof protocolPromptSender>,
+	isControlled: (paneId: string) => boolean,
+): PromptSender {
+	return {
+		send: (paneId, text, images, options) =>
+			isControlled(paneId) ? protocol.send(paneId, text, images, options) : plain.send(paneId, text, images, options),
+		imagesUnavailable: (paneId) => (isControlled(paneId) ? null : imagesUnavailable(plain, paneId)),
+		interrupt: (paneId) =>
+			isControlled(paneId) ? protocol.interrupt(paneId) : Promise.reject(new Error(NO_INTERRUPT_HERE)),
+		canInterrupt: (paneId) => isControlled(paneId),
+		blocked: (paneId) => (isControlled(paneId) ? null : (plain.blocked?.(paneId) ?? null)),
+	};
+}
+
+/** Said if Stop reaches a pane that is no controlled agent; the box does not offer it there. */
+const NO_INTERRUPT_HERE = 'only a controlled agent can be stopped from here';
 
 /** The settings tab's status for a herdr-core connection. */
 export function hcStatusLines(connection: {

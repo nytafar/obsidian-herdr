@@ -268,6 +268,28 @@ describe('PromptBox: the box itself', () => {
 		expect(sendButton(el).getAttribute('aria-label')).toBeNull();
 	});
 
+	it("shows Stop only for a pane its sender can interrupt (herdr-core's controlled agents, ADR-0021)", async () => {
+		let reaches = false;
+		const interrupted: string[] = [];
+		const { box, el } = boxOn('working', {
+			...fakeSender(),
+			interrupt: async (paneId: string) => {
+				interrupted.push(paneId);
+			},
+			canInterrupt: () => reaches,
+		});
+		const stop = el.find('herdr-native-prompt-stop');
+		expect(stop.hasClass('herdr-is-hidden')).toBe(true);
+		await box.interrupt();
+		expect(interrupted).toEqual([]);
+		reaches = true;
+		box.setStatus('idle');
+		box.setStatus('working');
+		expect(stop.hasClass('herdr-is-hidden')).toBe(false);
+		await box.interrupt();
+		expect(interrupted).toHaveLength(1);
+	});
+
 	it('has the same + in every style, a menu button with its words for a screen reader (Lasse, 2026-11-30)', () => {
 		const { el, host } = hostEl();
 		const box = new PromptBox({
