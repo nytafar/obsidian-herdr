@@ -45,6 +45,11 @@ const ESC = '\x1b';
 const ST = `${ESC}\\`;
 /** The byte the gate frames an answer's request id with. */
 const RS = '\x1e';
+/**
+ * These run the wrapper's awk and sh, which on Windows run in WSL behind hc,
+ * not on the host (ADR-0016): there is no /bin/sh to run them with.
+ */
+const WINDOWS = process.platform === 'win32';
 
 function options(overrides: Partial<ClaudeWrapperOptions> = {}): ClaudeWrapperOptions {
 	return {
@@ -177,7 +182,7 @@ describe('the wrapper argv', () => {
 	});
 });
 
-describe('the stdin gate', () => {
+describe.skipIf(WINDOWS)('the stdin gate', () => {
 	const writerLines = [
 		userMessage('Reply with just the word: pong'),
 		userMessage('two\nlines, "quoted", and ü and 日本 and a tab\t', [], 'a1b2c3'),
@@ -224,7 +229,7 @@ describe('the stdin gate', () => {
 });
 
 
-describe("the stdin gate's answers", () => {
+describe.skipIf(WINDOWS)("the stdin gate's answers", () => {
 	it("tells the reporter each answer's request id on stderr, and nothing else", () => {
 		const lines = [
 			encodeLine(userMessage('hi')).slice(0, -1),
@@ -239,7 +244,7 @@ describe("the stdin gate's answers", () => {
 	});
 });
 
-describe('the status reporter', () => {
+describe.skipIf(WINDOWS)('the status reporter', () => {
 	const status = (state: string, kind?: string): string =>
 		`${ESC}]7501;state=${state}${kind ? `:kind=${kind}` : ''}:app=claude-code${ST}`;
 	const RECORD = `${ESC}]7501;state=idle:id=gjetr:app=gjetr-stream${ST}`;
@@ -434,7 +439,7 @@ describe('the status reporter', () => {
 	});
 });
 
-describe("the resume report's mac", () => {
+describe.skipIf(WINDOWS)("the resume report's mac", () => {
 	// herdr-core `src/resume/protocol.rs`, `authenticates_the_published_reports`.
 	const TOKEN = 'dummy-token-replace-me';
 	const VECTORS = [
@@ -486,7 +491,7 @@ describe("the resume report's mac", () => {
 	});
 });
 
-describe('the whole wrapper with a fake claude', () => {
+describe.skipIf(WINDOWS)('the whole wrapper with a fake claude', () => {
 	/** A `claude` that prints its arguments, one line per input line, a result, and exits with `code`. */
 	function fakeClaude(dir: string, code: number): string {
 		const path = join(dir, 'claude');

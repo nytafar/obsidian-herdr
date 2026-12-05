@@ -40,6 +40,9 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 
 ### Fixed
 
+- **Finding the vault on a remote Mac** works again. The search stopped on a
+  syntax error in the shell macOS ships, so the vault's path on that machine
+  had to be typed by hand.
 - **A terminal tab's controls stay on its own runtime** (#54). The prompt box,
   the waiting card and the session bar's pickers of a tab pinned to one
   runtime could reach the agent list's runtime once the list had switched to

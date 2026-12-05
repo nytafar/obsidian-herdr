@@ -165,7 +165,7 @@ export const STATUS_REPORTER_AWK = [
 	`BEGIN { R = sprintf("%c", 30); rep(s); printf "%c]7501;state=idle:id=${WRAPPER_RECORD_ID}:app=${WRAPPER_RECORD_APP}%c%c", 27, 27, 92;`,
 	'say("start", "\\"session_id\\":\\"" s "\\""); st("idle", "") }',
 	'{ $0 = f $0; f = ""; j = length($0) }',
-	'j && substr($0, j, 1) == R { do j--; while (j > 0 && substr($0, j, 1) != R)',
+	'j && substr($0, j, 1) == R { do j--; while (j > 0 && substr($0, j, 1) != R);',
 	'if (j > 0) { f = substr($0, 1, j - 1); m = substr($0, j + 2, length($0) - j - 2);',
 	'if (substr($0, j + 1, 1) == "a" && (m in P)) { delete P[m]; n--; say("answered", "\\"request_id\\":\\"" m "\\""); if (!n) st("working", "") }',
 	'next } }',
