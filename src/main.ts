@@ -84,11 +84,13 @@ import {
 	TERMINAL_VIEW_TYPE,
 	TerminalView,
 	parseTerminalState,
+	retargetPaneLeaves,
 	stateMatchesPane,
 	switchRenderModeCommand,
 	nativeViewCommand,
 } from './views/terminalView';
 import { spawnEnv, type TerminalSetting } from './views/paneTerminal';
+import { ControlledFollower, controlledTabView } from './hc/controlled';
 import {
 	chooseNoteLeaf,
 	decideOpenTarget,
@@ -1281,6 +1283,8 @@ export default class HerdrPlugin extends Plugin {
 			openTerminal: (paneId: string, cwd?: string, view?: PaneView) => this.openTerminal(paneId, cwd, undefined, view),
 			detachTerminalLeaves: (paneId: string, endpointId: string) =>
 				this.detachTerminalLeaves(paneId, endpointId),
+			retargetTerminalLeaves: (from, to, endpointId, view) =>
+				retargetPaneLeaves(this.app.workspace, from, to, endpointId, view),
 			// The scope of the endpoint the action was aimed at, not `this.scope`:
 			// the toolbar can switch herdrs while the close is in flight, and a
 			// same-id pane on the other one must keep its row (issue #54, PR #89).
@@ -1581,7 +1585,15 @@ export default class HerdrPlugin extends Plugin {
 			this.vaultNudger.onPane(pane, scope, vaultRoot);
 			this.updateStatusBar();
 		});
+		// A controlled agent's view switch moves its session to a new address
+		// (ADR-0021), whoever switched it: its tabs follow the session.
+		const follower = new ControlledFollower();
+		scope.on('added', (pane) => {
+			const from = follower.added(pane, Date.now());
+			if (from && pane.controlled) retargetPaneLeaves(this.app.workspace, from, pane.paneId, endpoint.id, controlledTabView(pane.controlled.view));
+		});
 		scope.on('removed', (pane) => {
+			follower.removed(pane, Date.now());
 			this.notifier.forget(pane.paneId, endpoint.id);
 			this.vaultNudger.forget(pane.paneId, scope);
 			this.updateStatusBar();

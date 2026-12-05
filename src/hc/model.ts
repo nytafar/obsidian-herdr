@@ -16,7 +16,7 @@
  *   vault, then terminals whose cwd is under the vault root.
  */
 
-import { isUnder, stripTitleSpinner, type PaneState, type ResolutionMethod } from '../herdr/scope';
+import { isUnder, stripTitleSpinner, type ControlledSession, type PaneState, type ResolutionMethod } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
 import type { HcEvent } from './streams';
 
@@ -56,6 +56,17 @@ export const LABEL_STREAM_VIEW = 'gjetr.stream.view';
 export function streamSessionOf(labels: Readonly<Record<string, string>> | undefined): string | null {
 	const id = labels?.[LABEL_STREAM];
 	return typeof id === 'string' && id !== '' ? id : null;
+}
+
+/** Which face a controlled terminal runs, from {@link LABEL_STREAM_VIEW}: absent or unknown is `stream`. */
+export function streamViewOf(labels: Readonly<Record<string, string>> | undefined): 'stream' | 'tui' {
+	return labels?.[LABEL_STREAM_VIEW] === 'tui' ? 'tui' : 'stream';
+}
+
+/** A terminal's controlled session, or null when it is not a controlled agent's. */
+export function controlledOf(terminal: Pick<HcTerminal, 'labels'>): ControlledSession | null {
+	const sessionId = streamSessionOf(terminal.labels);
+	return sessionId ? { sessionId, view: streamViewOf(terminal.labels) } : null;
 }
 
 export interface HcForeground {
@@ -420,16 +431,24 @@ export function isPinned(terminal: Pick<HcTerminal, 'labels'>): boolean {
 	return (terminal.labels[LABEL_PINNED] ?? '') !== '';
 }
 
-/** The row for an agent terminal, or null when it is not one. */
+/**
+ * The row for an agent terminal, or null when it is not one. A controlled
+ * agent's wrapper (ADR-0021) is a Claude row whatever its foreground says:
+ * that is `sh` or `powershell`, and its status is the wrapper's own OSC 7501
+ * reports, read like any agent's. Its TUI, after the view switch, is read
+ * like any other Claude terminal, and keeps the session on the row.
+ */
 export function toHcPaneState(
 	terminal: HcTerminal,
 	scopeId: string,
 	statusChangedSeq = 0,
 ): PaneState | null {
 	if (terminal.state === 'finished') return null;
-	const agent = agentKindOf(terminal);
+	const controlled = controlledOf(terminal);
+	const agent = controlled?.view === 'stream' ? 'claude' : agentKindOf(terminal);
 	if (!agent) return null;
 	return {
+		...(controlled ? { controlled } : {}),
 		paneId: terminal.address,
 		workspaceId: scopeId,
 		tabId: terminal.labels[LABEL_TAB] ?? '',

@@ -130,7 +130,7 @@ export class MobileAgents {
 	catalog(connection: MobileConnection): Promise<CatalogEntry[]> {
 		const settings = this.host.settings();
 		const build = (probe: CatalogProbe | null): CatalogEntry[] =>
-			buildCatalog({ runtime: connection.runtime, settings, probe });
+			buildCatalog({ runtime: connection.runtime, settings, probe, controlled: false });
 		if (connection.state !== 'connected') return Promise.resolve(build(null));
 		const programs = programsToProbe('herdr-core', settings);
 		const key = JSON.stringify(programs);

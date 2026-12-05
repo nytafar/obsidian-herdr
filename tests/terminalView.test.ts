@@ -2,6 +2,9 @@ import { HERDR_CAPABILITIES, HERDR_CORE_CAPABILITIES } from '../src/runtime/kind
 import { describe, expect, it, vi } from 'vitest';
 import {
 	parseTerminalState,
+	controlledAttachRefusal,
+	CONTROLLED_SCREEN_STATUS,
+	retargetPaneLeaves,
 	terminalHeaderActions,
 	terminalViewState,
 	stateMatchesPane,
@@ -976,5 +979,36 @@ describe('hostKeyPolicyApplies (#47)', () => {
 
 	it('does nothing without a session', () => {
 		expect(hostKeyPolicyApplies({ mode: null, focusInside: true })).toBe(false);
+	});
+});
+
+describe('controlled agents in a terminal tab (#216)', () => {
+	it('attaches nothing to the stream face, offering the TUI instead', () => {
+		expect(controlledAttachRefusal({ sessionId: 's1', view: 'stream' })).toBe(CONTROLLED_SCREEN_STATUS);
+		expect(CONTROLLED_SCREEN_STATUS.action).toBe('tui');
+		expect(controlledAttachRefusal({ sessionId: 's1', view: 'tui' })).toBeNull();
+		expect(controlledAttachRefusal(null)).toBeNull();
+	});
+
+	it('points the tabs of the old address on that runtime at the new one, keeping the rest of their state', () => {
+		const leaf = (state: Record<string, unknown>) => {
+			const set: unknown[] = [];
+			return {
+				set,
+				getViewState: () => ({ type: TERMINAL_VIEW_TYPE, state }),
+				setViewState: (next: unknown) => {
+					set.push(next);
+					return Promise.resolve();
+				},
+			};
+		};
+		const shown = leaf({ paneId: 't20', endpointId: 'hc', mode: 'control', engine: 'xterm.js' });
+		const other = leaf({ paneId: 't20', endpointId: 'herdr', mode: 'control' });
+		const workspace = { getLeavesOfType: () => [shown, other] } as unknown as Parameters<typeof retargetPaneLeaves>[0];
+		retargetPaneLeaves(workspace, 't20', 't21', 'hc', 'native');
+		expect(shown.set).toEqual([
+			{ type: TERMINAL_VIEW_TYPE, state: { paneId: 't21', endpointId: 'hc', mode: 'control', engine: 'xterm.js', view: 'native' } },
+		]);
+		expect(other.set).toEqual([]);
 	});
 });

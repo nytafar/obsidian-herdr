@@ -130,6 +130,12 @@ describe('the pump', () => {
 		expect(WINDOWS_PUMP_SOURCE).toContain('CreateNoWindow=true');
 	});
 
+	it('reports idle as it starts, before the first line, as the sh reporter does (#216)', () => {
+		const idle = WINDOWS_PUMP_SOURCE.indexOf('St("idle","");');
+		expect(idle).toBeGreaterThan(WINDOWS_PUMP_SOURCE.indexOf('p.Start();'));
+		expect(idle).toBeLessThan(WINDOWS_PUMP_SOURCE.indexOf('while((x=p.StandardOutput.ReadLine())!=null)'));
+	});
+
 	it('gates stdin to the lines the strict writer makes, as the sh gate does', () => {
 		expect(WINDOWS_PUMP_SOURCE).toContain(
 			'new Regex("^\\\\{\\"type\\":\\"(user|control_request|control_response)\\",.*\\\\}$",RegexOptions.Singleline)',

@@ -355,6 +355,13 @@ export interface RuntimeActions {
 	 * {@link RuntimeCapabilities.shells}.
 	 */
 	openShellHere?(folderAbsPath: string, command?: string): Promise<string | null>;
+	/**
+	 * Switches a controlled agent (ADR-0021) between its stream-json wrapper
+	 * and its TUI: kill, remove, run the other face on the same session under
+	 * the same name and labels. Resolves to the new terminal's address, or
+	 * null with a notice when it did not switch. Only herdr-core.
+	 */
+	switchControlledView?(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<string | null>;
 }
 
 /** A row handed to another runtime (ADR-0007). */
@@ -391,6 +398,12 @@ export interface StartAgentOptions {
 	args?: readonly string[];
 	/** An hc template to run instead of a program (herdr-core only). */
 	template?: string;
+	/**
+	 * Start Claude controlled (herdr-core only, ADR-0021): in stream-json
+	 * mode behind the wrapper, answered by protocol, its terminal labelled
+	 * with the session. `command` is the `claude` program, `args` are not used.
+	 */
+	controlled?: boolean;
 	/** What the notice calls the agent; the kind when absent. */
 	label?: string;
 	/**

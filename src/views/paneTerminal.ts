@@ -275,8 +275,11 @@ export interface StatusLine {
 	 * spend a line and a divider saying all is well. Absent is false.
 	 */
 	quiet?: boolean;
-	/** What gets out of this state, for a strip with a button; absent when nothing does. */
-	action?: 'reconnect' | 'control';
+	/**
+	 * What gets out of this state, for a strip with a button; absent when
+	 * nothing does. `tui` is a controlled agent's view switch (ADR-0021).
+	 */
+	action?: 'reconnect' | 'control' | 'tui';
 }
 
 /**
@@ -677,6 +680,12 @@ export interface PaneTerminalHost {
 	onRendererError(error: unknown): void;
 	/** The identity changed, before the restart. The view retitles from here. */
 	onIdentityChanged(change: PaneIdentityChange): void;
+	/**
+	 * Why the pane must not be attached at all, as the strip says it, or
+	 * null: a controlled agent's stream-json screen (ADR-0021), where a
+	 * keystroke would reach the protocol. Asked on every start; absent, none.
+	 */
+	attachRefusal?(paneId: string): StatusLine | null;
 }
 
 export interface PaneTerminalOptions {
@@ -731,6 +740,8 @@ export class PaneTerminal {
 	/** Why the session is not attached yet though nothing failed (a `claude` agent's turn). */
 	private waitingReason: string | null = null;
 	private exited = false;
+	/** The host's {@link PaneTerminalHost.attachRefusal} at the last start: the strip, with nothing attached. */
+	private refused: StatusLine | null = null;
 	private stderr: string[] = [];
 	/** True while the renderer and the session are given up for a hidden leaf. */
 	private isSuspended = false;
@@ -833,6 +844,7 @@ export class PaneTerminal {
 
 	/** What the status strip says right now. */
 	status(): StatusLine {
+		if (this.refused) return this.refused;
 		const identity = this.paneIdentity;
 		return statusLine({
 			mode: identity.mode,
@@ -1170,7 +1182,10 @@ export class PaneTerminal {
 		// Pinned on the first start and kept: the endpoint's settings snapshot is
 		// what every later start spawns from, not the settings as they are then.
 		this.endpoint ??= this.host.endpointFor(endpointId);
+		// Nothing is attached where a keystroke would reach a protocol.
+		this.refused = this.host.attachRefusal?.(paneId) ?? null;
 		this.host.onStatus(this.status());
+		if (this.refused) return;
 
 		const renderer = await this.ensureRenderer(hostEl);
 		if (!renderer || generation !== this.generation) return;

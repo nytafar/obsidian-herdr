@@ -694,6 +694,10 @@ export class AgentListView extends ItemView {
 				if (!onCurrentEndpoint(ref)) return;
 				await plugin.graduation.continueIn(ref.paneId, ref.endpointId, runtimeId);
 			},
+			switchControlledView: async (ref, to) => {
+				if (!onCurrentEndpoint(ref)) return;
+				await plugin.actions.switchControlledView?.(ref.paneId, ref.endpointId, to);
+			},
 			showRowMenu: (event, items, choose) => this.showRowMenu(event, items, choose),
 			promptRename: (text) => new PromptModal(this.app, text).ask(),
 			// The one confirmation in the list, and it destroys a pane.

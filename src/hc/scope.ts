@@ -63,6 +63,13 @@ export class HcScope implements ConnectionScope {
 	private readonly tabListeners = new Set<() => void>();
 	private readonly ingestListeners = new Set<IngestListener>();
 
+	/**
+	 * The core's version from its last `hello`, null until the kind has said:
+	 * what a controlled agent's start reads to decide on `keep` and the resume
+	 * report (ADR-0021).
+	 */
+	coreVersion: string | null = null;
+
 	constructor(private readonly options: HcScopeOptions) {}
 
 	/** The space id, or the vault root in cwd mode; null while unresolved. */
@@ -271,7 +278,12 @@ export class HcScope implements ConnectionScope {
 		for (const [paneId, row] of next) {
 			const old = before.get(paneId);
 			if (!old) this.emit('added', row);
-			else if (relevantDiff(old, row).length > 0 || old.pinned !== row.pinned) {
+			else if (
+				relevantDiff(old, row).length > 0 ||
+				old.pinned !== row.pinned ||
+				old.controlled?.sessionId !== row.controlled?.sessionId ||
+				old.controlled?.view !== row.controlled?.view
+			) {
 				this.emit('changed', paneId, old, row);
 			}
 		}

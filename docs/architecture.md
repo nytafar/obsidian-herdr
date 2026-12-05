@@ -1037,9 +1037,10 @@ with the remote path forced (read-only, from a script outside the repo):
 ## herdr-core: controlled Claude, the stream wrapper (#216)
 
 ADR-0021's start mode, on the spike's measurements (finding
-`stream-json-in-hc`). Built so far: the wrapper (`src/claude/streamWrapper.ts`)
-and the process behind `ClaudeProcess` (`src/claude/hcStreamChild.ts`); the
-start action, scope, rows and views are not wired yet. Measured on 2026-12-05
+`stream-json-in-hc`). Built so far: the wrapper (`src/claude/streamWrapper.ts`),
+the process behind `ClaudeProcess` (`src/claude/hcStreamChild.ts`), and the
+start, rows and view switch (below, "Start, rows and the view switch"); the
+native view's controller is not wired yet. Measured on 2026-12-05
 against the local core (hc 0.1.23, `oma`), once through `hc connect` and once
 through the plugin's SSH command (`ssh -T … sh -c '… connect'`) to this
 machine, Claude Code with `--model haiku`, terminals `oh-test-sj*`, removed
@@ -1094,6 +1095,56 @@ after:
   next prompt; SIGTERM to the root (local) resumed in 3 s on the same session
   and address; stop sent `interrupt` mid-turn (`error_during_execution`),
   then `terminal.kill`, and the stream closed `killed`.
+
+### Start, rows and the view switch (#216 slices 3 and 5)
+
+- **Start.** A catalog entry, "Claude Code (controlled)"
+  (`claude-controlled`, `src/agents/catalog.ts`), listed on herdr-core right
+  after Claude Code wherever Claude Code was found, never on the phone. It is
+  a start mode, not a kind: the + menu picks it per start and a runtime's
+  default agent can be it. `HcActions.startAgentHere` runs the wrapper
+  (`src/hc/controlled.ts`: the sh one, or the PowerShell one on a core
+  `hcCoreIsWindows` says is Windows) with `terminal.run {argv, cwd, name,
+  labels}`, labelled `gjetr.stream=<session id>`, `gjetr.stream.view=stream`,
+  `obsidian-herdr.agent=claude`, `herdr.seen=0` and the space, plus `keep`
+  only where `coreTakesResumeReport(hello.version)` (the scope carries the
+  version, `HcScope.coreVersion`). A Windows argv whose report would not fit
+  hc's frame starts without `keep`. Permission mode `manual`. The tab opens
+  in the native view.
+- **Rows.** `toHcPaneState` makes a stream-face terminal a Claude row by its
+  label, whatever the foreground (`sh`, `powershell.exe` or `claude.exe`
+  measured on Windows), and sets `PaneState.controlled = {sessionId, view}`;
+  the TUI face is read like any Claude terminal and keeps `controlled`. The
+  status is the wrapper's 7501 through the usual mapping. The Windows wrapper
+  wrote no report until its first turn; it now writes `idle` as it starts,
+  as the sh reporter does, without which the row read unknown and
+  `HcStreamChild` would have given up after 10 s.
+- **View switch** (`HcActions.switchControlledView`): refused while the
+  status is working or blocked; else `terminal.kill`, `terminal.rm` (retried
+  while `live`), `terminal.run` under the same name and cwd with the labels
+  copied, `gjetr.stream.view` flipped and the session hook's
+  `obsidian-herdr.session` dropped (it names the old process's pid). The TUI
+  runs as any agent start (`agentLaunchLine`, or `windowsAgentArgv` on
+  Windows) with `claude --permission-mode manual --resume <id>`, no `keep`;
+  the way back is the wrapper with `--resume`, kept as at start.
+- **Tabs follow the session.** The switch points every terminal leaf on the
+  old address at the new one (native view on the stream face, terminal on the
+  TUI), and `ControlledFollower` in `main.ts`'s `wireScope` does the same for
+  a switch made elsewhere, pairing a controlled row that left the scope with
+  one that came under the same session within 60 s. A terminal tab on a
+  stream face attaches nothing (`PaneTerminalHost.attachRefusal`) and offers
+  "Open as TUI"; a tab that never chose a view opens such a row native.
+- **Measured** 2026-12-05 through the plugin's own `HcClient`, `HcScope` and
+  `HcActions`, Claude Code 2.1.334 with `--model haiku`, terminals
+  `oh-test-ctl*`, removed after. Local core 0.1.23: started kept with the
+  labels above; the row was Claude, idle, then working, done over a prompt
+  whose `result` carried the given session id; Open as TUI went `t1f8` →
+  `t1f9`, foreground `claude`, status idle, the earlier "pong" on screen; back
+  went `t1f9` → `t1fb`, kept, and a second prompt answered from the same
+  session; the follower paired both moves. pakkesel over SSH (Windows, core
+  0.1.22, so no `keep`): the same sequence through PowerShell; the resumed
+  TUI first showed a notice dialog, which Claude reports as `blocked`
+  (`msg: dialog open`), and the way back was refused until it was dismissed.
 
 ## Claude run by Obsidian: the `claude` kind
 

@@ -337,6 +337,11 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				}
 			},
 			start: (client, scope) => {
+				// What a controlled agent's start reads (ADR-0021); a redial may reach an updated core.
+				scope.coreVersion = client.hello?.version || null;
+				client.on('connected', () => {
+					scope.coreVersion = client.hello?.version || null;
+				});
 				client.on('snapshot', (seq, terminals) => scope.reset(seq, terminals));
 				client.on('event', (event) => scope.ingest(event));
 				client.subscribe();

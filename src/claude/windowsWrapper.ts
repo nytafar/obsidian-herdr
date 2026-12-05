@@ -21,7 +21,7 @@
  * - **Claude in stream-json mode**, the argv of {@link claudeArgv}, its stdio
  *   on pipes (it refuses a console on stdin as it refuses a tty).
  * - **Status and resume.** Each stdout line is written to the console after
- *   an OSC 7501 report on a transition (working, blocked, done), matching the
+ *   an OSC 7501 report on a transition (idle as it starts, then working, blocked, done), matching the
  *   sh reporter. With `resume`, an OSC 7577 report names this same command
  *   line with `--resume` in place of `--session-id`, read back from the
  *   process's own command line, so a resumed wrapper reports again.
@@ -68,6 +68,8 @@ export const WINDOWS_PUMP_SOURCE = [
 	'try{while(ReadConsoleW(I,c,c.Length,out r,IntPtr.Zero)&&r>0)for(int j=0;j<r;j++){char h=c[j];',
 	'if(h==13||h==10){var s=l.ToString();l.Clear();if(g.IsMatch(s)){i.Write(s+"\\n");i.Flush();}}else l.Append(h);}}catch{}',
 	'}){IsBackground=true}.Start();',
+	// Idle as it starts, as the sh reporter: the row's first status, and what a client waits for before it writes.
+	'St("idle","");',
 	'string x;while((x=p.StandardOutput.ReadLine())!=null){',
 	'bool n=T(x,"stream_event")||T(x,"assistant")||T(x,"user");',
 	'if(!n&&x.Contains("\\"subtype\\":\\"can_use_tool\\""))St("blocked",x.Contains("\\"tool_name\\":\\"AskUserQuestion\\"")||x.Contains("\\"tool_name\\":\\"ExitPlanMode\\"")?"question":"permission");',
