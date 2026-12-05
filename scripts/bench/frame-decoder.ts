@@ -45,4 +45,4 @@ for (const mb of [1, 4, 8]) {
 	const { ms, frames } = decode(input, 7);
 	rows.push(`256 frames of 16 KB (4 MB) in ${input.length} chunks: ${ms.toFixed(1)} ms (${frames} frames)`);
 }
-for (const row of rows) console.log(row);
+for (const row of rows) process.stdout.write(`${row}\n`);
