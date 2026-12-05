@@ -14,6 +14,7 @@
  * apart. A tap opens the agent; a long press opens the row menu
  * (`./longPress.ts`).
  */
+import { showSectionedMenu } from '../views/sectionedMenu';
 import { Menu, Modal, Setting, addIcon, setIcon, type App } from 'obsidian';
 import type { PaneState } from '../herdr/scope';
 import { iconForKind, isKindIcon, kindStatusLabel, registerKindIcons } from '../views/kindIcons';
@@ -379,23 +380,7 @@ export class AgentListBody {
 
 	/** Sort (by status, name or recent activity) and grouping, stored on this device. */
 	private showListMenu(event: MouseEvent, current: SheetListOptions): void {
-		const menu = new Menu();
-		let section: 'sort' | 'group' | null = null;
-		for (const item of sheetListMenu(current)) {
-			if (item.section !== section) {
-				if (section !== null) menu.addSeparator();
-				section = item.section;
-				const heading = SECTION_LABEL[section];
-				menu.addItem((entry) => entry.setTitle(heading).setIsLabel(true));
-			}
-			menu.addItem((entry) =>
-				entry
-					.setTitle(item.label)
-					.setChecked(item.checked)
-					.onClick(() => this.host.setListOptions(item.next)),
-			);
-		}
-		menu.showAtMouseEvent(event);
+		showSectionedMenu(event, sheetListMenu(current), (section) => SECTION_LABEL[section], (item) => this.host.setListOptions(item.next));
 	}
 
 	/**

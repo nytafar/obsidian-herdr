@@ -43,7 +43,7 @@
  * run, timed out), the shim counts, as before.
  */
 
-import { shellQuote } from '../hc/client';
+import { NO_SSH_HOST, shellQuote } from '../remoteLaunch';
 import { depsOs, userPath, type DiscoveryDeps } from '../herdr/binary';
 import {
 	binaryDirectories,
@@ -98,7 +98,7 @@ export async function probeOverSsh(
 ): Promise<AgentProbe> {
 	if (programs.length === 0) return { found: new Set() };
 	const trimmed = host.trim();
-	if (!trimmed) return { found: null, error: 'the runtime has no SSH host' };
+	if (!trimmed) return { found: null, error: NO_SSH_HOST };
 	const controller = new AbortController();
 	const stdout = await run(options.sshBinary ?? 'ssh', sshProbeArgs(trimmed, programs, options.vaultRoot), {
 		signal: controller.signal,

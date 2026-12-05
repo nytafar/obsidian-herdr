@@ -57,18 +57,18 @@ function setup(folder = CWD, options: SimOptions = {}, enabled = true): Setup {
 			statusMessage: () => null,
 			cwd: () => pane.cwd,
 			pane: () => pane,
-			claimTrust: () => shared.claimTrust('local\nt1'),
-			releaseTrust: () => shared.releaseTrust('local\nt1'),
+			claimTrust: () => shared.claimTrust('local', 't1'),
+			releaseTrust: () => shared.releaseTrust('local', 't1'),
 		};
 		return new TrustWatch({
 			enabled: () => setting.enabled,
-			claimed: () => shared.trustClaimed('local\nt1'),
+			claimed: () => shared.trustClaimed('local', 't1'),
 			pane: () => {
 				looks.count++;
 				return pane;
 			},
 			answering: (agent) => (agent === 'claude' ? answering : null),
-			release: () => shared.releaseTrust('local\nt1'),
+			release: () => shared.releaseTrust('local', 't1'),
 			notify: (message) => notices.push(message),
 			maxReads: 4,
 			settleMs: 1000,
@@ -196,12 +196,12 @@ describe('trust watch: what it reads, and one press per prompt (#167 review)', (
 		const s = setup(CWD, {}, false);
 		const watch = s.watch();
 		// A card's press on this prompt holds the claim.
-		expect(s.claims.claimTrust('local\nt1')).toBe(true);
+		expect(s.claims.claimTrust('local', 't1')).toBe(true);
 		await tick(watch, s.clock);
-		expect(s.claims.trustClaimed('local\nt1')).toBe(true);
+		expect(s.claims.trustClaimed('local', 't1')).toBe(true);
 		s.pane.agentStatus = 'idle';
 		await tick(watch, s.clock);
-		expect(s.claims.trustClaimed('local\nt1')).toBe(false);
+		expect(s.claims.trustClaimed('local', 't1')).toBe(false);
 		expect(s.sim.reads).toBe(0);
 	});
 
@@ -238,7 +238,7 @@ describe('trust watch: what it reads, and one press per prompt (#167 review)', (
 		const s = setup();
 		const watch = s.watch();
 		// The card's "Yes, I trust this folder" went, and its key did not take.
-		expect(s.claims.claimTrust('local\nt1')).toBe(true);
+		expect(s.claims.claimTrust('local', 't1')).toBe(true);
 		for (let i = 0; i < 4; i++) await tick(watch, s.clock);
 		expect(s.sim.keys).toEqual([]);
 	});
@@ -248,7 +248,7 @@ describe('trust watch: what it reads, and one press per prompt (#167 review)', (
 		const watch = s.watch();
 		await tick(watch, s.clock);
 		await tick(watch, s.clock);
-		expect(s.claims.trustClaimed('local\nt1')).toBe(true);
+		expect(s.claims.trustClaimed('local', 't1')).toBe(true);
 		for (let i = 0; i < 3; i++) await tick(watch, s.clock);
 		expect(s.sim.keys.filter((key) => key === 'enter')).toHaveLength(1);
 	});
@@ -258,24 +258,24 @@ describe('trust watch: what it reads, and one press per prompt (#167 review)', (
 		const watch = s.watch();
 		await tick(watch, s.clock);
 		await tick(watch, s.clock);
-		expect(s.claims.trustClaimed('local\nt1')).toBe(true);
+		expect(s.claims.trustClaimed('local', 't1')).toBe(true);
 		s.pane.agent = null;
 		await tick(watch, s.clock);
-		expect(s.claims.trustClaimed('local\nt1')).toBe(false);
+		expect(s.claims.trustClaimed('local', 't1')).toBe(false);
 	});
 
 	it('keeps the claim while the pane is not reported: a reconnect says nothing of the prompt', () => {
 		const claims = new ScreenAnswerers();
-		claims.claimTrust('k');
+		claims.claimTrust('local', 'k');
 		const watch = new TrustWatch({
 			enabled: () => true,
-			claimed: () => claims.trustClaimed('k'),
+			claimed: () => claims.trustClaimed('local', 'k'),
 			pane: () => null,
 			answering: () => null,
-			release: () => claims.releaseTrust('k'),
+			release: () => claims.releaseTrust('local', 'k'),
 			notify: () => {},
 		});
 		watch.tick();
-		expect(claims.trustClaimed('k')).toBe(true);
+		expect(claims.trustClaimed('local', 'k')).toBe(true);
 	});
 });

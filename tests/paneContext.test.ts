@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { endpointOf, type Endpoint } from '../src/connection';
+import { endpointOf, type ConnectionClient, type Endpoint } from '../src/connection';
 import { PaneContext, NATIVE_UNKNOWN_RUNTIME_REASON, type PaneContextHost } from '../src/views/paneContext';
 import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from '../src/runtime/kind';
 import { ScreenAnswerers } from '../src/native/screenAnswerers';
@@ -12,6 +12,8 @@ import { defaultLocalRuntime, newRuntime, type RuntimeConfig, type RuntimeKind }
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
 import type { PaneGlance, PaneSnapshot, SessionWatcher } from '../src/native/sessionWatcher';
 import type { PromptClient } from '../src/native/promptSender';
+import type { AgentControls } from '../src/native/agentControls';
+import type { ScreenAccess } from '../src/native/screenAccess';
 
 const LOCAL = defaultLocalRuntime();
 const XL: RuntimeConfig = {
@@ -27,8 +29,15 @@ const NATIVE = {
 	transcriptAccess: (endpoint: Endpoint) => (endpoint.runtime.target === 'ssh' ? null : 'local'),
 };
 
-/** A kind adapter with only what the context reads, and a log of what it was asked. */
-function fakeKind(kind: RuntimeKind, extra: Partial<Record<keyof RuntimeKindAdapter, unknown>> = {}) {
+/**
+ * A kind adapter with only what the context reads, and a log of what it was
+ * asked; `more` adds controls beside the logged prompt and keys.
+ */
+function fakeKind(
+	kind: RuntimeKind,
+	extra: Partial<Record<keyof RuntimeKindAdapter, unknown>> = {},
+	more: (client: () => PromptClient | null) => Partial<AgentControls> = () => ({}),
+) {
 	const sent: string[] = [];
 	const keys: string[][] = [];
 	const adapter = {
@@ -38,17 +47,20 @@ function fakeKind(kind: RuntimeKind, extra: Partial<Record<keyof RuntimeKindAdap
 		nativeUnavailable: null,
 		capabilities: HERDR_CAPABILITIES,
 		native: NATIVE,
-		promptSender: (client: () => PromptClient | null) => ({
-			send: (paneId: string, text: string) => {
-				sent.push(`${kind}:${paneId}:${text}:${client() === null ? 'no client' : 'client'}`);
-				return Promise.resolve();
+		controls: (_endpoint: Endpoint, client: () => PromptClient | null): AgentControls => ({
+			prompt: {
+				send: (paneId: string, text: string) => {
+					sent.push(`${kind}:${paneId}:${text}:${client() === null ? 'no client' : 'client'}`);
+					return Promise.resolve();
+				},
 			},
-		}),
-		keySender: () => ({
-			sendKeys: (_paneId: string, pressed: string[]) => {
-				keys.push([kind, ...pressed]);
-				return Promise.resolve();
+			keys: {
+				sendKeys: (_paneId: string, pressed: readonly string[]) => {
+					keys.push([kind, ...pressed]);
+					return Promise.resolve();
+				},
 			},
+			...more(client),
 		}),
 		...extra,
 	};
@@ -73,7 +85,7 @@ function harness(
 		...structuredClone(DEFAULT_SETTINGS),
 		runtimes: options.runtimes ?? [LOCAL, XL, CLAUDE, CORE],
 	};
-	const herdr = fakeKind('herdr', { screen: () => ({ read: () => Promise.resolve('') }) });
+	const herdr = fakeKind('herdr', {}, () => ({ screen: { read: () => Promise.resolve('') } as unknown as ScreenAccess }));
 	const kinds: Record<string, RuntimeKindAdapter> = {
 		herdr: herdr.adapter,
 		'herdr-core': fakeKind('herdr-core').adapter,
@@ -98,7 +110,7 @@ function harness(
 		unavailable: (paneId) => panes[paneId]?.unavailable ?? null,
 	} as SessionWatcher;
 	const identity = { paneId: 'w1:p1', endpointId: 'local', ...options.identity };
-	const client = { request: () => Promise.resolve() } as unknown as PromptClient;
+	const client = { request: () => Promise.resolve() } as unknown as ConnectionClient;
 	const host: PaneContextHost = {
 		endpoints: {
 			endpoint: (id) => {
@@ -107,7 +119,13 @@ function harness(
 			},
 			kindOf: (kind) => kinds[kind] as RuntimeKindAdapter,
 			watcher: () => watcher,
-			client: (id) => (id === 'local' ? client : null),
+			// As the resolver builds them: the endpoint's kind's, over its own client.
+			controls: (id) => {
+				const runtime = settings.runtimes.find((candidate) => candidate.id === id);
+				return runtime
+					? (kinds[runtime.kind] as RuntimeKindAdapter).controls(endpointOf(runtime), () => (id === 'local' ? client : null))
+					: null;
+			},
 			commandCatalog: () => null,
 		},
 		screenAnswerers: new ScreenAnswerers(),
@@ -273,10 +291,10 @@ describe('the native surface’s dependencies', () => {
 
 	it('offers a responder and an interrupt only for a kind that has them', () => {
 		expect(harness().context.surfaceDependencies().responder).toBeUndefined();
-		const claude = fakeKind('claude', {
-			responder: () => ({ respond: () => Promise.resolve() }),
-			promptSender: () => ({ send: () => Promise.resolve(), interrupt: () => Promise.resolve() }),
-		}).adapter;
+		const claude = fakeKind('claude', {}, () => ({
+			responder: { respond: () => Promise.resolve() },
+			prompt: { send: () => Promise.resolve(), interrupt: () => Promise.resolve() },
+		})).adapter;
 		const deps = harness({ kinds: { claude }, identity: { paneId: 'a-1', endpointId: CLAUDE.id } }).context.surfaceDependencies();
 		expect(deps.responder).toBeDefined();
 		expect('interrupt' in deps.sender).toBe(true);

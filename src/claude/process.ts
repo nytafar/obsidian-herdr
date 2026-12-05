@@ -19,6 +19,7 @@
  */
 
 import { LineSplitter } from '../herdr/lineSplitter';
+import { utf8Text } from '../bytes';
 import {
 	contextUsageRequest,
 	controlResponse,
@@ -32,7 +33,10 @@ import {
 	type StreamEvent,
 } from './protocol';
 
-/** The slice of a `ChildProcess` used here. */
+/**
+ * The slice of a `ChildProcess` used here; an hc terminal behind the stream
+ * wrapper is the other one (`./hcStreamChild.ts`).
+ */
 export interface ClaudeChild {
 	readonly pid?: number;
 	stdin: {
@@ -40,11 +44,16 @@ export interface ClaudeChild {
 		end(): void;
 		on(event: 'error', handler: (error: Error) => void): unknown;
 	} | null;
-	stdout: { on(event: 'data', handler: (chunk: Buffer) => void): unknown } | null;
-	stderr: { on(event: 'data', handler: (chunk: Buffer) => void): unknown } | null;
+	stdout: { on(event: 'data', handler: (chunk: Uint8Array) => void): unknown } | null;
+	stderr: { on(event: 'data', handler: (chunk: Uint8Array) => void): unknown } | null;
 	on(event: 'exit', handler: (code: number | null, signal: string | null) => void): unknown;
 	on(event: 'error', handler: (error: Error) => void): unknown;
 	kill(signal?: NodeJS.Signals): boolean;
+	/**
+	 * Lets go of the agent without ending it: only a child the agent outlives
+	 * has it (an hc terminal, `./hcStreamChild.ts`). {@link ClaudeProcess.detach}.
+	 */
+	detach?(): void;
 }
 
 /** Starts a child: `argv[0]` with the rest as its arguments, never through a shell. */
@@ -75,6 +84,8 @@ export type ControlAnswer = Extract<StreamEvent, { type: 'response' }>;
 export const CONTROL_TIMEOUT = 'Claude did not answer';
 /** Said for a setting whose process went before Claude answered it. */
 export const CONTROL_EXITED = 'the agent stopped before Claude answered';
+/** Said for a setting whose agent this client let go of before Claude answered it. */
+export const CONTROL_DETACHED = 'Obsidian let go of the agent before Claude answered';
 
 /** How much stderr is kept for an exit report. */
 const STDERR_TAIL_BYTES = 2048;
@@ -85,6 +96,13 @@ export interface ClaudeProcessOptions {
 	env: NodeJS.ProcessEnv;
 	spawn: ClaudeSpawn;
 	timers: ClaudeTimers;
+	/**
+	 * What this client's control request ids start with; `oh` when left out.
+	 * A controlled agent on herdr-core (ADR-0021) is shared, and every client
+	 * attached sees every answer, so each takes a prefix of its own and
+	 * settles only answers to its own requests.
+	 */
+	requestPrefix?: string;
 	/** One parsed stdout line. Lines that are not JSON are dropped. */
 	onEvent(event: StreamEvent): void;
 	/**
@@ -146,7 +164,7 @@ export class ClaudeProcess {
 			for (const line of this.splitter.push(chunk)) this.line(line);
 		});
 		child.stderr?.on('data', (chunk) => {
-			this.stderr = (this.stderr + chunk.toString('utf8')).slice(-STDERR_TAIL_BYTES);
+			this.stderr = (this.stderr + utf8Text(chunk)).slice(-STDERR_TAIL_BYTES);
 		});
 		child.on('error', (error) => {
 			// Spawn failures (ENOENT) arrive here, with no exit to follow.
@@ -260,7 +278,26 @@ export class ClaudeProcess {
 	}
 
 	private nextRequestId(kind: string): string {
-		return `oh-${kind}-${++this.requestSeq}`;
+		return `${this.options.requestPrefix ?? 'oh'}-${kind}-${++this.requestSeq}`;
+	}
+
+	/**
+	 * Lets go of an agent that outlives this client, without stopping it
+	 * (ADR-0021: closing the view or Obsidian never stops a controlled agent):
+	 * the child lets go of its terminal, settings waiting for an answer
+	 * reject, and no exit is reported, since nothing exited. False, and
+	 * nothing done, for a child that cannot be let go of (the plugin's own
+	 * process, which only {@link stop} ends).
+	 */
+	detach(): boolean {
+		const child = this.child;
+		if (!child?.detach || this.exited) return false;
+		this.exited = true;
+		child.detach();
+		this.release(this.exitWaiters);
+		this.release(this.resultWaiters);
+		for (const control of [...this.controls.values()]) control.settle(new Error(CONTROL_DETACHED));
+		return true;
 	}
 
 	/** True when the awaited thing happened, false on the timeout; true too once exited. */

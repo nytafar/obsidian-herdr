@@ -197,8 +197,8 @@ function actionHost(h: Harness, opened: string[] = []): ActionHost {
 		settings: () => ({ ...DEFAULT_SETTINGS, openTerminalAfterStart: false }),
 		runtime: () => ({ ...h.connection.endpoint.runtime }),
 		workspaceId: () => h.dir,
-		request: (method, params) => h.client.request(method, params),
-		connection: () => (method, params) => h.client.request(method, params),
+		request: (method) => h.client.request(method),
+		connection: () => (method) => h.client.request(method),
 		takenAgentNames: () => new Set(),
 		agentPanes: () => [],
 		vaultName: () => 'vault',
@@ -368,7 +368,7 @@ describe('an agent in its terminal view', () => {
 	it('switches an idle headless agent to its TUI with --resume once it had a turn, in about the stop time', async () => {
 		const h = harness();
 		const paneId = await streamAgent(h);
-		await h.kind.promptSender(() => h.client).send(paneId, 'hi');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'hi');
 		await waitFor(() => agent(h, paneId)?.status === 'done', 'the stream turn');
 		const before = Date.now();
 		const tab = openTab(h, paneId);
@@ -383,27 +383,27 @@ describe('an agent in its terminal view', () => {
 	it('waits for a running turn to end before it switches', async () => {
 		const h = harness();
 		const paneId = await streamAgent(h);
-		await h.kind.promptSender(() => h.client).send(paneId, 'SLOW');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'SLOW');
 		await waitFor(() => agent(h, paneId)?.status === 'working', 'working');
 		const tab = openTab(h, paneId);
 		await new Promise((done) => setTimeout(done, 100));
 		expect(tab.waiting).toEqual([WAIT_FOR_TURN]);
 		expect(h.pty.children).toHaveLength(0);
 		expect(agent(h, paneId)?.mode).toBe('stream');
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => agent(h, paneId)?.mode === 'tui', 'the switch after the turn');
 	});
 
 	it('lets a tab waiting for a turn go when the native view prompts again', async () => {
 		const h = harness();
 		const paneId = await streamAgent(h);
-		await h.kind.promptSender(() => h.client).send(paneId, 'SLOW');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'SLOW');
 		await waitFor(() => agent(h, paneId)?.status === 'working', 'working');
 		const tab = openTab(h, paneId);
 		expect(tab.waiting).toEqual([WAIT_FOR_TURN]);
-		await h.kind.promptSender(() => h.client).send(paneId, 'more');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'more');
 		expect(tab.closed).toEqual([MOVED_TO_NATIVE]);
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 		await new Promise((done) => setTimeout(done, 100));
 		expect(agent(h, paneId)?.mode).toBe('stream');
 		expect(h.pty.children).toHaveLength(0);
@@ -439,12 +439,12 @@ describe('an agent in its terminal view', () => {
 		await reported(h);
 		tab.session.input('SLOW\r');
 		await waitFor(() => agent(h, paneId)?.status === 'working', 'working');
-		await expect(h.kind.promptSender(() => h.client).send(paneId, 'nope')).rejects.toThrow(TUI_BUSY);
+		await expect(h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'nope')).rejects.toThrow(TUI_BUSY);
 		// Esc is Claude's own interrupt.
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 		expect(h.pty.last.input.at(-1)).toBe('\x1b');
 		await waitFor(() => agent(h, paneId)?.status === 'idle', 'idle again');
-		await h.kind.promptSender(() => h.client).send(paneId, 'from native');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'from native');
 		await waitFor(() => streamPrompts(h).includes('from native'), 'the prompt in the headless process');
 		expect(agent(h, paneId)?.mode).toBe('stream');
 		expect(tab.closed).toEqual([MOVED_TO_NATIVE]);
@@ -578,7 +578,7 @@ describe('switches and stops that race a tab (the D2 review)', () => {
 		const h = harness({ row: 'started' });
 		const tab = openTab(h, AGENT);
 		await reported(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(h.connection.endpoint, () => h.client).prompt;
 		const sending = sender.send(AGENT, 'from native');
 		const late = openTab(h, AGENT);
 		// `send` settles only once the prompt is in the headless process.
@@ -602,7 +602,7 @@ describe('switches and stops that race a tab (the D2 review)', () => {
 		const h = harness({ row: 'started' });
 		openTab(h, AGENT);
 		await reported(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(h.connection.endpoint, () => h.client).prompt;
 		const sending = sender.send(AGENT, 'never');
 		const stopping = h.kind.agents.stop(h.runtimeId, AGENT);
 		await expect(sending).rejects.toThrow(PROMPT_NOT_SENT_STOPPED);
@@ -676,7 +676,7 @@ describe('switches and stops that race a tab (the D2 review)', () => {
 	it('keeps a released row from restarting until graduation gives it back, and confirms its process is gone', async () => {
 		const h = harness();
 		const paneId = await streamAgent(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(h.connection.endpoint, () => h.client).prompt;
 		await sender.send(paneId, 'hello');
 		await waitFor(() => agent(h, paneId)?.status === 'done', 'done');
 		const actions = h.kind.createActions(actionHost(h));
@@ -726,7 +726,7 @@ describe('switches and stops that race a tab (the D2 review)', () => {
 		await h.kind.dispose();
 		const tab = openTab(h, AGENT);
 		expect(tab.closed).toEqual([PLUGIN_UNLOADING]);
-		await expect(h.kind.promptSender(() => h.client).send(AGENT, 'x')).rejects.toThrow(PLUGIN_UNLOADING);
+		await expect(h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'x')).rejects.toThrow(PLUGIN_UNLOADING);
 		await pause(50);
 		expect(h.pty.children).toHaveLength(0);
 		expect(streamStarts(h)).toEqual([]);
@@ -791,7 +791,7 @@ describe('a TUI that never reports its status', () => {
 	it('asks before a native prompt stops it, and sends nothing when told no', async () => {
 		const { h, questions } = asking(false);
 		await typedTui(h);
-		await expect(h.kind.promptSender(() => h.client).send(AGENT, 'no')).rejects.toThrow(PROMPT_NOT_SENT_KEPT);
+		await expect(h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'no')).rejects.toThrow(PROMPT_NOT_SENT_KEPT);
 		expect(questions).toHaveLength(1);
 		expect(questions[0]).toContain('2.1.295');
 		await pause(50);
@@ -806,7 +806,7 @@ describe('a TUI that never reports its status', () => {
 	it('stops it and delivers the native prompt once the user confirms', async () => {
 		const { h, questions } = asking(true);
 		const tab = await typedTui(h);
-		await h.kind.promptSender(() => h.client).send(AGENT, 'yes');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'yes');
 		expect(questions).toHaveLength(1);
 		await waitFor(() => streamPrompts(h).includes('yes'), 'the prompt in the headless process');
 		expect(h.pty.last.exited).toBe(true);
@@ -831,7 +831,7 @@ describe('a TUI that never reports its status', () => {
 			host: { confirm: () => new Promise<boolean>((done) => (answer = done)) },
 		});
 		await typedTui(h);
-		const sending = h.kind.promptSender(() => h.client).send(AGENT, 'late');
+		const sending = h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'late');
 		await pause(20);
 		openTab(h, AGENT);
 		answer(true);
@@ -849,7 +849,7 @@ describe('a TUI that never reports its status', () => {
 			host: { confirm: () => new Promise<boolean>((done) => (answer = done)) },
 		});
 		await typedTui(h);
-		const sending = h.kind.promptSender(() => h.client).send(AGENT, 'stale');
+		const sending = h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'stale');
 		let settled = 'pending';
 		sending.then(
 			() => (settled = 'resolved'),
@@ -869,7 +869,7 @@ describe('a TUI that never reports its status', () => {
 	it('refuses a native prompt where nobody can be asked', async () => {
 		const { h } = asking(null);
 		await typedTui(h);
-		await expect(h.kind.promptSender(() => h.client).send(AGENT, 'no')).rejects.toThrow(PROMPT_NOT_SENT_KEPT);
+		await expect(h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'no')).rejects.toThrow(PROMPT_NOT_SENT_KEPT);
 		await pause(50);
 		expect(h.pty.last.exited).toBe(false);
 	});
@@ -878,7 +878,7 @@ describe('a TUI that never reports its status', () => {
 		const { h, questions } = asking(false);
 		openTab(h, AGENT);
 		await waitFor(() => h.pty.children.length === 1, 'the TUI');
-		await h.kind.promptSender(() => h.client).send(AGENT, 'fresh');
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(AGENT, 'fresh');
 		await waitFor(() => streamPrompts(h).includes('fresh'), 'the prompt');
 		expect(questions).toEqual([]);
 	});

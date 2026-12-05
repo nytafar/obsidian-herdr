@@ -31,16 +31,23 @@
  *   The prompt box's `/` list follows the same rule: this machine's files on
  *   a local runtime, the remote's through one `machine.exec` on an SSH one
  *   (`hc/commandCatalog.ts`).
+ * - **Controlled Claude** (ADR-0021). A terminal running Claude in
+ *   stream-json mode behind the wrapper is read and answered as the `claude`
+ *   kind's agents are: the watcher lays the stream over hc's
+ *   (`hc/controlledWatcher.ts`), and prompts, Stop, cards, pickers and the
+ *   context breakdown go by protocol (`claude/nativeSenders.ts`) through the
+ *   connection's controlled agents (`hc/controlledAgents.ts`), each on its
+ *   own channel of the runtime's terminal link. Every other pane is as before.
  */
 
-import type { ConnectionScope, ConnectionTunnel } from '../connection';
-import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps, type DiscoveryResult } from '../herdr/binary';
+import { isRemoteEndpoint, type ConnectionScope, type ConnectionTunnel } from '../connection';
+import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
-import { HcActions, hcAgentStatus, hcKeySender, hcPromptSender, hcScreenAccess, primeCoreIsWindows } from '../hc/actions';
-import { screenSettingsSender } from '../native/screenSettings';
+import { HcActions, primeCoreIsWindows } from '../hc/actions';
+import { HC_WIRE } from '../hc/wire';
+import { multiplexerControls } from '../native/agentControls';
 import { hcClaudeDefaults } from './claudeDefaults';
 import { hcHookMachine } from '../sessionHook/installer';
-import { gatePromptSender } from '../native/paneGate';
 import { HcClient, sshConnectArgv, type HcTimers } from '../hc/client';
 import { type HcMismatch, type HcSpawn } from '../hc/connection';
 import { spawnHcProcess } from '../hc/spawnProcess';
@@ -52,6 +59,17 @@ import { clearTimer, setTimer } from '../timers';
 import { HcScope } from '../hc/scope';
 import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
+import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
+import { controlledSessionWatcher } from '../hc/controlledWatcher';
+import { controlledGuard, controlledPromptSender } from '../hc/controlledSenders';
+import {
+	protocolContextUsage,
+	protocolPromptSender,
+	protocolResponder,
+	protocolSessionSettings,
+} from '../claude/nativeSenders';
+import { localSettingsTarget, nodeProjectRootEnv } from '../claude/projectRoot';
+import type { PromptClient } from '../native/promptSender';
 import { HcTranscriptSource } from '../hc/transcriptSource';
 import { HcTranscriptCache } from '../hc/transcriptCache';
 import { HcCommandCatalog } from '../hc/commandCatalog';
@@ -62,7 +80,9 @@ import type { SessionWatcher } from '../native/sessionWatcher';
 import { isRemoteTarget, runtimeVaultPath, type RuntimeConfig } from '../runtimes';
 import type { HostOs } from '../platform';
 import { wslConnectArgv, wslUnavailable } from '../hc/wsl';
-import { HERDR_CORE_CAPABILITIES, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter, type StatusLine } from './kind';
+import { binaryDiscovery, HERDR_CORE_CAPABILITIES, perConnection, unconnectedStatusLines, withStatusError, type RuntimeKindAdapter } from './kind';
+import type { StatusLine } from '../settings';
+import { NO_SSH_HOST } from '../remoteLaunch';
 
 export { HERDR_APP_DOC, loadSpaces };
 
@@ -106,10 +126,6 @@ export interface HerdrCoreKindHost {
 
 export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunnel>;
 
-/** What `discover` reports for a target; herdr's status fields stay empty. */
-function discovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
-	return { binary, status: null, identity: null, socketPath: '', error };
-}
 
 /** The transport line as the settings tab shows it. */
 export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly string[]): string {
@@ -129,12 +145,30 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	const discovered = new Map<string, string>();
 	const localTranscripts = new LocalTranscriptSource();
 	// Per connection, keyed by its scope, which lives exactly as long.
-	const watchers = new WeakMap<HcScope, SessionWatcher>();
-	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
+	const watchers = perConnection<HcScope, SessionWatcher>();
+	/**
+	 * The controlled agents of each connection (ADR-0021), by its client and
+	 * by its scope, which live exactly as long; let go of, never stopped,
+	 * when the connection is retired or the plugin unloads.
+	 */
+	const controlled = new WeakMap<object, HcControlledAgents>();
+	const liveControlled = new Set<HcControlledAgents>();
+	const controlledOf = (client: PromptClient | null): HcControlledAgents | null =>
+		client ? (controlled.get(client) ?? null) : null;
+	/** The `agent.*` client of a connection's controlled agents, as the `claude` kind's senders speak to. */
+	const controlledClientOf = (client: () => PromptClient | null) => (): PromptClient | null => {
+		const agents = controlledOf(client());
+		return agents ? controlledClient(agents) : null;
+	};
+	const isControlled = (client: () => PromptClient | null, paneId: string): boolean =>
+		controlledOf(client())?.controls(paneId) ?? false;
+	/** What keeps keys off a connection's controlled terminals (`hc/controlledSenders.ts`). */
+	const routingOf = (client: () => PromptClient | null) => () => controlledOf(client());
+	const remoteTranscripts = perConnection<HcScope, HcTranscriptSource>();
 	// The newest lines of the files read over every connection, by runtime:
 	// what a view reopened, or one reconnect later, paints at once.
 	const transcriptCache = new HcTranscriptCache();
-	const remoteCatalogs = new WeakMap<HcScope, HcCommandCatalog>();
+	const remoteCatalogs = perConnection<HcScope, HcCommandCatalog>();
 	/** Scopes of connections over SSH, whose core may be Windows. */
 	const sshScopes = new WeakSet<HcScope>();
 	/** The transport of a runtime on another machine: `ssh -T …` or `wsl.exe … --exec`. */
@@ -194,38 +228,39 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		nativeUnavailable: null,
 		native: {
 			transcriptAccess: (endpoint) => (isRemoteTarget(endpoint.runtime.target) ? 'rpc' : 'local'),
-			watcher: (connection) => {
-				const scope = connection.scope;
-				let watcher = watchers.get(scope);
-				if (!watcher) {
-					const client = connection.client;
-					// Over the plugin's own connection: a native view has no attach
-					// connection, so this is the one that is there while it shows.
-					watcher = hcSessionWatcher(scope, {
+			// Over the plugin's own connection: a native view has no attach
+			// connection, so this is the one that is there while it shows.
+			// A connection with controlled agents has their stream laid over hc's
+			// (ADR-0021).
+			watcher: ({ scope, client, endpoint }) =>
+				watchers(scope, () => {
+					const watcher = hcSessionWatcher(scope, {
 						writeSeen: (address, turn) =>
 							client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 					});
-					watchers.set(scope, watcher);
-				}
-				return watcher;
-			},
+					const agents = controlled.get(scope);
+					return agents
+						? controlledSessionWatcher(watcher, scope, agents, {
+								// This machine's home holds the transcripts of a local runtime only.
+								localTranscripts: !isRemoteTarget(endpoint.runtime.target),
+							})
+						: watcher;
+				}),
 			// A local runtime's files stay readable while another runtime is
 			// active; a remote one's only through its own live connection.
 			transcripts: (endpoint, connection) => {
 				if (!isRemoteTarget(endpoint.runtime.target)) return localTranscripts;
 				if (!connection) return null;
-				const scope = connection.scope;
-				let source = remoteTranscripts.get(scope);
-				if (!source) {
-					const client = connection.client;
-					source = new HcTranscriptSource(
-						{ request: (method, params) => client.request(method, params) },
-						scope,
-						{ timers: host.timers, cache: transcriptCache, cacheKey: endpoint.id },
-					);
-					remoteTranscripts.set(scope, source);
-				}
-				return source;
+				const { scope, client } = connection;
+				return remoteTranscripts(
+					scope,
+					() =>
+						new HcTranscriptSource({ request: (method, params) => client.request(method, params) }, scope, {
+							timers: host.timers,
+							cache: transcriptCache,
+							cacheKey: endpoint.id,
+						}),
+				);
 			},
 			// The `/` list of the machine the agent runs on: this one's files on
 			// a local runtime, one `machine.exec` over the connection on an SSH
@@ -236,24 +271,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				if (!isRemoteTarget(endpoint.runtime.target)) return null;
 				if (agent !== 'claude') return { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] };
 				if (!connection) return BUILTIN_CATALOG_SOURCE;
-				const scope = connection.scope;
-				let catalog = remoteCatalogs.get(scope);
-				if (!catalog) {
-					const client = connection.client;
-					catalog = new HcCommandCatalog(
-						{ request: (method, params) => client.request(method, params) },
-						{ timers: host.timers },
-					);
-					remoteCatalogs.set(scope, catalog);
-				}
-				return catalog;
+				const { scope, client } = connection;
+				return remoteCatalogs(
+					scope,
+					() => new HcCommandCatalog({ request: (method, params) => client.request(method, params) }, { timers: host.timers }),
+				);
 			},
 		},
 		connection: {
 			discover: async (endpoint) => {
 				const runtime = endpoint.runtime;
 				// The remote binary is the remote's business; only ssh or wsl.exe runs here.
-				if (isRemoteTarget(runtime.target)) return discovery(null, null);
+				if (isRemoteTarget(runtime.target)) return binaryDiscovery(null, null);
 				const binary = await resolveHerdrBinary({
 					override: runtime.binary,
 					extraPath: host.extraPath(),
@@ -261,9 +290,9 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				});
 				if (binary) {
 					if (binary.source !== 'setting') discovered.set(runtime.id, binary.path);
-					return discovery(binary, null);
+					return binaryDiscovery(binary, null);
 				}
-				return discovery(
+				return binaryDiscovery(
 					null,
 					runtime.binary.trim() ? `hc is not executable at ${runtime.binary.trim()}` : binaryNotFound('hc', process.platform),
 				);
@@ -271,7 +300,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			discoveryIssue: (endpoint, found) => {
 				const runtime = endpoint.runtime;
 				if (runtime.target === 'ssh') {
-					return runtime.host.length === 0 ? 'the runtime has no SSH host' : null;
+					return runtime.host.length === 0 ? NO_SSH_HOST : null;
 				}
 				if (runtime.target === 'wsl') {
 					return wslUnavailable(host.platform ?? process.platform, host.spawnEnv(), host.exists);
@@ -289,6 +318,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				// tab opened then attaches without a handshake (ADR-0020).
 				const link = linkFor(runtime);
 				let releaseLink: (() => void) | null = null;
+				// Where Claude writes a project rule is known on this machine only.
+				const local = !isRemoteTarget(runtime.target);
+				// The client is made below; the label writes go through it once it is.
+				let labelClient: HcClient | null = null;
+				const agents = new HcControlledAgents({
+					link,
+					timers: NODE_SESSION_TIMERS,
+					...(local ? { settings: (cwd: string) => localSettingsTarget(cwd, nodeProjectRootEnv()) } : {}),
+					writeLabels: (address, labels) =>
+						labelClient ? labelClient.request('terminal.label', { terminal: address, labels }) : Promise.reject(new Error('not connected')),
+				});
+				liveControlled.add(agents);
 				const client = new HcClient({
 					argv,
 					env: host.spawnEnv(),
@@ -300,10 +341,15 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					primeRequests: [SPACES_REQUEST],
 					subscribeEagerly: true,
 					onDispose: () => {
+						// Its controlled agents run on; this connection lets go of them.
+						agents.dispose();
+						liveControlled.delete(agents);
 						releaseLink?.();
 						releaseLink = null;
 					},
 				});
+				controlled.set(client, agents);
+				labelClient = client;
 				client.on('connected', () => {
 					releaseLink ??= link.hold();
 					// After a redial the link may have gone down with the runtime's
@@ -321,6 +367,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
 				if (runtime.target === 'ssh') sshScopes.add(scope);
+				const agents = controlled.get(client);
+				if (agents) {
+					agents.setTerminals(
+						(address) => scope.terminal(address),
+						(listener) => scope.onIngested((address) => listener(address)),
+					);
+					controlled.set(scope, agents);
+				}
 				// herdr-app wrote its document: spaces or tab names may have moved.
 				// A failure here is a dropped connection, which redials and primes.
 				scope.onDocChanged(() => {
@@ -337,6 +391,11 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				}
 			},
 			start: (client, scope) => {
+				// What a controlled agent's start reads (ADR-0021); a redial may reach an updated core.
+				scope.coreVersion = client.hello?.version || null;
+				client.on('connected', () => {
+					scope.coreVersion = client.hello?.version || null;
+				});
 				client.on('snapshot', (seq, terminals) => scope.reset(seq, terminals));
 				client.on('event', (event) => scope.ingest(event));
 				client.subscribe();
@@ -373,6 +432,9 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		},
 		// The plugin unloads: every link closes, and the tabs on it with it.
 		dispose: () => {
+			// Controlled agents are let go of before their links close: none is stopped.
+			for (const agents of liveControlled) agents.dispose();
+			liveControlled.clear();
 			for (const { link } of links.values()) link.dispose();
 			links.clear();
 			return Promise.resolve();
@@ -387,10 +449,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			}
 		},
 		createActions: (actionHost) =>
-			new HcActions(actionHost, () => {
-				const scope = host.currentScope();
-				return scope instanceof HcScope ? scope : null;
-			}),
+			new HcActions(
+				actionHost,
+				() => {
+					const scope = host.currentScope();
+					return scope instanceof HcScope ? scope : null;
+				},
+				// The view switch's session and mode, and Stop's interrupt (ADR-0021).
+				() => {
+					const scope = host.currentScope();
+					return scope ? (controlled.get(scope)?.access() ?? null) : null;
+				},
+			),
 		// The agent catalog's probe (issue #125): this machine's binary search
 		// on a local runtime, one `machine.exec` over the connection on an SSH
 		// one, and hc's templates either way.
@@ -419,38 +489,54 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			]);
 			return { ...probe, templates };
 		},
-		// Behind the pane gate, as on herdr (review of #169).
-		promptSender: (client) => gatePromptSender(hcPromptSender(client), () => client()),
-		keySender: (client) => hcKeySender(client),
-		screen: (client) => hcScreenAccess(client),
-		// The session bar's pickers (#169, #170), as on herdr.
-		sessionSettings: (client, format) =>
-			format?.screenSettings
-				? screenSettingsSender({
-						screen: hcScreenAccess(client),
-						prompt: hcPromptSender(client),
-						reader: format.screenSettings,
-						status: hcAgentStatus(client),
-						owner: () => client(),
-						models: format.models,
-						modeLabels: format.modeLabels,
-						// Claude's effort default per model, from its settings on the core's machine.
-						...(format.agent === 'claude'
-							? {
-									startDefaults: hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
-										const current = client();
-										return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
-									}),
-								}
-							: {}),
-					})
-				: null,
+		// The prompt behind the pane gate, keys, screen and the session bar's
+		// pickers (#169, #170), as on herdr; a controlled agent's prompts, Stop,
+		// cards, pickers and context breakdown go by protocol instead, and
+		// nothing is typed into its terminal from any path (ADR-0021, #216
+		// review). Claude's effort default per model comes from its settings on
+		// the core's machine.
+		controls: (_endpoint, client) => {
+			const routing = routingOf(client);
+			const viaProtocol = controlledClientOf(client);
+			const base = multiplexerControls(HC_WIRE, client, {
+				guard: controlledGuard(routing),
+				startDefaults: (format) => (format.agent === 'claude' ? hcStartDefaults(client) : undefined),
+			});
+			return {
+				...base,
+				prompt: controlledPromptSender(base.prompt, protocolPromptSender(viaProtocol), routing),
+				// A controlled agent's cards come with its requests (`PaneSnapshot.request`).
+				responder: protocolResponder(viaProtocol),
+				// The breakdown by `get_context_usage` for a controlled agent; every
+				// other pane is sent the format's `/context`.
+				contextUsage: (paneId) => (isControlled(client, paneId) ? protocolContextUsage(viaProtocol) : null),
+				sessionSettings: (format, paneId) =>
+					paneId && isControlled(client, paneId)
+						? protocolSessionSettings(viaProtocol, hcStartDefaults(client), 'A controlled agent')
+						: (base.sessionSettings?.(format) ?? null),
+			};
+		},
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
+		dictationHost: ({ endpoint, client }, localVaultPath) => ({
+			id: endpoint.id,
+			// On another machine, never this one's path: that folder is not there.
+			cwd: isRemoteEndpoint(endpoint) ? (runtimeVaultPath(endpoint.runtime, localVaultPath) ?? '') : localVaultPath,
+			request: (method, params) => client.request(method, params),
+		}),
 		statusLines: (connection, context) =>
 			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
 	};
 }
+
+/** Claude's start values from its user settings on the core's machine, over the connection. */
+function hcStartDefaults(client: () => PromptClient | null) {
+	return hcClaudeDefaults(<T,>(method: string, params: unknown): Promise<T> => {
+		const current = client();
+		return current ? current.request<T>(method, params) : Promise.reject(new Error('not connected'));
+	});
+}
+
 
 /** The settings tab's status for a herdr-core connection. */
 export function hcStatusLines(connection: {

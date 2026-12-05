@@ -16,7 +16,7 @@ import { NativePaneSurface } from '../src/native/surface';
 import { parseClaudeScreen } from '../src/agents/claude/screenDialog';
 import { REFUSAL_TEXT, ScreenAnswerer, type AnswerTiming } from '../src/native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../src/native/screenAnswerers';
-import { TRUST_CLAIMED_TEXT } from '../src/native/waitingCardView';
+import { AWAITING_REQUEST_TEXT, AWAITING_REQUEST_TITLE, TRUST_CLAIMED_TEXT } from '../src/native/waitingCardView';
 import type { SessionHandleOf, SessionModels, SessionModelView } from '../src/native/sessionModel';
 import {
 	bashDialog,
@@ -66,7 +66,7 @@ interface Setup {
 	claims: ScreenAnswerers;
 }
 
-const PANE_KEY = 'local\nw4:p1';
+const PANE_KEY = ['local', 'w4:p1'] as const;
 
 async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage: string | null = null): Promise<Setup> {
 	const model = new FakeModel();
@@ -100,8 +100,8 @@ async function setup(dialog: SimDialog, options: SimOptions = {}, statusMessage:
 		cwd: () => CWD,
 		// The runtime's word on the pane, which the model follows.
 		pane: () => ({ paneId: 'w4:p1', cwd: CWD, agent: 'claude', agentSession: model.agentSession, agentStatus: model.agentStatus }),
-		claimTrust: () => claims.claimTrust(PANE_KEY),
-		releaseTrust: () => claims.releaseTrust(PANE_KEY),
+		claimTrust: () => claims.claimTrust(...PANE_KEY),
+		releaseTrust: () => claims.releaseTrust(...PANE_KEY),
 		retryMs: 1,
 		settleMs: 1,
 		nextReadMs: 60_000,
@@ -177,6 +177,25 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+describe('screen card: a pane answered by protocol only (#216 review)', () => {
+	it('waits for the request instead of reading the screen, and never presses anything', async () => {
+		const s = await setup(trustDialog(CWD));
+		// A controlled agent: hc says blocked before the request's own line arrives.
+		(s.model as unknown as { answeredByProtocol: boolean }).answeredByProtocol = true;
+		s.model.setStatus('blocked', 'permission');
+		await vi.waitFor(() => expect(title(s.el)).toBe(AWAITING_REQUEST_TITLE));
+		expect(s.el.find('herdr-native-waiting').findAll('herdr-native-waiting-action')).toEqual([]);
+		expect(s.el.find('herdr-native-waiting-hint').textContent).toBe(AWAITING_REQUEST_TEXT);
+		// Redrawn for anything else, it stays the same card.
+		s.model.setStatus('blocked', 'permission');
+		expect(s.el.findAll('herdr-native-waiting-awaiting')).toHaveLength(1);
+		expect(s.sim.reads).toBe(0);
+		expect(s.sim.keys).toEqual([]);
+		s.model.setStatus('working');
+		await vi.waitFor(() => expect(s.el.findAll('herdr-native-waiting')).toHaveLength(0));
+	});
 });
 
 describe('screen card: questions', () => {
@@ -488,7 +507,7 @@ describe('screen card: the trust prompt, one press per prompt (#167 review)', ()
 		atPrompt(s);
 		await ready(s.el, 'Claude is asking whether to trust this folder');
 		// The trust watch, or another tab, pressed first.
-		expect(s.claims.claimTrust(PANE_KEY)).toBe(true);
+		expect(s.claims.claimTrust(...PANE_KEY)).toBe(true);
 		press(s.el, 'Yes, I trust this folder');
 		await outcome(s.el, /already answered this prompt once/);
 		expect(said(s.el)).toBe(TRUST_CLAIMED_TEXT);

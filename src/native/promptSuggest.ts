@@ -42,6 +42,7 @@ import {
 } from './commandCatalog';
 import { mentionFor, vaultFileAbsolutePath } from './promptMentions';
 import type { AgentFormat } from '../agents/format';
+import type { PromptInputHandle } from './promptBox';
 import { defaultAgentFormat } from '../agents/catalog';
 
 /** How many files a `@` offers at once. */
@@ -287,4 +288,17 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 		hits.sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path));
 		return hits.slice(0, FILE_LIMIT);
 	}
+}
+
+/**
+ * The `/` and `@` popover on a prompt box, as every surface attaches it: the
+ * `/` list of a remote pane is read now, not on the first `/`; closed with
+ * the box, since a popover open on a mode switch or a closed tab must not
+ * outlive the text area it belongs to; and asked whether it owns the enter,
+ * so the box knows an enter is the popover's, not a send (#103).
+ */
+export function attachPromptSuggest(inputEl: HTMLTextAreaElement, options: PromptSuggestOptions): PromptInputHandle {
+	const suggest = new PromptSuggest(inputEl, options);
+	suggest.prefetch();
+	return { close: () => suggest.close(), isShowing: () => suggest.isShowing() };
 }

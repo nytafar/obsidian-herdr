@@ -16,8 +16,9 @@
  *   vault, then terminals whose cwd is under the vault root.
  */
 
-import { isUnder, stripTitleSpinner, type PaneState, type ResolutionMethod } from '../herdr/scope';
+import { isUnder, stripTitleSpinner, type ControlledSession, type PaneState, type ResolutionMethod } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
+import { WRAPPER_RECORD_APP, WRAPPER_RECORD_ID } from '../claude/streamWrapper';
 import type { HcEvent } from './streams';
 
 /** Labels herdr clients share (herdr-app `docs/labels.md`). */
@@ -37,6 +38,64 @@ export const LABEL_AGENT = 'obsidian-herdr.agent';
  * of the user's, so no list shows it.
  */
 export const LABEL_DICTATION = 'gjetr.dictation';
+/**
+ * On a controlled Claude terminal (ADR-0021, #216), the Claude session id the
+ * stream wrapper was started with. Its presence marks the terminal as
+ * stream-json behind the wrapper: answered by protocol, never by keys, its
+ * screen JSON. The view switch keeps it on the TUI terminal that replaces it,
+ * so rows and tabs follow the session, not the terminal address.
+ */
+export const LABEL_STREAM = 'gjetr.stream';
+/**
+ * Which face of a controlled session the terminal runs: `stream` (the
+ * wrapper) or `tui` (Claude's own screen, after the view switch). Absent
+ * means `stream`.
+ */
+export const LABEL_STREAM_VIEW = 'gjetr.stream.view';
+/**
+ * A controlled session's permission mode (`manual`, `acceptEdits`, …), kept
+ * across the view switch: written at start, when the stream says the mode
+ * changed, and by the switch, which starts the other face in it.
+ */
+export const LABEL_STREAM_MODE = 'gjetr.stream.mode';
+
+/** The controlled session's id from a terminal's labels, or null when the terminal is not one. */
+export function streamSessionOf(labels: Readonly<Record<string, string>> | undefined): string | null {
+	const id = labels?.[LABEL_STREAM];
+	return typeof id === 'string' && id !== '' ? id : null;
+}
+
+/** Which face a controlled terminal runs, from {@link LABEL_STREAM_VIEW}: absent or unknown is `stream`. */
+export function streamViewOf(labels: Readonly<Record<string, string>> | undefined): 'stream' | 'tui' {
+	return labels?.[LABEL_STREAM_VIEW] === 'tui' ? 'tui' : 'stream';
+}
+
+/**
+ * Whether the controlled-Claude wrapper runs in the terminal now: its own
+ * 7501 record is there (`../claude/streamWrapper.ts`, `WRAPPER_RECORD_ID`),
+ * which hc drops when the program ends. `status.app` alone is Claude's word,
+ * which a Claude TUI started by hand in the shell hc left after a rapid
+ * loss says too; a JSON line typed into that would be a prompt (#216).
+ */
+export function streamWrapperRuns(terminal: Pick<HcTerminal, 'records'> | undefined): boolean {
+	return terminal?.records?.[WRAPPER_RECORD_ID]?.app === WRAPPER_RECORD_APP;
+}
+
+/**
+ * Whether a terminal is a controlled agent's stream face: labelled with its
+ * session and not switched to the TUI, whatever runs in it now. Nothing is
+ * ever typed into such a terminal, a shell that came back after a rapid loss
+ * included: its stdin is the protocol, or a shell that would run a JSON line.
+ */
+export function isStreamFace(terminal: Pick<HcTerminal, 'labels'> | null | undefined): boolean {
+	return terminal ? streamSessionOf(terminal.labels) !== null && streamViewOf(terminal.labels) === 'stream' : false;
+}
+
+/** A terminal's controlled session, or null when it is not a controlled agent's. */
+export function controlledOf(terminal: Pick<HcTerminal, 'labels'>): ControlledSession | null {
+	const sessionId = streamSessionOf(terminal.labels);
+	return sessionId ? { sessionId, view: streamViewOf(terminal.labels) } : null;
+}
 
 export interface HcForeground {
 	pid: number | null;
@@ -77,6 +136,11 @@ export interface HcTerminal {
 	foreground: HcForeground | null;
 	/** Null when the program never reported, or cleared it on exit. */
 	status: HcStatus | null;
+	/**
+	 * The program's other 7501 records, by id (hc `records`, absent when it
+	 * keeps none): the controlled-Claude wrapper's own, {@link streamWrapperRuns}.
+	 */
+	records?: Record<string, HcStatus>;
 	reported: boolean;
 	turn: number;
 	title: string;
@@ -133,6 +197,24 @@ export function parseStatus(value: unknown): HcStatus | null {
 	return { state: source.state, app: str(source.app), ...(kind ? { kind } : {}), ...(msg ? { msg } : {}) };
 }
 
+/** hc's `records` as `{records}` to spread, or nothing when there are none. */
+function recordsOf(value: unknown): { records?: Record<string, HcStatus> } {
+	const source = record(value);
+	if (!source) return {};
+	const records: Record<string, HcStatus> = {};
+	for (const [id, raw] of Object.entries(source)) {
+		const status = parseStatus(raw);
+		if (status) records[id] = status;
+	}
+	return Object.keys(records).length > 0 ? { records } : {};
+}
+
+function withoutRecords(terminal: HcTerminal): HcTerminal {
+	if (!terminal.records) return terminal;
+	const { records: _records, ...rest } = terminal;
+	return rest;
+}
+
 /** A Terminal record, or null when it has no address. */
 export function parseTerminal(value: unknown): HcTerminal | null {
 	const source = record(value);
@@ -146,6 +228,7 @@ export function parseTerminal(value: unknown): HcTerminal | null {
 		labels: labelsOf(source.labels),
 		foreground: parseForeground(source.foreground),
 		status: parseStatus(source.status),
+		...recordsOf(source.records),
 		reported: source.reported === true,
 		turn: typeof source.turn === 'number' ? source.turn : 0,
 		title: str(source.title),
@@ -215,7 +298,7 @@ export class TerminalStore {
 				next = { ...current, foreground: parseForeground(event.data) };
 				break;
 			case 'status':
-				next = { ...current, status: parseStatus(data.status), reported: data.reported === true };
+				next = { ...withoutRecords(current), status: parseStatus(data.status), ...recordsOf(data.records), reported: data.reported === true };
 				break;
 			case 'turn':
 				next = { ...current, turn: typeof data.turn === 'number' ? data.turn : current.turn };
@@ -230,7 +313,7 @@ export class TerminalStore {
 				next = { ...current, foreground: null };
 				break;
 			case 'finished':
-				next = { ...current, state: 'finished', foreground: null, status: null };
+				next = { ...withoutRecords(current), state: 'finished', foreground: null, status: null };
 				break;
 			default:
 				// `size`, `keep` and anything newer: nothing the rows read.
@@ -400,16 +483,24 @@ export function isPinned(terminal: Pick<HcTerminal, 'labels'>): boolean {
 	return (terminal.labels[LABEL_PINNED] ?? '') !== '';
 }
 
-/** The row for an agent terminal, or null when it is not one. */
+/**
+ * The row for an agent terminal, or null when it is not one. A controlled
+ * agent's wrapper (ADR-0021) is a Claude row whatever its foreground says:
+ * that is `sh` or `powershell`, and its status is the wrapper's own OSC 7501
+ * reports, read like any agent's. Its TUI, after the view switch, is read
+ * like any other Claude terminal, and keeps the session on the row.
+ */
 export function toHcPaneState(
 	terminal: HcTerminal,
 	scopeId: string,
 	statusChangedSeq = 0,
 ): PaneState | null {
 	if (terminal.state === 'finished') return null;
-	const agent = agentKindOf(terminal);
+	const controlled = controlledOf(terminal);
+	const agent = controlled?.view === 'stream' ? 'claude' : agentKindOf(terminal);
 	if (!agent) return null;
 	return {
+		...(controlled ? { controlled } : {}),
 		paneId: terminal.address,
 		workspaceId: scopeId,
 		tabId: terminal.labels[LABEL_TAB] ?? '',

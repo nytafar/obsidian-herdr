@@ -26,9 +26,13 @@ import {
 import { PromptHeldBack } from '../src/native/promptSender';
 import type { SessionSettingsSender, SettingQuestion } from '../src/native/sessionSettings';
 import { createHerdrKind } from '../src/runtime/herdrKind';
+import { endpointOf } from '../src/connection';
+import { newRuntime } from '../src/runtimes';
 import { createHerdrCoreKind } from '../src/runtime/herdrCoreKind';
 import { FakeClock } from './fixtures/fakeClaudeScreen';
 
+/** A local runtime's endpoint, which the kinds' controls are given. */
+const LOCAL = endpointOf(newRuntime('herdr', 'local', []));
 const DIR = join(__dirname, 'fixtures', 'screens', 'claude-2.1.318');
 const fixture = (name: string): string => readFileSync(join(DIR, name), 'utf8');
 
@@ -849,14 +853,14 @@ describe('the kinds (#169, #170)', () => {
 			currentScope: () => null,
 		});
 		for (const kind of [herdr, core]) {
-			const sender: SessionSettingsSender | null | undefined = kind.sessionSettings?.(() => null, CLAUDE_FORMAT);
+			const sender: SessionSettingsSender | null | undefined = kind.controls(LOCAL, () => null).sessionSettings?.(CLAUDE_FORMAT);
 			expect(sender?.scopes).toEqual(['session', 'default']);
 			expect(typeof sender?.readMode).toBe('function');
 			// Every prompt the views send goes behind the pane gate (review of #169).
-			expect(typeof kind.promptSender(() => null).blocked).toBe('function');
+			expect(typeof kind.controls(LOCAL, () => null).prompt.blocked).toBe('function');
 			const plain = { ...CLAUDE_FORMAT, screenSettings: undefined };
-			expect(kind.sessionSettings?.(() => null, plain)).toBeNull();
-			expect(kind.sessionSettings?.(() => null, null)).toBeNull();
+			expect(kind.controls(LOCAL, () => null).sessionSettings?.(plain)).toBeNull();
+			expect(kind.controls(LOCAL, () => null).sessionSettings?.(null)).toBeNull();
 		}
 	});
 
@@ -867,7 +871,7 @@ describe('the kinds (#169, #170)', () => {
 			onUnsupportedMethod: () => undefined,
 			isPublished: () => true,
 		});
-		const sender = herdr.sessionSettings?.(() => null, CLAUDE_FORMAT);
+		const sender = herdr.controls(LOCAL, () => null).sessionSettings?.(CLAUDE_FORMAT);
 		await expect(sender?.setMode('w1:p1', 'plan')).rejects.toThrow('not connected');
 	});
 });

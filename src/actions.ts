@@ -21,7 +21,7 @@ import { canonicalPath, isWindowsPath, lastPathSegment, samePath, trimTrailingSl
 import { clampPanesPerTab, type HerdrSettings } from './settings';
 import { remoteVaultPathIssue, type RuntimeConfig } from './runtimes';
 import { splitPathList, windowsPanePath } from './platform';
-import { machinePhrase } from './agents/catalog';
+import { machinePhrase } from './runtimes';
 import { HerdrError } from './herdr/error';
 import type { PaneInfo, TabInfo } from './herdr/types.gen';
 import type { StartAgentOptions } from './runtime/kind';
@@ -137,6 +137,14 @@ export interface ActionHost {
 	 * herdrs while `pane.close` was in flight (PR #89).
 	 */
 	detachTerminalLeaves(paneId: string, endpointId: string): void;
+	/**
+	 * Points every terminal leaf showing `from` on `endpointId` at `to`, in
+	 * `view` when given: a controlled agent's view switch (ADR-0021) moves its
+	 * session to a new terminal address. Absent: tabs are left where they are.
+	 * Settles once every tab has taken its new state, so a tab opened for the
+	 * new address after it finds the moved one.
+	 */
+	retargetTerminalLeaves?(from: string, to: string, endpointId: string, view?: PaneView): void | Promise<void>;
 	/**
 	 * Takes `paneId` out of the scoped pane list on `endpointId`, so its row
 	 * goes. Only for a pane herdr has told us, in an answer rather than an

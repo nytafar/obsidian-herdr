@@ -30,7 +30,6 @@ import {
 	buildCatalog,
 	defaultEntry,
 	launchOf,
-	machinePhrase,
 	programsToProbe,
 	type AgentCatalogSettings,
 	type AgentLaunch,
@@ -38,6 +37,7 @@ import {
 	type CatalogEntry,
 } from './catalog';
 import { machineKeyOf } from './machines';
+import { machinePhrase } from '../runtimes';
 
 /** How long a start may wait on a probe before it says that it is waiting. */
 export const PROBE_WAIT_NOTICE_MS = 400;

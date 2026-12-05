@@ -3,6 +3,59 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.11.2 — 2026-12-05
+
+### Added
+
+- **Start Claude controlled on herdr-core** (#216). A herdr-core runtime's
+  agent menu (right-click on the + button) lists **Claude Code (controlled)**
+  beside Claude Code, and a runtime's **Default agent** can be either, so the
+  + button and the folder menus start whichever you chose. A controlled agent
+  runs Claude in its stream-json mode inside an hc terminal, on this machine
+  or over SSH (a Windows host included): it keeps running when Obsidian
+  closes, herdr-app and the phone see it with its status, and its row in the
+  agent list is a Claude row with real working, blocked and done states. Its
+  tab opens in the native view, which drives it as it drives Claude run by
+  Obsidian: permission and question cards answered over Claude's own
+  protocol, the model, effort and mode pickers, the context breakdown. A
+  request still waiting when Obsidian was closed is on its card when the view
+  opens again, and when several Obsidian windows or machines show the same
+  agent, the first answer wins and the other cards clear. On another machine
+  the conversation is found through the Claude session hook, as for any
+  herdr-core agent there; without it the view says so. On a phone the native
+  view drives a controlled agent the same way, over the relay. Nothing is
+  ever typed into a controlled agent's terminal, from Obsidian or the phone.
+  Stopping one from its row interrupts its turn before it ends the agent. On
+  herdr-core 0.1.23 and newer the terminal is kept, so one that is lost comes
+  back on the conversation it was started or last switched on (measured on
+  Linux; a Windows host also needs PowerShell as herdr-core's shell, and that
+  is not measured yet).
+- **Open as TUI, and back** (#216). A controlled agent's row menu and tab menu
+  offer **Open as TUI**: between turns, the agent's process is replaced by
+  Claude's own terminal screen on the same conversation (the one a `/clear`
+  moved to, if any) and in the same permission mode, under the same name, and
+  its tabs follow it. **Run controlled again** goes the other way. A terminal
+  tab on a controlled agent never types into its protocol screen; it offers
+  **Open as TUI** instead.
+
+### Fixed
+
+- **Finding the vault on a remote Mac** works again. The search stopped on a
+  syntax error in the shell macOS ships, so the vault's path on that machine
+  had to be typed by hand.
+- **A terminal tab's controls stay on its own runtime** (#54). The prompt box,
+  the waiting card and the session bar's pickers of a tab pinned to one
+  runtime could reach the agent list's runtime once the list had switched to
+  another; they now always go to the tab's.
+- A remote vault path typed with a space before or after it is trimmed for
+  the folder buttons in the file explorer, as it already was for the rest.
+
+### Changed
+
+- Under the hood, the plugin's code is split into smaller parts, each with its
+  own tests, so later changes are safer. Nothing you use should look or work
+  differently.
+
 ## 0.11.1 — 2026-12-05
 
 ### Added

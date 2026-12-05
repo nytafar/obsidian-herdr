@@ -17,13 +17,14 @@ import { tmpdir } from 'node:os';
 import { join, posix, resolve, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActionHost } from '../src/actions';
-import type { StoredClaudeSession } from '../src/claude/agents';
+import { NO_SUCH_AGENT, type StoredClaudeSession } from '../src/claude/agents';
 import type { ClaudeChild } from '../src/claude/process';
-import type { ClaudeClient, ClaudeScope } from '../src/claude/scope';
+import { CLAUDE_NOT_CONNECTED, type ClaudeClient, type ClaudeScope } from '../src/claude/scope';
 import { endpointOf, type Connection } from '../src/connection';
 import type { DiscoveryResult } from '../src/herdr/binary';
 import type { WaitingAnswer } from '../src/native/pendingRequest';
-import { SEND_NOW } from '../src/native/promptSender';
+import { NO_CONNECTION_MESSAGE, SEND_NOW } from '../src/native/promptSender';
+import type { AgentControls } from '../src/native/agentControls';
 import { encodeProjectDir } from '../src/agents/claude/paths';
 import {
 	claudeEnv,
@@ -164,8 +165,8 @@ function actionHost(h: Harness, opened: string[] = [], views: (string | undefine
 		settings: () => ({ ...DEFAULT_SETTINGS, openTerminalAfterStart: true }),
 		runtime: () => ({ ...h.connection.endpoint.runtime }),
 		workspaceId: () => h.scope.workspaceId,
-		request: (method, params) => h.client.request(method, params),
-		connection: () => (method, params) => h.client.request(method, params),
+		request: (method) => h.client.request(method),
+		connection: () => (method) => h.client.request(method),
 		takenAgentNames: () => h.scope.agentNames(),
 		agentPanes: () => [],
 		vaultName: () => 'vault',
@@ -195,13 +196,13 @@ function status(h: Harness, paneId: string): string | undefined {
 }
 
 async function prompt(h: Harness, paneId: string, text: string): Promise<void> {
-	await h.kind.promptSender(() => h.client).send(paneId, text);
+	await h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, text);
 }
 
 async function answer(h: Harness, paneId: string, value: WaitingAnswer): Promise<void> {
 	const request = h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request;
 	if (!request) throw new Error('no request');
-	await h.kind.responder?.(() => h.client).respond(paneId, request.id, value);
+	await h.kind.controls(h.connection.endpoint, () => h.client).responder?.respond(paneId, request.id, value);
 }
 
 /** The control_response the fake read last. */
@@ -332,7 +333,7 @@ describe('the claude kind over a fake claude', () => {
 		await prompt(h, paneId, 'SLOW');
 		await prompt(h, paneId, 'next');
 		await new Promise((done) => setTimeout(done, 60));
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		// The interrupted turn's result answered only the first; the second ran as its own turn.
 		expect(statuses).toEqual(['working', 'done']);
@@ -341,7 +342,7 @@ describe('the claude kind over a fake claude', () => {
 	it('writes a held row and a Send now as the same user line, each under its uuid (#159)', async () => {
 		const h = harness();
 		const paneId = await started(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(h.connection.endpoint, () => h.client).prompt;
 		await sender.send(paneId, 'held row', [], { held: true });
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		await sender.send(paneId, 'sent now', [], SEND_NOW);
@@ -357,7 +358,7 @@ describe('the claude kind over a fake claude', () => {
 	it('sends a prompt’s images as image blocks after its text, and says images can go (#144)', async () => {
 		const h = harness();
 		const paneId = await started(h);
-		const sender = h.kind.promptSender(() => h.client);
+		const sender = h.kind.controls(h.connection.endpoint, () => h.client).prompt;
 		const image = { mediaType: 'image/png', data: 'iVBORw0KGgo=', name: 'shot.png' };
 
 		expect(sender.imagesUnavailable?.(paneId)).toBeNull();
@@ -508,7 +509,7 @@ describe('the claude kind over a fake claude', () => {
 		await prompt(h, paneId, 'SLOW');
 		await new Promise((done) => setTimeout(done, 60));
 		expect(status(h, paneId)).toBe('working');
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		expect(stdin(h.log).at(-1)).toMatchObject({ type: 'control_request', request: { subtype: 'interrupt' } });
 		// An interrupt's own aborted result is not an error worth a notice.
@@ -517,7 +518,7 @@ describe('the claude kind over a fake claude', () => {
 
 	describe('session settings (#162)', () => {
 		function settings(h: Harness) {
-			const sender = h.kind.sessionSettings?.(() => h.client, null);
+			const sender = h.kind.controls(h.connection.endpoint, () => h.client).sessionSettings?.(null);
 			if (!sender) throw new Error('no session settings');
 			return sender;
 		}
@@ -613,7 +614,7 @@ describe('the claude kind over a fake claude', () => {
 			await settings(h).setModel(paneId, 'opus', 'session');
 			expect(status(h, paneId)).toBe('working');
 			expect(info(h, paneId)?.model?.id).toBe('claude-opus-5-5');
-			await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+			await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 			await waitFor(() => status(h, paneId) === 'done', 'done');
 		});
 
@@ -662,7 +663,7 @@ describe('the claude kind over a fake claude', () => {
 
 	describe('the context breakdown (#171)', () => {
 		function reader(h: Harness) {
-			const read = h.kind.contextUsage?.(() => h.client);
+			const read = h.kind.controls(h.connection.endpoint, () => h.client).contextUsage?.('');
 			if (!read) throw new Error('no context reader');
 			return read;
 		}
@@ -698,7 +699,7 @@ describe('the claude kind over a fake claude', () => {
 			expect(status(h, paneId)).toBe('working');
 			await expect(reader(h).read(paneId)).resolves.toMatchObject({ used: '14.6k' });
 			expect(status(h, paneId)).toBe('working');
-			await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+			await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 			await waitFor(() => status(h, paneId) === 'done', 'done');
 			await h.kind.createActions(actionHost(h)).closePane(paneId, h.runtimeId);
 			await expect(reader(h).read(paneId)).resolves.toMatchObject({ window: '1m' });
@@ -717,7 +718,7 @@ describe('the claude kind over a fake claude', () => {
 		const during = h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request;
 		expect(during).toMatchObject({ id: before?.id, stopping: true });
 		await expect(
-			h.kind.responder?.(() => h.client).respond(paneId, before?.id ?? '', { type: 'allow' }),
+			h.kind.controls(h.connection.endpoint, () => h.client).responder?.respond(paneId, before?.id ?? '', { type: 'allow' }),
 		).rejects.toThrow('the agent is stopping');
 		await stopping;
 		// Only the stop's own denial reached Claude.
@@ -731,7 +732,7 @@ describe('the claude kind over a fake claude', () => {
 		const paneId = await started(h);
 		await prompt(h, paneId, 'WRITE');
 		await waitFor(() => status(h, paneId) === 'blocked', 'blocked');
-		await h.kind.promptSender(() => h.client).interrupt?.(paneId);
+		await h.kind.controls(h.connection.endpoint, () => h.client).prompt.interrupt?.(paneId);
 		await waitFor(() => status(h, paneId) === 'done', 'done');
 		expect(h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.request).toBeUndefined();
 	});
@@ -1094,8 +1095,110 @@ describe('the claude kind over a fake claude', () => {
 		const h = harness();
 		const paneId = await started(h);
 		h.client.dispose();
-		await expect(h.client.request('agent.prompt', { target: paneId, text: 'x' })).rejects.toThrow();
+		await expect(h.kind.controls(h.connection.endpoint, () => h.client).prompt.send(paneId, 'x')).rejects.toThrow(
+			CLAUDE_NOT_CONNECTED,
+		);
 		expect(h.kind.agents.get(h.runtimeId, paneId)?.status).toBe('idle');
+	});
+
+	describe('the native view’s controls, straight to the agent table', () => {
+		/** Every control, called once on `paneId`, as the promise each returns. */
+		function everyControl(controls: AgentControls, paneId: string): Promise<unknown>[] {
+			const settings = controls.sessionSettings?.(null);
+			if (!settings) throw new Error('no session settings');
+			return [
+				controls.prompt.send(paneId, 'hi'),
+				controls.prompt.interrupt?.(paneId) ?? Promise.resolve('no interrupt'),
+				controls.responder?.respond(paneId, 'r1', { type: 'allow' }) ?? Promise.resolve('no responder'),
+				settings.setModel(paneId, 'opus', 'session'),
+				settings.setEffort(paneId, 'high', 'session'),
+				settings.setMode(paneId, 'plan'),
+				controls.contextUsage?.(paneId)?.read(paneId) ?? Promise.resolve('no breakdown'),
+			];
+		}
+
+		it('say there is no connection while the endpoint’s is not the published one', async () => {
+			const h = harness();
+			const paneId = await started(h);
+			const controls = h.kind.controls(h.connection.endpoint, () => null);
+			for (const sent of everyControl(controls, paneId)) await expect(sent).rejects.toThrow(NO_CONNECTION_MESSAGE);
+			expect(await controls.sessionSettings?.(null)?.readStart?.(paneId)).toBeNull();
+			expect(stdin(h.log)).toEqual([]);
+		});
+
+		it('say a retired connection is not connected, and read the start from the defaults only', async () => {
+			const h = harness({
+				permissionMode: 'plan',
+				host: { startDefaults: async () => ({ effort: 'high' }) },
+			});
+			const paneId = await started(h);
+			h.client.dispose();
+			const controls = h.kind.controls(h.connection.endpoint, () => h.client);
+			for (const sent of everyControl(controls, paneId)) await expect(sent).rejects.toThrow(CLAUDE_NOT_CONNECTED);
+			// The mode is not read over a retired connection; the defaults still are.
+			expect(await controls.sessionSettings?.(null)?.readStart?.(paneId)).toEqual({ effort: 'high' });
+			expect(stdin(h.log)).toEqual([]);
+		});
+
+		it('reject, never throw, what the table refuses at once', async () => {
+			const h = harness();
+			const paneId = await started(h);
+			const controls = h.kind.controls(h.connection.endpoint, () => h.client);
+			const settings = controls.sessionSettings?.(null);
+			const calls: [() => Promise<unknown> | undefined, string][] = [
+				[() => controls.prompt.interrupt?.('cl-gone'), NO_SUCH_AGENT],
+				[() => controls.responder?.respond(paneId, 'r-none', { type: 'allow' }), 'that request is no longer waiting'],
+				[() => settings?.setModel(paneId, '', 'session'), 'a setting needs a value'],
+				[() => settings?.setModel(paneId, 'opus', 'default'), 'Claude run by Obsidian changes this session only'],
+				[() => controls.contextUsage?.('cl-gone')?.read('cl-gone'), NO_SUCH_AGENT],
+				[() => controls.prompt.send('cl-gone', 'x'), NO_SUCH_AGENT],
+			];
+			for (const [call, message] of calls) {
+				let pending: Promise<unknown> | undefined;
+				expect(() => {
+					pending = call();
+				}).not.toThrow();
+				expect(pending).toBeInstanceOf(Promise);
+				await expect(pending).rejects.toThrow(message);
+			}
+		});
+
+		it('read the connection at each call, so a reconnect after they were built is seen', async () => {
+			const h = harness();
+			const paneId = await started(h);
+			let current: ClaudeClient | null = null;
+			const controls = h.kind.controls(h.connection.endpoint, () => current);
+			await expect(controls.prompt.send(paneId, 'early')).rejects.toThrow(NO_CONNECTION_MESSAGE);
+			current = h.client;
+			await controls.prompt.send(paneId, 'connected');
+			await waitFor(() => status(h, paneId) === 'done', 'done');
+			// Retired, then a new connection to the same runtime.
+			h.client.dispose();
+			await expect(controls.prompt.send(paneId, 'retired')).rejects.toThrow(CLAUDE_NOT_CONNECTED);
+			const driver = h.kind.connection;
+			if (!driver) throw new Error('no driver');
+			current = driver.createClient('', h.connection.endpoint, {
+				binary: { path: '/opt/fake/claude', source: 'setting' },
+				status: null,
+				identity: null,
+				socketPath: '',
+				error: null,
+			});
+			await controls.prompt.send(paneId, 'again');
+			await waitFor(() => stdin(h.log).filter((message) => message.type === 'user').length === 2, 'two prompts');
+			expect(
+				stdin(h.log)
+					.filter((message) => message.type === 'user')
+					.map((message) => (message.message as { content: unknown }).content),
+			).toEqual(['connected', 'again']);
+		});
+
+		it('go through the client’s agent.* methods, which refuse anything else and anything once retired', async () => {
+			const h = harness();
+			await expect(h.client.request('pane.list')).rejects.toThrow('pane.list is not supported by Claude run by Obsidian');
+			h.client.dispose();
+			await expect(h.client.request('pane.list')).rejects.toThrow(CLAUDE_NOT_CONNECTED);
+		});
 	});
 
 	it('has the terminal view and shell tabs where a pty can be made (ADR-0007’s D2)', () => {

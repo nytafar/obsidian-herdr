@@ -24,6 +24,7 @@
  */
 
 import { wslPathOf, wslShareDistro } from './platform';
+import { NO_SSH_HOST } from './remoteLaunch';
 
 /** What runs on the target. */
 export type RuntimeKind = 'herdr' | 'herdr-core' | 'claude';
@@ -570,16 +571,31 @@ export function runtimeDisplayName(runtime: RuntimeConfig): string {
 	if (own.length > 0) return own;
 	const { label, shortName: kind } = RUNTIME_KIND_FACTS[runtime.kind];
 	if (kind === null) return label;
-	if (runtime.target === 'local') return `Local ${kind}`;
 	const host = runtime.host.trim();
-	if (runtime.target === 'wsl') return host.length > 0 ? `${kind} in ${host}` : `${kind} in WSL`;
-	return host.length > 0 ? `${kind} on ${host}` : `${kind} over SSH`;
+	switch (runtime.target) {
+		case 'local':
+			return `Local ${kind}`;
+		case 'wsl':
+			return host.length > 0 ? `${kind} in ${host}` : `${kind} in WSL`;
+		case 'ssh':
+			return host.length > 0 ? `${kind} on ${host}` : `${kind} over SSH`;
+		default:
+			return unknownTarget(runtime.target);
+	}
 }
 
 /** Where a runtime runs, for status lines: `local` or `ssh <host>`. */
 export function runtimeLocation(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
-	if (runtime.target === 'wsl') return `wsl ${runtime.host.trim() || '(default)'}`;
-	return runtime.target === 'ssh' ? `ssh ${runtime.host.trim()}` : 'local';
+	switch (runtime.target) {
+		case 'local':
+			return 'local';
+		case 'wsl':
+			return `wsl ${runtime.host.trim() || '(default)'}`;
+		case 'ssh':
+			return `ssh ${runtime.host.trim()}`;
+		default:
+			return unknownTarget(runtime.target);
+	}
 }
 
 /**
@@ -588,10 +604,42 @@ export function runtimeLocation(runtime: Pick<RuntimeConfig, 'target' | 'host'>)
  */
 export function runtimeSummary(runtime: RuntimeConfig): string {
 	const kind = RUNTIME_KIND_FACTS[runtime.kind].label;
-	if (runtime.target === 'local') return `${kind} on this machine`;
 	const host = runtime.host.trim();
-	if (runtime.target === 'wsl') return `${kind} in WSL, ${host.length > 0 ? host : 'the default distribution'}`;
-	return host.length > 0 ? `${kind} over SSH to ${host}` : `${kind} over SSH, no host yet`;
+	switch (runtime.target) {
+		case 'local':
+			return `${kind} on this machine`;
+		case 'wsl':
+			return `${kind} in WSL, ${host.length > 0 ? host : 'the default distribution'}`;
+		case 'ssh':
+			return host.length > 0 ? `${kind} over SSH to ${host}` : `${kind} over SSH, no host yet`;
+		default:
+			return unknownTarget(runtime.target);
+	}
+}
+
+/** Where an agent probe's answer is shown: "on this machine", "on xl", "in WSL (Ubuntu)". */
+export function machinePhrase(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
+	const host = runtime.host.trim();
+	switch (runtime.target) {
+		case 'local':
+			return 'on this machine';
+		case 'wsl':
+			return `in WSL${host ? ` (${host})` : ''}`;
+		case 'ssh':
+			return host ? `on ${host}` : 'on this machine';
+		default:
+			return unknownTarget(runtime.target);
+	}
+}
+
+/**
+ * A target this build has no words for. The switches above are exhaustive,
+ * so a new target does not compile until each says how to name it; one read
+ * from a newer build's settings never reaches them (`migrateRuntimes` keeps
+ * those aside), and would show by its own name rather than throw.
+ */
+function unknownTarget(target: never): string {
+	return String(target);
 }
 
 /**
@@ -606,6 +654,19 @@ export function runtimeVaultPath(
 	if (runtime.target === 'local') return undefined;
 	if (runtime.target === 'ssh') return runtime.remoteVaultPath;
 	return runtime.remoteVaultPath.trim() || (wslPathOf(localVaultPath, runtime.host) ?? '');
+}
+
+/**
+ * The vault's root on the runtime's machine, falling back to this machine's
+ * vault where the runtime names none (a local runtime, or an empty remote
+ * vault path): what a pane's cwd is compared with and a vault folder is
+ * resolved against (PRD S5, M19).
+ */
+export function runtimeVaultRoot(
+	runtime: Pick<RuntimeConfig, 'target' | 'remoteVaultPath' | 'host'>,
+	localVaultPath: string,
+): string {
+	return runtimeVaultPath(runtime, localVaultPath)?.trim() || localVaultPath;
 }
 
 /**
@@ -656,7 +717,7 @@ export function runtimeIssues(runtime: RuntimeConfig, localVaultPath?: string): 
 		return vault ? [vault] : [];
 	}
 	if (runtime.target !== 'ssh') return issues;
-	if (runtime.host.trim().length === 0) issues.push('the runtime has no SSH host');
+	if (runtime.host.trim().length === 0) issues.push(NO_SSH_HOST);
 	// An empty remote binary is searched for on the remote host, not missing.
 	if (RUNTIME_KIND_FACTS[runtime.kind].socket !== null && runtime.socketPath.trim().length === 0) {
 		issues.push('the runtime has no remote socket path');

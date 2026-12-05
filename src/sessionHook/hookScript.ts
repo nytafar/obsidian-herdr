@@ -34,7 +34,7 @@
  *   stdout becomes context for the model.
  */
 
-import { shellQuote } from '../hc/client';
+import { shellQuote } from '../remoteLaunch';
 import { SESSION_LABEL_KEY } from './label';
 
 /**

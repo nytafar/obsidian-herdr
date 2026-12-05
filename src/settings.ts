@@ -619,10 +619,10 @@ export interface ConnectionStatusSource {
  */
 export type ConnectionState = 'connected' | 'connecting' | 'not connected';
 
-/** One line of the status, and whether it is worth a warning. */
+/** One line of the status, and whether it is worth a warning (absent is no). */
 export interface StatusLine {
 	text: string;
-	warning: boolean;
+	warning?: boolean;
 }
 
 /** The live connection state {@link connectionSummary} and {@link connectionDetails} describe. */
@@ -638,7 +638,7 @@ export interface ConnectionStatus {
 	 * The kind's own status lines, the last error included
 	 * (`RuntimeKindAdapter.statusLines`).
 	 */
-	details: readonly { text: string; warning?: boolean }[];
+	details: readonly StatusLine[];
 	/** The kind reports a protocol mismatch on this connection. */
 	mismatch: boolean;
 	/** Last connect or prime failure. */
@@ -651,7 +651,7 @@ export interface ConnectionStatus {
  * connected, as a warning when it is not, or has an error, a protocol
  * mismatch or a kind this build cannot run. Pure, like the details.
  */
-export function connectionSummary(status: ConnectionStatus): StatusLine {
+export function connectionSummary(status: ConnectionStatus): Required<StatusLine> {
 	const state = status.unavailable ? 'not connected' : status.state;
 	return {
 		text: `Active runtime: ${runtimeDisplayName(status.runtime)} · ${state}`,
@@ -676,7 +676,7 @@ export function renderStatusLines(el: HTMLElement, lines: readonly StatusLine[])
  * unavailable kind) is the page's Problems row, and is not said again here.
  * Pure: `main.ts` gathers the state and this decides what to say about it.
  */
-export function connectionDetails(status: ConnectionStatus): StatusLine[] {
+export function connectionDetails(status: ConnectionStatus): Required<StatusLine>[] {
 	if (status.unavailable) return [{ text: 'Not connected. Problems, below, says why.', warning: true }];
 	return status.details.map(({ text, warning }) => ({ text, warning: warning === true }));
 }

@@ -9,7 +9,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { fakeLocalStorage } from './fixtures/localStorage';
+import type { App } from 'obsidian';
 import HerdrPlugin from '../src/main';
+import { SettingsStore } from '../src/settingsStore';
 import { endpointOf } from '../src/connection';
 import type { DiscoveryDeps, DiscoveryResult } from '../src/herdr/binary';
 import type { TerminalSession } from '../src/bridge/terminalSession';
@@ -278,7 +280,7 @@ describe('a kind this build cannot run yet', () => {
 			`Gjetr: ${HERDR_CORE_UNAVAILABLE}.`,
 			`Gjetr: ${HERDR_CORE_UNAVAILABLE}.`,
 		]);
-		await expect(core.promptSender(() => null).send('t1', 'hi')).rejects.toThrow(
+		await expect(core.controls(endpoint, () => null).prompt.send('t1', 'hi')).rejects.toThrow(
 			HERDR_CORE_UNAVAILABLE,
 		);
 	});
@@ -337,18 +339,17 @@ describe('nativeViewBlock: capability and transcript access, not the target', ()
 	});
 });
 
-/** The plugin's `loadSettings` over a stored `data.json`, with the save recorded. */
+/** The settings store's first load over a stored `data.json`, with the save recorded. */
 async function load(
 	stored: unknown,
 	vaultFiles: Record<string, string> = {},
 	device: Record<string, unknown> = {},
 ): Promise<{ settings: HerdrSettings; saved: unknown[]; reads: string[]; storage: ReturnType<typeof fakeLocalStorage> }> {
-	const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
 	const saved: unknown[] = [];
 	const reads: string[] = [];
 	const storage = fakeLocalStorage(device);
 	// The vault adapter, for the old `herdr` folder's settings (legacyData.ts).
-	plugin.app = {
+	const app = {
 		...storage,
 		vault: {
 			configDir: '.config-dir',
@@ -363,23 +364,29 @@ async function load(
 				},
 			},
 		},
-	} as unknown as HerdrPlugin['app'];
-	plugin.loadData = () => Promise.resolve(structuredClone(stored));
-	plugin.saveData = (data: unknown) => {
-		saved.push(structuredClone(data));
-		return Promise.resolve();
-	};
-	await plugin.loadSettings();
-	return { settings: plugin.settings, saved, reads, storage };
+	} as unknown as App;
+	const store = new SettingsStore(app, {
+		load: () => Promise.resolve(structuredClone(stored)),
+		save: (data: unknown) => {
+			saved.push(structuredClone(data));
+			return Promise.resolve();
+		},
+	});
+	const { settings } = await store.load();
+	return { settings, saved, reads, storage };
 }
 
 describe('a settings reload from a sync', () => {
 	it('applies nothing when the plugin unloaded while it read the file', async () => {
 		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
-		plugin.app = { ...fakeLocalStorage(), vault: { configDir: '.c', adapter: {} } } as unknown as HerdrPlugin['app'];
+		const app = { ...fakeLocalStorage(), vault: { configDir: '.c', adapter: {} } } as unknown as App;
+		plugin.app = app;
 		plugin.settings = { ...structuredClone(DEFAULT_SETTINGS), runtimes: [defaultLocalRuntime()], activeRuntime: 'local' };
 		let finish: (value: unknown) => void = () => undefined;
-		plugin.loadData = () => new Promise((resolve) => (finish = resolve));
+		(plugin as unknown as { store: SettingsStore }).store = new SettingsStore(app, {
+			load: () => new Promise((resolve) => (finish = resolve)),
+			save: () => Promise.resolve(),
+		});
 		const reload = plugin.onExternalSettingsChange();
 		// What onunload sets first; the rest of it needs a loaded plugin.
 		(plugin as unknown as { unloaded: boolean }).unloaded = true;
@@ -389,7 +396,7 @@ describe('a settings reload from a sync', () => {
 	});
 });
 
-describe('loadSettings: this machine’s values (ADR-0015)', () => {
+describe('the settings store: this machine’s values (ADR-0015)', () => {
 	it('are kept on the device at load, before a sync can bring another machine’s, even when nothing is saved', async () => {
 		const claude = { ...newRuntime('claude', 'local', []), id: 'claude-1' };
 		const stored = {
@@ -408,7 +415,7 @@ describe('loadSettings: this machine’s values (ADR-0015)', () => {
 	});
 });
 
-describe('loadSettings: settings from the old plugin id `herdr`', () => {
+describe('the settings store: settings from the old plugin id `herdr`', () => {
 	const old = {
 		defaultView: 'terminal',
 		terminalEngine: 'ghostty-web',
@@ -450,7 +457,7 @@ describe('loadSettings: settings from the old plugin id `herdr`', () => {
 	});
 });
 
-describe('loadSettings: a pre-registry data.json (ADR-0004)', () => {
+describe('the settings store: a pre-registry data.json (ADR-0004)', () => {
 	const remote = {
 		enabled: true,
 		host: 'lasse@xl',
@@ -508,21 +515,21 @@ describe('loadSettings: a pre-registry data.json (ADR-0004)', () => {
 
 	it('keeps a newer build’s runtime through load and save, without showing it', async () => {
 		const future = { id: 'rt-future', kind: 'tmux', target: 'local', name: 'Later', extra: 1 };
-		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin;
 		const saved: unknown[] = [];
 		const file = { runtimes: [defaultLocalRuntime(), future], activeRuntime: 'local' };
-		plugin.app = fakeLocalStorage() as unknown as HerdrPlugin['app'];
-		plugin.loadData = () => Promise.resolve(structuredClone(file));
-		plugin.saveData = (data: unknown) => {
-			saved.push(structuredClone(data));
-			return Promise.resolve();
-		};
-		await plugin.loadSettings();
-		expect(plugin.settings.runtimes.map((runtime) => runtime.id)).toEqual(['local']);
-		await plugin.saveSettings();
+		const store = new SettingsStore(fakeLocalStorage() as unknown as App, {
+			load: () => Promise.resolve(structuredClone(file)),
+			save: (data: unknown) => {
+				saved.push(structuredClone(data));
+				return Promise.resolve();
+			},
+		});
+		const { settings } = await store.load();
+		expect(settings.runtimes.map((runtime) => runtime.id)).toEqual(['local']);
+		await store.save(settings);
 		expect((saved[0] as { runtimes: unknown[] }).runtimes).toEqual([defaultLocalRuntime(), future]);
 		// The live settings never gain it.
-		expect(plugin.settings.runtimes.map((runtime) => runtime.id)).toEqual(['local']);
+		expect(settings.runtimes.map((runtime) => runtime.id)).toEqual(['local']);
 	});
 
 	it('starts a fresh install on the local herdr without sharing the defaults', async () => {
@@ -543,58 +550,5 @@ describe('loadSettings: a pre-registry data.json (ADR-0004)', () => {
 		// A choice that names a runtime since removed falls back to the file's.
 		const gone = await load(stored, {}, { 'gjetr-active-runtime': 'rt-removed' });
 		expect(gone.settings.activeRuntime).toBe('local');
-	});
-});
-
-describe('the plugin’s status after a rename (no reconnect)', () => {
-	it('names the active runtime by its live name, not the connection’s snapshot', () => {
-		const plugin = Object.create(HerdrPlugin.prototype) as Record<string, unknown>;
-		const snapshot = { ...defaultLocalRuntime(), name: 'Old name' };
-		plugin.settings = {
-			...structuredClone(DEFAULT_SETTINGS),
-			runtimes: [{ ...snapshot, name: 'New name' }],
-			activeRuntime: 'local',
-		};
-		plugin.connection = {
-			current: { endpoint: endpointOf(snapshot), client: null, scope: null, tunnel: null },
-			discovery: null,
-		};
-		const herdr = { unavailable: null, statusLines: () => [] };
-		plugin.endpoints = { kindOf: () => herdr, kindUnavailable: () => null };
-		plugin.connectError = null;
-		plugin.primed = false;
-		const status = (plugin.connectionStatus as () => { runtime: RuntimeConfig; state: string }).call(plugin);
-		expect(status.runtime.name).toBe('New name');
-		// Published, not yet primed, no error: still connecting.
-		expect(status.state).toBe('connecting');
-	});
-
-	it('shows the live name in the status bar and its label', () => {
-		const plugin = Object.create(HerdrPlugin.prototype) as Record<string, unknown>;
-		const snapshot = { ...defaultLocalRuntime(), name: 'Old name' };
-		plugin.settings = {
-			...structuredClone(DEFAULT_SETTINGS),
-			// Two runtimes, so the bar names the active one.
-			runtimes: [{ ...snapshot, name: 'New name' }, XL],
-			activeRuntime: 'local',
-		};
-		plugin.connection = {
-			current: { endpoint: endpointOf(snapshot), client: null, scope: null, tunnel: null },
-			discovery: null,
-		};
-		const spans: string[] = [];
-		const attributes = new Map<string, string>();
-		// The settings tab's status lines hear every status bar update.
-		const heard: string[] = [];
-		plugin.connectionListeners = new Set([() => heard.push('changed')]);
-		plugin.statusBarEl = {
-			empty: () => spans.splice(0),
-			createSpan: (options: { text: string }) => spans.push(options.text),
-			setAttribute: (name: string, value: string) => attributes.set(name, value),
-		};
-		(plugin.updateStatusBar as () => void).call(plugin);
-		expect(spans).toEqual(['New name']);
-		expect(attributes.get('aria-label')).toBe('Gjetr agents on New name');
-		expect(heard).toEqual(['changed']);
 	});
 });

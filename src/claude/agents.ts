@@ -519,6 +519,20 @@ export function startupFallback(
 	return null;
 }
 
+/**
+ * A session setting as its control request carries it (#162), or throws a
+ * readable refusal: Claude answers success to an effort it does not know
+ * (measured on 2.1.318), and `--permission-mode manual` starts the mode that
+ * `set_permission_mode` calls `default`. Shared with the controlled agents
+ * on herdr-core (`./controlledAgent.ts`).
+ */
+export function sessionControlToSend(control: SessionControl): SessionControl {
+	if (control.setting === 'effort' && !CLAUDE_EFFORTS.includes(control.effort)) {
+		throw new Error(`Claude has no effort level "${control.effort}"`);
+	}
+	return control.setting === 'mode' && control.mode === 'manual' ? { setting: 'mode', mode: 'default' } : control;
+}
+
 /** Said when something is asked of an agent the table does not have. */
 export const NO_SUCH_AGENT = 'that agent is no longer in the list';
 
@@ -714,13 +728,7 @@ export class ClaudeAgents {
 		if (record.tui) throw new Error(SETTINGS_IN_TERMINAL);
 		if (record.process?.isStopping) throw new Error(AGENT_STOPPING);
 		if (control.setting === 'mode' && record.stored.allowOnceOnly) throw new Error(MODE_PINNED);
-		// Claude answers success to an effort it does not know (measured on 2.1.318).
-		if (control.setting === 'effort' && !CLAUDE_EFFORTS.includes(control.effort)) {
-			throw new Error(`Claude has no effort level "${control.effort}"`);
-		}
-		// `--permission-mode manual` starts it; `set_permission_mode` calls it `default`.
-		const sent: SessionControl =
-			control.setting === 'mode' && control.mode === 'manual' ? { setting: 'mode', mode: 'default' } : control;
+		const sent = sessionControlToSend(control);
 		if (!record.process) {
 			// A person asked: a Stop no longer holds it.
 			record.hold = null;

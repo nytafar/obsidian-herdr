@@ -1,6 +1,6 @@
 /**
- * Folder and row actions, prompts and keys on a herdr-core runtime
- * (ADR-0005's action mapping):
+ * Folder and row actions on a herdr-core runtime (ADR-0005's action
+ * mapping); the prompt, keys and screen of one terminal are `./wire.ts`'s:
  *
  * - Start agent: `terminal.run {line, cwd, name, labels}`, labelled
  *   `herdr.seen=0` and, when the scope resolved a space, `herdr.space`, so the
@@ -12,9 +12,6 @@
  *   the one place tab names live ({@link withTabName}).
  * - Close: `terminal.kill`, then `terminal.rm`.
  * - Pin: the shared `herdr.pinned` label.
- * - Prompt: `terminal.send`; keys: `terminal.keys`.
- * - Screen access for dialog answers (#164): `terminal.read`, one key per
- *   `terminal.keys`, text over a short attach.
  * - New tab, split, rename and focus have no hc method: the capabilities hide
  *   them, and a call that slips through says so instead of sending anything.
  *
@@ -33,28 +30,38 @@ import {
 } from '../actions';
 import { argIssue, posixCommandIssue, programOf, windowsCommandIssue } from '../agents/catalog';
 import { WINDOWS_PATH_PREFIX } from './windowsPath';
+import { SESSION_LABEL_KEY } from '../sessionHook/label';
 import { remoteVaultPathIssue } from '../runtimes';
 import type { RuntimeActions, StartAgentOptions } from '../runtime/kind';
-import {
-	NO_CONNECTION_MESSAGE,
-	PromptHeldBack,
-	type KeySender,
-	type PromptClient,
-	type PromptSendOptions,
-	type PromptSender,
-} from '../native/promptSender';
-import { imageExtension, imagePaste, type PromptImage } from '../native/promptImages';
-import { checkScreenKey, checkScreenText, type ScreenAccess, type ScreenKey } from '../native/screenAccess';
 import { HcError } from './connection';
+import { describeHcError } from './wire';
 import {
+	controlledOf,
 	HERDR_APP_DOC,
 	LABEL_AGENT,
 	LABEL_PINNED,
 	LABEL_SEEN,
 	LABEL_SPACE,
+	LABEL_STREAM,
+	LABEL_STREAM_MODE,
+	LABEL_STREAM_VIEW,
+	isStreamFace,
 	parseTerminal,
 	withTabName,
+	type HcTerminal,
 } from './model';
+import {
+	controlledMode,
+	controlledStreamRun,
+	controlledSwitchIssue,
+	controlledTabView,
+	controlledTuiArgs,
+	CONTROLLED_CLAUDE_BINARY,
+	currentControlledSession,
+	newSessionId,
+	type ControlledAccess,
+} from './controlled';
+import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
 
 /** How long a started agent's tab is waited for to be named (#176). */
 export const TAB_NAME_WAIT_MS = 10_000;
@@ -158,36 +165,27 @@ export function hcTerminalName(name: string): string {
 	return /^t\d+$/.test(name) ? `a-${name}`.slice(0, 32) : name;
 }
 
-/** herdr key names (`Down`, `Enter`, `C-c`) as hc's (`down`, `enter`, `ctrl+c`). */
-export function hcKeyName(key: string): string {
-	const trimmed = key.trim();
-	const modified = /^([CMS])-(.+)$/.exec(trimmed);
-	if (modified) {
-		const prefix = modified[1] === 'C' ? 'ctrl' : modified[1] === 'M' ? 'alt' : 'shift';
-		return `${prefix}+${hcKeyName(modified[2] ?? '')}`;
-	}
-	const lower = trimmed.toLowerCase();
-	if (lower === 'escape') return 'esc';
-	if (lower === 'return') return 'enter';
-	if (trimmed.length === 1) return trimmed;
-	return lower;
-}
-
-/** A readable failure: the core's message and its `data.kind`. */
-function describe(error: unknown): string {
-	if (error instanceof HcError) return `${error.message} (${error.kind})`;
-	return error instanceof Error ? error.message : String(error);
-}
-
 /** What the actions need of the scope besides the host: the resolved space. */
 export interface HcActionScope {
 	readonly space: { id: string; name: string | null } | null;
+	/** The core's version from its `hello`, null or absent while unknown (`keep` for a controlled agent). */
+	readonly coreVersion?: string | null;
+	/** A terminal on the core as last reported, in scope or not (the view switch reads it). */
+	terminal?(address: string): HcTerminal | undefined;
 }
 
 export interface StartedHcAgent {
 	paneId: string;
 	name: string;
 	kind: string;
+	/** A controlled agent's session id (ADR-0021), the one its terminal is labelled with. */
+	sessionId?: string;
+}
+
+/** What starts a controlled agent's TUI after the view switch: Claude's own screen, in the user's shell as any agent. */
+function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode): { line: string } | { argv: string[] } {
+	const args = controlledTuiArgs(sessionId, mode);
+	return windows ? { argv: windowsAgentArgv('claude', args) } : { line: agentLaunchLine('claude', args) };
 }
 
 /**
@@ -219,6 +217,8 @@ export class HcActions implements RuntimeActions {
 	constructor(
 		private readonly host: ActionHost,
 		private readonly scope: () => HcActionScope | null,
+		/** The connection's controlled agents (ADR-0021), for the switch's session and mode and for Stop. */
+		private readonly controlled: () => ControlledAccess | null = () => null,
 	) {}
 
 	/** The last tab naming started, for tests; it never rejects. */
@@ -285,16 +285,34 @@ export class HcActions implements RuntimeActions {
 				),
 			);
 		let name = nameFor();
-		// A template runs as hc's own argv; everything else in the user's shell.
-		let run: { line: string } | { argv: string[] };
+		// A template runs as hc's own argv; a controlled agent as the stream
+		// wrapper's (ADR-0021); everything else in the user's shell.
+		const controlled = agent.controlled === true && !agent.template;
+		const sessionId = controlled ? newSessionId() : '';
+		let run: { line: string } | { argv: string[]; keep?: boolean };
 		try {
-			run = agent.template
-				? { argv: [agent.template] }
-				: (await this.coreIsWindows(send))
-					? { argv: windowsAgentArgv(kind, agent.args, agent.command) }
-					: { line: agentLaunchLine(kind, agent.args, agent.command) };
+			if (controlled) {
+				const wrapper = controlledStreamRun({
+					windows: await this.coreIsWindows(send),
+					coreVersion: this.scope()?.coreVersion,
+					sessionId,
+					resume: false,
+					cwd: folderAbsPath,
+					binary: agent.command,
+				});
+				run = wrapper.keep ? { argv: wrapper.argv, keep: true } : { argv: wrapper.argv };
+				labels[LABEL_STREAM] = sessionId;
+				labels[LABEL_STREAM_VIEW] = 'stream';
+				labels[LABEL_STREAM_MODE] = DEFAULT_CLAUDE_PERMISSION_MODE;
+			} else {
+				run = agent.template
+					? { argv: [agent.template] }
+					: (await this.coreIsWindows(send))
+						? { argv: windowsAgentArgv(kind, agent.args, agent.command) }
+						: { line: agentLaunchLine(kind, agent.args, agent.command) };
+			}
 		} catch (error) {
-			this.host.notice(`Gjetr: could not start an agent. ${describe(error)}`);
+			this.host.notice(`Gjetr: could not start an agent. ${describeHcError(error)}`);
 			return null;
 		}
 		for (let attempt = 0; ; attempt++) {
@@ -305,8 +323,12 @@ export class HcActions implements RuntimeActions {
 				this.host.notice(`Gjetr: started ${agentLabel(agent)} agent "${name}" in ${label}`);
 				// Only a terminal with a space is put in a tab by herdr-app.
 				if (space) this.tabNamed = this.nameAdoptedTab(send, paneId, label);
-				if (settings.openTerminalAfterStart) await this.host.openTerminal(paneId, folderAbsPath);
-				return { paneId, name, kind };
+				// A controlled agent's screen is JSON: its tab is the native view.
+				if (settings.openTerminalAfterStart) {
+					if (controlled) await this.host.openTerminal(paneId, folderAbsPath, 'native');
+					else await this.host.openTerminal(paneId, folderAbsPath);
+				}
+				return controlled ? { paneId, name, kind, sessionId } : { paneId, name, kind };
 			} catch (error) {
 				// Another client can take the name between our check and the call.
 				if (error instanceof HcError && error.kind === 'name_taken' && attempt === 0) {
@@ -314,7 +336,7 @@ export class HcActions implements RuntimeActions {
 					name = nameFor();
 					continue;
 				}
-				this.host.notice(`Gjetr: could not start an agent. ${describe(error)}`);
+				this.host.notice(`Gjetr: could not start an agent. ${describeHcError(error)}`);
 				return null;
 			}
 		}
@@ -327,38 +349,163 @@ export class HcActions implements RuntimeActions {
 	async closePane(paneId: string, endpointId: string): Promise<boolean> {
 		const send: Requester =
 			this.host.connection() ?? (<T,>(method: string, params: unknown) => this.host.request<T>(method, params));
-		let gone = false;
+		let gone: boolean;
 		try {
-			await send('terminal.kill', { terminal: paneId });
+			// A controlled agent is interrupted before the kill, as its own Stop does
+			// (ADR-0021): there is no stdin EOF through its terminal.
+			if (isStreamFace(this.scope()?.terminal?.(paneId))) await this.controlled()?.stop(paneId).catch(() => false);
+			gone = (await this.killAndRemove(send, paneId)) === 'gone';
 		} catch (error) {
-			if (error instanceof HcError && error.kind === 'not_found') gone = true;
-			else if (!(error instanceof HcError && error.kind === 'finished')) {
-				this.host.notice(`Gjetr: could not close the agent. ${describe(error)}`);
-				return false;
-			}
+			this.host.notice(`Gjetr: could not close the agent. ${describeHcError(error)}`);
+			return false;
 		}
-		if (!gone) {
-			const deadline = this.host.now() + RM_RETRY_MS;
-			for (;;) {
-				try {
-					await send('terminal.rm', { terminal: paneId });
-					break;
-				} catch (error) {
-					if (error instanceof HcError && error.kind === 'not_found') break;
-					// The kill landed but the process has not been reaped yet.
-					if (error instanceof HcError && error.kind === 'live' && this.host.now() < deadline) {
-						await this.host.sleep(RM_POLL_MS);
-						continue;
-					}
-					// Killed but kept: the row still goes, as the agent has ended.
-					break;
-				}
-			}
-		}
+		// Killed but kept, the row goes all the same: the agent has ended.
 		if (gone) this.host.notice('Gjetr: that agent is already gone, so its row was removed from the list.');
 		this.host.forgetPane(paneId, endpointId);
 		this.host.detachTerminalLeaves(paneId, endpointId);
 		return true;
+	}
+
+	/**
+	 * `terminal.kill`, then `terminal.rm`, retried while the killed process is
+	 * still being reaped: `gone` when the core no longer had the terminal,
+	 * `kept` when it would not remove it (killed, but kept), else `removed`.
+	 * Throws the kill's error when the terminal could not be killed.
+	 */
+	private async killAndRemove(send: Requester, paneId: string): Promise<'removed' | 'gone' | 'kept'> {
+		try {
+			await send('terminal.kill', { terminal: paneId });
+		} catch (error) {
+			if (error instanceof HcError && error.kind === 'not_found') return 'gone';
+			if (!(error instanceof HcError && error.kind === 'finished')) throw error;
+		}
+		const deadline = this.host.now() + RM_RETRY_MS;
+		for (;;) {
+			try {
+				await send('terminal.rm', { terminal: paneId });
+				return 'removed';
+			} catch (error) {
+				if (error instanceof HcError && error.kind === 'not_found') return 'removed';
+				// The kill landed but the process has not been reaped yet.
+				if (error instanceof HcError && error.kind === 'live' && this.host.now() < deadline) {
+					await this.host.sleep(RM_POLL_MS);
+					continue;
+				}
+				return 'kept';
+			}
+		}
+	}
+
+	/**
+	 * The view switch of a controlled agent (ADR-0021, #216 slice 5): kill,
+	 * remove, then run the other face on the same session under the same
+	 * name and labels, `gjetr.stream.view` flipped. The TUI resumes the
+	 * session in the user's shell as any agent does; the way back is the
+	 * wrapper with `--resume`, kept where the core takes its resume report.
+	 * Only between turns ({@link controlledSwitchIssue}).
+	 *
+	 * - **The session now**, not the one started with: a `/clear` moves it
+	 *   ({@link currentControlledSession}). When it moved, the old terminal is
+	 *   labelled with it before the kill, so another client's follower pairs
+	 *   the row that goes with the one that comes.
+	 * - **The mode now** ({@link controlledMode}), kept on the new terminal.
+	 * - **An old terminal that stays** (killed but not removed, or still
+	 *   live) holds the name, and its process may still be on the session:
+	 *   nothing is run, and the notice says so.
+	 * - The tabs on the old address are pointed at the new one, in the
+	 *   terminal view for the TUI and the native view for the wrapper, and
+	 *   only then is the TUI's tab opened, so it finds the tab it moved.
+	 */
+	async switchControlledView(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<string | null> {
+		const send = this.host.connection();
+		if (!send) {
+			this.host.notice('Gjetr: not connected to herdr-core.');
+			return null;
+		}
+		const scope = this.scope();
+		const terminal = scope?.terminal?.(paneId);
+		if (!terminal) {
+			this.host.notice('Gjetr: herdr-core no longer has that agent.');
+			return null;
+		}
+		const controlled = controlledOf(terminal);
+		const issue = controlledSwitchIssue(terminal, controlled, to);
+		if (issue || !controlled) {
+			this.host.notice(`Gjetr: ${issue ?? 'this agent is not a controlled one'}.`);
+			return null;
+		}
+		// The stream's word counts only on the stream face; the TUI's is its hook label.
+		const live = controlled.view === 'stream' ? this.controlled() : null;
+		const session = currentControlledSession(terminal, live?.session(paneId));
+		if (!session) {
+			this.host.notice("Gjetr: this agent's session id is not one Claude gave, so it was not switched.");
+			return null;
+		}
+		const mode = controlledMode(terminal, live?.mode(paneId));
+		const cwd = terminal.cwd;
+		let run: { line: string } | { argv: string[]; keep?: boolean };
+		try {
+			const windows = await this.coreIsWindows(send);
+			if (to === 'tui') {
+				run = controlledTuiRun(windows, session, mode);
+			} else {
+				const wrapper = controlledStreamRun({
+					windows,
+					coreVersion: scope?.coreVersion,
+					sessionId: session,
+					resume: true,
+					cwd,
+					binary: CONTROLLED_CLAUDE_BINARY,
+					permissionMode: mode,
+				});
+				run = wrapper.keep ? { argv: wrapper.argv, keep: true } : { argv: wrapper.argv };
+			}
+		} catch (error) {
+			this.host.notice(`Gjetr: could not switch the agent. ${describeHcError(error)}`);
+			return null;
+		}
+		if (session !== controlled.sessionId) {
+			// Best effort: only another client's tabs read it, and they have a minute.
+			await send('terminal.label', { terminal: paneId, labels: { [LABEL_STREAM]: session } }).catch(() => undefined);
+		}
+		let removed: 'removed' | 'gone' | 'kept';
+		try {
+			removed = await this.killAndRemove(send, paneId);
+		} catch (error) {
+			this.host.notice(`Gjetr: could not stop the agent to switch it. ${describeHcError(error)}`);
+			return null;
+		}
+		if (removed === 'kept') {
+			// Its name is still taken, and a process that outlived the kill may
+			// still be on the session: a second one on it would split the conversation.
+			this.host.notice(
+				`Gjetr: herdr-core did not remove the agent's old terminal, so the agent was not switched. Close it from the list, then switch again. Its conversation is session ${session}.`,
+			);
+			return null;
+		}
+		// The session hook's label names the old process's pid; the new one writes its own.
+		const { [SESSION_LABEL_KEY]: _hook, ...kept } = terminal.labels;
+		const labels = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
+		let address: string;
+		try {
+			const result = await send<unknown>('terminal.run', {
+				...run,
+				cwd,
+				...(terminal.name ? { name: terminal.name } : {}),
+				labels,
+			});
+			address = parseTerminal(result)?.address ?? '';
+			if (!address) throw new Error('herdr-core answered without a terminal address');
+		} catch (error) {
+			this.host.notice(
+				`Gjetr: the agent stopped but did not start again. ${describeHcError(error)} Its conversation is kept as session ${session}.`,
+			);
+			return null;
+		}
+		// Awaited: the TUI's open below must find the tabs already on the new address, not open another.
+		await this.host.retargetTerminalLeaves?.(paneId, address, endpointId, controlledTabView(to));
+		if (to === 'tui') await this.host.openTerminal(address, cwd, 'terminal');
+		return address;
 	}
 
 	/** The shared `herdr.pinned` label: `1` pins, empty removes it. */
@@ -370,7 +517,7 @@ export class HcActions implements RuntimeActions {
 			});
 			return true;
 		} catch (error) {
-			this.host.notice(`Gjetr: could not ${pinned ? 'pin' : 'unpin'} the agent. ${describe(error)}`);
+			this.host.notice(`Gjetr: could not ${pinned ? 'pin' : 'unpin'} the agent. ${describeHcError(error)}`);
 			return false;
 		}
 	}
@@ -413,238 +560,4 @@ export class HcActions implements RuntimeActions {
 		this.host.notice(`Gjetr: ${what} is not available on herdr-core.`);
 		return null;
 	}
-}
-
-/** What images need of an hc client beyond `request` (`HcClient` has both). */
-export interface HcImageClient extends PromptClient {
-	/** Types text into a terminal's program with no Enter. */
-	input(terminal: string, text: string): Promise<void>;
-	/** Whether the core lists a method in its `hello`. */
-	hasMethod(method: string): boolean;
-}
-
-function imageClient(client: PromptClient | null): HcImageClient | null {
-	const candidate = client as Partial<HcImageClient> | null;
-	return candidate && typeof candidate.input === 'function' && typeof candidate.hasMethod === 'function'
-		? (candidate as HcImageClient)
-		: null;
-}
-
-/** Why images cannot go out over this herdr-core connection, or null (#144). */
-export function hcImagesUnavailable(client: PromptClient | null): string | null {
-	if (!client) return 'herdr-core is not connected';
-	const images = imageClient(client);
-	if (!images) return 'this herdr-core connection cannot type into a terminal';
-	if (!images.hasMethod('terminal.put')) return 'this herdr-core has no terminal.put; a newer hc sends images';
-	return null;
-}
-
-/** A file name for one image `terminal.put` writes beside the terminal. */
-export function hcImageName(image: PromptImage, index: number, now: number): string {
-	return `image-${now}-${index + 1}.${imageExtension(image.mediaType)}`;
-}
-
-/**
- * The prompt box over `terminal.send`: pasted, then Enter, one call.
- *
- * Images (#144) go as a dropped file does on Claude's terminal: each is put,
- * all at once, beside the terminal with `terminal.put` (on the terminal's own machine,
- * removed with the terminal), the paths are typed as one bracketed paste with
- * no Enter ({@link HcImageClient.input}), which Claude turns into image
- * attachments, and `terminal.send` then pastes the text and presses the Enter
- * that sends both — an empty text included (measured 2026-11-06, hc 0.1.18,
- * `docs/architecture.md`, "Images in prompts").
- *
- * A held row (#159) asks the core first: a terminal whose program says
- * `working` or `blocked` gets nothing, and the row waits for the next turn
- * ({@link PromptHeldBack}). An `idle` one is typed with `if: "idle"`, so a
- * turn that starts in between is refused with `status_mismatch` and nothing
- * typed. `if` takes only `idle` or `working`, and Claude stays `done` after a
- * turn until it is prompted (hc 0.1.18 refuses a `done` terminal with "t48 is
- * done, not idle", measured 2026-11-06), so a `done` one is typed with no
- * guard, as herdr types every held row. Images are pasted before the send, so
- * a held row with images is never guarded: a refusal would strand the paste
- * in the input.
- */
-export function hcPromptSender(client: () => PromptClient | null, now: () => number = Date.now): PromptSender {
-	return {
-		async send(
-			paneId: string,
-			text: string,
-			images: readonly PromptImage[] = [],
-			options: PromptSendOptions = {},
-		): Promise<void> {
-			const connected = client();
-			if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-			try {
-				const guard = options.held ? await heldGuard(connected, paneId, images.length > 0) : {};
-				if (images.length) {
-					const reason = hcImagesUnavailable(connected);
-					const typer = imageClient(connected);
-					if (reason || !typer) throw new Error(reason ?? 'images cannot be sent');
-					const stamp = now();
-					// All at once: each put is a round trip, and the paths keep the images' order.
-					const paths = await Promise.all(
-						images.map(async (image, index) => {
-							const put = await connected.request<{ path?: unknown } | null>('terminal.put', {
-								terminal: paneId,
-								name: hcImageName(image, index, stamp),
-								data: image.data,
-							});
-							if (typeof put?.path !== 'string' || !put.path) throw new Error('herdr-core did not say where the image went');
-							return put.path;
-						}),
-					);
-					await typer.input(paneId, imagePaste(paths));
-				}
-				await connected.request('terminal.send', { terminal: paneId, text, ...guard });
-			} catch (error) {
-				if (error instanceof PromptHeldBack) throw error;
-				if (options.held && error instanceof HcError && HELD_BACK_KINDS.has(error.kind)) {
-					throw new PromptHeldBack(describe(error));
-				}
-				throw new Error(describe(error));
-			}
-		},
-		imagesUnavailable: () => hcImagesUnavailable(client()),
-	};
-}
-
-/** The refusals of `terminal.send` that mean "not now" to a held row (#159). */
-const HELD_BACK_KINDS: ReadonlySet<string> = new Set(['status_mismatch', 'blocked']);
-
-/** The program states a held row is not typed into (#159). */
-const NOT_READY: ReadonlySet<string> = new Set(['working', 'blocked']);
-
-/**
- * What a held row's `terminal.send` carries (#159): `if: "idle"` when the
- * program says `idle` and nothing was pasted before it, none otherwise; a
- * program that is working or blocked holds the row back.
- */
-async function heldGuard(client: PromptClient, paneId: string, pasted: boolean): Promise<{ if?: 'idle' }> {
-	const state = parseTerminal(await client.request<unknown>('terminal.get', { terminal: paneId }))?.status?.state;
-	if (state && NOT_READY.has(state)) throw new PromptHeldBack(`${paneId} is ${state}`);
-	return state === 'idle' && !pasted ? { if: 'idle' } : {};
-}
-
-/** Key presses over `terminal.keys`, in hc's key names. */
-export function hcKeySender(client: () => PromptClient | null): KeySender {
-	return {
-		async sendKeys(paneId: string, keys: readonly string[]): Promise<void> {
-			const connected = client();
-			if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-			try {
-				await connected.request('terminal.keys', { terminal: paneId, keys: keys.map(hcKeyName) });
-			} catch (error) {
-				throw new Error(describe(error));
-			}
-		},
-	};
-}
-
-/** What typing needs of an hc client beyond `request` (`HcClient` has it). */
-type HcTypingClient = PromptClient & Pick<HcImageClient, 'input'>;
-
-function typingClient(client: PromptClient): HcTypingClient | null {
-	const candidate = client as Partial<HcTypingClient>;
-	return typeof candidate.input === 'function' ? (candidate as HcTypingClient) : null;
-}
-
-/**
- * `text` as `terminal.keys` names, one per character, or null when a
- * character has no key name. hc 0.1.18 names only the unshifted keys of a US
- * layout, lowercases a bare letter (a capital is `shift+<letter>`), calls a
- * space `space`, and types `shift+<digit or punctuation>` as the unshifted
- * character, so `!`, `?`, `:`, `(` and anything outside ASCII cannot go this
- * way (measured 2026-11-06, `docs/architecture.md`, "Screen access, as
- * built").
- */
-export function hcTextKeys(text: string): string[] | null {
-	const keys: string[] = [];
-	for (const char of text) {
-		if (/^[a-z0-9,.;\-/\\'[\]=`]$/.test(char)) keys.push(char);
-		else if (/^[A-Z]$/.test(char)) keys.push(`shift+${char.toLowerCase()}`);
-		else if (char === ' ') keys.push('space');
-		else return null;
-	}
-	return keys;
-}
-
-/**
- * Screen access on herdr-core (#164, ADR-0009): `terminal.read {lines: 0}`
- * for the visible screen, `terminal.keys` with one key per call (its reply is
- * the status from before the key, so it confirms nothing and is not read).
- * Text goes key by key in one `terminal.keys` call when every character has a
- * key name ({@link hcTextKeys}): that never touches the terminal's size, and
- * the call answers once the keys are in, so a key pressed after it lands
- * after the text. Other text goes as one AUTOMATIC_INPUT frame on a short
- * resumed attach at the terminal's own grid ({@link HcImageClient.input}),
- * which refuses where closing it would resize the terminal (#172);
- * `terminal.send` presses Enter.
- */
-export function hcScreenAccess(client: () => PromptClient | null): ScreenAccess {
-	const connected = (): PromptClient => {
-		const current = client();
-		if (!current) throw new Error(NO_CONNECTION_MESSAGE);
-		return current;
-	};
-	return {
-		async read(paneId: string): Promise<string> {
-			const requester = connected();
-			let result: { text?: unknown } | null;
-			try {
-				result = await requester.request<{ text?: unknown } | null>('terminal.read', {
-					terminal: paneId,
-					lines: 0,
-				});
-			} catch (error) {
-				throw new Error(describe(error));
-			}
-			if (typeof result?.text !== 'string') throw new Error('herdr-core did not return the screen');
-			return result.text;
-		},
-		async press(paneId: string, key: ScreenKey): Promise<void> {
-			const checked = checkScreenKey(key);
-			const requester = connected();
-			try {
-				await requester.request('terminal.keys', { terminal: paneId, keys: [checked] });
-			} catch (error) {
-				throw new Error(describe(error));
-			}
-		},
-		async type(paneId: string, text: string): Promise<void> {
-			checkScreenText(text);
-			const requester = connected();
-			if (!text) return;
-			const keys = hcTextKeys(text);
-			const typer = keys ? null : typingClient(requester);
-			if (!keys && !typer) throw new Error('this herdr-core connection cannot type into a terminal');
-			try {
-				if (keys) await requester.request('terminal.keys', { terminal: paneId, keys });
-				else await typer?.input(paneId, text);
-			} catch (error) {
-				throw new Error(describe(error));
-			}
-		},
-	};
-}
-
-/**
- * The terminal's agent status as hc reports it now (`terminal.get`'s
- * `status.state`: `idle`, `working`, `blocked`, `done`), or null while the
- * agent reports none: what the session settings driver checks before it
- * sends anything (#169, #170).
- */
-export function hcAgentStatus(client: () => PromptClient | null): (paneId: string) => Promise<string | null> {
-	return async (paneId) => {
-		const connected = client();
-		if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-		let result: unknown;
-		try {
-			result = await connected.request<unknown>('terminal.get', { terminal: paneId });
-		} catch (error) {
-			throw new Error(describe(error));
-		}
-		return parseTerminal(result)?.status?.state ?? null;
-	};
 }

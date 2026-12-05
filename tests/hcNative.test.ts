@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConnectionCoordinator, endpointOf, type Connection } from '../src/connection';
 import type { HcClient, HcTimers } from '../src/hc/client';
 import { HcError } from '../src/hc/connection';
-import { hcKeySender, hcPromptSender } from '../src/hc/actions';
+import { hcKeySender, hcPromptSender } from '../src/hc/wire';
 import { HcScope } from '../src/hc/scope';
 import {
 	hcSessionWatcher,
@@ -803,7 +803,7 @@ async function connected(runtime: RuntimeConfig, terminals: unknown[], files: Ma
 		endpoint: () => endpointOf(runtime),
 		driver: () => driver,
 		notice: () => undefined,
-		setError: () => undefined,
+		errorChanged: () => undefined,
 		onReplaced: () => undefined,
 		onPrimed: () => undefined,
 	});

@@ -35,11 +35,7 @@ import type {
 	ConnectionTunnel,
 	Endpoint,
 } from '../connection';
-import type { KeySender, PromptClient, PromptSender } from '../native/promptSender';
-import type { WaitingResponder } from '../native/pendingRequest';
-import type { ScreenAccess } from '../native/screenAccess';
-import type { SessionSettingsSender } from '../native/sessionSettings';
-import type { ContextUsageReader } from '../native/contextBreakdown';
+import type { AgentControls } from '../native/agentControls';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import type { CommandCatalogSource } from '../native/commandCatalog';
@@ -48,8 +44,9 @@ import { isRemoteTarget, issueSentence, type ClaudePermissionMode, type RuntimeC
 import type { DiscoveryResult } from '../herdr/binary';
 import type { TabLabels } from '../tabLabels';
 import type { AgentProbe } from '../agents/catalog';
-import type { AgentFormat } from '../agents/format';
 import type { HookMachine } from '../sessionHook/installer';
+import type { DictationHost } from '../voice/claudeVoice';
+import type { StatusLine } from '../settings';
 
 /**
  * What a runtime of a kind can do, as the UI asks it. herdr has all of it;
@@ -264,15 +261,31 @@ export interface NativeSessionAdapter<
 	): CommandCatalogSource | null;
 }
 
+/**
+ * One value per connection object (its client or scope), made on first use
+ * and dropped with that object: how a kind keeps the adapter's promise to
+ * hand back the same watcher, source or catalogue for as long as it is usable.
+ */
+export function perConnection<K extends object, V>(): (key: K, make: () => V) => V {
+	const values = new WeakMap<K, V>();
+	return (key, make) => {
+		let value = values.get(key);
+		if (value === undefined) {
+			value = make();
+			values.set(key, value);
+		}
+		return value;
+	};
+}
+
+/** What `discover` reports for a kind with no socket: only the binary, or why there is none. */
+export function binaryDiscovery(binary: DiscoveryResult['binary'], error: string | null): DiscoveryResult {
+	return { binary, status: null, identity: null, socketPath: '', error };
+}
+
 /** What every use of a herdr-core runtime said before its kind landed. */
 export const HERDR_CORE_UNAVAILABLE =
 	'herdr-core runtimes are not available in this version of the plugin yet';
-
-/** One line of the settings tab's connection status. */
-export interface StatusLine {
-	text: string;
-	warning?: boolean;
-}
 
 /** What the plugin knows of a connection that its kind's status lines may need. */
 export interface StatusContext {
@@ -355,6 +368,13 @@ export interface RuntimeActions {
 	 * {@link RuntimeCapabilities.shells}.
 	 */
 	openShellHere?(folderAbsPath: string, command?: string): Promise<string | null>;
+	/**
+	 * Switches a controlled agent (ADR-0021) between its stream-json wrapper
+	 * and its TUI: kill, remove, run the other face on the same session under
+	 * the same name and labels. Resolves to the new terminal's address, or
+	 * null with a notice when it did not switch. Only herdr-core.
+	 */
+	switchControlledView?(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<string | null>;
 }
 
 /** A row handed to another runtime (ADR-0007). */
@@ -391,6 +411,12 @@ export interface StartAgentOptions {
 	args?: readonly string[];
 	/** An hc template to run instead of a program (herdr-core only). */
 	template?: string;
+	/**
+	 * Start Claude controlled (herdr-core only, ADR-0021): in stream-json
+	 * mode behind the wrapper, answered by protocol, its terminal labelled
+	 * with the session. `command` is the `claude` program, `args` are not used.
+	 */
+	controlled?: boolean;
 	/** What the notice calls the agent; the kind when absent. */
 	label?: string;
 	/**
@@ -518,39 +544,17 @@ export interface RuntimeKindAdapter<
 	 * (the `claude` kind starts Claude only). Never expected to reject.
 	 */
 	probeAgents?(connection: Connection<C, S, T>, programs: readonly string[]): Promise<AgentProbe>;
-	/** The native view's prompt box, over the client of the tab's runtime. */
-	promptSender(client: () => PromptClient | null): PromptSender;
-	/** The waiting card's key presses, over the same client. */
-	keySender(client: () => PromptClient | null): KeySender;
 	/**
-	 * The waiting card's answers to a request the runtime itself is waiting
-	 * on, over the same client; only a kind that reports such requests
-	 * (`PaneSnapshot.request`, ADR-0007) has one.
+	 * The native view's controls of a pane's agent on `endpoint`, over that
+	 * endpoint's connection's client, read per call and null while it is not
+	 * the published one (`../native/agentControls.ts`): the prompt
+	 * box's sender, the waiting card's keys and answers, the screen a dialog
+	 * is answered on (#164, ADR-0009), the session bar's pickers (#161) and
+	 * the context readout's breakdown (#171). Each is there only for a kind
+	 * that has it: a multiplexer builds them with `multiplexerControls`, the
+	 * `claude` kind over its own process (ADR-0007).
 	 */
-	responder?(client: () => PromptClient | null): WaitingResponder;
-	/**
-	 * Read a pane's screen, press one key, type text (#164, ADR-0009), over
-	 * the same client: how a dialog in a multiplexer pane is answered. Absent
-	 * for a kind with no screen to answer on (`claude`, whose requests come as
-	 * messages and go through {@link responder}).
-	 */
-	screen?(client: () => PromptClient | null): ScreenAccess;
-	/**
-	 * The session bar's model, effort and mode changes (#161), over the same
-	 * client: control requests on the `claude` kind (#162); on herdr and
-	 * herdr-core the agent's own pickers on its screen (#169, #170), which
-	 * the pane's agent `format` reads (`AgentFormat.screenSettings`), so null
-	 * for an agent whose format reads none. Absent, or null, and the pickers
-	 * show the value, disabled, with the reason.
-	 */
-	sessionSettings?(client: () => PromptClient | null, format: AgentFormat | null): SessionSettingsSender | null;
-	/**
-	 * The context readout's breakdown (#171), asked of the agent without
-	 * writing to the conversation: `get_context_usage` on the `claude` kind.
-	 * Absent where the agent is asked through the prompt instead (herdr and
-	 * herdr-core send the format's `contextCommand`, idle or done only).
-	 */
-	contextUsage?(client: () => PromptClient | null): ContextUsageReader;
+	controls(endpoint: Endpoint, client: () => C | null): AgentControls;
 	/**
 	 * The tab labels views on this connection read, built once per connection.
 	 * `alive()` is true while that connection is the published one.
@@ -566,6 +570,12 @@ export interface RuntimeKindAdapter<
 	 * (ADR-0006). Absent for a kind whose native view needs no hook.
 	 */
 	sessionHookMachine?(connection: Connection<C, S, T>): HookMachine;
+	/**
+	 * Where Claude Code's voice dictates over this connection (#199): the
+	 * runtime machine's own, in the vault's folder there (`localVaultPath` is
+	 * this machine's). Absent for a kind that cannot.
+	 */
+	dictationHost?(connection: Connection<C, S, T>, localVaultPath: string): DictationHost;
 	/**
 	 * A protocol mismatch on this connection, which the root status line
 	 * warns about (herdr's, ADR-0004: warn, never refuse).
@@ -617,8 +627,10 @@ export function unavailableKind(
 				},
 			};
 		},
-		promptSender: () => ({ send: () => Promise.reject(refuse()) }),
-		keySender: () => ({ sendKeys: () => Promise.reject(refuse()) }),
+		controls: () => ({
+			prompt: { send: () => Promise.reject(refuse()) },
+			keys: { sendKeys: () => Promise.reject(refuse()) },
+		}),
 		createTabLabels: () => {
 			throw refuse();
 		},

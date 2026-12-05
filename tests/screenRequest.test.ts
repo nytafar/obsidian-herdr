@@ -25,7 +25,7 @@ import {
 import { CWD, entryFor, FakeModel } from './fixtures/fakeSessionModel';
 
 const FAST: AnswerTiming = { pollMs: 1, stepMs: 300, confirmMs: 10, quietMs: 60, lateMs: 600, receiptMs: 300 };
-const KEY = 'local\nw4:p1';
+const KEY = ['local', 'w4:p1'] as const;
 
 function setup(dialog: SimDialog, options: SimOptions = {}) {
 	const model = new FakeModel();
@@ -62,8 +62,8 @@ function setup(dialog: SimDialog, options: SimOptions = {}) {
 		statusMessage: () => null,
 		cwd: () => CWD,
 		pane: glance,
-		claimTrust: () => claims.claimTrust(KEY),
-		releaseTrust: () => claims.releaseTrust(KEY),
+		claimTrust: () => claims.claimTrust(...KEY),
+		releaseTrust: () => claims.releaseTrust(...KEY),
 		retryMs: 1,
 		settleMs: 1000,
 		nextReadMs: 60_000,
@@ -202,7 +202,7 @@ describe('the trust prompt (#167)', () => {
 		const s = setup(trustDialog(CWD), { drop: (key) => key === 'enter' });
 		const watch = new TrustWatch({
 			enabled: () => true,
-			claimed: () => s.claims.trustClaimed(KEY),
+			claimed: () => s.claims.trustClaimed(...KEY),
 			pane: s.glance,
 			answering: () => s.answering,
 			release: s.answering.releaseTrust,
@@ -227,7 +227,7 @@ describe('the trust prompt (#167)', () => {
 		s.sim.dialog = { kind: 'composer' };
 		expect(await s.answer({ kind: 'trust' })).toMatchObject({ kind: 'refused', pressed: 0 });
 		expect(s.sim.keys).toEqual([]);
-		expect(s.claims.trustClaimed(KEY)).toBe(false);
+		expect(s.claims.trustClaimed(...KEY)).toBe(false);
 	});
 });
 

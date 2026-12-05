@@ -474,3 +474,30 @@ describe('registryPathForPanes (review of F4)', () => {
 		expect(await get()).toBe('P');
 	});
 });
+
+describe('prependPath, the spawn environment', () => {
+	it('leaves the environment alone when there is no extra path', () => {
+		expect(prependPath({ PATH: '/usr/bin' }, 'linux', '')).toEqual({ PATH: '/usr/bin' });
+		expect(prependPath({ PATH: '/usr/bin' }, 'linux', '   ')).toEqual({ PATH: '/usr/bin' });
+	});
+
+	it('prepends the extra directories, in order, without duplicates', () => {
+		expect(prependPath({ PATH: '/usr/bin:/bin' }, 'linux', '~/.local/bin: /opt/homebrew/bin :/usr/bin')).toEqual(
+			{ PATH: '~/.local/bin:/opt/homebrew/bin:/usr/bin:/bin' },
+		);
+	});
+
+	it('copies the environment rather than mutating it, and copes with no PATH', () => {
+		const env = { HOME: '/Users/lasse' };
+		const result = prependPath(env, 'linux', '/opt/homebrew/bin');
+		expect(result).toEqual({ HOME: '/Users/lasse', PATH: '/opt/homebrew/bin' });
+		expect(env).toEqual({ HOME: '/Users/lasse' });
+	});
+
+	it('uses Windows\' delimiter and keeps the one Path key it finds', () => {
+		expect(prependPath({ Path: 'C:\\Windows;C:\\Tools' }, 'win32', 'C:\\Mine; c:\\tools')).toEqual({
+			Path: 'C:\\Mine;c:\\tools;C:\\Windows',
+		});
+		expect(prependPath({ Path: 'C:\\A', PATH: 'C:\\B' }, 'win32', 'C:\\X')).toEqual({ Path: 'C:\\X;C:\\A' });
+	});
+});

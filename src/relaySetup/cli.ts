@@ -15,7 +15,8 @@
  * sees, or as a tool call the user allows.
  */
 import type { HcProcess, HcSpawn } from '../hc/connection';
-import { HC_SSH_OPTIONS, shellQuote } from '../hc/client';
+import { HC_SSH_OPTIONS } from '../hc/client';
+import { NO_SSH_HOST, remotePathWord, shCommand, shellQuote } from '../remoteLaunch';
 
 /** What the CLI said went wrong (`{"error":{"code","message"}}`), or what running it did. */
 export class RelayCliError extends Error {
@@ -63,20 +64,20 @@ export function remoteRelayCommand(binary: string, args: readonly string[]): str
 	const words = args.map(shellQuote).join(' ');
 	let script: string;
 	if (trimmed) {
-		const path = trimmed.startsWith('~/') ? `"$HOME"/${shellQuote(trimmed.slice(2))}` : shellQuote(trimmed);
+		const path = remotePathWord(trimmed);
 		script = `p=${path}; `;
 	} else {
 		script = `p=$(command -v ${RELAY_BINARY_NAME}) || p=$HOME/.local/bin/${RELAY_BINARY_NAME}; `;
 	}
 	script += `[ -x "$p" ] || { echo ${shellQuote(NOT_INSTALLED_JSON)}; exit 127; }; exec "$p" ${words}`;
-	return `sh -c ${shellQuote(script)}`;
+	return shCommand(script);
 }
 
 /** The argv for one call, or null locally when no binary was found. */
 export function relayCliArgv(target: RelayCliTarget, args: readonly string[], localBinary: string | null): string[] | null {
 	if (target.target === 'ssh') {
 		const host = target.host.trim();
-		if (!host) throw new RelayCliError('failed', 'the runtime has no SSH host');
+		if (!host) throw new RelayCliError('failed', NO_SSH_HOST);
 		return ['ssh', '-T', ...HC_SSH_OPTIONS, host, remoteRelayCommand(target.binary, args)];
 	}
 	return localBinary ? [localBinary, ...args] : null;

@@ -23,7 +23,7 @@
  * needs Node, and nothing here runs ssh (`runtime/remoteVaults.ts` does).
  */
 
-import { shellQuote } from './hc/client';
+import { shellQuote } from './remoteLaunch';
 
 /** The marker at the vault root: a dotfile, so Obsidian does not list it. */
 export const VAULT_MARKER_FILE = '.gjetr';
@@ -103,7 +103,9 @@ export interface VaultSearchInput {
 
 /**
  * Where the search looks, in order. The vault roots people use first, the
- * home folder last and one level shallower. macOS's `~/Library` is skipped in
+ * home folder last and one level shallower. On a case-insensitive disk (macOS)
+ * `~/Vaults` and `~/vaults` are one folder, walked once: a root that is the
+ * one before it is skipped. macOS's `~/Library` is skipped in
  * the walk of the home folder, so the iCloud and cloud storage folders inside
  * it are roots of their own.
  */
@@ -153,7 +155,7 @@ export const WINDOWS_VAULT_ROOTS = [
  */
 export const POSIX_VAULT_SEARCH_SCRIPT =
 	'id=$1; w=$2; n=$3; q=${4:-.gjetr}; c=$5; ' +
-	'case $w in "~") w=$HOME ;; "~/"*) w=$HOME/${w#??} ;; esac; ' +
+	'case $w in ("~") w=$HOME ;; ("~/"*) w=$HOME/${w#??} ;; esac; ' +
 	'm() { grep -qsF "$id" "$1/.gjetr" || grep -qsF "$id" "$1/$c/plugins/gjetr/data.json"; }; ' +
 	'if [ -n "$w" ]; then ' +
 	'if [ ! -d "$w" ]; then echo "check missing"; ' +
@@ -165,14 +167,14 @@ export const POSIX_VAULT_SEARCH_SCRIPT =
 	'"; fi; ' +
 	'exec 3>&1; for r in ' +
 	POSIX_VAULT_ROOTS.map((root) => (root ? `"$HOME/${root}"` : '"$HOME"')).join(' ') +
-	'; do [ -d "$r" ] || continue; d=4; [ "$r" = "$HOME" ] && d=3; ' +
+	'; do [ -d "$r" ] || continue; [ -n "$o" ] && [ "$r" -ef "$o" ] && continue; o=$r; d=4; [ "$r" = "$HOME" ] && d=3; ' +
 	'h=$($t find "$r" -maxdepth $d ' +
 	'"(" -type d "(" -name node_modules -o -name Library -o -name snap ")" -prune ")" ' +
 	'-o "(" -type f -name .gjetr -print ")" ' +
 	'-o "(" -type d -name "$c" -print -prune ")" ' +
 	'-o "(" -type d -name ".?*" -prune ")" ' +
 	'-o "(" -type d -name "$q" -print ")" 2>/dev/null | { k=0; while IFS= read -r p; do ' +
-	'y=vault; v=${p%/*}; case ${p##*/} in .gjetr) ;; "$c") ;; *) v=$p; y=name ;; esac; ' +
+	'y=vault; v=${p%/*}; case ${p##*/} in (.gjetr) ;; ("$c") ;; (*) v=$p; y=name ;; esac; ' +
 	'if [ $y = vault ] && m "$v"; then echo "$v"; exit 0; fi; ' +
 	'if [ "${v##*/}" = "$n" ] && [ $k -lt 16 ]; then k=$((k+1)); echo "$y $v" >&3; fi; ' +
 	'done; }); ' +

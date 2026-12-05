@@ -9,7 +9,7 @@
 import type { DiscoveryResult } from './binary';
 import type { ProtocolMismatch } from './client';
 import { issueSentence, type RuntimeConfig } from '../runtimes';
-import type { StatusLine } from '../runtime/kind';
+import type { StatusLine } from '../settings';
 
 /** What herdr's status lines describe. */
 export interface HerdrStatus {

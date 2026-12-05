@@ -10,7 +10,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcCoreIsWindows, primeCoreIsWindows, hcKeyName, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcKeySender, hcPromptSender, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, primeCoreIsWindows, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { hcKeyName, hcKeySender, hcPromptSender } from '../src/hc/wire';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { HcError } from '../src/hc/connection';
@@ -416,7 +417,7 @@ describe('the herdr-core kind', () => {
 			endpoint: () => endpointOf(ASHER),
 			driver: () => driver,
 			notice: () => undefined,
-			setError: (message) => errors.push(message),
+			errorChanged: (message) => errors.push(message),
 			onReplaced: () => undefined,
 			onPrimed: () => undefined,
 		});

@@ -292,9 +292,12 @@ The unit tests cover the decisions, not the wiring. Inside the dev vault:
    that comes from `buildRows`, so `tests/rowModel.test.ts` already covers the
    ordering, the grouping and the labels; what a click, a right-click or a key
    on a row then *does* is `tests/rowDispatch.test.ts`, which drives the
-   dispatcher with a fake host and no view at all (issue #82). What is left to
-   eyeball here is the DOM. `tests/agentListView.test.ts` only guards the module
-   surface, since the view itself needs a document.
+   dispatcher with a fake host and no view at all (issue #82). Which of
+   get-started, connecting, empty or rows the list draws, with its exact
+   wording, is `tests/agentListState.test.ts`, without a DOM; following the
+   scope, the row effects' refusals off the list's endpoint and resume-then-open
+   are `tests/agentListHost.test.ts`, over `tests/fixtures/agentListHost.ts`.
+   What is left to eyeball here is the DOM.
    Tab labels arrive from one `tab.list` per workspace resolution, never from
    the render path: with the devtools network-free view open, adding a pane
    should cause at most one extra `tab.list`, and repainting none at all.

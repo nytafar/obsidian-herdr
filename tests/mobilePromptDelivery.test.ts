@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { HcError } from '../src/hc/connection';
-import { hcPromptSender } from '../src/hc/actions';
+import { hcPromptSender } from '../src/hc/wire';
 import type { HcClientState } from '../src/hc/client';
 import {
 	ALREADY_SENT,

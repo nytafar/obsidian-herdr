@@ -263,7 +263,7 @@ describe('the herdr-core kind’s terminal links', () => {
 			endpoint: () => endpointOf(ASHER),
 			driver: () => driver,
 			notice: () => undefined,
-			setError: () => undefined,
+			errorChanged: () => undefined,
 			onReplaced: () => undefined,
 			onPrimed: () => undefined,
 		});

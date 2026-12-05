@@ -17,8 +17,8 @@
  *   kind's own last discovery of that runtime found, else it is discovered
  *   when the tab starts. Never the active connection's discovery: that may be
  *   another kind's binary, or none (an SSH herdr-core runtime).
- * - **Actions and prompts.** herdr's JSON API methods (`actions.ts`,
- *   `native/promptSender.ts`).
+ * - **Actions and prompts.** herdr's JSON API methods (`actions.ts`, and
+ *   `herdr/wire.ts` assembled by `native/agentControls.ts`).
  * - **Native view.** A session watcher over the connection's scope and
  *   client (`herdr/sessionWatcher.ts`) and this machine's transcript files,
  *   on a `local` target only: herdr over SSH has no transcript adapter, so
@@ -35,19 +35,18 @@ import { SCOPE_SUBSCRIPTIONS, WorkspaceScope } from '../herdr/scope';
 import { primeHerdrScope, startHerdrStream } from '../herdr/connect';
 import { defaultDeps as sshDefaultDeps, SshTunnel, terminalArgvPrefix, type RunCommand } from '../herdr/ssh';
 import { probeLocal, probeOverSsh } from '../agents/probe';
-import { clientKeySender, clientPromptSender } from '../native/promptSender';
-import { herdrAgentStatus, herdrScreenAccess } from '../native/screenAccess';
-import { screenSettingsSender } from '../native/screenSettings';
+import { multiplexerControls } from '../native/agentControls';
+import { HERDR_WIRE } from '../herdr/wire';
 import { localClaudeDefaults } from './claudeDefaults';
-import { gatePromptSender } from '../native/paneGate';
 import { LocalTranscriptSource } from '../native/transcriptSource';
 import { herdrSessionWatcher, sessionBelongsTo } from '../herdr/sessionWatcher';
 import { HerdrCommandCatalog, localPaneClaudeDeps, PaneClaudeResolver } from '../herdr/paneClaude';
 import { TabLabelCache } from '../tabLabels';
 import { herdrStatusLines } from '../herdr/status';
-import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from './kind';
+import { HERDR_CAPABILITIES, perConnection, type RuntimeKindAdapter } from './kind';
 import { isWindows } from '../platform';
 import { nodeOs } from '../nodeOnDemand';
+import { NO_SSH_HOST } from '../remoteLaunch';
 
 /** What the herdr kind needs from the plugin; everything Obsidian-shaped is here. */
 export interface HerdrKindHost {
@@ -88,12 +87,6 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	 * only searches, since an override is read from the runtime itself.
 	 */
 	const discovered = new Map<string, string>();
-	/** The local ends of SSH tunnels: a client on one of them talks to a herdr on another machine. */
-	const tunnelSockets = new Set<string>();
-	const overSsh = (client: unknown): boolean => {
-		const socket = (client as { socket?: unknown } | null)?.socket;
-		return typeof socket !== 'string' || tunnelSockets.has(socket);
-	};
 	const discoverLocal = (runtime: Readonly<RuntimeConfig>) =>
 		discoverHerdr(
 			{
@@ -127,20 +120,15 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	 * session watcher and its `/` list. A connection over SSH has none: its
 	 * panes' processes are on another machine, and its native view is off.
 	 */
-	const paneClaude = new WeakMap<HerdrClient, PaneClaudeResolver>();
-	const paneCatalogs = new WeakMap<HerdrClient, HerdrCommandCatalog>();
+	const paneClaude = perConnection<HerdrClient, PaneClaudeResolver>();
+	const paneCatalogs = perConnection<HerdrClient, HerdrCommandCatalog>();
 	const resolverFor = (connection: {
 		endpoint: Endpoint;
 		client: HerdrClient;
 	}): PaneClaudeResolver | null => {
 		if (connection.endpoint.runtime.target !== 'local') return null;
 		const { client } = connection;
-		let resolver = paneClaude.get(client);
-		if (!resolver) {
-			resolver = new PaneClaudeResolver(localPaneClaudeDeps((paneId) => client.paneProcessInfo(paneId), home()));
-			paneClaude.set(client, resolver);
-		}
-		return resolver;
+		return paneClaude(client, () => new PaneClaudeResolver(localPaneClaudeDeps((paneId) => client.paneProcessInfo(paneId), home())));
 	};
 	return {
 		kind: 'herdr',
@@ -161,16 +149,15 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 				if (agent !== 'claude') return null;
 				const resolver = connection ? resolverFor(connection) : null;
 				if (!connection || !resolver) return null;
-				let catalog = paneCatalogs.get(connection.client);
-				if (!catalog) {
-					const { scope } = connection;
-					catalog = new HerdrCommandCatalog(resolver, (paneId) => {
-						const session = scope.paneInfo(paneId)?.agent_session;
-						return sessionBelongsTo(scope.get(paneId)?.agent, session?.agent) ? (session?.value ?? '') : '';
-					});
-					paneCatalogs.set(connection.client, catalog);
-				}
-				return catalog;
+				const { scope } = connection;
+				return paneCatalogs(
+					connection.client,
+					() =>
+						new HerdrCommandCatalog(resolver, (paneId) => {
+							const session = scope.paneInfo(paneId)?.agent_session;
+							return sessionBelongsTo(scope.get(paneId)?.agent, session?.agent) ? (session?.value ?? '') : '';
+						}),
+				);
 			},
 		},
 		connection: {
@@ -197,15 +184,12 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 				if (runtime.target !== 'ssh') return null;
 				// The attempt's own snapshot, not the live settings: a host typed
 				// meanwhile belongs to the next attempt.
-				if (runtime.host.length === 0) throw new Error('the runtime has no SSH host');
+				if (runtime.host.length === 0) throw new Error(NO_SSH_HOST);
 				return new SshTunnel({
 					host: runtime.host,
 					remoteSocketPath: runtime.socketPath,
 					onStatus: (status) => {
-						if (status.state === 'connected') {
-							tunnelSockets.add(status.localSocketPath);
-							onSocket(status.localSocketPath);
-						}
+						if (status.state === 'connected') onSocket(status.localSocketPath);
 					},
 				});
 			},
@@ -273,30 +257,18 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 					: await probeLocal(programs, { extraPath: host.extraPath(), vaultRoot: host.vaultPath() }, deps());
 			return { ...probe, herdrVersion: connection.client.serverVersion };
 		},
-		// Behind the pane gate: nothing is typed into a picker the session bar
-		// opened (review of #169). The settings driver sends unwrapped.
-		promptSender: (client) => gatePromptSender(clientPromptSender(client), () => client()),
-		keySender: (client) => clientKeySender(client),
-		screen: (client) => herdrScreenAccess(client),
-		// The session bar's pickers (#169, #170): Claude's own pickers and
-		// footer on the pane's screen, for an agent whose format reads them.
-		sessionSettings: (client, format) =>
-			format?.screenSettings
-				? screenSettingsSender({
-						screen: herdrScreenAccess(client),
-						prompt: clientPromptSender(client),
-						reader: format.screenSettings,
-						status: herdrAgentStatus(client),
-						owner: () => client(),
-						models: format.models,
-						modeLabels: format.modeLabels,
-						// Claude's effort default per model, from its settings on this machine;
-						// not for a herdr over SSH, whose files this side cannot read.
-						...(format.agent === 'claude' && !overSsh(client())
-							? { startDefaults: localClaudeDefaults() }
-							: {}),
-					})
-				: null,
+		// The prompt behind the pane gate, keys, screen and the session bar's
+		// pickers (#169, #170), assembled as on every multiplexer. Claude's
+		// effort default per model comes from its settings on this machine: only
+		// for a local herdr, and only while its connection is there to drive the
+		// pickers. Not for a herdr over SSH, whose files this side cannot read.
+		controls: (endpoint, client) =>
+			multiplexerControls(HERDR_WIRE, client, {
+				startDefaults: (format) =>
+					format.agent === 'claude' && endpoint.runtime.target === 'local' && client() !== null
+						? localClaudeDefaults()
+						: undefined,
+			}),
 		// One `tab.list` cache per connection (issue #43), over its own client
 		// and scope.
 		createTabLabels: (connection, alive) => {

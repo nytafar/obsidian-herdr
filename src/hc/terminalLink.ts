@@ -74,6 +74,11 @@ export class HcTerminalLink {
 		return live && !live.isEnded && live.hello ? live : null;
 	}
 
+	/** True once {@link dispose} closed the link for good: every {@link open} rejects. */
+	get isDisposed(): boolean {
+		return this.disposed;
+	}
+
 	/** How many tabs (and the runtime) hold the link now. */
 	get holders(): number {
 		return this.holds;

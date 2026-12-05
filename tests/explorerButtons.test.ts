@@ -22,7 +22,7 @@ import {
 	CLAIM_ATTR,
 	ExplorerFolderButtons,
 	FOLDER_ROW_SELECTOR,
-	folderAbsPath,
+	rowFolder,
 	FOLDER_BUTTON_KEYS,
 	menuItemsFor,
 	vaultRelativeLabel,
@@ -173,17 +173,13 @@ describe('vaultRelativeLabel', () => {
 	});
 });
 
-describe('folderAbsPath', () => {
-	it('resolves a row against the vault path herdr sees', () => {
-		expect(folderAbsPath('notes/daily', VAULT)).toBe(`${VAULT}/notes/daily`);
+describe('rowFolder', () => {
+	it('takes a row as its vault folder', () => {
+		expect(rowFolder('notes/daily')).toBe('notes/daily');
 	});
 
-	it('resolves the root row to the vault itself, not to the filesystem root', () => {
-		expect(folderAbsPath('/', VAULT)).toBe(VAULT);
-	});
-
-	it('uses the remote vault path when that is what the caller passes in', () => {
-		expect(folderAbsPath('notes', '/home/lasse/hvelv')).toBe('/home/lasse/hvelv/notes');
+	it('takes the root row as the vault root, not the filesystem root', () => {
+		expect(rowFolder('/')).toBe('');
 	});
 });
 
@@ -346,7 +342,7 @@ type ExplorerPlugin = ConstructorParameters<typeof ExplorerFolderButtons>[0];
 
 let leaves: { view: { containerEl: HTMLElement } }[] = [];
 
-/** Just enough plugin: the leaves to watch, the vault path and an empty scope. */
+/** Just enough host: the leaves to watch, the vault path and no panes. */
 function fakePlugin(): ExplorerPlugin {
 	return {
 		app: {
@@ -356,9 +352,11 @@ function fakePlugin(): ExplorerPlugin {
 				getLeavesOfType: (): { view: { containerEl: HTMLElement } }[] => leaves,
 			},
 		},
-		herdrVaultPath: (): string => VAULT,
-		scope: { list: (): PaneState[] => [] },
-		capabilities: () => HERDR_CAPABILITIES,
+		panes: (): PaneState[] => [],
+		canStart: () => HERDR_CAPABILITIES.startAgent,
+		runtimePathOf: (folder: string): string => (folder ? `${VAULT}/${folder}` : VAULT),
+		open: () => undefined,
+		startHere: () => undefined,
 	} as unknown as ExplorerPlugin;
 }
 

@@ -34,7 +34,7 @@ import { isPanePinned, pinnedPaneIds, togglePanePin, type HerdrSettings } from '
 import type { RuntimeConfig, RuntimeKind, RuntimeSettings } from '../runtimes';
 import type { TabLabels } from '../tabLabels';
 import type { CommandCatalogSource } from '../native/commandCatalog';
-import type { PromptClient } from '../native/promptSender';
+import type { AgentControls } from '../native/agentControls';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import { nativeAdapterFor, type NativeSessionAdapter, type RuntimeActions, type RuntimeKindAdapter } from './kind';
@@ -118,6 +118,27 @@ export class EndpointResolver {
 	/** Why runtimes of this kind cannot connect in this build, or null. */
 	kindUnavailable(kind: RuntimeKind): string | null {
 		return this.kindOf(kind).unavailable;
+	}
+
+	/**
+	 * What ends when the last terminal tab showing `paneId` on `endpointId`
+	 * closes, or null when nothing does. The endpoint's kind is told (a
+	 * `claude` shell ends with its last tab, ADR-0008; an agent's TUI keeps
+	 * running). When no runtime names the endpoint any more (it was removed
+	 * while the tab was open), every kind that keeps its own processes is asked
+	 * whether the pane is one of them: nothing else would end it.
+	 */
+	paneReleased(endpointId: string, paneId: string): (() => void) | null {
+		const endpoint = this.endpoint(endpointId);
+		if (endpoint) {
+			const kind = this.kindOf(endpoint.runtime.kind);
+			return kind.terminalReleased ? () => kind.terminalReleased?.(endpoint, paneId) : null;
+		}
+		const kinds = Object.values(this.deps.kinds).filter((kind) => kind.paneOrphaned !== undefined);
+		if (kinds.length === 0) return null;
+		return () => {
+			for (const kind of kinds) kind.paneOrphaned?.(paneId);
+		};
 	}
 
 	/**
@@ -206,10 +227,22 @@ export class EndpointResolver {
 	 * What a native view's prompt and key senders go through: its own
 	 * runtime's client, only where the kind can back a native view there.
 	 */
-	client(endpointId: string): PromptClient | null {
+	client(endpointId: string): ConnectionClient | null {
 		const session = this.session(endpointId);
 		if (!session) return null;
 		return this.native(session.endpoint) ? session.client : null;
+	}
+
+	/**
+	 * A native view's controls of a pane on this endpoint: its kind's, given
+	 * the endpoint as resolved now and {@link client} read per call. Null when
+	 * the settings no longer hold the runtime. Built anew on every call; a
+	 * caller that wants one kept keeps it.
+	 */
+	controls(endpointId: string): AgentControls | null {
+		const endpoint = this.endpoint(endpointId);
+		if (!endpoint) return null;
+		return this.kindOf(endpoint.runtime.kind).controls(endpoint, () => this.client(endpointId));
 	}
 
 	/**

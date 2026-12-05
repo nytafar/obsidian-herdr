@@ -39,8 +39,14 @@
  * opening the terminal, focusing the pane and the row menu with pin, rename
  * and close (issue #35). This file binds the three delegated listeners and
  * implements the host the dispatcher acts through — the `Menu`, the two
- * modals from `modals.ts`, and the plugin calls — so no decision is taken
+ * modals from `modals.ts`, and the host's calls — so no decision is taken
  * here and the dispatcher is testable without a view.
+ *
+ * The view reaches the plugin only through `AgentListHost`
+ * (`agentListHost.ts`): what to draw is its `state()`, decided by the pure
+ * `agentListState.ts`; following the scope is its `subscribe()`; the row
+ * effects that reach the runtime, and their refusals off the list's
+ * endpoint, are its `rows`.
  *
  * Guidelines followed here: no `innerHTML` (everything via `createEl`), no inline
  * styles (see `styles.css`), one delegated `registerDomEvent` instead of a
@@ -48,34 +54,25 @@
  * this view with `getLeavesOfType`.
  */
 
+import { showSectionedMenu } from './sectionedMenu';
 import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf } from 'obsidian';
-import type HerdrPlugin from '../main';
-import type { ConnectionClient, ConnectionScope, EndpointSession } from '../connection';
-import type { TabLabels } from '../tabLabels';
-import {
-	activeRuntimeOf,
-	issueSentence,
-	offersPhoneAccess,
-	runtimeDisplayName,
-	runtimeSwitcher,
-	withLiveName,
-} from '../runtimes';
+import { offersPhoneAccess, runtimeSwitcher } from '../runtimes';
 import { ConfirmModal, PromptModal } from './modals';
 import type { RowMenuItem } from './rowMenu';
 import { RowDispatcher, type PaneRef, type RowDispatchHost } from './rowDispatch';
 import { iconForKind, isKindIcon, kindStatusLabel } from './kindIcons';
-import { SECTION_LABEL, listMenuItems, type ListMenuItem, type ListMenuSection } from './listMenu';
-import { buildRows, rowActions, type RowGroup, type RowModel } from './rowModel';
+import { SECTION_LABEL, listMenuItems, type ListMenuItem } from './listMenu';
+import { rowActions, type RowGroup, type RowModel } from './rowModel';
 import { quickSettingsItems, type QuickSettingsItem } from './quickSettings';
 import { startButtonLabel, startMenuItems } from './startMenu';
-import { getStartedActionOf, renderGetStartedCard, runGetStartedAction } from '../getStarted/card';
-import { openWhenLive, runtimeConnectionKey } from './rowCache';
-import type { PaneState } from '../herdr/scope';
+import { getStartedActionOf, renderGetStartedCard } from '../getStarted/card';
+import type { AgentListHost } from './agentListHost';
+import { rowKey } from './agentListState';
 
 export const AGENT_LIST_VIEW_TYPE = 'herdr-agents';
 
 export class AgentListView extends ItemView {
-	private readonly plugin: HerdrPlugin;
+	private readonly host: AgentListHost;
 	private listEl: HTMLElement | null = null;
 	/** The runtime switcher (issue #54, ADR-0004); null until the toolbar is built. */
 	/** "Phone access", shown while the active runtime is herdr-core. */
@@ -84,8 +81,8 @@ export class AgentListView extends ItemView {
 	/** "Start agent in the vault", hidden for a kind that cannot start one. */
 	private startButtonEl: HTMLElement | null = null;
 	private pendingRender = 0;
-	/** Unsubscribes from the scope and label cache bound; replaced by `bindScope`. */
-	private unbindScope: (() => void)[] = [];
+	/** Ends `host.subscribe`: the scope, its labels and their replacement. */
+	private unsubscribe: (() => void) | null = null;
 	/** Turns an event on a row into an effect (issue #82). */
 	private readonly rows: RowDispatcher<MouseEvent>;
 	/**
@@ -96,9 +93,9 @@ export class AgentListView extends ItemView {
 	/** Cached rows clicked before the connection was live, drawn as waiting. */
 	private readonly waitingRows = new Set<string>();
 
-	constructor(leaf: WorkspaceLeaf, plugin: HerdrPlugin) {
+	constructor(leaf: WorkspaceLeaf, host: AgentListHost) {
 		super(leaf);
-		this.plugin = plugin;
+		this.host = host;
 		this.rows = new RowDispatcher<MouseEvent>(this.rowDispatchHost());
 	}
 
@@ -129,14 +126,15 @@ export class AgentListView extends ItemView {
 		// The "Get started" card's buttons (ADR-0008), delegated like the rows.
 		this.registerDomEvent(container, 'click', (event) => {
 			const action = getStartedActionOf(event.target);
-			if (action) void runGetStartedAction(this.plugin.getStarted, action);
+			if (action) this.host.getStartedAction(action);
 		});
 
-		this.bindScope();
-		// The sidebar is usually restored before `connect()` has built a scope, and
-		// a plugin reload rebuilds this view before it too; rebinding on replace is
-		// what turns "Not connected to herdr." into rows without a manual reopen.
-		this.register(this.plugin.onScopeReplaced(() => this.bindScope()));
+		// A rebind draws at once; a scope or label event asks for a frame.
+		this.unsubscribe = this.host.subscribe({
+			rebound: () => this.render(),
+			changed: () => this.scheduleRender(),
+		});
+		this.register(() => this.unbind());
 		this.register(() => {
 			if (this.pendingRender) this.containerEl.win.cancelAnimationFrame(this.pendingRender);
 			this.pendingRender = 0;
@@ -164,7 +162,7 @@ export class AgentListView extends ItemView {
 		// Beside it: reaching these agents from a phone (spec-relay-daemon),
 		// where people find it rather than in the command palette.
 		this.phoneButtonEl = this.toolbarButton(bar, 'smartphone', 'Phone access', () => {
-			this.plugin.openRelaySetup(this.plugin.settings.activeRuntime);
+			this.host.openPhoneAccess();
 		});
 		this.updateEndpointToggle();
 		this.toolbarButton(bar, 'arrow-down-up', 'Sort and group', (event) =>
@@ -178,7 +176,7 @@ export class AgentListView extends ItemView {
 		// (it honours the share-a-tab setting, issue #29, and reports its own
 		// failures); a right click lists the runtime's agent catalog.
 		const start = this.toolbarButton(bar, 'plus', 'Start agent in the vault', () => {
-			void this.plugin.actions.startAgentHere(this.plugin.herdrVaultPath());
+			this.host.startAgent();
 		});
 		start.addClass('herdr-start-agent-button');
 		this.registerDomEvent(start, 'contextmenu', (event) => {
@@ -203,14 +201,14 @@ export class AgentListView extends ItemView {
 		const keyboard = event.clientX === 0 && event.clientY === 0;
 		const rect = keyboard ? this.startButtonEl?.getBoundingClientRect() : null;
 		const position = rect ? { x: rect.left, y: rect.bottom } : { x: event.clientX, y: event.clientY };
-		const catalog = await this.plugin.agentCatalogs.catalog();
+		const catalog = await this.host.catalog();
 		const menu = new Menu();
 		for (const item of startMenuItems(catalog)) {
 			menu.addItem((entry) => {
 				entry.setTitle(item.title).setIcon(item.icon).setChecked(item.checked).setDisabled(item.disabled);
 				const launch = item.launch;
 				if (launch) {
-					entry.onClick(() => void this.plugin.actions.startAgentHere(this.plugin.herdrVaultPath(), launch));
+					entry.onClick(() => this.host.startAgent(launch));
 				}
 			});
 		}
@@ -225,7 +223,7 @@ export class AgentListView extends ItemView {
 	private updateStartButtonLabel(): void {
 		const el = this.startButtonEl;
 		if (!el) return;
-		setTooltip(el, startButtonLabel(this.plugin.agentCatalogs.cachedCatalog()));
+		setTooltip(el, startButtonLabel(this.host.cachedCatalog()));
 	}
 
 	/** One `clickable-icon` button in the toolbar, labelled for pointer and reader. */
@@ -253,9 +251,9 @@ export class AgentListView extends ItemView {
 	 * terminals are left alone; each stays pinned to its runtime.
 	 */
 	private switchRuntime(event: MouseEvent): void {
-		const switcher = runtimeSwitcher(this.plugin.settings);
+		const switcher = runtimeSwitcher(this.host.settings());
 		if (switcher.mode === 'toggle' && switcher.next) {
-			void this.plugin.switchRuntime(switcher.next.id);
+			this.host.switchRuntime(switcher.next.id);
 			return;
 		}
 		if (switcher.mode !== 'menu') return;
@@ -265,7 +263,7 @@ export class AgentListView extends ItemView {
 				item
 					.setTitle(entry.name)
 					.setChecked(entry.checked)
-					.onClick(() => void this.plugin.switchRuntime(entry.id)),
+					.onClick(() => this.host.switchRuntime(entry.id)),
 			);
 		}
 		menu.showAtMouseEvent(event);
@@ -278,15 +276,16 @@ export class AgentListView extends ItemView {
 	private updateEndpointToggle(): void {
 		const start = this.startButtonEl;
 		if (start) {
-			start.toggleClass('herdr-hidden', !this.plugin.capabilities().startAgent);
+			start.toggleClass('herdr-hidden', !this.host.capabilities().startAgent);
 			this.updateStartButtonLabel();
 		}
+		const settings = this.host.settings();
 		// Phone access is a herdr-core runtime's: the relay runs beside hc.
-		const active = this.plugin.settings.runtimes.find((runtime) => runtime.id === this.plugin.settings.activeRuntime);
+		const active = settings.runtimes.find((runtime) => runtime.id === settings.activeRuntime);
 		this.phoneButtonEl?.toggleClass('herdr-hidden', !active || !offersPhoneAccess(active));
 		const el = this.endpointToggleEl;
 		if (!el) return;
-		const switcher = runtimeSwitcher(this.plugin.settings);
+		const switcher = runtimeSwitcher(settings);
 		el.toggleClass('herdr-hidden', switcher.mode === 'hidden');
 		el.toggleClass('is-active', switcher.remote);
 		setIcon(el, switcher.icon);
@@ -300,31 +299,12 @@ export class AgentListView extends ItemView {
 	 * window away. The settings tab still explains them and owns everything else.
 	 */
 	private openQuickSettings(event: MouseEvent): void {
-		const menu = new Menu();
-		let section = '';
-		for (const item of quickSettingsItems(this.plugin.settings)) {
-			if (item.section !== section) {
-				if (section !== '') menu.addSeparator();
-				section = item.section;
-				menu.addItem((entry) => entry.setTitle(section).setIsLabel(true));
-			}
-			menu.addItem((entry) =>
-				entry
-					.setTitle(item.label)
-					.setChecked(item.checked)
-					.onClick(() => void this.applyQuickSetting(item)),
-			);
-		}
-		menu.showAtMouseEvent(event);
+		showSectionedMenu(event, quickSettingsItems(this.host.settings()), (section) => section, (item) => void this.applyQuickSetting(item));
 	}
 
 	/** Writes one quick setting, saves it, and lets its owner react. */
 	private async applyQuickSetting(item: QuickSettingsItem): Promise<void> {
-		item.apply(this.plugin.settings);
-		await this.plugin.saveSettings();
-		// The explorer buttons are attached, not rendered, so they need telling.
-		if (item.effect === 'folder-button') this.plugin.refreshFolderHoverButton();
-		this.plugin.refreshAgentList();
+		await this.host.changeSettings((settings) => item.apply(settings), item.effect);
 	}
 
 	/**
@@ -332,81 +312,29 @@ export class AgentListView extends ItemView {
 	 * the browser turns it into a click, and the menu then takes the keyboard.
 	 */
 	private openListMenu(event: MouseEvent): void {
-		const menu = new Menu();
-		let section: ListMenuSection | null = null;
-		for (const item of listMenuItems(this.plugin.settings)) {
-			if (item.section !== section) {
-				if (section !== null) menu.addSeparator();
-				section = item.section;
-				const heading = SECTION_LABEL[section];
-				menu.addItem((entry) => entry.setTitle(heading).setIsLabel(true));
-			}
-			menu.addItem((entry) =>
-				entry
-					.setTitle(item.label)
-					.setChecked(item.checked)
-					.onClick(() => void this.applyMenuChoice(item)),
-			);
-		}
-		menu.showAtMouseEvent(event);
+		showSectionedMenu(event, listMenuItems(this.host.settings()), (section) => SECTION_LABEL[section], (item) => void this.applyMenuChoice(item));
 	}
 
 	/**
 	 * Writes one menu choice: the same settings the settings tab writes, saved the
 	 * same way, and then every open list repaints — this one included, which is
-	 * why it goes through the plugin rather than calling `refresh()` here.
+	 * why it goes through the host rather than calling `refresh()` here.
 	 */
 	private async applyMenuChoice(item: ListMenuItem): Promise<void> {
-		item.apply(this.plugin.settings);
-		await this.plugin.saveSettings();
-		this.plugin.refreshAgentList();
+		await this.host.changeSettings((settings) => item.apply(settings));
 	}
 
 	protected override async onClose(): Promise<void> {
-		for (const off of this.unbindScope.splice(0)) off();
+		this.unbind();
 		this.listEl = null;
 		this.contentEl.empty();
 	}
 
-	/**
-	 * The connection the list shows: the published one, whichever endpoint that
-	 * is (issue #81). One lookup answers with the scope, the tab labels and the
-	 * endpoint together; null means nothing is connected.
-	 */
-	private session(): EndpointSession<ConnectionClient, ConnectionScope, TabLabels> | null {
-		return this.plugin.endpoints.session(this.plugin.endpoint.id);
-	}
-
-	/**
-	 * Subscribes to the plugin's current scope and its tab-label cache, dropping
-	 * the previous pair. Tab labels are the cache's business (issue #43): it
-	 * fetches once per workspace for every view on the connection, applies
-	 * `tab_renamed` in place, and drops answers from a connection or workspace
-	 * that has moved on. This view only tells it when a pane brings a tab it may
-	 * not have covered, and repaints when it says something changed.
-	 */
-	private bindScope(): void {
-		for (const off of this.unbindScope.splice(0)) off();
-		const session = this.session();
-		const scope = session?.scope;
-		const labels = session?.tabLabels;
-		if (scope) {
-			this.unbindScope.push(
-				scope.on('added', (pane) => {
-					// Bounded: the cache asks once per genuinely new tab, never per repaint.
-					labels?.ensure(pane.tabId);
-					this.scheduleRender();
-				}),
-				scope.on('removed', () => this.scheduleRender()),
-				scope.on('changed', () => this.scheduleRender()),
-				scope.on('workspaceResolved', () => this.scheduleRender()),
-			);
-		}
-		if (labels) {
-			this.unbindScope.push(labels.subscribe(() => this.scheduleRender()));
-			labels.ensure();
-		}
-		this.render();
+	/** Stops following the scope; once, whichever of close and unload comes first. */
+	private unbind(): void {
+		const off = this.unsubscribe;
+		this.unsubscribe = null;
+		off?.();
 	}
 
 	/**
@@ -433,7 +361,8 @@ export class AgentListView extends ItemView {
 	/**
 	 * Rebuilds the rows. Cheap: a scoped workspace holds tens of panes, not
 	 * thousands, and this does no I/O — no request may be started from here, or a
-	 * missing answer becomes a repaint loop.
+	 * missing answer becomes a repaint loop. What to draw is the host's
+	 * `state()`; this only creates elements.
 	 */
 	private render(): void {
 		const list = this.listEl;
@@ -443,97 +372,32 @@ export class AgentListView extends ItemView {
 		// built, from the settings tab or the palette.
 		this.updateEndpointToggle();
 
-		const session = this.session();
-		const scope = session?.scope;
-		if (!scope && this.plugin.showGetStarted()) {
-			// No runtime connects: a guided start instead of a dead end (ADR-0008).
-			// The first card scans for the binaries once; only "Check again" rescans.
-			renderGetStartedCard(list, this.plugin.getStarted.model(), this.plugin.getStartedReason());
-			this.plugin.getStarted.ensureScanned();
-			return;
-		}
-		if (!scope || !scope.workspaceId) {
-			// A runtime whose kind this build cannot run says so, rather than
-			// looking like a herdr that is down (ADR-0004).
-			const unavailable = this.plugin.endpoints.kindUnavailable(activeRuntimeOf(this.plugin.settings).kind);
-			// Still coming up: last time's rows, not yet live, rather than a
-			// list that says nothing is there (0.11.0).
-			if (!unavailable && this.plugin.connectionState() === 'connecting') {
-				this.renderConnecting(list);
+		const state = this.host.state(this.hiddenRows);
+		switch (state.kind) {
+			case 'get-started':
+				// No runtime connects: a guided start instead of a dead end (ADR-0008).
+				// The first card scans for the binaries once; only "Check again" rescans.
+				renderGetStartedCard(list, state.model, state.reason);
+				this.host.getStartedShown();
+				return;
+			case 'connecting': {
+				// Last time's rows, drawn as not yet live, under a line that says so.
+				list.createDiv({ cls: ['herdr-empty', 'herdr-list-connecting'], text: state.text });
+				if (state.groups.length === 0) return;
+				const body = list.createDiv({ cls: 'herdr-agent-list-cached' });
+				for (const group of state.groups) this.renderGroup(body, group, state.endpointId);
 				return;
 			}
-			list.createDiv({
-				cls: 'herdr-empty',
-				text: scope
-					? 'No herdr workspace matches this vault yet.'
-					: unavailable
-						? issueSentence(unavailable)
-						: 'Not connected to herdr.',
-			});
-			return;
+			case 'empty':
+				list.createDiv({ cls: 'herdr-empty', text: state.text });
+				return;
+			case 'rows':
+				for (const group of state.groups) this.renderGroup(list, group, state.endpointId);
+				return;
 		}
-		const endpointId = this.plugin.endpoint.id;
-		const panes = scope.list().filter((pane) => !this.hiddenRows.has(rowKey(endpointId, pane.paneId)));
-		if (panes.length === 0) {
-			// A kind with no workspace of its own lists what the plugin started.
-			const text = this.plugin.capabilities().resumable
-				? 'No agents yet. Start one with the plus button below or from a folder menu.'
-				: 'No agents in this workspace.';
-			list.createDiv({ cls: 'herdr-empty', text });
-			return;
-		}
-
-		// Labels are read, never fetched, from here (issue #43).
-		this.renderRows(list, panes, session.tabLabels.labels());
 	}
 
-	/**
-	 * Groups and draws `panes`. Settings are read here, once per repaint, so
-	 * changing the sort or the grouping reorders the list on the next render
-	 * and never reconnects.
-	 */
-	private renderRows(
-		list: HTMLElement,
-		panes: PaneState[],
-		tabLabels: ReadonlyMap<string, string>,
-		cachedPins: readonly string[] = [],
-	): void {
-		const settings = this.plugin.settings;
-		const groups = buildRows(panes, tabLabels, this.plugin.herdrVaultPath(), {
-			groupBy: settings.agentListGroupBy,
-			sort: settings.agentListSort,
-			homePath: this.plugin.herdrHomePath(),
-			// Pins are per endpoint (issue #35): a local pane id says nothing about
-			// a remote pane that happens to share it. herdr-core keeps them on the
-			// runtime (ADR-0005); the plugin asks the right store.
-			pinnedPaneIds: [...this.plugin.endpoints.pinnedPaneIds(this.plugin.endpoint.id), ...cachedPins],
-		});
-		for (const group of groups) this.renderGroup(list, group);
-	}
-
-	/**
-	 * The list while the connection comes up: a line that says so, and the
-	 * rows this device last saw on the runtime, drawn as not yet live. The
-	 * first resolved scope replaces them, so a row that has gone since simply
-	 * is not drawn again.
-	 */
-	private renderConnecting(list: HTMLElement): void {
-		const endpoint = this.plugin.endpoint;
-		const name = runtimeDisplayName(withLiveName(this.plugin.settings, endpoint.runtime));
-		// Rows kept while the runtime connected elsewhere are another machine's.
-		const cached = this.plugin.rowCache.read(endpoint.id, runtimeConnectionKey(endpoint.runtime));
-		const rows = cached?.rows ?? [];
-		list.createDiv({
-			cls: ['herdr-empty', 'herdr-list-connecting'],
-			text: rows.length > 0 ? `Connecting to ${name}. These agents are from last time.` : `Connecting to ${name}…`,
-		});
-		if (!cached || rows.length === 0) return;
-		const body = list.createDiv({ cls: 'herdr-agent-list-cached' });
-		const pins = rows.filter((row) => row.pinned === true).map((row) => row.paneId);
-		this.renderRows(body, rows, new Map(Object.entries(cached.tabLabels)), pins);
-	}
-
-	private renderGroup(parent: HTMLElement, group: RowGroup): void {
+	private renderGroup(parent: HTMLElement, group: RowGroup, endpointId: string): void {
 		const groupEl = parent.createDiv({ cls: 'herdr-tab-group' });
 		// An empty label is grouping "none": one group, no header at all.
 		if (group.label) {
@@ -544,16 +408,16 @@ export class AgentListView extends ItemView {
 				label.setAttribute('aria-label', group.tooltip);
 			}
 		}
-		for (const row of group.rows) this.renderRow(groupEl, row);
+		for (const row of group.rows) this.renderRow(groupEl, row, endpointId);
 	}
 
-	private renderRow(parent: HTMLElement, model: RowModel): void {
+	private renderRow(parent: HTMLElement, model: RowModel, endpointId: string): void {
 		const rowClasses = ['herdr-agent-row'];
 		if (model.focused) rowClasses.push('is-focused');
 		if (model.pinned) rowClasses.push('is-pinned');
 		// A stored session with no process (ADR-0007): drawn quieter, opened alike.
 		if (model.status === 'stopped') rowClasses.push('is-stopped');
-		if (this.waitingRows.has(rowKey(this.plugin.endpoint.id, model.paneId))) rowClasses.push('is-waiting');
+		if (this.waitingRows.has(rowKey(endpointId, model.paneId))) rowClasses.push('is-waiting');
 		const row = parent.createDiv({ cls: rowClasses });
 		row.dataset.paneId = model.paneId;
 		row.tabIndex = 0;
@@ -609,8 +473,8 @@ export class AgentListView extends ItemView {
 		// The button records its own action in the dataset,
 		// so a click is dispatched by what was drawn — and promised in the tooltip
 		// — rather than by a setting that may have changed since the last repaint.
-		const canFocus = this.plugin.capabilities().focus;
-		const actions = rowActions(this.plugin.settings.agentListRowClick, canFocus);
+		const canFocus = this.host.capabilities().focus;
+		const actions = rowActions(this.host.settings().agentListRowClick, canFocus);
 		// Without focus there is no other half of the pair to put on a button.
 		if (!canFocus) return;
 		const button = row.createEl('button', {
@@ -624,81 +488,29 @@ export class AgentListView extends ItemView {
 	}
 
 	/**
-	 * The seam the row dispatcher acts through (issue #82): the plugin, the
-	 * `Menu` and the two modals, behind one flat interface. Everything read
-	 * from the connection goes through the endpoint session lookup, so a row
-	 * effect and the render it came from always mean the same herdr.
-	 *
-	 * `target()` is what makes a rename or a close confirmed after an endpoint
-	 * switch or a reconnect droppable: the session object is per connection
-	 * generation (issue #81), so comparing it by identity answers both
-	 * questions at once.
+	 * The seam the row dispatcher acts through (issue #82): the host's rows,
+	 * which reach the runtime and refuse a ref from another endpoint, and the
+	 * `Menu`, the two modals and the rows this view hides or marks waiting.
 	 */
 	private rowDispatchHost(): RowDispatchHost<MouseEvent> {
-		const plugin = this.plugin;
-		const onCurrentEndpoint = (ref: PaneRef): boolean =>
-			ref.endpointId === plugin.endpoint.id;
+		const rows = this.host.rows;
 		return {
-			target: () => ({ endpointId: plugin.endpoint.id, connection: this.session() }),
-			pane: (paneId) => this.session()?.scope.get(paneId) ?? null,
-			rowClick: () => plugin.settings.agentListRowClick,
-			capabilities: () => {
-				const can = plugin.capabilities();
-				// Graduation targets only matter where rows are resumable sessions.
-				return can.resumable ? { ...can, graduation: plugin.graduation.targets() } : can;
-			},
-			pinned: (ref) => plugin.endpoints.isPanePinned(ref.endpointId, ref.paneId),
-			setPinned: async (ref, pinned) => {
-				await plugin.endpoints.setPanePinned(ref.endpointId, ref.paneId, pinned);
-			},
+			...rows,
 			setRowHidden: (ref, hidden) => {
 				const key = rowKey(ref.endpointId, ref.paneId);
 				if (hidden) this.hiddenRows.add(key);
 				else this.hiddenRows.delete(key);
 				this.scheduleRender();
 			},
-			// The plugin acts on the published connection, so a ref captured on
-			// another endpoint must not be handed to it (issue #54). The dispatcher
-			// already notices on a stale target; these just refuse to act.
 			openTerminal: (ref) => {
-				if (!onCurrentEndpoint(ref)) return;
 				// A row painted from the cache: wait for the connection, then open
 				// it if the runtime still has it.
-				if (!this.session()?.scope.workspaceId) {
-					void this.openCachedRow(ref);
-					return;
-				}
-				// A stopped row resumes when it is opened (ADR-0007), before its tab is.
-				void plugin.actions.resumeAgent?.(ref.paneId);
-				void plugin.openTerminal(ref.paneId);
-			},
-			focusPane: (ref) => {
-				if (onCurrentEndpoint(ref)) void plugin.actions.focusPane(ref.paneId);
-			},
-			renameAgent: async (ref, name) => {
-				if (!onCurrentEndpoint(ref)) return;
-				await plugin.actions.renameAgent(ref.paneId, name);
-			},
-			closePane: async (ref) => {
-				if (!onCurrentEndpoint(ref)) return false;
-				// The ref's endpoint, not the plugin's: the toolbar can switch
-				// herdrs while `pane.close` is in flight, and the terminal leaves
-				// that go with the pane are the ones on this herdr (PR #89).
-				return await plugin.actions.closePane(ref.paneId, ref.endpointId);
-			},
-			forgetAgent: async (ref) => {
-				if (!onCurrentEndpoint(ref)) return false;
-				return (await plugin.actions.forgetAgent?.(ref.paneId, ref.endpointId)) ?? false;
-			},
-			continueIn: async (ref, runtimeId) => {
-				if (!onCurrentEndpoint(ref)) return;
-				await plugin.graduation.continueIn(ref.paneId, ref.endpointId, runtimeId);
+				if (rows.open(ref) === 'not live') void this.openCachedRow(ref);
 			},
 			showRowMenu: (event, items, choose) => this.showRowMenu(event, items, choose),
 			promptRename: (text) => new PromptModal(this.app, text).ask(),
 			// The one confirmation in the list, and it destroys a pane.
 			confirmClose: (text) => new ConfirmModal(this.app, { ...text, warning: true }).ask(),
-			refreshList: () => plugin.refreshAgentList(),
 			notice: (message) => {
 				new Notice(message);
 			},
@@ -711,20 +523,8 @@ export class AgentListView extends ItemView {
 		if (this.waitingRows.has(key)) return;
 		this.waitingRows.add(key);
 		this.scheduleRender();
-		const plugin = this.plugin;
 		try {
-			await openWhenLive(ref, {
-				ready: (endpointId) => plugin.scopeReady(endpointId),
-				currentEndpoint: () => plugin.endpoint.id,
-				has: (paneId) => this.session()?.scope.get(paneId) !== undefined,
-				open: (paneId) => {
-					void plugin.actions.resumeAgent?.(paneId);
-					void plugin.openTerminal(paneId);
-				},
-				notice: (message) => {
-					new Notice(message);
-				},
-			});
+			await this.host.rows.openWhenLive(ref);
 		} finally {
 			this.waitingRows.delete(key);
 			this.scheduleRender();
@@ -750,9 +550,4 @@ export class AgentListView extends ItemView {
 		}
 		menu.showAtMouseEvent(event);
 	}
-}
-
-/** One row's key across runtimes: pane ids are unique per runtime only (issue #54). */
-function rowKey(endpointId: string, paneId: string): string {
-	return `${endpointId}\u0000${paneId}`;
 }

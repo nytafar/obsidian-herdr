@@ -11,7 +11,8 @@ import { Setting } from 'obsidian';
 import type { HerdrSettings } from '../settings';
 import type { ListCallbacks } from '../settingsTab/lists';
 import { RUNTIME_KIND_FACTS, type RuntimeConfig } from '../runtimes';
-import { buildCatalog, kindIssue, machinePhrase, profileKinds, UNVERIFIED_PREFIX, userProfile, type CatalogEntry, type UserAgentProfile } from './catalog';
+import { machinePhrase } from '../runtimes';
+import { buildCatalog, kindIssue, profileKinds, UNVERIFIED_PREFIX, userProfile, type CatalogEntry, type UserAgentProfile } from './catalog';
 
 /**
  * One entry's line under its name: what it runs, and what is known of it.

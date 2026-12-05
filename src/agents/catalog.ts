@@ -25,7 +25,7 @@
  */
 
 import { herdrVersionAtLeast } from '../herdr/version';
-import { RUNTIME_KIND_FACTS, RUNTIME_KINDS, type RuntimeConfig, type RuntimeKind } from '../runtimes';
+import { machinePhrase, RUNTIME_KIND_FACTS, RUNTIME_KINDS, type RuntimeConfig, type RuntimeKind } from '../runtimes';
 import { agentFormat, offersNativeView, type AgentFormat } from './format';
 
 /** One of herdr's agent kinds, as the catalog ships it. */
@@ -86,6 +86,11 @@ export function defaultAgentFormat(): AgentFormat | null {
 	return agentFormat(DEFAULT_AGENT_KIND);
 }
 
+/** The format of the agent a pane runs, or the default agent's while none is known. */
+export function runningFormat(agent: string | null | undefined): AgentFormat | null {
+	return agent ? agentFormat(agent) : defaultAgentFormat();
+}
+
 /** A user's own entry, as `data.json` stores it under `agentProfiles`. */
 export interface UserAgentProfile {
 	/** `user-…`, generated once; the default and the hidden list refer to it. */
@@ -114,6 +119,8 @@ export interface AgentProfile {
 	source: 'builtin' | 'user' | 'template';
 	/** The hc template's name, for a `template` entry. */
 	template?: string;
+	/** Starts Claude controlled, in stream-json mode behind the wrapper (ADR-0021); herdr-core only. */
+	controlled?: boolean;
 }
 
 /**
@@ -126,6 +133,8 @@ export interface AgentLaunch {
 	command?: string;
 	args?: readonly string[];
 	template?: string;
+	/** Start Claude controlled (ADR-0021). */
+	controlled?: boolean;
 	/** What the notice calls the agent. */
 	label?: string;
 }
@@ -248,6 +257,27 @@ function builtinProfile(agent: BuiltinAgent): AgentProfile {
 	};
 }
 
+/** The id of Claude Code started controlled (ADR-0021). */
+export const CONTROLLED_CLAUDE_ID = 'claude-controlled';
+
+/**
+ * Claude Code started controlled (ADR-0021, #216): stream-json behind the
+ * wrapper in a herdr-core terminal, answered by protocol. A start mode beside
+ * the plain Claude Code entry, not a replacement: the + menu lists both, and
+ * a runtime's default can be either.
+ */
+export function controlledClaudeProfile(): AgentProfile {
+	return {
+		id: CONTROLLED_CLAUDE_ID,
+		name: 'Claude Code (controlled)',
+		agent: DEFAULT_AGENT_KIND,
+		command: programOf(DEFAULT_AGENT_KIND),
+		args: [],
+		source: 'builtin',
+		controlled: true,
+	};
+}
+
 /** Every built-in profile, in menu order. */
 export function builtinProfiles(): AgentProfile[] {
 	return BUILTIN_AGENTS.map(builtinProfile);
@@ -349,6 +379,9 @@ export function normalizeDefaultAgents(value: unknown): Record<string, string> {
  */
 export function kindIssue(profile: AgentProfile, kind: RuntimeKind): string | null {
 	const { agents, templates } = RUNTIME_KIND_FACTS[kind];
+	if (profile.controlled) {
+		return agents === 'programs' ? null : 'controlled Claude runs in a herdr-core terminal only';
+	}
 	if (agents === 'claude') {
 		return profile.source === 'builtin' && profile.agent === 'claude'
 			? null
@@ -401,11 +434,6 @@ export function programsToProbe(kind: RuntimeKind, settings: Pick<AgentCatalogSe
 	return programs;
 }
 
-/** Where the probe's answer is shown: "on this machine", "on xl". */
-export function machinePhrase(runtime: Pick<RuntimeConfig, 'target' | 'host'>): string {
-	if (runtime.target === 'wsl') return `in WSL${runtime.host.trim() ? ` (${runtime.host.trim()})` : ''}`;
-	return runtime.target === 'ssh' && runtime.host.trim() ? `on ${runtime.host.trim()}` : 'on this machine';
-}
 
 /** How an entry's reason starts when the runtime's probe failed. */
 export const UNVERIFIED_PREFIX = 'could not check what is installed: ';
@@ -422,6 +450,12 @@ export interface BuildCatalogInput {
 	 * answers from the runtime's kind adapter. Not given reads as true.
 	 */
 	nativeReachable?: boolean;
+	/**
+	 * Whether this client can drive a controlled agent (ADR-0021), and so
+	 * offers "Claude Code (controlled)" on herdr-core beside Claude Code. Not
+	 * given reads as true; the phone passes false.
+	 */
+	controlled?: boolean;
 }
 
 /**
@@ -484,6 +518,14 @@ export function buildCatalog(input: BuildCatalogInput): CatalogEntry[] {
 		else if (wasFound) push(profile, true, null, true);
 	}
 
+	// Right after Claude Code, found where it was found.
+	const claudeAt = entries.findIndex((entry) => entry.profile.source === 'builtin' && entry.profile.id === DEFAULT_AGENT_KIND);
+	const plain = entries[claudeAt];
+	if (plain && input.controlled !== false && kindIssue(controlledClaudeProfile(), kind) === null) {
+		const profile = controlledClaudeProfile();
+		entries.splice(claudeAt + 1, 0, { ...plain, profile, hidden: hidden.has(profile.id) });
+	}
+
 	if (templates) {
 		for (const template of probe?.templates ?? []) {
 			const profile = templateProfile(template);
@@ -532,6 +574,7 @@ export function defaultEntry(catalog: readonly CatalogEntry[]): CatalogEntry | n
 /** How `startAgentHere` starts a profile. */
 export function launchOf(profile: AgentProfile): AgentLaunch {
 	if (profile.template) return { kind: profile.template, template: profile.template, label: profile.name };
+	if (profile.controlled) return { kind: profile.agent, controlled: true, label: profile.name };
 	const own = profile.command === programOf(profile.agent);
 	return {
 		kind: profile.agent || DEFAULT_AGENT_KIND,

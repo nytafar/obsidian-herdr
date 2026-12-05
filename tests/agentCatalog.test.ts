@@ -15,6 +15,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	buildCatalog,
+	CONTROLLED_CLAUDE_ID,
+	controlledClaudeProfile,
+	menuEntries,
 	defaultEntry,
 	herdrAcceptsKind,
 	kindIssue,
@@ -52,7 +55,8 @@ import type { DiscoveryDeps } from '../src/herdr/binary';
 import type { RunCommand } from '../src/herdr/ssh';
 import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
 import { fakeLocalStorage } from './fixtures/localStorage';
-import HerdrPlugin from '../src/main';
+import type { App } from 'obsidian';
+import { SettingsStore } from '../src/settingsStore';
 
 const HOME = '/home/test';
 
@@ -104,6 +108,7 @@ describe('buildCatalog', () => {
 		// herdr-core runs any program, so no version applies there.
 		expect(ids(buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(found, { herdrVersion: null }) }))).toEqual([
 			'claude',
+			'claude-controlled',
 			'muse',
 			'letta',
 		]);
@@ -125,9 +130,9 @@ describe('buildCatalog', () => {
 			settings: settingsOf(),
 			probe: probe(['claude'], { templates: [{ name: 'reviewer' }, { name: 'broken', error: 'no command line' }] }),
 		});
-		expect(ids(catalog)).toEqual(['claude', 'template:reviewer', 'template:broken']);
-		expect(catalog[2]?.available).toBe(false);
-		expect(catalog[2]?.reason).toContain('no command line');
+		expect(ids(catalog)).toEqual(['claude', 'claude-controlled', 'template:reviewer', 'template:broken']);
+		expect(catalog[3]?.available).toBe(false);
+		expect(catalog[3]?.reason).toContain('no command line');
 		expect(buildCatalog({ runtime: LOCAL_HERDR, settings: settingsOf(), probe: probe([], { templates: [{ name: 'x' }] }) })).toEqual([]);
 	});
 
@@ -200,7 +205,36 @@ describe('buildCatalog', () => {
 		const entry = buildCatalog({ runtime: SSH_HC, settings, probe: landed }).find((e) => e.profile.id === 'user-a');
 		expect(entry).toMatchObject({ available: true, found: null, reason: null });
 		const all = probe(['claude'], { checked: new Set(programsToProbe('herdr-core', settingsOf())) });
-		expect(ids(buildCatalog({ runtime: SSH_HC, settings: settingsOf(), probe: all }))).toEqual(['claude']);
+		expect(ids(buildCatalog({ runtime: SSH_HC, settings: settingsOf(), probe: all }))).toEqual(['claude', 'claude-controlled']);
+	});
+
+	it('offers Claude controlled on herdr-core only, right after Claude Code and found where it was found (#216)', () => {
+		const onHc = buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(['claude', 'codex']) });
+		expect(ids(onHc)).toEqual(['claude', CONTROLLED_CLAUDE_ID, 'codex']);
+		expect(onHc[1]).toMatchObject({ available: true, found: true, isDefault: false, hidden: false });
+		expect(onHc[1]?.profile).toMatchObject({ name: 'Claude Code (controlled)', agent: 'claude', controlled: true });
+		expect(launchOf(controlledClaudeProfile())).toEqual({ kind: 'claude', controlled: true, label: 'Claude Code (controlled)' });
+		// Not where Claude Code was not found, not on the other kinds, not on the phone.
+		expect(ids(buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(['codex']) }))).toEqual(['codex']);
+		expect(ids(buildCatalog({ runtime: LOCAL_HERDR, settings: settingsOf(), probe: probe(['claude']) }))).toEqual(['claude']);
+		expect(ids(buildCatalog({ runtime: CLAUDE, settings: settingsOf(), probe: null }))).toEqual(['claude']);
+		expect(ids(buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(['claude']), controlled: false }))).toEqual(['claude']);
+		expect(kindIssue(controlledClaudeProfile(), 'herdr')).toContain('herdr-core');
+	});
+
+	it('makes Claude controlled the runtime default when chosen, and hides it like any entry', () => {
+		const chosen = buildCatalog({
+			runtime: LOCAL_HC,
+			settings: settingsOf({ defaultAgents: { [LOCAL_HC.id]: CONTROLLED_CLAUDE_ID } }),
+			probe: probe(['claude']),
+		});
+		expect(defaultEntry(chosen)?.profile.id).toBe(CONTROLLED_CLAUDE_ID);
+		const hidden = buildCatalog({
+			runtime: LOCAL_HC,
+			settings: settingsOf({ hiddenAgents: [CONTROLLED_CLAUDE_ID] }),
+			probe: probe(['claude']),
+		});
+		expect(menuEntries(hidden).map((entry) => entry.profile.id)).toEqual(['claude']);
 	});
 });
 
@@ -317,17 +351,17 @@ describe('migrateDefaultAgents', () => {
 		expect(migrateDefaultAgents(null, runtimes)).toEqual({ defaultAgents: {}, migrated: false });
 	});
 
-	it('keeps the choice through the plugin’s load path and drops the old key on the one save', async () => {
-		const plugin = Object.create(HerdrPlugin.prototype) as HerdrPlugin & Record<string, unknown>;
+	it('keeps the choice through the settings store’s load and drops the old key on the one save', async () => {
 		const saved: Record<string, unknown>[] = [];
-		plugin.app = fakeLocalStorage() as unknown as HerdrPlugin['app'];
-		plugin.loadData = () => Promise.resolve({ defaultAgentKind: 'gemini', runtimes: [LOCAL_HERDR], activeRuntime: 'local' });
-		plugin.saveData = (data: unknown) => {
-			saved.push(structuredClone(data) as Record<string, unknown>);
-			return Promise.resolve();
-		};
-		await plugin.loadSettings();
-		expect(plugin.settings.defaultAgents).toEqual({ local: 'gemini' });
+		const store = new SettingsStore(fakeLocalStorage() as unknown as App, {
+			load: () => Promise.resolve({ defaultAgentKind: 'gemini', runtimes: [LOCAL_HERDR], activeRuntime: 'local' }),
+			save: (data: unknown) => {
+				saved.push(structuredClone(data) as Record<string, unknown>);
+				return Promise.resolve();
+			},
+		});
+		const { settings } = await store.load();
+		expect(settings.defaultAgents).toEqual({ local: 'gemini' });
 		expect(saved).toHaveLength(1);
 		expect(saved[0]).not.toHaveProperty('defaultAgentKind');
 		expect(saved[0]?.defaultAgents).toEqual({ local: 'gemini' });
@@ -1005,7 +1039,7 @@ describe('the probe in the order a connect really runs', () => {
 				start: (client) => client.emit('connected'),
 			}),
 			notice: () => undefined,
-			setError: () => undefined,
+			errorChanged: () => undefined,
 			// As main.ts: nothing is probed at publish, the `connected` edge probes.
 			onReplaced: () => undefined,
 			onPrimed: () => {

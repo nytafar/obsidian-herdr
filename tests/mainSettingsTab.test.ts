@@ -5,12 +5,17 @@
  * command) calls the tab's `update()`: without it the list has no row for
  * the new runtime and no Active mark (#178, review finding 1).
  *
- * The plugin is built with `Object.create`, as in `mainPlacement.test.ts`.
+ * The switch itself is `ListRuntime`'s (its order is in `listRuntime.test.ts`);
+ * here it runs with the plugin's own hooks for what stays the plugin's: the
+ * device's choice and the settings tab. The plugin is built with
+ * `Object.create`, as a real construction would start a connection.
  */
 
 import { describe, expect, it } from 'vitest';
 import { fakeLocalStorage } from './fixtures/localStorage';
+import { listRuntimeRig } from './fixtures/listRuntime';
 import HerdrPlugin from '../src/main';
+import type { ListRuntimeHooks } from '../src/runtime/listRuntime';
 import { defaultLocalRuntime, newRuntime } from '../src/runtimes';
 
 function plugin(): { plugin: HerdrPlugin; calls: string[]; device: ReturnType<typeof fakeLocalStorage> } {
@@ -25,9 +30,6 @@ function plugin(): { plugin: HerdrPlugin; calls: string[]; device: ReturnType<ty
 		calls.push('save');
 	};
 	loose.refreshRuntimes = () => calls.push('refreshRuntimes');
-	loose.reconnect = async () => {
-		calls.push('reconnect');
-	};
 	loose.settingTab = { update: () => calls.push('update') };
 	return { plugin, calls, device };
 }
@@ -35,12 +37,22 @@ function plugin(): { plugin: HerdrPlugin; calls: string[]; device: ReturnType<ty
 describe('the settings tab follows runtime changes made outside it', () => {
 	it('is updated when the active runtime changes, before the reconnect', async () => {
 		const { plugin: p, calls, device } = plugin();
-		const id = p.settings.runtimes[1]!.id;
-		await p.switchRuntime(id);
-		expect(p.settings.activeRuntime).toBe(id);
+		const hooks = (p as unknown as { listRuntimeHooks(): ListRuntimeHooks }).listRuntimeHooks();
+		const { runtime, settings, clients } = listRuntimeRig({
+			runtimes: p.settings.runtimes,
+			log: calls,
+			hooks: { saveDeviceChoice: (id) => hooks.saveDeviceChoice(id), updateSettingsTab: () => hooks.updateSettingsTab() },
+		});
+		const id = settings.runtimes[1]!.id;
+		await runtime.switchRuntime(id);
+		expect(settings.activeRuntime).toBe(id);
 		// The choice is this device's own (ADR-0012), kept outside `data.json`.
 		expect(device.store.get('gjetr-active-runtime')).toBe(id);
-		expect(calls).toEqual(['save', 'refreshRuntimes', 'update', 'reconnect']);
+		// The tab redraws after the save, and before the reconnect published.
+		const update = calls.indexOf('update');
+		expect(update).toBeGreaterThan(calls.indexOf('save'));
+		expect(update).toBeLessThan(calls.indexOf(`wire ${id}`));
+		expect(clients).toHaveLength(1);
 	});
 
 	it('is updated when Get started adds a runtime', async () => {

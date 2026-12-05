@@ -26,14 +26,14 @@ import { normalizeTerminalPlacement, type HerdrSettings } from '../settings';
 import { nativeViewBlock, type RuntimeKindAdapter } from '../runtime/kind';
 import type { EndpointResolver } from '../runtime/endpoints';
 import { agentFormat, type AgentFormat } from '../agents/format';
-import { defaultAgentFormat } from '../agents/catalog';
+import { runningFormat } from '../agents/catalog';
 import { isRemoteTarget, runtimeVaultPath } from '../runtimes';
 import type { PaneWhere } from '../native/paneSurface';
 import type { PaneGlance, PaneSnapshot } from '../native/sessionWatcher';
-import { ScreenAnswerer } from '../native/screenAnswer';
 import type { ScreenAnswerers, ScreenAnswering } from '../native/screenAnswerers';
 import { TrustWatch } from '../native/trustWatch';
-import { imagesUnavailable, type PromptClient, type PromptSender } from '../native/promptSender';
+import { imagesUnavailable, type PromptSender } from '../native/promptSender';
+import type { AgentControls } from '../native/agentControls';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import type { NativePaneSurfaceOptions } from '../native/surface';
 import type { SessionModels } from '../native/sessionModel';
@@ -67,9 +67,9 @@ export interface PaneContextIdentity {
 
 /** What a pane context needs from the plugin. */
 export interface PaneContextHost {
-	readonly endpoints: Pick<EndpointResolver, 'endpoint' | 'kindOf' | 'watcher' | 'client' | 'commandCatalog'>;
+	readonly endpoints: Pick<EndpointResolver, 'endpoint' | 'kindOf' | 'watcher' | 'controls' | 'commandCatalog'>;
 	/** The plugin's one screen answer driver per runtime and agent, and the trust claims. */
-	readonly screenAnswerers: Pick<ScreenAnswerers, 'answerer' | 'claimTrust' | 'releaseTrust' | 'trustClaimed'>;
+	readonly screenAnswerers: Pick<ScreenAnswerers, 'forPane' | 'releaseTrust' | 'trustClaimed'>;
 	/** The plugin's session models and prompt queues, which outlive a view. */
 	readonly models: SessionModels;
 	readonly queues: PromptQueueSource;
@@ -131,10 +131,10 @@ export class PaneContext {
 	) {
 		this.trustWatch = new TrustWatch({
 			enabled: () => host.settings().nativeAutoTrustFolders === true,
-			claimed: () => host.screenAnswerers.trustClaimed(this.trustKey()),
+			claimed: () => host.screenAnswerers.trustClaimed(...this.paneKey()),
 			pane: () => this.glance(),
 			answering: (agent) => this.screenAnswering(agent),
-			release: () => host.screenAnswerers.releaseTrust(this.trustKey()),
+			release: () => host.screenAnswerers.releaseTrust(...this.paneKey()),
 			notify: (message) => host.notify(message),
 		});
 	}
@@ -150,9 +150,13 @@ export class PaneContext {
 		return endpoint ? this.host.endpoints.kindOf(endpoint.runtime.kind) : null;
 	}
 
-	/** The client the tab's senders go through, read per call. */
-	private client(): PromptClient | null {
-		return this.host.endpoints.client(this.identity().endpointId);
+	/**
+	 * The controls of the tab's pane's agent, over its own runtime's client,
+	 * asked of the runtime the tab is on now; null when the settings no
+	 * longer hold it.
+	 */
+	private controls(): AgentControls | null {
+		return this.host.endpoints.controls(this.identity().endpointId);
 	}
 
 	/** The pane as its runtime's session watcher last reported it, or null. */
@@ -232,9 +236,9 @@ export class PaneContext {
 	}
 
 	/** This tab's pane, plugin-wide, for the trust prompt's one claim (#167). */
-	trustKey(): string {
+	private paneKey(): [endpointId: string, paneId: string] {
 		const { endpointId, paneId } = this.identity();
-		return `${endpointId}\n${paneId}`;
+		return [endpointId, paneId];
 	}
 
 	/**
@@ -250,30 +254,20 @@ export class PaneContext {
 	 */
 	screenAnswering(agent?: string): ScreenAnswering | null {
 		const { paneId, endpointId } = this.identity();
-		const trustKey = this.trustKey();
+		// A controlled agent's screen is its protocol (ADR-0021): nothing reads or answers it.
 		const glance = (): PaneGlance | null =>
 			paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null;
+		if (glance()?.answeredByProtocol === true) return null;
 		const kind = this.kind();
-		const screen = kind?.screen?.(() => this.host.endpoints.client(endpointId));
-		const running = agent ?? glance()?.agent ?? undefined;
-		const format = running ? agentFormat(running) : defaultAgentFormat();
-		const parse = format?.screenDialog;
-		if (!kind || !screen || !format || !parse) return null;
-		const answerers = this.host.screenAnswerers;
-		const answerer = answerers.answerer(
-			`${endpointId}\n${kind.kind}\n${format.agent}`,
-			() => new ScreenAnswerer({ screen, parse }),
-		);
-		return {
-			answerer,
-			screen,
-			parse,
-			statusMessage: () => glance()?.blockMessage ?? null,
-			cwd: () => glance()?.cwd ?? '',
-			pane: glance,
-			claimTrust: () => answerers.claimTrust(trustKey),
-			releaseTrust: () => answerers.releaseTrust(trustKey),
-		};
+		if (!kind) return null;
+		return this.host.screenAnswerers.forPane({
+			endpointId,
+			kind: kind.kind,
+			paneId,
+			screen: this.host.endpoints.controls(endpointId)?.screen,
+			glance,
+			...(agent ? { agent } : {}),
+		});
 	}
 
 	/**
@@ -281,10 +275,10 @@ export class PaneContext {
 	 * readers, and the plugin settings the surface reads per draw.
 	 */
 	surfaceDependencies(): PaneSurfaceDependencies {
-		const client = () => this.client();
+		const controls = () => this.controls();
 		// A tab whose runtime was removed while it showed has nothing to send through.
 		const refuse = () => Promise.reject(new Error(NATIVE_UNKNOWN_RUNTIME_REASON));
-		const prompts = (): PromptSender => this.kind()?.promptSender(client) ?? { send: refuse };
+		const prompts = (): PromptSender => controls()?.prompt ?? { send: refuse };
 		const host = this.host;
 		const settings = () => host.settings();
 		return {
@@ -307,16 +301,20 @@ export class PaneContext {
 				blocked: (paneId) => prompts().blocked?.(paneId) ?? null,
 				// Stop, for a kind with a real interrupt (ADR-0007).
 				...(prompts().interrupt
-					? { interrupt: (paneId: string) => prompts().interrupt?.(paneId) ?? Promise.resolve() }
+					? {
+							interrupt: (paneId: string) => prompts().interrupt?.(paneId) ?? Promise.resolve(),
+							// Per pane where the kind says so: herdr-core's controlled agents only.
+							canInterrupt: (paneId: string) => prompts().canInterrupt?.(paneId) ?? true,
+						}
 					: {}),
 			},
 			// The waiting card's answers, for a kind whose agents' dialogs are its
 			// own requests (ADR-0007), over the same client.
-			...(this.kind()?.responder
+			...(controls()?.responder
 				? {
 						responder: {
 							respond: (paneId: string, requestId: string, answer: WaitingAnswer) => {
-								const responder = this.kind()?.responder?.(client);
+								const responder = controls()?.responder;
 								return responder
 									? responder.respond(paneId, requestId, answer)
 									: Promise.reject(new Error('this runtime does not answer requests'));
@@ -332,17 +330,16 @@ export class PaneContext {
 			// so the pane is read by `glance`. herdr and herdr-core drive the
 			// agent's own pickers, read by its format (#169, #170).
 			sessionSettings: () => {
-				const agent = this.glance()?.agent;
-				const format = agent ? agentFormat(agent) : defaultAgentFormat();
-				return this.kind()?.sessionSettings?.(client, format ?? null) ?? null;
+				const format = runningFormat(this.glance()?.agent);
+				return controls()?.sessionSettings?.(format, this.identity().paneId) ?? null;
 			},
 			// The readout's breakdown (#171), for a kind that asks without
 			// writing to the conversation; the others send `/context`.
-			contextUsage: () => this.kind()?.contextUsage?.(client) ?? null,
+			contextUsage: () => controls()?.contextUsage?.(this.identity().paneId) ?? null,
 			// The waiting card's "Trust this folder" (#99), over the same client and
 			// only ever `Down Enter` on the workspace trust prompt.
 			keySender: {
-				sendKeys: (paneId, keys) => this.kind()?.keySender(client).sendKeys(paneId, keys) ?? refuse(),
+				sendKeys: (paneId, keys) => controls()?.keys.sendKeys(paneId, keys) ?? refuse(),
 			},
 			// Read per block, so the setting reaches an open view (#99).
 			autoTrustFolders: () => settings().nativeAutoTrustFolders === true,

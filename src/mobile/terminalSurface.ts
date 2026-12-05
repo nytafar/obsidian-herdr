@@ -109,6 +109,22 @@ export function mobileStatus(line: StatusLine): MobileStatus | null {
 	return { text, detail: line.detail };
 }
 
+/**
+ * What a phone's terminal tab says on a controlled agent's stream face
+ * (ADR-0021), attaching nothing: its screen is Claude's protocol, and a key
+ * typed there reaches the protocol, or a shell after a rapid loss.
+ */
+export const MOBILE_CONTROLLED_STATUS: StatusLine = {
+	text: "This agent runs controlled: its terminal carries Claude's protocol, which is never typed into. Use the native view.",
+	warning: true,
+	detail: null,
+};
+
+/** The refusal for a pane by the face its record says, or null; undefined (not listed yet) is asked again later. */
+export function mobileAttachRefusal(face: 'stream' | 'tui' | null | undefined): StatusLine | null {
+	return face === 'stream' ? MOBILE_CONTROLLED_STATUS : null;
+}
+
 function defaultDeps(container: HTMLElement): TerminalSurfaceDeps {
 	const win = container.win;
 	return {
@@ -216,8 +232,6 @@ export class MobileTerminalSurface implements SessionSurface {
 					scrollback: MOBILE_SCROLLBACK_BYTES,
 				}),
 				cursorOptions: () => ({ cursorStyle: 'block', cursorBlink: false }),
-				// The relay's `hc connect` has the host's environment; nothing is spawned here.
-				env: () => ({}),
 				// The tab stays on the connection it was mounted with; a new one remounts it.
 				endpointFor: () => endpoint,
 				perfEnabled: () => false,
@@ -225,6 +239,8 @@ export class MobileTerminalSurface implements SessionSurface {
 				onStarted: () => undefined,
 				onRendererError: (error) => console.warn('Gjetr: the terminal renderer failed to start', error),
 				onIdentityChanged: () => undefined,
+				// Never a controlled agent's stream face (ADR-0021); the session drops its keys as well.
+				attachRefusal: (pane) => mobileAttachRefusal(connection.scope.controlledFace(pane)),
 			},
 			scheduler,
 			createSession: (options) => deps.createSession(options, transport, timers),
@@ -236,6 +252,12 @@ export class MobileTerminalSurface implements SessionSurface {
 			macOS: false,
 		});
 		this.terminal = terminal;
+		// Asked again whenever the pane's record moves, the first listing included.
+		this.releases.push(
+			connection.scope.onIngested((address) => {
+				if (address === null || address === paneId) this.run('check', () => terminal.recheckRefusal());
+			}),
+		);
 
 		this.listen(hostEl, 'compositionstart', () => terminal.setComposing(true));
 		this.listen(hostEl, 'compositionend', () => terminal.setComposing(false));

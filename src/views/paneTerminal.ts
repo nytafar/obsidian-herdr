@@ -46,7 +46,6 @@
  */
 
 import { pasteBytes } from '../voice/terminalDictation';
-import { prependPath, type HostOs } from '../platform';
 import { endpointLabel, type Endpoint } from '../connection';
 import type {
 	FrameMeta,
@@ -235,20 +234,6 @@ export class PerfCounter {
 	}
 }
 
-/**
- * PATH for the spawned bridge. Obsidian inherits the launcher's environment, so
- * a GUI launch may not see `~/.local/bin`; the same `extraPath` setting that
- * feeds binary discovery is prepended here (deduplicated, order preserved), in
- * the OS's delimiter and, on Windows, under the one PATH key it already has.
- */
-export function spawnEnv(
-	env: NodeJS.ProcessEnv,
-	extraPath: string,
-	os: HostOs = process.platform,
-): NodeJS.ProcessEnv {
-	return prependPath(env, os, extraPath);
-}
-
 /** What the status line shows, derived from the session's last words. */
 export interface StatusInput {
 	mode: AttachMode;
@@ -275,8 +260,11 @@ export interface StatusLine {
 	 * spend a line and a divider saying all is well. Absent is false.
 	 */
 	quiet?: boolean;
-	/** What gets out of this state, for a strip with a button; absent when nothing does. */
-	action?: 'reconnect' | 'control';
+	/**
+	 * What gets out of this state, for a strip with a button; absent when
+	 * nothing does. `tui` is a controlled agent's view switch (ADR-0021).
+	 */
+	action?: 'reconnect' | 'control' | 'tui';
 }
 
 /**
@@ -659,8 +647,6 @@ export interface PaneTerminalHost {
 	rendererOptions(): RendererOptions;
 	/** Cursor shape and blink (issue #52); applied in place on both engines. */
 	cursorOptions(): CursorOptions;
-	/** Environment for the spawned bridge, `extraPath` included. */
-	env(): NodeJS.ProcessEnv;
 	/** The endpoint snapshot to pin to, or null when it is no longer configured. */
 	endpointFor(endpointId: string): Endpoint | null;
 	/** `window.herdrPerf`, asked once per start (#24). */
@@ -677,6 +663,12 @@ export interface PaneTerminalHost {
 	onRendererError(error: unknown): void;
 	/** The identity changed, before the restart. The view retitles from here. */
 	onIdentityChanged(change: PaneIdentityChange): void;
+	/**
+	 * Why the pane must not be attached at all, as the strip says it, or
+	 * null: a controlled agent's stream-json screen (ADR-0021), where a
+	 * keystroke would reach the protocol. Asked on every start; absent, none.
+	 */
+	attachRefusal?(paneId: string): StatusLine | null;
 }
 
 export interface PaneTerminalOptions {
@@ -731,6 +723,8 @@ export class PaneTerminal {
 	/** Why the session is not attached yet though nothing failed (a `claude` agent's turn). */
 	private waitingReason: string | null = null;
 	private exited = false;
+	/** The host's {@link PaneTerminalHost.attachRefusal} at the last start: the strip, with nothing attached. */
+	private refused: StatusLine | null = null;
 	private stderr: string[] = [];
 	/** True while the renderer and the session are given up for a hidden leaf. */
 	private isSuspended = false;
@@ -833,6 +827,7 @@ export class PaneTerminal {
 
 	/** What the status strip says right now. */
 	status(): StatusLine {
+		if (this.refused) return this.refused;
 		const identity = this.paneIdentity;
 		return statusLine({
 			mode: identity.mode,
@@ -907,6 +902,21 @@ export class PaneTerminal {
 
 	/** Header action: attach again after a close, a takeover or an exit. */
 	async reconnect(): Promise<void> {
+		await this.start();
+	}
+
+	/**
+	 * Asks the host's {@link PaneTerminalHost.attachRefusal} again: the
+	 * runtime learned the pane, or its labels moved (#216 review: a restored
+	 * tab may start before the scope lists its pane). A start whose answer
+	 * changed is made again, which detaches a session now refused and
+	 * attaches one no longer refused.
+	 */
+	async recheckRefusal(): Promise<void> {
+		const { paneId } = this.paneIdentity;
+		if (!paneId || !this.opened || this.isSuspended) return;
+		const now = this.host.attachRefusal?.(paneId) ?? null;
+		if ((now?.text ?? null) === (this.refused?.text ?? null)) return;
 		await this.start();
 	}
 
@@ -1170,7 +1180,10 @@ export class PaneTerminal {
 		// Pinned on the first start and kept: the endpoint's settings snapshot is
 		// what every later start spawns from, not the settings as they are then.
 		this.endpoint ??= this.host.endpointFor(endpointId);
+		// Nothing is attached where a keystroke would reach a protocol.
+		this.refused = this.host.attachRefusal?.(paneId) ?? null;
 		this.host.onStatus(this.status());
+		if (this.refused) return;
 
 		const renderer = await this.ensureRenderer(hostEl);
 		if (!renderer || generation !== this.generation) return;
@@ -1206,7 +1219,6 @@ export class PaneTerminal {
 					rows,
 					...(measured ? {} : { provisionalSize: true }),
 					...(revealed ? { revealed: true } : {}),
-					env: this.host.env(),
 				},
 				this.endpoint,
 			);

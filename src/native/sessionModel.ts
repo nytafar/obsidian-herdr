@@ -157,6 +157,12 @@ export interface SessionModelView {
 	 */
 	readonly request?: PendingRequest | null;
 	/**
+	 * The pane's dialogs come only as {@link request}s, never off its screen
+	 * (`PaneSnapshot.answeredByProtocol`, herdr-core's controlled agents).
+	 * Optional so a fake need not say it.
+	 */
+	readonly answeredByProtocol?: boolean;
+	/**
 	 * The plan Claude is waiting to have approved, read from its plan file
 	 * (#148), while the pane is blocked in plan mode on no request of the
 	 * runtime's own; null otherwise, and until the file has been read. Claude
@@ -342,6 +348,8 @@ export class SessionModel implements SessionModelView {
 	private status: AgentStatus = 'unknown';
 	private block: BlockKind | null = null;
 	private pending: PendingRequest | null = null;
+	/** {@link SessionModelView.answeredByProtocol}, as the pane's snapshot last said. */
+	private protocolOnly = false;
 	/** The runtime's watcher while it is connected, else null. */
 	private watcher: SessionWatcher | null = null;
 	/** The runtime's transcript source as of the last bind. */
@@ -502,6 +510,10 @@ export class SessionModel implements SessionModelView {
 
 	get request(): PendingRequest | null {
 		return this.pending;
+	}
+
+	get answeredByProtocol(): boolean {
+		return this.protocolOnly;
 	}
 
 	get plan(): string | null {
@@ -716,6 +728,9 @@ export class SessionModel implements SessionModelView {
 		);
 		const offInfo = watcher.onSessionInfo?.((paneId) => this.onSessionInfo(paneId));
 		if (offInfo) this.bound.push(offInfo);
+		// Last, so what following sets off reaches the handlers above.
+		const offFollow = watcher.follow?.(this.paneId);
+		if (offFollow) this.bound.push(offFollow);
 	}
 
 	/**
@@ -794,6 +809,7 @@ export class SessionModel implements SessionModelView {
 		const request = status === 'blocked' ? (snapshot?.request ?? null) : null;
 		const stopped = snapshot?.stopped === true;
 		this.infoOverlay = snapshot?.sessionInfo;
+		this.protocolOnly = snapshot?.answeredByProtocol === true;
 		if (status === this.status && block === this.block && request === this.pending && stopped === this.stopped) {
 			return;
 		}
@@ -823,6 +839,7 @@ export class SessionModel implements SessionModelView {
 		const request = status === 'blocked' ? (pane?.request ?? null) : null;
 		const statusMoved = status !== this.status || block !== this.block || request !== this.pending;
 		this.pending = request;
+		this.protocolOnly = pane?.answeredByProtocol === true;
 		this.session = pane?.agentSession ?? '';
 		this.reportedPath = pane?.transcriptPath ?? '';
 		this.infoOverlay = pane?.sessionInfo;
