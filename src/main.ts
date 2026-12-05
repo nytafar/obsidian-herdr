@@ -4,46 +4,20 @@ import {
 	Notice,
 	Plugin,
 } from 'obsidian';
-import {
-	type ConnectionState,
-	type ConnectionStatus,
-	type ConnectionStatusSource,
-	type HerdrSettings,
-} from './settings';
+import { type ConnectionState, type HerdrSettings } from './settings';
 import { HerdrSettingTab } from './settingsTab/tab';
 import { installVoice } from './voice/install';
 import { voiceOf } from './voice/service';
 import { applyExternalChange } from './settingsTab/effects';
-import {
-	ConnectionCoordinator,
-	endpointOf,
-	isRemoteEndpoint,
-	type ConnectionClient,
-	type ConnectionScope,
-	type Endpoint,
-} from './connection';
-import { resolveFolderPath, type ActionHost } from './actions';
+import { endpointOf, isRemoteEndpoint, type ConnectionScope, type Endpoint } from './connection';
+import { resolveFolderPath } from './actions';
 import { addFolderCommands, registerFolderMenus, type FolderActionsHost } from './folderActions';
-import {
-	activeRuntimeOf,
-	runtimeById,
-	runtimeDisplayName,
-	runtimeVaultPath,
-	runtimeVaultRoot,
-	withLiveName,
-	type RuntimeConfig,
-	type RuntimeKind,
-} from './runtimes';
-import {
-	type RuntimeActions,
-	type RuntimeCapabilities,
-	type RuntimeKindAdapter,
-} from './runtime/kind';
-import { EndpointResolver } from './runtime/endpoints';
-import { createKinds } from './runtime/kinds';
+import { activeRuntimeOf, runtimeDisplayName, runtimeVaultPath, withLiveName } from './runtimes';
+import { type RuntimeActions, type RuntimeCapabilities } from './runtime/kind';
+import type { EndpointResolver } from './runtime/endpoints';
+import { ListRuntime, type ListRuntimeHooks } from './runtime/listRuntime';
 import { shellTabTarget } from './runtime/shellTabs';
 import type { PluginEnv } from './pluginEnv';
-import { WakeThrottle } from './runtime/wake';
 import { LocalDictation } from './runtime/localDictation';
 import { saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
@@ -71,9 +45,8 @@ import { ExplorerFolderButtons } from './explorerButtons';
 import { SESSION_HOOK_COMMAND_NAME } from './hc/sessionWatcher';
 import { SessionHookModal, sessionHookStatusLine, type SessionHookTarget } from './sessionHook/modal';
 import { openPowerShellWindow } from './getStarted/console';
-import { paneRegistryPath, resolveHerdrBinary } from './herdr/binary';
+import { resolveHerdrBinary } from './herdr/binary';
 import { retireLegacyPlugin, type LegacyPluginManager } from './legacyData';
-import type { PaneView } from './native/renderMode';
 import {
 	GET_STARTED_COMMAND_NAME,
 	GetStartedFlow,
@@ -87,21 +60,17 @@ import { RELAY_SETUP_COMMAND_NAME } from './relaySetup/flow';
 import { AgentCatalogs } from './agents/catalogs';
 import { ScreenAnswerers } from './native/screenAnswerers';
 import { defaultMachineProbesHost, MachineProbes } from './agents/machines';
-import { nodeOs } from './nodeOnDemand';
 import { VaultNudger } from './vaultNudge';
 import { obsidianNudgeHost } from './vaultNudgeHost';
 import { AgentRowCache, runtimeConnectionKey } from './views/rowCache';
-import { RemoteVaults, VaultIdentity } from './runtime/remoteVaults';
-import { VAULT_MARKER_FILE, vaultStateLine, type RemoteVaultState } from './remoteVault';
-import { defaultDeps as sshDefaultDeps } from './herdr/ssh';
+import { VaultIdentity, type RemoteVaults } from './runtime/remoteVaults';
+import { VAULT_MARKER_FILE } from './remoteVault';
 
 /** Shows `message` as an Obsidian notice. */
 function notice(message: string): void {
 	new Notice(message);
 }
 
-/** Delay after a connection setting changes before reconnecting (typing). */
-const RECONNECT_DEBOUNCE_MS = 800;
 /**
  * How often the scoped panes are re-read from herdr.
  *
@@ -128,68 +97,17 @@ export default class HerdrPlugin extends Plugin {
 		confirm: (question) => new ConfirmModal(this.app, question).ask(),
 	};
 	/**
-	 * Owns every connection attempt: discovery, tunnel, client, scope and
-	 * priming (issue #57). `client`, `scope` and `tunnel` below read from the
-	 * published connection; a retired or superseded attempt never shows here.
+	 * The runtime the agent list points at (`runtime/listRuntime.ts`): the
+	 * connection, the kinds, the endpoint resolver and the actions over it.
 	 */
-	private readonly connection = new ConnectionCoordinator(
-		{
-			// As configured: `prepare` tells an empty path, which it fills, from a typed one.
-			endpoint: () => endpointOf(activeRuntimeOf(this.settings)),
-			// An SSH runtime with no remote vault path finds the vault on its host (#124).
-			prepare: (endpoint) => this.remoteVaults.prepare(endpoint),
-			driver: (endpoint) => {
-				const kind = this.endpoints.kindOf(endpoint.runtime.kind);
-				const driver = kind.connection;
-				if (kind.unavailable !== null || !driver) {
-					return { unavailable: kind.unavailable ?? `${endpoint.runtime.kind} cannot connect` };
-				}
-				// The kind builds the scope; what hangs off its events is the plugin's.
-				return {
-					...driver,
-					createScope: (attempt, client) =>
-						this.wireScope(driver.createScope(attempt, client), attempt),
-				};
-			},
-			notice: notice,
-			// The agent list's "Get started" card follows a failed attempt.
-			errorChanged: () => {
-				this.refreshAgentList();
-				this.connectionChanged();
-			},
-			onReplaced: () => {
-				// The caches belong to the connection that just went (#43, #81).
-				this.endpoints.sync();
-				for (const listener of [...this.scopeListeners]) listener();
-				this.updateStatusBar();
-			},
-			onPrimed: () => {
-				// The agent catalog's probe, once per connection and only once it
-				// is live (#125); again after a reconnect if the last one failed.
-				const current = this.connection.current;
-				if (current) this.agentCatalogs.connected(current);
-				this.updateStatusBar();
-				// A list still saying "Connecting" learns it is over, rows or not.
-				this.refreshAgentList();
-			},
-		},
-	);
-	/** One adapter per runtime kind (ADR-0004, `runtime/kinds.ts`). */
-	private readonly kinds: Record<RuntimeKind, RuntimeKindAdapter> = createKinds(this.env, {
-		current: () => this.connection.current?.scope ?? null,
-	});
+	readonly listRuntime: ListRuntime = new ListRuntime(this.env, this.listRuntimeHooks());
 	/**
 	 * What is behind an endpoint id (issue #182): its endpoint, kind,
 	 * connection, native adapter, client and pins, by one set of rules.
 	 */
-	readonly endpoints: EndpointResolver = new EndpointResolver({
-		kinds: this.kinds,
-		current: () => this.connection.current,
-		settings: () => this.settings,
-		save: () => this.saveSettings(),
-		listActions: () => ({ endpointId: this.endpoint.id, actions: this.actions }),
-		changed: () => this.refreshAgentList(),
-	});
+	get endpoints(): EndpointResolver {
+		return this.listRuntime.endpoints;
+	}
 	/**
 	 * "Get started" (ADR-0008): the card the agent list shows while no
 	 * runtime connects, and the `Get started` command's modal.
@@ -200,12 +118,12 @@ export default class HerdrPlugin extends Plugin {
 	 * probe cached per connection and run by the runtime's kind.
 	 */
 	readonly agentCatalogs = new AgentCatalogs({
-		connection: () => this.connection.current,
-		endpoint: () => this.endpoint,
+		connection: () => this.listRuntime.current,
+		endpoint: () => this.listRuntime.endpoint,
 		settings: () => this.settings,
 		probe: (connection, programs) =>
-			this.endpoints.kindOf(connection.endpoint.runtime.kind).probeAgents?.(connection, programs) ?? null,
-		nativeReachable: (runtime) => this.endpoints.nativeReachable(runtime),
+			this.listRuntime.endpoints.kindOf(connection.endpoint.runtime.kind).probeAgents?.(connection, programs) ?? null,
+		nativeReachable: (runtime) => this.listRuntime.endpoints.nativeReachable(runtime),
 		changed: () => this.refreshAgentList(),
 		notice: notice,
 	});
@@ -237,25 +155,13 @@ export default class HerdrPlugin extends Plugin {
 	readonly terminals = new TerminalTabs({
 		workspace: () => this.app.workspace,
 		settings: () => this.settings,
-		listEndpointId: () => this.endpoint.id,
-		paneCwd: (paneId) => this.scope?.get(paneId)?.cwd ?? '',
-		runtimeVaultPath: () => this.herdrVaultPath(),
+		listEndpointId: () => this.listRuntime.endpoint.id,
+		paneCwd: (paneId) => this.listRuntime.scope?.get(paneId)?.cwd ?? '',
+		runtimeVaultPath: () => this.listRuntime.vaultRoot(),
 	});
-	/** Actions per kind, built on first use over the one action host. */
-	private readonly kindActions = new Map<RuntimeKind, RuntimeActions>();
-	/** Null until the herdr binary and socket have been discovered. */
-	get client(): ConnectionClient | null {
-		return this.connection.current?.client ?? null;
-	}
-	get scope(): ConnectionScope | null {
-		return this.connection.current?.scope ?? null;
-	}
-	/**
-	 * The endpoint the list is connected to, or the one the settings would
-	 * connect to while no connection is published (issue #54).
-	 */
+	/** The list's endpoint, published or would-be (`ListRuntime.endpoint`). */
 	get endpoint(): Endpoint {
-		return this.connection.current?.endpoint ?? endpointOf(this.remoteVaults.apply(activeRuntimeOf(this.settings)));
+		return this.listRuntime.endpoint;
 	}
 
 	/**
@@ -274,43 +180,14 @@ export default class HerdrPlugin extends Plugin {
 			await this.saveSettings();
 		},
 	});
-	/** Where this vault is on each SSH runtime's host (issue #124), searched once per runtime. */
-	readonly remoteVaults = new RemoteVaults({
-		run: (file, args, options) => sshDefaultDeps().run(file, args, options),
-		vaultId: () => this.vaultIdentity.id(),
-		vaultName: () => this.app.vault.getName(),
-		configDir: () => this.app.vault.configDir,
-		changed: (runtimeId, state) => this.remoteVaultChanged(runtimeId, state),
-	});
-
-	/**
-	 * The settings' "Search again" (#124): asks the host anew, and reconnects
-	 * the active runtime when the path it should use moved with the answer.
-	 */
-	async searchRemoteVault(runtimeId: string): Promise<void> {
-		const runtime = runtimeById(this.settings, runtimeId);
-		if (!runtime || runtime.target !== 'ssh') return;
-		await this.remoteVaults.check(runtime, true);
-		if (this.unloaded || activeRuntimeOf(this.settings).id !== runtimeId) return;
-		const wanted = this.remoteVaults.apply(activeRuntimeOf(this.settings)).remoteVaultPath.trim();
-		if (this.connection.current && this.connection.current.endpoint.runtime.remoteVaultPath !== wanted) {
-			await this.reconnect();
-		}
+	/** Where this vault is on each SSH runtime's host (issue #124). */
+	get remoteVaults(): RemoteVaults {
+		return this.listRuntime.remoteVaults;
 	}
 
-	/**
-	 * A runtime's vault search moved: the settings redraw, and a vault the
-	 * active runtime cannot use is said once, not left to an empty list.
-	 */
-	private remoteVaultChanged(runtimeId: string, state: RemoteVaultState): void {
-		this.connectionChanged();
-		if (this.unloaded || runtimeId !== activeRuntimeOf(this.settings).id) return;
-		if (state.kind !== 'wrong' && state.kind !== 'not-found' && state.kind !== 'ambiguous') return;
-		// The settings show it already, and a path being typed is checked at each pause.
-		if (this.settingTab?.containerEl.isShown()) return;
-		const runtime = runtimeById(this.settings, runtimeId);
-		if (!runtime) return;
-		new Notice(`Gjetr: ${runtimeDisplayName(runtime)}: ${vaultStateLine(state, runtime.host).text}`);
+	/** The settings' "Search again" (#124), `ListRuntime.searchRemoteVault`. */
+	searchRemoteVault(runtimeId: string): Promise<void> {
+		return this.listRuntime.searchRemoteVault(runtimeId);
 	}
 
 	/**
@@ -318,8 +195,8 @@ export default class HerdrPlugin extends Plugin {
 	 * or null for a kind without one. Read per use, so a reconnect is never missed.
 	 */
 	private sessionHookTarget(): SessionHookTarget | null {
-		const current = this.connection.current;
-		const machine = current && this.endpoints.kindOf(current.endpoint.runtime.kind).sessionHookMachine?.(current);
+		const current = this.listRuntime.current;
+		const machine = current && this.listRuntime.endpoints.kindOf(current.endpoint.runtime.kind).sessionHookMachine?.(current);
 		if (!current || !machine) return null;
 		return {
 			runtimeName: runtimeDisplayName(withLiveName(this.settings, current.endpoint.runtime)),
@@ -343,12 +220,9 @@ export default class HerdrPlugin extends Plugin {
 		return target ? sessionHookStatusLine(target) : null;
 	}
 
-	/**
-	 * What the runtime the list points at can do (ADR-0004): the published
-	 * connection's, else the active runtime's. The UI leaves out what is false.
-	 */
+	/** What the runtime the list points at can do (`ListRuntime.capabilities`). */
 	capabilities(): Readonly<RuntimeCapabilities> {
-		return this.endpoints.kindOf(this.endpoint.runtime.kind).capabilities;
+		return this.listRuntime.capabilities();
 	}
 	/** One screen answer driver per runtime and agent, shared by every tab (ADR-0009 §5). */
 	readonly screenAnswerers = new ScreenAnswerers();
@@ -358,8 +232,8 @@ export default class HerdrPlugin extends Plugin {
 	 * transcript source as that runtime's kind supplies them (ADR-0006).
 	 */
 	readonly sessionModels = new SessionModelRegistry({
-		watcher: (endpointId) => this.endpoints.watcher(endpointId),
-		source: (endpointId) => this.endpoints.transcripts(endpointId),
+		watcher: (endpointId) => this.listRuntime.endpoints.watcher(endpointId),
+		source: (endpointId) => this.listRuntime.endpoints.transcripts(endpointId),
 	});
 	/**
 	 * Prompts held while a pane's agent works (#159), per runtime and pane,
@@ -367,7 +241,7 @@ export default class HerdrPlugin extends Plugin {
 	 */
 	readonly promptQueues = new PromptQueues({
 		models: this.sessionModels,
-		sender: (endpointId) => this.endpoints.controls(endpointId)?.prompt ?? null,
+		sender: (endpointId) => this.listRuntime.endpoints.controls(endpointId)?.prompt ?? null,
 		notify: notice,
 	});
 	/**
@@ -376,34 +250,14 @@ export default class HerdrPlugin extends Plugin {
 	 * activates no leaf.
 	 */
 	readonly paneViews = new PaneViewEvents();
-	/**
-	 * Folder and row actions (PRD M19, M20) of the runtime the list points at;
-	 * safe to call before a connection exists.
-	 */
+	/** Folder and row actions of the runtime the list points at (`ListRuntime.actions`). */
 	get actions(): RuntimeActions {
-		const kind = this.endpoint.runtime.kind;
-		let actions = this.kindActions.get(kind);
-		if (!actions) {
-			actions = this.endpoints.kindOf(kind).createActions(this.actionHost());
-			this.kindActions.set(kind, actions);
-		}
-		return actions;
+		return this.listRuntime.actions;
 	}
 	/** Hover buttons on file explorer folder rows (issue #30); off unless enabled. */
 	private explorerButtons!: ExplorerFolderButtons;
-	/**
-	 * Views that outlive a connection (a restored sidebar opens before `connect`
-	 * runs; a plugin reload rebuilds them before it) subscribe here and rebind to
-	 * whatever `scope` is now. Called after every assignment of `scope`.
-	 */
-	private readonly scopeListeners = new Set<() => void>();
-
-	/** Pending reconnect after a connection setting changed, 0 when none. */
-	private reconnectTimer = 0;
 	/** The settings tab, told when the runtimes or the active one change from outside it. */
 	private settingTab: HerdrSettingTab | null = null;
-	/** The settings tab's status lines, told whenever the connection may have changed. */
-	private readonly connectionListeners = new Set<() => void>();
 	/** Claude voice here, whatever runtime is connected (#199). */
 	private readonly localDictation = new LocalDictation({
 		platform: process.platform,
@@ -448,11 +302,11 @@ export default class HerdrPlugin extends Plugin {
 		await this.loadSettings();
 		this.explorerButtons = new ExplorerFolderButtons({
 			app: this.app,
-			panes: () => this.scope?.list() ?? [],
-			canStart: () => this.capabilities().startAgent,
+			panes: () => this.listRuntime.scope?.list() ?? [],
+			canStart: () => this.listRuntime.capabilities().startAgent,
 			runtimePathOf: (folder) => this.runtimePathOf(folder),
 			open: (paneId) => void this.terminals.open(paneId),
-			startHere: (path) => void this.actions.startAgentHere(path),
+			startHere: (path) => void this.listRuntime.actions.startAgentHere(path),
 		});
 		this.notifier = new TransitionNotifier({
 			now: () => Date.now(),
@@ -481,13 +335,13 @@ export default class HerdrPlugin extends Plugin {
 			dictationHost: () => {
 				const local = this.localDictation.host();
 				if (local) return local;
-				const current = this.connection.current;
+				const current = this.listRuntime.current;
 				if (!current) return null;
-				return this.endpoints.kindOf(current.endpoint.runtime.kind).dictationHost?.(current, this.vaultPath()) ?? null;
+				return this.listRuntime.endpoints.kindOf(current.endpoint.runtime.kind).dictationHost?.(current, this.vaultPath()) ?? null;
 			},
 		});
 		this.app.workspace.onLayoutReady(() => void this.localDictation.start());
-		this.settingTab = new HerdrSettingTab(this.app, this, this.connectionStatusSource());
+		this.settingTab = new HerdrSettingTab(this.app, this, this.listRuntime.statusSource());
 		this.addSettingTab(this.settingTab);
 
 		// Agent kind marks must exist before the first row is drawn (issue #19);
@@ -502,15 +356,15 @@ export default class HerdrPlugin extends Plugin {
 		this.registerStatusBar();
 		// A reconnect or an endpoint switch replaces the scope and the client the
 		// session models subscribe to (#94); they take the new ones.
-		this.register(this.onScopeReplaced(() => this.sessionModels.rebind()));
-		this.register(this.onScopeReplaced(() => this.vaultNudger.retainScope(this.scope)));
+		this.register(this.listRuntime.onScopeReplaced(() => this.sessionModels.rebind()));
+		this.register(this.listRuntime.onScopeReplaced(() => this.vaultNudger.retainScope(this.listRuntime.scope)));
 		// The one poll in the plugin: herdr announces no agent status change on
 		// the stream, so a status that moved is only found by asking. No
 		// connection is no question, and an answer that holds nothing new emits
 		// nothing (see `PANE_REFRESH_MS`).
 		this.registerInterval(
 			window.setInterval(() => {
-				void this.scope?.refresh();
+				void this.listRuntime.scope?.refresh();
 			}, PANE_REFRESH_MS),
 		);
 
@@ -519,13 +373,13 @@ export default class HerdrPlugin extends Plugin {
 		this.windowFocused = document.hasFocus();
 		this.registerDomEvent(window, 'focus', () => {
 			this.windowFocused = true;
-			this.wake.poke();
+			this.listRuntime.wake();
 		});
 		// A line that died while nobody looked is found now, not after the
 		// heartbeat window; each kind decides what that means (`wake`).
-		this.registerDomEvent(window, 'online', () => this.wake.poke(true));
+		this.registerDomEvent(window, 'online', () => this.listRuntime.wake(true));
 		this.registerDomEvent(document, 'visibilitychange', () => {
-			if (document.visibilityState === 'visible') this.wake.poke();
+			if (document.visibilityState === 'visible') this.listRuntime.wake();
 		});
 		this.registerDomEvent(window, 'blur', () => {
 			this.windowFocused = false;
@@ -538,7 +392,7 @@ export default class HerdrPlugin extends Plugin {
 			registerOutlineSwap(this, this.paneViews);
 			registerFolderMenus(this, this.folderActionsHost());
 			this.refreshFolderHoverButton();
-			void this.reconnect();
+			void this.listRuntime.reconnect();
 			// The vault's marker goes out with the next sync, ahead of the first
 			// search on a host that is not the active one yet (#124).
 			if (this.settings.runtimes.some((runtime) => runtime.target === 'ssh')) {
@@ -546,12 +400,6 @@ export default class HerdrPlugin extends Plugin {
 			}
 		});
 	}
-
-	/** Asks each kind to check its line, at most every 10 s (`src/runtime/wake.ts`). */
-	private readonly wake = new WakeThrottle(() => {
-		const current = this.connection.current;
-		for (const kind of Object.values(this.kinds)) kind.wake?.(current);
-	});
 
 	/** Set by {@link onunload}: a settings reload still reading then applies nothing. */
 	private unloaded = false;
@@ -564,23 +412,19 @@ export default class HerdrPlugin extends Plugin {
 		// The explorer buttons are not registered on the plugin, because the
 		// setting has to release them too; `disable()` is the one teardown.
 		this.explorerButtons.disable();
-		// Invalidates every attempt before any teardown is awaited: a connect
-		// still waiting on discovery or a ping finds itself stale afterwards.
-		// The tunnel's async stop (SIGTERM, SIGKILL, socket file) runs on from
-		// here on its own; `onunload` is synchronous.
-		this.connection.dispose();
-		this.localDictation.dispose();
-		this.vaultNudger.dispose();
-		this.rowCache.flush();
-		// A kind whose agents and shells are children of this plugin (ADR-0007)
-		// stops each in its own order, which runs on from here.
-		for (const kind of Object.values(this.kinds)) void kind.dispose?.();
-		this.endpoints.dispose();
-		this.promptQueues.dispose();
-		this.sessionModels.dispose();
-		this.scopeListeners.clear();
-		if (this.reconnectTimer) window.clearTimeout(this.reconnectTimer);
-		this.reconnectTimer = 0;
+		// The connection goes first, then the kinds; the plugin's own parts
+		// stop between, in the order `ListRuntime.dispose` names.
+		this.listRuntime.dispose({
+			disconnected: () => {
+				this.localDictation.dispose();
+				this.vaultNudger.dispose();
+				this.rowCache.flush();
+			},
+			kindsStopped: () => {
+				this.promptQueues.dispose();
+				this.sessionModels.dispose();
+			},
+		});
 		this.statusBarEl = null;
 	}
 
@@ -624,76 +468,41 @@ export default class HerdrPlugin extends Plugin {
 		return adapter instanceof FileSystemAdapter ? adapter.getBasePath() : '';
 	}
 
-	/**
-	 * Vault path as seen by the machine the runtime runs on: the remote vault
-	 * path on an `ssh` runtime, the local one otherwise (PRD S5, M19). Read from
-	 * the connection's own runtime snapshot, so it always matches the rows.
-	 */
+	/** The vault as the list's runtime sees it (`ListRuntime.vaultRoot`). */
 	herdrVaultPath(): string {
-		return runtimeVaultRoot(this.endpoint.runtime, this.vaultPath());
+		return this.listRuntime.vaultRoot();
 	}
 
-	/**
-	 * Home directory as seen by the machine the runtime runs on (issue #22): the
-	 * remote user's home on an `ssh` runtime, this user's home otherwise. Empty
-	 * when a remote tunnel never had to expand a `~`, in which case rows outside
-	 * the vault keep their absolute paths.
-	 */
+	/** Home directory on the list's runtime's machine (`ListRuntime.homePath`). */
 	herdrHomePath(): string {
-		if (isRemoteEndpoint(this.endpoint)) return this.connection.current?.tunnel?.remoteHome ?? '';
-		return nodeOs().homedir();
+		return this.listRuntime.homePath();
 	}
 
-	/**
-	 * Makes a runtime the active one and reconnects at once (ADR-0004): the
-	 * toolbar switcher, the palette command and the settings list all land
-	 * here. Terminals already open stay pinned to the runtime they started on.
-	 * Choosing the active one reconnects it, which is what a user picking it
-	 * again after an outage wants.
-	 */
-	async switchRuntime(id: string): Promise<void> {
-		if (!runtimeById(this.settings, id)) return;
-		this.settings.activeRuntime = id;
-		// The choice is this device's; `data.json` keeps it only as the starting
-		// point for a device that has not chosen yet (ADR-0012).
-		saveDeviceActiveRuntime(this.app, id);
-		await this.saveSettings();
-		this.refreshRuntimes();
-		// The tab's runtime list is read when its definitions are (the Active mark).
-		this.settingTab?.update();
-		await this.reconnect();
+	/** Makes a runtime the active one and reconnects (`ListRuntime.switchRuntime`). */
+	switchRuntime(id: string): Promise<void> {
+		return this.listRuntime.switchRuntime(id);
 	}
 
-	/** The registry changed (a name, the list, the active one): redraw what names it. */
+	/** The registry changed: redraw what names it (`ListRuntime.refreshRuntimes`). */
 	refreshRuntimes(): void {
-		// A removed runtime's own processes stop with it.
-		for (const kind of Object.values(this.kinds)) kind.registryChanged?.(this.settings.runtimes);
-		this.rowCache.retain(this.settings.runtimes.map((runtime) => runtime.id));
-		this.remoteVaults.retain(this.settings.runtimes.map((runtime) => runtime.id));
-		this.refreshAgentList();
-		this.updateStatusBar();
+		this.listRuntime.refreshRuntimes();
 	}
 
 	/** Graduation (ADR-0007): a resumable row continues on another runtime here. */
 	readonly graduation = new Graduation({
 		settings: () => this.settings,
-		kindOf: (kind) => this.endpoints.kindOf(kind),
-		listEndpointId: () => this.endpoint.id,
-		actions: () => this.actions,
-		switchRuntime: (id) => this.switchRuntime(id),
-		scopeReady: (id) => this.scopeReady(id),
+		kindOf: (kind) => this.listRuntime.endpoints.kindOf(kind),
+		listEndpointId: () => this.listRuntime.endpoint.id,
+		actions: () => this.listRuntime.actions,
+		switchRuntime: (id) => this.listRuntime.switchRuntime(id),
+		scopeReady: (id) => this.listRuntime.scopeReady(id),
 		detachTerminalLeaves: (paneId, endpointId) => this.terminals.detach(paneId, endpointId),
 		notice: notice,
 	});
 
-	/** Waits until `runtimeId` is published with a resolved scope; false after the timeout. */
-	async scopeReady(runtimeId: string, timeoutMs = 15000): Promise<boolean> {
-		const deadline = Date.now() + timeoutMs;
-		for (;;) {
-			if (this.endpoints.connection(runtimeId)?.scope.workspaceId) return true;
-			if (Date.now() >= deadline) return false;
-			await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
-		}
+	/** Waits until `runtimeId` is published with a resolved scope (`ListRuntime.scopeReady`). */
+	scopeReady(runtimeId: string, timeoutMs?: number): Promise<boolean> {
+		return this.listRuntime.scopeReady(runtimeId, timeoutMs);
 	}
 
 	/**
@@ -703,16 +512,16 @@ export default class HerdrPlugin extends Plugin {
 	showGetStarted(): boolean {
 		return showGetStarted({
 			runtimeCount: this.settings.runtimes.length,
-			published: this.connection.current !== null,
-			unavailable: this.endpoints.kindUnavailable(activeRuntimeOf(this.settings).kind),
-			error: this.connection.error,
+			published: this.listRuntime.current !== null,
+			unavailable: this.listRuntime.endpoints.kindUnavailable(activeRuntimeOf(this.settings).kind),
+			error: this.listRuntime.error,
 		});
 	}
 
 	/** Why the card shows: the active runtime's failure, as a sentence. */
 	getStartedReason(): string {
 		const runtime = activeRuntimeOf(this.settings);
-		const why = this.endpoints.kindUnavailable(runtime.kind) ?? this.connection.error ?? 'it is not connected';
+		const why = this.listRuntime.endpoints.kindUnavailable(runtime.kind) ?? this.listRuntime.error ?? 'it is not connected';
 		return `${runtimeDisplayName(runtime)} is not available: ${why}`;
 	}
 
@@ -734,20 +543,20 @@ export default class HerdrPlugin extends Plugin {
 				});
 				return found?.path ?? null;
 			},
-			shellsAvailable: () => Object.values(this.kinds).some((kind) => kind.capabilities.shells),
+			shellsAvailable: () => Object.values(this.listRuntime.kinds).some((kind) => kind.capabilities.shells),
 			addRuntime: async (runtime) => {
 				this.settings.runtimes = [...this.settings.runtimes, runtime];
 				await this.saveSettings();
 				this.refreshRuntimes();
 				this.settingTab?.update();
 			},
-			switchRuntime: (id) => this.switchRuntime(id),
-			waitForRuntime: (id) => this.scopeReady(id),
-			startAgentInVault: () => this.actions.startAgentHere(this.vaultPath()),
+			switchRuntime: (id) => this.listRuntime.switchRuntime(id),
+			waitForRuntime: (id) => this.listRuntime.scopeReady(id),
+			startAgentInVault: () => this.listRuntime.actions.startAgentHere(this.vaultPath()),
 			// The kind's one start path, on the runtime the flow made active.
 			startClaudeAgent: async ({ runtimeId, cwd, name, prompt, permissionMode, allowOnceOnly }) => {
-				if (this.endpoint.id !== runtimeId) return null;
-				const started = await this.actions.startAgentHere(cwd, {
+				if (this.listRuntime.endpoint.id !== runtimeId) return null;
+				const started = await this.listRuntime.actions.startAgentHere(cwd, {
 					name,
 					prompt,
 					permissionMode,
@@ -790,8 +599,8 @@ export default class HerdrPlugin extends Plugin {
 		new RuntimeSuggestModal(this.app, {
 			runtimes: () => this.settings.runtimes,
 			activeId: () => activeRuntimeOf(this.settings).id,
-			unavailable: (runtime) => this.endpoints.kindUnavailable(runtime.kind),
-			choose: (runtime) => void this.switchRuntime(runtime.id),
+			unavailable: (runtime) => this.listRuntime.endpoints.kindUnavailable(runtime.kind),
+			choose: (runtime) => void this.listRuntime.switchRuntime(runtime.id),
 		}).open();
 	}
 
@@ -833,10 +642,9 @@ export default class HerdrPlugin extends Plugin {
 		else this.explorerButtons.disable();
 	}
 
-	/** Runs `listener` whenever `scope` is replaced. Returns the unsubscribe. */
+	/** Runs `listener` whenever the list's scope is replaced (`ListRuntime.onScopeReplaced`). */
 	onScopeReplaced(listener: () => void): () => void {
-		this.scopeListeners.add(listener);
-		return () => this.scopeListeners.delete(listener);
+		return this.listRuntime.onScopeReplaced(listener);
 	}
 
 	/**
@@ -844,7 +652,7 @@ export default class HerdrPlugin extends Plugin {
 	 * shows the pane, what its release ends ends (`EndpointResolver.paneReleased`).
 	 */
 	terminalTabReleased(paneId: string, endpointId: string): void {
-		const release = this.endpoints.paneReleased(endpointId, paneId);
+		const release = this.listRuntime.endpoints.paneReleased(endpointId, paneId);
 		if (release) this.terminals.whenUnshown(paneId, endpointId, release);
 	}
 
@@ -861,8 +669,8 @@ export default class HerdrPlugin extends Plugin {
 			runtimes: this.settings.runtimes,
 			active: activeRuntimeOf(this.settings),
 			...(options.runtimeId ? { runtimeId: options.runtimeId } : {}),
-			kindOf: (kind) => this.endpoints.kindOf(kind),
-			kinds: Object.values(this.kinds),
+			kindOf: (kind) => this.listRuntime.endpoints.kindOf(kind),
+			kinds: Object.values(this.listRuntime.kinds),
 		});
 		if ('refusal' in target) {
 			notice(target.refusal);
@@ -873,59 +681,36 @@ export default class HerdrPlugin extends Plugin {
 		return paneId;
 	}
 
-	/** Everything `HerdrActions` needs from the plugin (PRD M19, M20). */
-	private actionHost(): ActionHost {
+	/**
+	 * What the list's runtime leaves to the plugin (`ListRuntime`): the work
+	 * hung off a scope's events, the lists, the status bar, the settings tab,
+	 * the terminal tabs and the catalog's default agent.
+	 */
+	private listRuntimeHooks(): ListRuntimeHooks {
 		return {
-			// Read lazily: `loadSettings` replaces the object and the settings tab
-			// mutates it while the plugin runs.
-			settings: () => this.settings,
-			runtime: () => this.endpoint.runtime,
-			localVaultPath: () => this.vaultPath(),
-			platform: () => process.platform,
-			windowsRegistryPath: paneRegistryPath,
-			workspaceId: () => this.scope?.workspaceId ?? null,
-			request: <T,>(method: string, params: unknown): Promise<T> => {
-				const client = this.client;
-				if (!client) return Promise.reject(new Error('not connected to herdr'));
-				return client.request<T>(method, params);
-			},
-			// The client itself, so a two-request action keeps the connection it
-			// started on even if a reconnect replaces ours in between (PR #89).
-			connection: () => {
-				const client = this.client;
-				if (!client) return null;
-				return <T,>(method: string, params: unknown) => client.request<T>(method, params);
-			},
-			// Real agent names from `agent.list`, session-wide: herdr rejects a
-			// duplicate name anywhere, not just in this workspace (PRD M20).
-			takenAgentNames: () => this.scope?.agentNames() ?? new Set<string>(),
-			// Agent panes in scope, so "Start agent here" can split the folder's
-			// existing tab instead of opening another one (issue #29).
-			agentPanes: () => this.scope?.list() ?? [],
-			vaultName: () => this.app.vault.getName(),
-			notice: notice,
-			openTerminal: (paneId: string, cwd?: string, view?: PaneView) => this.terminals.open(paneId, { cwd, view }),
-			detachTerminalLeaves: (paneId: string, endpointId: string) => this.terminals.detach(paneId, endpointId),
-			// The scope of the endpoint the action was aimed at, not `this.scope`:
-			// the toolbar can switch herdrs while the close is in flight, and a
-			// same-id pane on the other one must keep its row (issue #54, PR #89).
-			forgetPane: (paneId: string, endpointId: string) => {
-				this.endpoints.session(endpointId)?.scope.forget(paneId);
-			},
-			sleep: (ms: number) =>
-				new Promise<void>((resolve) => {
-					window.setTimeout(resolve, ms);
-				}),
-			now: () => Date.now(),
+			wireScope: (scope, endpoint) => this.wireScope(scope, endpoint),
+			refreshList: () => this.refreshAgentList(),
+			drawStatusBar: () => this.drawStatusBar(),
+			// Claude voice can be used only while a herdr-core is connected (#199).
+			connectionChanged: () => voiceOf(this.app)?.changed(),
+			primed: (connection) => this.agentCatalogs.connected(connection),
+			runtimesRetained: (ids) => this.rowCache.retain(ids),
+			saveDeviceChoice: (id) => saveDeviceActiveRuntime(this.app, id),
+			updateSettingsTab: () => this.settingTab?.update(),
+			settingsTabShown: () => this.settingTab?.containerEl.isShown() ?? false,
+			openTerminal: (paneId, cwd, view) => this.terminals.open(paneId, { cwd, view }),
+			detachTerminalLeaves: (paneId, endpointId) => this.terminals.detach(paneId, endpointId),
 			defaultAgent: () => this.agentCatalogs.defaultLaunch(),
+			vaultId: () => this.vaultIdentity.id(),
+			configDir: () => this.app.vault.configDir,
 		};
 	}
 
 	/** What the folder commands and menus act through (`folderActions.ts`). */
 	private folderActionsHost(): FolderActionsHost {
 		return {
-			capabilities: () => this.capabilities(),
-			actions: () => this.actions,
+			capabilities: () => this.listRuntime.capabilities(),
+			actions: () => this.listRuntime.actions,
 			openShellHere: (path) => this.openShellHere(path),
 			runtimePathOf: (vaultFolder) => this.runtimePathOf(vaultFolder),
 		};
@@ -937,7 +722,7 @@ export default class HerdrPlugin extends Plugin {
 	 * the path is the runtime's (PRD S5, M19).
 	 */
 	private runtimePathOf(vaultFolder: string): string {
-		return resolveFolderPath(vaultFolder, { basePath: this.herdrVaultPath() });
+		return resolveFolderPath(vaultFolder, { basePath: this.listRuntime.vaultRoot() });
 	}
 
 	/** Command palette entries. No default hotkeys (PRD N1). */
@@ -1000,7 +785,7 @@ export default class HerdrPlugin extends Plugin {
 			id: 'claude-session-hook',
 			name: SESSION_HOOK_COMMAND_NAME,
 			checkCallback: (checking) => {
-				if (!this.endpoints.kindOf(activeRuntimeOf(this.settings).kind).sessionHookMachine) return false;
+				if (!this.listRuntime.endpoints.kindOf(activeRuntimeOf(this.settings).kind).sessionHookMachine) return false;
 				if (!checking) this.openSessionHook();
 				return true;
 			},
@@ -1017,24 +802,18 @@ export default class HerdrPlugin extends Plugin {
 			void this.activateAgentList();
 		});
 		this.statusBarEl = el;
-		this.updateStatusBar();
+		this.listRuntime.statusChanged();
 	}
 
 	/**
 	 * Re-renders the status bar: the counts, and the active runtime's name once
-	 * there is more than one to tell apart (ADR-0004). Called from scope events
-	 * and registry changes only (PRD N4).
+	 * there is more than one to tell apart (ADR-0004). Reached through
+	 * `ListRuntime.statusChanged`, from scope events and registry changes only
+	 * (PRD N4).
 	 */
-	private updateStatusBar(): void {
-		// Everything that moves the counts can move the connection's state too.
-		this.connectionChanged();
+	private drawStatusBar(): void {
 		if (!this.statusBarEl) return;
-		renderStatusBar(this.statusBarEl, {
-			enabled: this.settings.notifications.statusBar,
-			runtimeName: runtimeDisplayName(withLiveName(this.settings, this.endpoint.runtime)),
-			runtimeCount: this.settings.runtimes.length,
-			panes: this.scope?.list() ?? [],
-		});
+		renderStatusBar(this.statusBarEl, this.listRuntime.statusBarFacts());
 	}
 
 	/**
@@ -1056,31 +835,9 @@ export default class HerdrPlugin extends Plugin {
 		await workspace.revealLeaf(leaf);
 	}
 
-	/**
-	 * A connection setting changed (socket, binary, PATH, workspace, or any
-	 * remote field). Typing in a text field fires per keystroke, so the
-	 * reconnect is coalesced; the toggle benefits from the same delay.
-	 */
+	/** A connection setting changed: reconnect once typing pauses (`ListRuntime.scheduleReconnect`). */
 	scheduleReconnect(): void {
-		if (this.reconnectTimer) window.clearTimeout(this.reconnectTimer);
-		this.reconnectTimer = window.setTimeout(() => {
-			this.reconnectTimer = 0;
-			void this.reconnect();
-		}, RECONNECT_DEBOUNCE_MS);
-	}
-
-	/**
-	 * Tears the current connection down, tunnel included, if there is one, and
-	 * connects from the settings as they are now: the first connect at layout
-	 * ready, and every one after. Never throws; failures land in the settings
-	 * status. Overlapping calls are serialised by the coordinator: only the
-	 * newest attempt publishes. Before this existed, switching the
-	 * remote profile off left the old tunnel and client alive until Obsidian
-	 * restarted, so the list kept showing the remote workspace while new
-	 * terminals already spawned locally.
-	 */
-	async reconnect(): Promise<void> {
-		await this.connection.connect();
+		this.listRuntime.scheduleReconnect();
 	}
 
 	/**
@@ -1088,11 +845,11 @@ export default class HerdrPlugin extends Plugin {
 	 * stream: the scope has already collapsed the ~10 pane.updated per second
 	 * (N4). The kind builds the scope; this is the plugin's half.
 	 */
-	private wireScope<S extends ConnectionScope>(scope: S, endpoint: Endpoint): S {
+	private wireScope(scope: ConnectionScope, endpoint: Endpoint): void {
 		// What a live list shows, kept for the next start's first paint.
 		const remember = (): void => {
 			if (!scope.workspaceId) return;
-			const labels = this.endpoints.session(endpoint.id)?.tabLabels.labels() ?? new Map<string, string>();
+			const labels = this.listRuntime.endpoints.session(endpoint.id)?.tabLabels.labels() ?? new Map<string, string>();
 			this.rowCache.remember(endpoint.id, scope.list(), labels, runtimeConnectionKey(endpoint.runtime));
 		};
 		for (const type of ['added', 'removed', 'changed', 'workspaceResolved'] as const) scope.on(type, remember);
@@ -1101,76 +858,28 @@ export default class HerdrPlugin extends Plugin {
 		scope.on('changed', (_paneId, prev, next) => {
 			this.notifier.onChanged(prev, next, endpoint.id);
 			this.vaultNudger.onPane(next, scope, vaultRoot);
-			this.updateStatusBar();
+			this.listRuntime.statusChanged();
 		});
 		// Agent names, which herdr's stream never carries, are the herdr
 		// kind's own business since ADR-0005 (`herdr/connect.ts`).
 		scope.on('added', (pane) => {
 			this.vaultNudger.onPane(pane, scope, vaultRoot);
-			this.updateStatusBar();
+			this.listRuntime.statusChanged();
 		});
 		scope.on('removed', (pane) => {
 			this.notifier.forget(pane.paneId, endpoint.id);
 			this.vaultNudger.forget(pane.paneId, scope);
-			this.updateStatusBar();
+			this.listRuntime.statusChanged();
 		});
 		scope.on('workspaceResolved', () => {
 			this.notifier.reset();
 			this.vaultNudger.forgetScope(scope);
-			this.updateStatusBar();
+			this.listRuntime.statusChanged();
 		});
-		return scope;
-	}
-
-	/** What the settings tab reads the connection's state from, and hears it change by. */
-	private connectionStatusSource(): ConnectionStatusSource {
-		return {
-			status: () => this.connectionStatus(),
-			onChange: (listener) => {
-				this.connectionListeners.add(listener);
-				return () => {
-					this.connectionListeners.delete(listener);
-				};
-			},
-		};
-	}
-
-	private connectionChanged(): void {
-		// Claude voice can be used only while a herdr-core is connected (#199).
-		voiceOf(this.app)?.changed();
-		for (const listener of [...this.connectionListeners]) listener();
 	}
 
 	/** Whether the plugin is connected, connecting or not ({@link ConnectionState}). */
 	connectionState(): ConnectionState {
-		return this.connection.state;
-	}
-
-	/**
-	 * The vault line of an SSH runtime's status (#124), from the settings'
-	 * own runtime: the connection's snapshot already carries a path found.
-	 */
-	private remoteVaultLines(runtime: RuntimeConfig): { text: string; warning: boolean }[] {
-		if (runtime.target !== 'ssh') return [];
-		const configured = runtimeById(this.settings, runtime.id) ?? runtime;
-		const state = this.remoteVaults.state(configured);
-		return state ? [vaultStateLine(state, configured.host)] : [];
-	}
-
-	/** State the settings tab's root line and Status group describe (each kind words its own). */
-	private connectionStatus(): ConnectionStatus {
-		const current = this.connection.current;
-		const discovery = this.connection.discovery;
-		const runtime: RuntimeConfig = withLiveName(this.settings, this.endpoint.runtime);
-		const kind = this.endpoints.kindOf(runtime.kind);
-		const error = this.connection.error;
-		return {
-			runtime,
-			unavailable: kind.unavailable,
-			details: [...kind.statusLines(current, { runtime, discovery, error }), ...this.remoteVaultLines(runtime)],
-			mismatch: kind.mismatched?.(current) ?? false,
-			error,
-			state: this.connectionState(),
-		};
+		return this.listRuntime.state;
 	}
 }
