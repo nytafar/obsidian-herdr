@@ -440,10 +440,11 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 						// mode Claude writes as `default`. A mode that cannot be read, a
 						// retired connection's included, leaves only the defaults.
 						async readStart(paneId) {
-							if (!client()) return null;
+							const connected = client();
+							if (!connected) return null;
 							let mode: string | null = null;
 							try {
-								mode = agents.permissionMode(runtimeOf(), paneId);
+								if (connected.state !== 'disposed') mode = agents.permissionMode(connected.runtimeId, paneId);
 							} catch {
 								mode = null;
 							}
