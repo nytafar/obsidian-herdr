@@ -344,6 +344,20 @@ describe('the row menu', () => {
 		expect(world.calls.map((call) => call.effect)).toEqual(['showRowMenu']);
 	});
 
+	it('switches a controlled agent from its menu, without asking first (#216)', async () => {
+		const world = fake({ panes: [pane({ controlled: { sessionId: 's1', view: 'stream' } })] });
+		const switched: { ref: PaneRef; to: string }[] = [];
+		world.host.switchControlledView = (ref, to) => {
+			switched.push({ ref, to });
+			return Promise.resolve();
+		};
+		world.dispatch.contextMenu(event(row('w4:p3').text));
+		expect(world.menus[0]?.items.map((item) => item.action)).toEqual(['pin', 'rename', 'open-tui', 'close']);
+		await choose(world, 'open-tui');
+		expect(switched).toEqual([{ ref: { endpointId: LOCAL, paneId: 'w4:p3' }, to: 'tui' }]);
+		expect(effects(world)).toEqual(['showRowMenu']);
+	});
+
 	it('offers unpin for a row pinned on this endpoint', () => {
 		const world = fake({ pins: [`${LOCAL}|w4:p3`] });
 		world.dispatch.contextMenu(event(row('w4:p3').text));

@@ -137,6 +137,15 @@ export interface ConnectionScope {
 	refresh(): Promise<void>;
 	/** Names already taken on the runtime, for a new agent's name. */
 	agentNames(): Set<string>;
+	/**
+	 * Which face of a controlled agent (ADR-0021) the terminal runs, read off
+	 * its record whether or not it is a row: `stream`, `tui`, null for a
+	 * terminal that is none, undefined while the runtime has not listed its
+	 * terminals yet. Only herdr-core has it.
+	 */
+	controlledFace?(paneId: string): 'stream' | 'tui' | null | undefined;
+	/** Calls back after each terminal record taken in (null after a snapshot); only herdr-core has it. */
+	onIngested?(listener: (address: string | null, type: string) => void): Unsubscribe;
 }
 
 /** The slice of `SshTunnel` a connection owns. */

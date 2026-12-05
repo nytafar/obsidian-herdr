@@ -359,6 +359,8 @@ function harness(options: HarnessOptions = {}) {
 		endpoint: LOCAL as Endpoint | null,
 		/** What the kind throws instead of a session (no SSH host, an unavailable kind). */
 		refusal: null as string | null,
+		/** What the host says instead of an attach (a controlled agent's screen, ADR-0021). */
+		attachRefusal: null as StatusLine | null,
 		// What the settings say right now; read fresh on every mount and on every
 		// effect, exactly as the view's host does (#84).
 		rendererOptions: { engine: 'ghostty-web', theme: 'obsidian' } as RendererOptions,
@@ -375,6 +377,7 @@ function harness(options: HarnessOptions = {}) {
 		onStarted: () => started.push(renderers.length),
 		onRendererError: (error) => rendererErrors.push(error),
 		onIdentityChanged: ({ switchedPane }) => identityChanges.push(switchedPane),
+		attachRefusal: () => state.attachRefusal,
 	};
 
 	const terminal = new PaneTerminal({
@@ -461,6 +464,40 @@ describe('PaneTerminal.attach', () => {
 		expect(h.renderer().focused).toBe(1);
 		expect(h.started).toEqual([1]);
 		expect(h.lastStatus().text).toBe('Controlling this pane on local.');
+	});
+
+	it('attaches nothing where the host refuses, and says why until a start that is not refused (#216)', async () => {
+		const h = harness();
+		const refusal: StatusLine = { text: 'controlled', warning: false, detail: null, action: 'tui' };
+		h.state.attachRefusal = refusal;
+		await h.terminal.attach(h.hostEl);
+		expect(h.renderers).toHaveLength(0);
+		expect(h.sessions).toHaveLength(0);
+		expect(h.lastStatus()).toBe(refusal);
+		expect(h.terminal.status()).toBe(refusal);
+		h.state.attachRefusal = null;
+		await h.terminal.reconnect();
+		expect(h.sessions).toHaveLength(1);
+		expect(h.lastStatus().text).toBe('Controlling this pane on local.');
+	});
+
+	it('asks again when the runtime learns the pane: a session now refused goes, and comes back when it is not (#216 review)', async () => {
+		const h = harness();
+		await h.terminal.attach(h.hostEl);
+		expect(h.sessions).toHaveLength(1);
+		// Nothing moved: nothing restarts.
+		await h.terminal.recheckRefusal();
+		expect(h.sessions).toHaveLength(1);
+		// The scope listed the pane as a controlled agent's stream face.
+		const refusal: StatusLine = { text: 'controlled', warning: false, detail: null, action: 'tui' };
+		h.state.attachRefusal = refusal;
+		await h.terminal.recheckRefusal();
+		expect(h.sessions[0]?.disposed).toBe(1);
+		expect(h.sessions).toHaveLength(1);
+		expect(h.lastStatus()).toBe(refusal);
+		h.state.attachRefusal = null;
+		await h.terminal.recheckRefusal();
+		expect(h.sessions).toHaveLength(2);
 	});
 
 	it('starts nothing without a pane id', async () => {

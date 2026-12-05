@@ -52,6 +52,7 @@ export type AgentRows = Pick<
 	| 'setPinned'
 	| 'focusPane'
 	| 'renameAgent'
+	| 'switchControlledView'
 	| 'closePane'
 	| 'forgetAgent'
 	| 'continueIn'
@@ -196,6 +197,10 @@ export function agentListHost(deps: AgentListDeps): AgentListHost {
 		renameAgent: async (ref, name) => {
 			if (!onCurrentEndpoint(ref)) return;
 			await runtime.actions.renameAgent(ref.paneId, name);
+		},
+		switchControlledView: async (ref, to) => {
+			if (!onCurrentEndpoint(ref)) return;
+			await runtime.actions.switchControlledView?.(ref.paneId, ref.endpointId, to);
 		},
 		closePane: async (ref) => {
 			if (!onCurrentEndpoint(ref)) return false;

@@ -208,6 +208,7 @@ export function listRuntimeRig(options: ListRuntimeRigOptions = {}): ListRuntime
 		settingsTabShown: () => false,
 		openTerminal: () => Promise.resolve(),
 		detachTerminalLeaves: () => undefined,
+		retargetTerminalLeaves: () => undefined,
 		defaultAgent: () => Promise.resolve({ kind: 'claude' }),
 		vaultId: () => Promise.resolve('gv-0123456789abcdef'),
 		configDir: () => '.config',

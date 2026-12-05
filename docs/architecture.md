@@ -1035,6 +1035,326 @@ with the remote path forced (read-only, from a script outside the repo):
   limit hc's 8 MB cap ended the first page at line 609 and the second
   continued at 610.
 
+## herdr-core: controlled Claude, the stream wrapper (#216)
+
+ADR-0021's start mode, on the spike's measurements (finding
+`stream-json-in-hc`). Built: the wrapper (`src/claude/streamWrapper.ts`), the
+process behind `ClaudeProcess` (`src/claude/hcStreamChild.ts`), the native
+view's controller, and the start, rows and view switch (both below). Measured on 2026-12-05
+against the local core (hc 0.1.23, `oma`), once through `hc connect` and once
+through the plugin's SSH command (`ssh -T … sh -c '… connect'`) to this
+machine, Claude Code with `--model haiku`, terminals `oh-test-sj*`, removed
+after:
+
+- **The wrapper's shape.** `sh -c 'eval "$1"' gjetr-claude <script> <gate>
+  <reporter> <--session-id|--resume> <id> claude <args…>`, about 4 KB in
+  all since the review fixes below (1,937 bytes before); its OSC 7577 report
+  is about 5.5 KB of the 8,192 hc takes. The script
+  reads its own text as `$1`, so the report names the same argv with
+  `--resume`, and a resumed wrapper reports that argv again: a second loss
+  (11 s after the first resume) resumed on the same session too. hc runs a
+  report's argv directly (`resume/launch.rs`, `run_resume`), so no shell
+  re-reads it.
+- **The gate cannot be a foreground pipeline member.** sh waits for every
+  member, and the gate, blocked reading the tty, would keep the terminal open
+  after Claude exits until the next line arrives. The pipeline runs in the
+  background with `wait $!` on the reporter, the gate reading `</dev/tty`
+  (a background list's stdin is `/dev/null` otherwise); Claude's stage puts
+  back SIGINT and SIGQUIT, which a background list starts ignored. sh's exit
+  ends the gate through the tty's hangup.
+- **The paint holds whole JSON lines.** Rows shorter than the grid are
+  complete lines on screen, so a reattach that read the paint would deliver
+  old events again. The paint is not one frame: hc cuts the stream into DATA
+  frames of at most 16 KiB (`wire.rs`, `CHUNK`) and live bytes can follow the
+  paint in the same frame. Its end is the `ESC[?9001l` (or `h`) that
+  `paint_state` writes after the screen, in every core since 0.1.11; only
+  the status records and an unfinished escape follow it. The cursor position
+  just before it says whether the paint ended inside a line (measured:
+  `ESC[7;8H` after a 7-character partial line), whose rest is then dropped.
+  Over the live runs, no event came from a paint (0 of 0 on every reattach).
+- **Writes are AUTOMATIC_INPUT, not DATA.** hc counts DATA as a person
+  typing (`input.rs`, `Gate`): it takes the terminal's size, and a line
+  ending in LF never "sends" the draft hc tracks, so an `hc send` to the
+  agent waited out the 60 s draft timeout (measured: 65 s). With the same
+  lines as AUTOMATIC_INPUT, which reaches the program the same way and is
+  not human activity, the send took 6.0 s, its usual quiet wait.
+- **A rapid loss becomes a shell.** A kept terminal lost again within 10 s
+  of a resume restarts as the login shell (`resume.rs`, `RAPID_LOSS_MS`), and
+  a JSON line typed into a shell is a command line. So the child writes
+  nothing on an attach until that attach's bytes show the wrapper's own
+  7501 record, `id=gjetr:app=gjetr-stream` (the paint repeats it; hc clears
+  it on a loss, and the reporter writes it as it starts), and exits after
+  10 s without one. Claude's own `app=claude-code` is not enough: a Claude
+  TUI someone starts in that shell reports it too (below). Measured: SIGTERM 3 s after a resume brought back `bash` with
+  no status; the child exited with "the terminal no longer runs the agent",
+  and a prompt holding `$(touch …)` sent meanwhile never reached the shell.
+- **Live, both transports:** `system:init` carried the given session id; a
+  typed `hello there` and ctrl+c (`terminal.send`, `terminal.keys`) left
+  Claude answering; a `can_use_tool` request survived the child detaching,
+  was found in the `terminal.read` tail (50–53 lines, `complete: true`) by a
+  new child and answered from it; the link dropped (`link.drop`, which over
+  SSH ends the ssh child) and the child came back resumed and answered the
+  next prompt; SIGTERM to the root (local) resumed in 3 s on the same session
+  and address; stop sent `interrupt` mid-turn (`error_during_execution`),
+  then `terminal.kill`, and the stream closed `killed`.
+
+**Review fixes** (2026-12-05, after two reviews of the branch). Measured
+against the local core (0.1.23), Claude Code with `--model haiku` in
+permission mode `manual`, through the plugin's own `HcTerminalLink`,
+`HcStreamChild` and `ControlledClaude`, terminals `oh-test-216*`, removed
+after; and on a tty through util-linux `script` in
+`tests/claudeStreamWrapper.test.ts`:
+
+- **Working while an answered tool runs.** Claude writes nothing between
+  taking an answer and the tool's `tool_result`, and the answer goes into
+  stdin, which the reporter never sees; so hc said `blocked` for a whole
+  `Bash` run. The gate now tells the reporter each `control_response`'s
+  request id before passing it on: on its stderr, which the script points at
+  the reporter's input (fd 4), as `RS a <id> RS` (byte 30, never raw in JSON;
+  the reporter joins a line of Claude's it landed inside). The reporter keeps
+  the ids of the `can_use_tool` requests it saw; for one still waiting it
+  writes `{"type":"gjetr_wrapper","event":"answered","request_id":…}` and,
+  once none waits, `working`. A second answer to the same id writes nothing.
+  Content lines no longer move it out of `blocked` while a request waits. As
+  the gate holds the reporter's pipe open, the reporter exits on the script's
+  `claude exited with code N` line, now written for every exit. Measured: a
+  `sleep 20 && touch …` tool answered `allow` read `working` at every
+  one-second poll from 1 s to 21 s, then `done`; the only `blocked` was the
+  poll in the same millisecond as the answer.
+- **The answer survives a reload.** The answered line is in the
+  `terminal.read` tail, and the ledger drops a request at it
+  (`wrapper-answered` in `parseStreamLine`). A second client attaching 5 s
+  into that tool run found no card.
+- **A resume clears what the dead process asked.** The reporter writes
+  `{"type":"gjetr_wrapper","event":"start","session_id":…}` as it starts;
+  the ledger clears its requests there (`wrapper-start`). Measured: a `Bash`
+  request pending, SIGTERM to the root; the attached client lost the card
+  3 s later from the resumed wrapper's start line, and a new client reading
+  the tail showed none.
+- **A new session is resumed, not the old one.** An `init` naming another
+  session makes the reporter publish its 7577 report again with that id (the
+  sh script hands it the argv in base64 on either side of the session word;
+  the reporter fills in the session, `date`, the base64 and the mac through
+  `getline`). Measured: `/clear` sent as a prompt moved the session (init
+  with a new id); SIGTERM to the root then resumed on the new session (the
+  resumed wrapper's start line named it, and the next client's ledger took
+  it). The current session is `ControlledClaude.sessionId`.
+- **Claude off the tty.** Anything Claude runs that opens `/dev/tty` (sudo,
+  ssh and git prompts, `read </dev/tty`) shared the gate's controlling tty
+  and could take the plugin's next line. Claude now runs in a session of its
+  own: perl's `POSIX::setsid` where there is perl (macOS ships it, and has
+  no setsid program), putting back SIGINT and SIGQUIT, which a background
+  command starts ignored; else util-linux `setsid` (those two stay ignored);
+  with neither, as before. hc ends a terminal by signalling its session
+  (`runtime.rs` `kill`: HUP, TERM, KILL to the session's group and the
+  foreground group), which no longer reaches Claude, so Claude's stage runs
+  it in the background and passes HUP or TERM to Claude's process group.
+  Claude gets no `OSC7577_TOKEN`; the reporter keeps it. Measured: a tool
+  `read -t 15 x </dev/tty; echo "rc=$? … token=${OSC7577_TOKEN:-none}"` gave
+  `rc=1 got=[] token=none` at once, and a `get_context_usage` request written
+  meanwhile was answered; after `terminal.kill`, no process named the
+  session.
+- **The wrapper's own mark.** The reporter writes a 7501 child record,
+  `state=idle:id=gjetr:app=gjetr-stream`, as it starts. hc keeps it in the
+  terminal's `records` (in `terminal.get`, the snapshot and `status`
+  events), repeats it in the paint, and drops it when the program ends;
+  child records change no turn or status. `streamWrapperRuns` (`hc/model.ts`)
+  and the child's check read it. Measured: a plain `claude --model haiku`
+  terminal reported `{"state":"idle","app":"claude-code"}` and no records;
+  an `HcStreamChild` on it exited with "the terminal no longer runs the
+  agent" after 10 s, and the `$(touch …)` prompt queued meanwhile was never
+  written.
+- **Windows.** The PowerShell pump does the same: the record, the start
+  line, the answered line and `working` (written by the gate thread under the
+  pump's lock before the answer goes in), a new 7577 report on an `init`
+  naming another session, and `OSC7577_TOKEN` removed from Claude's
+  environment. Its C# now travels as a single-quoted PowerShell string (`"`
+  written as a backtick and put back with `.Replace`) instead of base64,
+  which brings the 7577 frame from about 8.9 KB, over hc's 8192, to about
+  6.9 KB. Claude there already runs on a hidden console of its own
+  (`CreateNoWindow`), so its tools never reach the wrapper's ConPTY.
+  Measured on pakkesel (hc 0.1.22) with a node stand-in for Claude over an
+  `ssh … hc connect` link: the pump compiled, the record was listed, the
+  stand-in saw no token, a 4 s "tool" after the answer read `working`
+  throughout, and two 7577 reports named `--resume` with the first session
+  and then the one the second `init` named. Run with real Claude there,
+  in Obsidian, below ("Measured in Obsidian").
+
+### Start, rows and the view switch (#216 slices 3 and 5)
+
+- **Start.** A catalog entry, "Claude Code (controlled)"
+  (`claude-controlled`, `src/agents/catalog.ts`), listed on herdr-core right
+  after Claude Code wherever Claude Code was found, never on the phone. It is
+  a start mode, not a kind: the + menu picks it per start and a runtime's
+  default agent can be it. `HcActions.startAgentHere` runs the wrapper
+  (`src/hc/controlled.ts`: the sh one, or the PowerShell one on a core
+  `hcCoreIsWindows` says is Windows) with `terminal.run {argv, cwd, name,
+  labels}`, labelled `gjetr.stream=<session id>`, `gjetr.stream.view=stream`,
+  `obsidian-herdr.agent=claude`, `herdr.seen=0` and the space, plus `keep`
+  only where `coreTakesResumeReport(hello.version)` (the scope carries the
+  version, `HcScope.coreVersion`). A Windows argv whose report would not fit
+  hc's frame starts without `keep`. Permission mode `manual`. The tab opens
+  in the native view.
+- **Rows.** `toHcPaneState` makes a stream-face terminal a Claude row by its
+  label, whatever the foreground (`sh`, `powershell.exe` or `claude.exe`
+  measured on Windows), and sets `PaneState.controlled = {sessionId, view}`;
+  the TUI face is read like any Claude terminal and keeps `controlled`. The
+  status is the wrapper's 7501 through the usual mapping. The Windows wrapper
+  wrote no report until its first turn; it now writes `idle` as it starts,
+  as the sh reporter does, without which the row read unknown and
+  `HcStreamChild` would have given up after 10 s.
+- **View switch** (`HcActions.switchControlledView`): refused while the
+  status is working or blocked; else `terminal.kill`, `terminal.rm` (retried
+  while `live`), `terminal.run` under the same name and cwd with the labels
+  copied, `gjetr.stream.view` flipped and the session hook's
+  `obsidian-herdr.session` dropped (it names the old process's pid). The TUI
+  runs as any agent start (`agentLaunchLine`, or `windowsAgentArgv` on
+  Windows) with `claude --permission-mode <mode> --resume <id>`, no `keep`;
+  the way back is the wrapper with `--resume`, kept as at start. The session
+  and mode are the conversation as it is now, not as it started
+  (`currentControlledSession`, `controlledMode` in `src/hc/controlled.ts`):
+  on the stream face the attached controller's own session and mode, else
+  the hook label's session (a `/clear` in the TUI moves it) before
+  `gjetr.stream`, and the `gjetr.stream.mode` label (`manual` at start). A
+  session id that is not Claude's UUID shape refuses the switch. When the
+  session differs from `gjetr.stream`, the old terminal is labelled with it
+  before the kill, so another client's follower pairs the move. A `kept`
+  result from the kill (the old terminal would not go) runs nothing and says
+  which session the conversation is on. The TUI tab opens only after the
+  retarget's `setViewState`s have settled, so one tab, not two.
+- **Labels kept current.** The controller writes `gjetr.stream` and
+  `gjetr.stream.mode` (Claude's `default` written as `manual`) from each
+  `init` and each settings change, once per value (`HcControlledAgents`,
+  `writeLabels`).
+- **Tabs follow the session.** The switch points every terminal leaf on the
+  old address at the new one (native view on the stream face, terminal on the
+  TUI), and `ControlledFollower` in `main.ts`'s `wireScope` does the same for
+  a switch made elsewhere, pairing a controlled row that left the scope with
+  one that came under the same session within 60 s. A terminal tab on a
+  stream face attaches nothing (`PaneTerminalHost.attachRefusal`) and offers
+  "Open as TUI"; a tab that never chose a view opens such a row native. The
+  refusal reads the scope's record (`HcScope.controlledFace`), not the row,
+  and is asked again on every ingest (`onIngested`, `recheckRefusal`): a tab
+  restored before the first snapshot does not attach and type into the
+  protocol screen. Behind it, `HcTerminalSession.input` and `reply` drop
+  everything for a stream face, and the herdr-core kind's key sender, screen
+  keys and typed prompts refuse a terminal labelled stream face, whatever its
+  foreground (after a rapid loss it is a login shell).
+- **Keys never reach a controlled terminal** (`src/hc/controlledSenders.ts`).
+  A prompt for a stream face waits up to 10 s for the controller to know the
+  terminal and for the wrapper's report (`CONTROLLED_READY_MS`), then goes by
+  protocol or fails with "not attached", typing nothing. The phone runs the
+  same controller over its relay terminal link (`src/mobile/nativeSurface.ts`)
+  and refuses a terminal tab on a stream face.
+- **No screen card.** A controlled pane's snapshot says `answeredByProtocol`;
+  the waiting card then never reads the screen or presses keys, and while hc
+  says blocked before the request's line has arrived it shows "Claude is
+  waiting" with no actions.
+- **Row Stop interrupts first.** `closePane` on a stream face asks the
+  controller to stop (an `interrupt` control request, then stdin's end), and
+  only then `terminal.kill` and `terminal.rm`.
+- **Another machine without the hook.** On a non-local runtime the native
+  view of a controlled agent needs the hook label naming its session (the
+  transcript path is the host's); without it the view gives
+  `NATIVE_NO_LABEL_REASON`, and becomes available when the label arrives.
+- **Measured** 2026-12-05 through the plugin's own `HcClient`, `HcScope` and
+  `HcActions`, Claude Code 2.1.334 with `--model haiku`, terminals
+  `oh-test-ctl*`, removed after. Local core 0.1.23: started kept with the
+  labels above; the row was Claude, idle, then working, done over a prompt
+  whose `result` carried the given session id; Open as TUI went `t1f8` →
+  `t1f9`, foreground `claude`, status idle, the earlier "pong" on screen; back
+  went `t1f9` → `t1fb`, kept, and a second prompt answered from the same
+  session; the follower paired both moves. pakkesel over SSH (Windows, core
+  0.1.22, so no `keep`): the same sequence through PowerShell; the resumed
+  TUI first showed a notice dialog, which Claude reports as `blocked`
+  (`msg: dialog open`), and the way back was refused until it was dismissed.
+- **Measured after the review**, 2026-12-05, local core 0.1.23, haiku,
+  terminal `oh-test-216v`, removed after: a prompt and `setModel haiku` sent
+  right after `terminal.run` waited for the wrapper and went by protocol;
+  Open as TUI, then `/clear` in the TUI moved the hook label to a new
+  session, a prompt there ("kiwi"), and Run controlled again started with
+  `gjetr.stream` and the `init` on the cleared session and answered "kiwi"
+  from it; `gjetr.stream.mode` was `manual` throughout. Stop from the row,
+  mid-turn: the `interrupt` was answered (`success`), the turn ended
+  `error_during_execution`, then the terminal was killed and removed.
+- **Measured in Obsidian**, 2026-12-05, on pakkesel (Windows 11, Obsidian
+  1.15.1 started unelevated in the desk session and driven over CDP; local
+  Windows core, hc 0.1.22, so no `keep`; Claude Code 2.1.334, which updated
+  itself to 2.1.337 during the run; terminals `oh-test-gjetrtest*`, removed
+  after), every step through the UI's own elements: the + button's right-click
+  menu listed Claude Code, Claude Code (controlled), Codex; the controlled
+  start opened one tab in the native view ("No turns in this session yet")
+  and a Claude row; a prompt went working, done in 2 s. The model pill's
+  menu (Opus, Sonnet, Haiku, Fable) moved it to Haiku; the `+` menu's
+  permission mode (the mode pill is hidden by design) set Accept edits,
+  and `gjetr.stream.mode` read `acceptEdits`. A Write outside the cwd put
+  its card up (Allow, Deny, Allow for this session); Obsidian was closed
+  with it pending and started again over a minute later, and the card was
+  there, from the tail; Allow went working, then done 1 s later, and the
+  file was written. A `PowerShell` tool (`Start-Sleep -Seconds 15; Set-Content
+  …`) allowed from its card read `working` in the row and "Working…" in the
+  view from 0.5 s to 16.3 s, then done; never "Waiting". Open as TUI from the
+  row menu: `t35` → `t36`, one tab, terminal view, the conversation on
+  screen in manual mode. `/clear` and a "kiwi" turn there (by `hc send`)
+  moved the hook label; Run controlled again: `t36` → `t37`, one tab, native,
+  `controlled.sessionId` the cleared session, and a prompt asking for the
+  last reply answered "kiwi". Terminate agent from the row mid-tool (after
+  its confirm): the `interrupt` was answered `success`, the tool's task
+  `stopped` and its `tool_result` an error, the transcript got
+  "[Request interrupted…]", and the terminal and its tab were gone 2.3 s
+  after the confirm.
+- **A settings change between turns is not a turn.** Claude answers a
+  `set_model` by writing the `/model` command back as a `user` line with
+  `"isReplay":true` (and `local_command_run`), before the control response,
+  and no `result` follows (measured on 2.1.334, on pakkesel in Obsidian and
+  on `oma` with `claude -p` directly). Both reporters counted it as a content
+  line, so the row and the view read working until the next turn ended; they
+  now skip a `user` line carrying `"isReplay":true`. In Obsidian on the
+  fixed build, the row stayed done through the same model change.
+  `set_permission_mode` writes no such line, only a `system` `status` line
+  with the new `permissionMode`.
+
+**The native view's controller** (slice 4, `src/claude/controlledAgent.ts`,
+`src/hc/controlledAgents.ts`, `src/hc/controlledWatcher.ts`). The `claude`
+kind's machinery, not a fork of it: a `ClaudeProcess` over the
+`HcStreamChild`, and the same senders (`src/claude/nativeSenders.ts`) over a
+client that answers the `claude` kind's `agent.*` methods. herdr-core's
+watcher is laid over for a terminal with `gjetr.stream` (not on its `tui`
+face): Claude, the stream's session (else the label's), the pending request
+as the card (`PaneSnapshot.request`, answered by `control_response`, never by
+screen keys), the session's settings from `init`; every other pane reads as
+before. A session model following the pane holds the agent
+(`SessionWatcher.follow`), which attaches; the last hold let go detaches after
+30 s, and so do a retired connection and unload: nothing is stopped or denied.
+A request leaves the card when this client answers it, when Claude cancels
+it, when a `user` line carries the `tool_result` of its `tool_use_id` (which is
+also what moves the wrapper's 7501 out of `blocked`), and at the turn's
+`result` or a new `init`; these are in the stream's own order, so a status
+event on the other connection never clears a newer request, and a parallel
+request outlives its sibling's answer. When hc's status leaves `blocked` while
+a request is still held, the `terminal.read` tail is read again; every tail
+read is applied with the live events that came meanwhile on top. Control
+request ids carry a per-client prefix (`oh-<6 base-36>-<kind>-<n>`). Measured
+on 2026-12-05 against the local core (0.1.23), two and then three plugin
+instances (each its own `hc connect` and terminal link), Claude haiku,
+terminals `oh-test-216a`, removed after:
+
+- **Another client's answer clears the card.** A allowed a Write; B, which
+  had the same request on its card and answered nothing, lost the card 200 ms
+  later (three runs: 199–201 ms), with B's status `working`.
+- **First answer wins.** A (deny) and B (allow) answered the same request in
+  the same tick, both lines written: the `tool_result` was "The user denied
+  permission to use Write.", no file was written, both cards cleared, and the
+  later answer brought no error line. Answered 50 ms apart instead, B's card
+  had already cleared and B wrote nothing.
+- **Per-client ids.** A and B asked `get_context_usage` at once; each settled
+  on its own answer.
+- **Detach, then reattach from the tail.** With a Write request pending, A
+  and B unloaded: the terminal stayed `live`, hc still `blocked/permission`.
+  A third instance attached, found the same request id in the tail 100 ms
+  after attaching, with the session id from the tail's `init`, and its allow
+  wrote the file.
+
 ## Claude run by Obsidian: the `claude` kind
 
 ADR-0007's simple mode: Claude Code processes the plugin starts itself,

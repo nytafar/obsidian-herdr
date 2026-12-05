@@ -22,7 +22,7 @@ import {
 	type NoteLeafCandidate,
 } from '../terminalPlacement';
 import type { PaneView } from '../native/renderMode';
-import { TERMINAL_VIEW_TYPE, TerminalView, parseTerminalState, stateMatchesPane } from './terminalView';
+import { TERMINAL_VIEW_TYPE, TerminalView, parseTerminalState, retargetPaneLeaves, stateMatchesPane } from './terminalView';
 
 /** How long after a terminal tab closes its pane is checked for other tabs. */
 export const RELEASE_CHECK_MS = 1000;
@@ -135,6 +135,16 @@ export class TerminalTabs {
 	 */
 	detach(paneId: string, endpointId: string): void {
 		for (const leaf of this.showing(paneId, endpointId)) leaf.detach();
+	}
+
+	/**
+	 * Moves every tab on `from` to `to` on this endpoint, and to `view` when
+	 * given: a controlled agent's view switch moves its session to a new
+	 * address (ADR-0021). Settles once every tab has its new state
+	 * ({@link retargetPaneLeaves}).
+	 */
+	retarget(from: string, to: string, endpointId: string, view?: PaneView): Promise<void> {
+		return retargetPaneLeaves(this.host.workspace(), from, to, endpointId, view);
 	}
 
 	/**

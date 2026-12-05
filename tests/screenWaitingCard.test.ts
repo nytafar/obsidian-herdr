@@ -16,7 +16,7 @@ import { NativePaneSurface } from '../src/native/surface';
 import { parseClaudeScreen } from '../src/agents/claude/screenDialog';
 import { REFUSAL_TEXT, ScreenAnswerer, type AnswerTiming } from '../src/native/screenAnswer';
 import { ScreenAnswerers, type ScreenAnswering } from '../src/native/screenAnswerers';
-import { TRUST_CLAIMED_TEXT } from '../src/native/waitingCardView';
+import { AWAITING_REQUEST_TEXT, AWAITING_REQUEST_TITLE, TRUST_CLAIMED_TEXT } from '../src/native/waitingCardView';
 import type { SessionHandleOf, SessionModels, SessionModelView } from '../src/native/sessionModel';
 import {
 	bashDialog,
@@ -177,6 +177,25 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+describe('screen card: a pane answered by protocol only (#216 review)', () => {
+	it('waits for the request instead of reading the screen, and never presses anything', async () => {
+		const s = await setup(trustDialog(CWD));
+		// A controlled agent: hc says blocked before the request's own line arrives.
+		(s.model as unknown as { answeredByProtocol: boolean }).answeredByProtocol = true;
+		s.model.setStatus('blocked', 'permission');
+		await vi.waitFor(() => expect(title(s.el)).toBe(AWAITING_REQUEST_TITLE));
+		expect(s.el.find('herdr-native-waiting').findAll('herdr-native-waiting-action')).toEqual([]);
+		expect(s.el.find('herdr-native-waiting-hint').textContent).toBe(AWAITING_REQUEST_TEXT);
+		// Redrawn for anything else, it stays the same card.
+		s.model.setStatus('blocked', 'permission');
+		expect(s.el.findAll('herdr-native-waiting-awaiting')).toHaveLength(1);
+		expect(s.sim.reads).toBe(0);
+		expect(s.sim.keys).toEqual([]);
+		s.model.setStatus('working');
+		await vi.waitFor(() => expect(s.el.findAll('herdr-native-waiting')).toHaveLength(0));
+	});
 });
 
 describe('screen card: questions', () => {

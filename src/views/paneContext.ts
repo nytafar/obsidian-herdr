@@ -254,6 +254,10 @@ export class PaneContext {
 	 */
 	screenAnswering(agent?: string): ScreenAnswering | null {
 		const { paneId, endpointId } = this.identity();
+		// A controlled agent's screen is its protocol (ADR-0021): nothing reads or answers it.
+		const glance = (): PaneGlance | null =>
+			paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null;
+		if (glance()?.answeredByProtocol === true) return null;
 		const kind = this.kind();
 		if (!kind) return null;
 		return this.host.screenAnswerers.forPane({
@@ -261,7 +265,7 @@ export class PaneContext {
 			kind: kind.kind,
 			paneId,
 			screen: this.host.endpoints.controls(endpointId)?.screen,
-			glance: () => (paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null),
+			glance,
 			...(agent ? { agent } : {}),
 		});
 	}
@@ -297,7 +301,11 @@ export class PaneContext {
 				blocked: (paneId) => prompts().blocked?.(paneId) ?? null,
 				// Stop, for a kind with a real interrupt (ADR-0007).
 				...(prompts().interrupt
-					? { interrupt: (paneId: string) => prompts().interrupt?.(paneId) ?? Promise.resolve() }
+					? {
+							interrupt: (paneId: string) => prompts().interrupt?.(paneId) ?? Promise.resolve(),
+							// Per pane where the kind says so: herdr-core's controlled agents only.
+							canInterrupt: (paneId: string) => prompts().canInterrupt?.(paneId) ?? true,
+						}
 					: {}),
 			},
 			// The waiting card's answers, for a kind whose agents' dialogs are its
@@ -323,11 +331,11 @@ export class PaneContext {
 			// agent's own pickers, read by its format (#169, #170).
 			sessionSettings: () => {
 				const format = runningFormat(this.glance()?.agent);
-				return controls()?.sessionSettings?.(format) ?? null;
+				return controls()?.sessionSettings?.(format, this.identity().paneId) ?? null;
 			},
 			// The readout's breakdown (#171), for a kind that asks without
 			// writing to the conversation; the others send `/context`.
-			contextUsage: () => controls()?.contextUsage ?? null,
+			contextUsage: () => controls()?.contextUsage?.(this.identity().paneId) ?? null,
 			// The waiting card's "Trust this folder" (#99), over the same client and
 			// only ever `Down Enter` on the workspace trust prompt.
 			keySender: {

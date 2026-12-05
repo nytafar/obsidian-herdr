@@ -42,6 +42,7 @@ import {
 import type { TerminalSetting } from './views/paneTerminal';
 import { prependPath } from './platform';
 import { TerminalTabs } from './views/terminalTabs';
+import { ControlledFollower, controlledTabView } from './hc/controlled';
 import { SessionModelRegistry } from './native/sessionModel';
 import { PromptQueues } from './native/promptQueue';
 import { ExplorerFolderButtons } from './explorerButtons';
@@ -662,6 +663,12 @@ export default class HerdrPlugin extends Plugin {
 					.createTerminalSession({ ...options, env: this.env.spawnEnv() }, endpoint),
 			onScopeReplaced: (listener) => this.listRuntime.onScopeReplaced(listener),
 			terminalTabReleased: (paneId, endpointId) => this.terminalTabReleased(paneId, endpointId),
+			// The actions act on the list's runtime only.
+			switchControlledView: async (paneId, endpointId, to) => {
+				if (endpointId !== this.listRuntime.endpoint.id) return false;
+				await this.listRuntime.actions.switchControlledView?.(paneId, endpointId, to);
+				return true;
+			},
 		};
 	}
 
@@ -723,6 +730,7 @@ export default class HerdrPlugin extends Plugin {
 			settingsTabShown: () => this.settingTab?.containerEl.isShown() ?? false,
 			openTerminal: (paneId, cwd, view) => this.terminals.open(paneId, { cwd, view }),
 			detachTerminalLeaves: (paneId, endpointId) => this.terminals.detach(paneId, endpointId),
+			retargetTerminalLeaves: (from, to, endpointId, view) => this.terminals.retarget(from, to, endpointId, view),
 			defaultAgent: () => this.agentCatalogs.defaultLaunch(),
 			vaultId: () => this.vaultIdentity.id(),
 			configDir: () => this.app.vault.configDir,
@@ -907,7 +915,15 @@ export default class HerdrPlugin extends Plugin {
 			this.vaultNudger.onPane(pane, scope, vaultRoot);
 			this.listRuntime.statusChanged();
 		});
+		// A controlled agent's view switch moves its session to a new address
+		// (ADR-0021), whoever switched it: its tabs follow the session.
+		const follower = new ControlledFollower();
+		scope.on('added', (pane) => {
+			const from = follower.added(pane, Date.now());
+			if (from && pane.controlled) void this.terminals.retarget(from, pane.paneId, endpoint.id, controlledTabView(pane.controlled.view));
+		});
 		scope.on('removed', (pane) => {
+			follower.removed(pane, Date.now());
 			this.notifier.forget(pane.paneId, endpoint.id);
 			this.vaultNudger.forget(pane.paneId, scope);
 			this.listRuntime.statusChanged();

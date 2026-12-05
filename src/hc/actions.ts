@@ -30,19 +30,38 @@ import {
 } from '../actions';
 import { argIssue, posixCommandIssue, programOf, windowsCommandIssue } from '../agents/catalog';
 import { WINDOWS_PATH_PREFIX } from './windowsPath';
+import { SESSION_LABEL_KEY } from '../sessionHook/label';
 import { remoteVaultPathIssue } from '../runtimes';
 import type { RuntimeActions, StartAgentOptions } from '../runtime/kind';
 import { HcError } from './connection';
 import { describeHcError } from './wire';
 import {
+	controlledOf,
 	HERDR_APP_DOC,
 	LABEL_AGENT,
 	LABEL_PINNED,
 	LABEL_SEEN,
 	LABEL_SPACE,
+	LABEL_STREAM,
+	LABEL_STREAM_MODE,
+	LABEL_STREAM_VIEW,
+	isStreamFace,
 	parseTerminal,
 	withTabName,
+	type HcTerminal,
 } from './model';
+import {
+	controlledMode,
+	controlledStreamRun,
+	controlledSwitchIssue,
+	controlledTabView,
+	controlledTuiArgs,
+	CONTROLLED_CLAUDE_BINARY,
+	currentControlledSession,
+	newSessionId,
+	type ControlledAccess,
+} from './controlled';
+import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
 
 /** How long a started agent's tab is waited for to be named (#176). */
 export const TAB_NAME_WAIT_MS = 10_000;
@@ -149,12 +168,24 @@ export function hcTerminalName(name: string): string {
 /** What the actions need of the scope besides the host: the resolved space. */
 export interface HcActionScope {
 	readonly space: { id: string; name: string | null } | null;
+	/** The core's version from its `hello`, null or absent while unknown (`keep` for a controlled agent). */
+	readonly coreVersion?: string | null;
+	/** A terminal on the core as last reported, in scope or not (the view switch reads it). */
+	terminal?(address: string): HcTerminal | undefined;
 }
 
 export interface StartedHcAgent {
 	paneId: string;
 	name: string;
 	kind: string;
+	/** A controlled agent's session id (ADR-0021), the one its terminal is labelled with. */
+	sessionId?: string;
+}
+
+/** What starts a controlled agent's TUI after the view switch: Claude's own screen, in the user's shell as any agent. */
+function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode): { line: string } | { argv: string[] } {
+	const args = controlledTuiArgs(sessionId, mode);
+	return windows ? { argv: windowsAgentArgv('claude', args) } : { line: agentLaunchLine('claude', args) };
 }
 
 /**
@@ -186,6 +217,8 @@ export class HcActions implements RuntimeActions {
 	constructor(
 		private readonly host: ActionHost,
 		private readonly scope: () => HcActionScope | null,
+		/** The connection's controlled agents (ADR-0021), for the switch's session and mode and for Stop. */
+		private readonly controlled: () => ControlledAccess | null = () => null,
 	) {}
 
 	/** The last tab naming started, for tests; it never rejects. */
@@ -252,14 +285,32 @@ export class HcActions implements RuntimeActions {
 				),
 			);
 		let name = nameFor();
-		// A template runs as hc's own argv; everything else in the user's shell.
-		let run: { line: string } | { argv: string[] };
+		// A template runs as hc's own argv; a controlled agent as the stream
+		// wrapper's (ADR-0021); everything else in the user's shell.
+		const controlled = agent.controlled === true && !agent.template;
+		const sessionId = controlled ? newSessionId() : '';
+		let run: { line: string } | { argv: string[]; keep?: boolean };
 		try {
-			run = agent.template
-				? { argv: [agent.template] }
-				: (await this.coreIsWindows(send))
-					? { argv: windowsAgentArgv(kind, agent.args, agent.command) }
-					: { line: agentLaunchLine(kind, agent.args, agent.command) };
+			if (controlled) {
+				const wrapper = controlledStreamRun({
+					windows: await this.coreIsWindows(send),
+					coreVersion: this.scope()?.coreVersion,
+					sessionId,
+					resume: false,
+					cwd: folderAbsPath,
+					binary: agent.command,
+				});
+				run = wrapper.keep ? { argv: wrapper.argv, keep: true } : { argv: wrapper.argv };
+				labels[LABEL_STREAM] = sessionId;
+				labels[LABEL_STREAM_VIEW] = 'stream';
+				labels[LABEL_STREAM_MODE] = DEFAULT_CLAUDE_PERMISSION_MODE;
+			} else {
+				run = agent.template
+					? { argv: [agent.template] }
+					: (await this.coreIsWindows(send))
+						? { argv: windowsAgentArgv(kind, agent.args, agent.command) }
+						: { line: agentLaunchLine(kind, agent.args, agent.command) };
+			}
 		} catch (error) {
 			this.host.notice(`Gjetr: could not start an agent. ${describeHcError(error)}`);
 			return null;
@@ -272,8 +323,12 @@ export class HcActions implements RuntimeActions {
 				this.host.notice(`Gjetr: started ${agentLabel(agent)} agent "${name}" in ${label}`);
 				// Only a terminal with a space is put in a tab by herdr-app.
 				if (space) this.tabNamed = this.nameAdoptedTab(send, paneId, label);
-				if (settings.openTerminalAfterStart) await this.host.openTerminal(paneId, folderAbsPath);
-				return { paneId, name, kind };
+				// A controlled agent's screen is JSON: its tab is the native view.
+				if (settings.openTerminalAfterStart) {
+					if (controlled) await this.host.openTerminal(paneId, folderAbsPath, 'native');
+					else await this.host.openTerminal(paneId, folderAbsPath);
+				}
+				return controlled ? { paneId, name, kind, sessionId } : { paneId, name, kind };
 			} catch (error) {
 				// Another client can take the name between our check and the call.
 				if (error instanceof HcError && error.kind === 'name_taken' && attempt === 0) {
@@ -294,38 +349,163 @@ export class HcActions implements RuntimeActions {
 	async closePane(paneId: string, endpointId: string): Promise<boolean> {
 		const send: Requester =
 			this.host.connection() ?? (<T,>(method: string, params: unknown) => this.host.request<T>(method, params));
-		let gone = false;
+		let gone: boolean;
 		try {
-			await send('terminal.kill', { terminal: paneId });
+			// A controlled agent is interrupted before the kill, as its own Stop does
+			// (ADR-0021): there is no stdin EOF through its terminal.
+			if (isStreamFace(this.scope()?.terminal?.(paneId))) await this.controlled()?.stop(paneId).catch(() => false);
+			gone = (await this.killAndRemove(send, paneId)) === 'gone';
 		} catch (error) {
-			if (error instanceof HcError && error.kind === 'not_found') gone = true;
-			else if (!(error instanceof HcError && error.kind === 'finished')) {
-				this.host.notice(`Gjetr: could not close the agent. ${describeHcError(error)}`);
-				return false;
-			}
+			this.host.notice(`Gjetr: could not close the agent. ${describeHcError(error)}`);
+			return false;
 		}
-		if (!gone) {
-			const deadline = this.host.now() + RM_RETRY_MS;
-			for (;;) {
-				try {
-					await send('terminal.rm', { terminal: paneId });
-					break;
-				} catch (error) {
-					if (error instanceof HcError && error.kind === 'not_found') break;
-					// The kill landed but the process has not been reaped yet.
-					if (error instanceof HcError && error.kind === 'live' && this.host.now() < deadline) {
-						await this.host.sleep(RM_POLL_MS);
-						continue;
-					}
-					// Killed but kept: the row still goes, as the agent has ended.
-					break;
-				}
-			}
-		}
+		// Killed but kept, the row goes all the same: the agent has ended.
 		if (gone) this.host.notice('Gjetr: that agent is already gone, so its row was removed from the list.');
 		this.host.forgetPane(paneId, endpointId);
 		this.host.detachTerminalLeaves(paneId, endpointId);
 		return true;
+	}
+
+	/**
+	 * `terminal.kill`, then `terminal.rm`, retried while the killed process is
+	 * still being reaped: `gone` when the core no longer had the terminal,
+	 * `kept` when it would not remove it (killed, but kept), else `removed`.
+	 * Throws the kill's error when the terminal could not be killed.
+	 */
+	private async killAndRemove(send: Requester, paneId: string): Promise<'removed' | 'gone' | 'kept'> {
+		try {
+			await send('terminal.kill', { terminal: paneId });
+		} catch (error) {
+			if (error instanceof HcError && error.kind === 'not_found') return 'gone';
+			if (!(error instanceof HcError && error.kind === 'finished')) throw error;
+		}
+		const deadline = this.host.now() + RM_RETRY_MS;
+		for (;;) {
+			try {
+				await send('terminal.rm', { terminal: paneId });
+				return 'removed';
+			} catch (error) {
+				if (error instanceof HcError && error.kind === 'not_found') return 'removed';
+				// The kill landed but the process has not been reaped yet.
+				if (error instanceof HcError && error.kind === 'live' && this.host.now() < deadline) {
+					await this.host.sleep(RM_POLL_MS);
+					continue;
+				}
+				return 'kept';
+			}
+		}
+	}
+
+	/**
+	 * The view switch of a controlled agent (ADR-0021, #216 slice 5): kill,
+	 * remove, then run the other face on the same session under the same
+	 * name and labels, `gjetr.stream.view` flipped. The TUI resumes the
+	 * session in the user's shell as any agent does; the way back is the
+	 * wrapper with `--resume`, kept where the core takes its resume report.
+	 * Only between turns ({@link controlledSwitchIssue}).
+	 *
+	 * - **The session now**, not the one started with: a `/clear` moves it
+	 *   ({@link currentControlledSession}). When it moved, the old terminal is
+	 *   labelled with it before the kill, so another client's follower pairs
+	 *   the row that goes with the one that comes.
+	 * - **The mode now** ({@link controlledMode}), kept on the new terminal.
+	 * - **An old terminal that stays** (killed but not removed, or still
+	 *   live) holds the name, and its process may still be on the session:
+	 *   nothing is run, and the notice says so.
+	 * - The tabs on the old address are pointed at the new one, in the
+	 *   terminal view for the TUI and the native view for the wrapper, and
+	 *   only then is the TUI's tab opened, so it finds the tab it moved.
+	 */
+	async switchControlledView(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<string | null> {
+		const send = this.host.connection();
+		if (!send) {
+			this.host.notice('Gjetr: not connected to herdr-core.');
+			return null;
+		}
+		const scope = this.scope();
+		const terminal = scope?.terminal?.(paneId);
+		if (!terminal) {
+			this.host.notice('Gjetr: herdr-core no longer has that agent.');
+			return null;
+		}
+		const controlled = controlledOf(terminal);
+		const issue = controlledSwitchIssue(terminal, controlled, to);
+		if (issue || !controlled) {
+			this.host.notice(`Gjetr: ${issue ?? 'this agent is not a controlled one'}.`);
+			return null;
+		}
+		// The stream's word counts only on the stream face; the TUI's is its hook label.
+		const live = controlled.view === 'stream' ? this.controlled() : null;
+		const session = currentControlledSession(terminal, live?.session(paneId));
+		if (!session) {
+			this.host.notice("Gjetr: this agent's session id is not one Claude gave, so it was not switched.");
+			return null;
+		}
+		const mode = controlledMode(terminal, live?.mode(paneId));
+		const cwd = terminal.cwd;
+		let run: { line: string } | { argv: string[]; keep?: boolean };
+		try {
+			const windows = await this.coreIsWindows(send);
+			if (to === 'tui') {
+				run = controlledTuiRun(windows, session, mode);
+			} else {
+				const wrapper = controlledStreamRun({
+					windows,
+					coreVersion: scope?.coreVersion,
+					sessionId: session,
+					resume: true,
+					cwd,
+					binary: CONTROLLED_CLAUDE_BINARY,
+					permissionMode: mode,
+				});
+				run = wrapper.keep ? { argv: wrapper.argv, keep: true } : { argv: wrapper.argv };
+			}
+		} catch (error) {
+			this.host.notice(`Gjetr: could not switch the agent. ${describeHcError(error)}`);
+			return null;
+		}
+		if (session !== controlled.sessionId) {
+			// Best effort: only another client's tabs read it, and they have a minute.
+			await send('terminal.label', { terminal: paneId, labels: { [LABEL_STREAM]: session } }).catch(() => undefined);
+		}
+		let removed: 'removed' | 'gone' | 'kept';
+		try {
+			removed = await this.killAndRemove(send, paneId);
+		} catch (error) {
+			this.host.notice(`Gjetr: could not stop the agent to switch it. ${describeHcError(error)}`);
+			return null;
+		}
+		if (removed === 'kept') {
+			// Its name is still taken, and a process that outlived the kill may
+			// still be on the session: a second one on it would split the conversation.
+			this.host.notice(
+				`Gjetr: herdr-core did not remove the agent's old terminal, so the agent was not switched. Close it from the list, then switch again. Its conversation is session ${session}.`,
+			);
+			return null;
+		}
+		// The session hook's label names the old process's pid; the new one writes its own.
+		const { [SESSION_LABEL_KEY]: _hook, ...kept } = terminal.labels;
+		const labels = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
+		let address: string;
+		try {
+			const result = await send<unknown>('terminal.run', {
+				...run,
+				cwd,
+				...(terminal.name ? { name: terminal.name } : {}),
+				labels,
+			});
+			address = parseTerminal(result)?.address ?? '';
+			if (!address) throw new Error('herdr-core answered without a terminal address');
+		} catch (error) {
+			this.host.notice(
+				`Gjetr: the agent stopped but did not start again. ${describeHcError(error)} Its conversation is kept as session ${session}.`,
+			);
+			return null;
+		}
+		// Awaited: the TUI's open below must find the tabs already on the new address, not open another.
+		await this.host.retargetTerminalLeaves?.(paneId, address, endpointId, controlledTabView(to));
+		if (to === 'tui') await this.host.openTerminal(address, cwd, 'terminal');
+		return address;
 	}
 
 	/** The shared `herdr.pinned` label: `1` pins, empty removes it. */

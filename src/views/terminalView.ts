@@ -70,6 +70,7 @@ import {
 	setTooltip,
 	type App,
 	type ViewStateResult,
+	type Workspace,
 	type WorkspaceLeaf,
 } from 'obsidian';
 import {
@@ -106,7 +107,7 @@ import {
 	type TerminalEffect,
 	type TerminalSetting,
 } from './paneTerminal';
-import type { PaneState } from '../herdr/scope';
+import type { ControlledSession, PaneState } from '../herdr/scope';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import { PaneContext, type PaneContextHost } from './paneContext';
 
@@ -137,6 +138,36 @@ import { attachPromptSuggest } from '../native/promptSuggest';
 
 /** How often a tab looks for its pane's trust prompt while the agent has no session (#167). */
 const TRUST_WATCH_MS = 1000;
+
+/**
+ * What a terminal tab on a controlled agent's stream-json screen says in
+ * place of a typing attach (ADR-0021): the screen is the protocol, so the
+ * way into a terminal is the view switch.
+ */
+export const CONTROLLED_SCREEN_STATUS: StatusLine = {
+	text: 'This agent runs controlled: its terminal carries the stream-json protocol, which is not typed into. Use the native view, or open it as a TUI.',
+	warning: false,
+	detail: null,
+	action: 'tui',
+};
+
+/**
+ * The strip for a pane: {@link CONTROLLED_SCREEN_STATUS} on a controlled
+ * agent's stream face, else none. The face is read off the terminal's record
+ * where the runtime has one (`ConnectionScope.controlledFace`), so a
+ * controlled terminal outside the scope's rows is refused too; else off the
+ * row. A runtime that has not listed its terminals yet refuses nothing here:
+ * the tab asks again when it does ({@link PaneTerminal.recheckRefusal}), and
+ * until then the session itself drops every key for a terminal whose record
+ * carries the stream label (`../hc/terminalSession.ts`).
+ */
+export function controlledAttachRefusal(
+	face: 'stream' | 'tui' | null | undefined,
+	controlled?: ControlledSession | null,
+): StatusLine | null {
+	const view = face === undefined ? controlled?.view : face;
+	return view === 'stream' ? CONTROLLED_SCREEN_STATUS : null;
+}
 
 export const TERMINAL_VIEW_TYPE = 'herdr-terminal';
 
@@ -319,6 +350,35 @@ export function terminalViewState(
 export function stateMatchesPane(raw: unknown, paneId: string, endpointId: string): boolean {
 	const state = parseTerminalState(raw);
 	return state?.paneId === paneId && state.endpointId === endpointId;
+}
+
+/**
+ * Points every terminal leaf showing `from` on `endpointId` at `to`, in
+ * `view` when given, keeping the rest of its state (mode, engine). A
+ * controlled agent's view switch (ADR-0021) moves its session to a new
+ * terminal address, and its tabs follow the session there.
+ *
+ * Settles once every leaf has taken its new state: a tab's identity moves
+ * only after its view's `setState` awaited Obsidian's, so an open for the new
+ * address in the same tick would find no tab on it and open a second one.
+ */
+export async function retargetPaneLeaves(
+	workspace: Pick<Workspace, 'getLeavesOfType'>,
+	from: string,
+	to: string,
+	endpointId: string,
+	view?: PaneView,
+): Promise<void> {
+	if (from === to) return;
+	const moves: Promise<void>[] = [];
+	for (const leaf of workspace.getLeavesOfType(TERMINAL_VIEW_TYPE)) {
+		const current = leaf.getViewState();
+		if (!stateMatchesPane(current.state, from, endpointId)) continue;
+		const state = { ...(current.state ?? {}), paneId: to, ...(view ? { view } : {}) };
+		moves.push(leaf.setViewState({ ...current, state }));
+	}
+	// One tab that failed to move must not keep the others' open from happening.
+	await Promise.allSettled(moves);
 }
 
 /**
@@ -570,6 +630,12 @@ export interface TerminalViewHost extends Omit<PaneContextHost, 'endpoints' | 'n
 	readonly paneViews: Pick<PaneViewEvents, 'changed'>;
 	/** A tab closed or left a pane; the plugin releases it once no tab shows it. */
 	terminalTabReleased(paneId: string, endpointId: string): void;
+	/**
+	 * Switches a controlled agent (ADR-0021) to its TUI or back to the stream
+	 * wrapper, by the list's runtime's actions; false, and nothing done, when
+	 * the pane is on another runtime than the list's.
+	 */
+	switchControlledView(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<boolean>;
 }
 
 export class TerminalView extends ItemView {
@@ -714,7 +780,28 @@ export class TerminalView extends ItemView {
 				if (switchedPane) this.lastTitle = '';
 				this.refreshHeader();
 			},
+			attachRefusal: (paneId) => {
+				const scope = paneId ? this.endpointSession()?.scope : null;
+				return controlledAttachRefusal(scope?.controlledFace?.(paneId), this.controlled(paneId));
+			},
 		};
+	}
+
+	/** The pane's controlled session (ADR-0021) as its runtime's scope lists it, or null. */
+	private controlled(paneId: string = this.paneId): ControlledSession | null {
+		return (paneId ? this.endpointSession()?.scope.get(paneId)?.controlled : null) ?? null;
+	}
+
+	/**
+	 * A controlled agent's view switch from this tab (ADR-0021): to its TUI,
+	 * or back to the stream wrapper. The plugin's actions act on the list's
+	 * runtime, so a tab pinned to another one is told so.
+	 */
+	private async switchControlled(to: 'stream' | 'tui'): Promise<void> {
+		const { paneId, endpointId } = this.terminal.identity;
+		if (!(await this.host.switchControlledView(paneId, endpointId, to))) {
+			new Notice('Gjetr: switch the agent list to this agent\'s runtime first.');
+		}
 	}
 
 	getViewType(): string {
@@ -734,7 +821,9 @@ export class TerminalView extends ItemView {
 	private view(): PaneView {
 		return effectivePaneView({
 			stored: this.storedView,
-			fallback: normalizePaneView(this.host.settings().defaultView),
+			// A controlled agent's stream face has no terminal worth showing.
+			fallback:
+				this.controlled()?.view === 'stream' ? 'native' : normalizePaneView(this.host.settings().defaultView),
 			// ADR-0002: the native view reads a transcript on the pane's own host,
 			// so a tab pinned to a remote runtime keeps its terminal surface, as
 			// does one whose kind has no agent session (ADR-0005).
@@ -1121,6 +1210,11 @@ export class TerminalView extends ItemView {
 			scope.on('changed', (paneId) => {
 				if (paneId === this.paneId) this.scheduleHeader();
 			}),
+			// A controlled agent's stream face is never attached (ADR-0021): asked
+			// again whenever the pane's record moves, the first listing included.
+			scope.onIngested?.((address) => {
+				if (address === null || address === this.paneId) this.detached('controlled check', () => this.terminal.recheckRefusal());
+			}) ?? (() => undefined),
 			scope.on('removed', (pane) => {
 				if (pane.tabId === scope.get(this.paneId)?.tabId) this.scheduleHeader();
 			}),
@@ -1138,6 +1232,8 @@ export class TerminalView extends ItemView {
 		if (off) this.unbindScope.push(off);
 		// A new connection is a new watcher, which knows nothing of this look yet.
 		this.updateLooking();
+		// A tab that started before this connection's scope could say whether its pane is a controlled agent's.
+		this.detached('controlled check', () => this.terminal.recheckRefusal());
 	}
 
 	/** Coalesces a burst of scope events into one retitle per animation frame. */
@@ -1435,6 +1531,19 @@ export class TerminalView extends ItemView {
 		super.onPaneMenu(menu, source);
 		this.addRenderModeItems(menu);
 		this.addAttachItems(menu);
+		this.addControlledItems(menu);
+	}
+
+	/** A controlled agent's view switch (ADR-0021): to its TUI, or back. */
+	private addControlledItems(menu: Menu): void {
+		const view = this.controlled()?.view;
+		if (!view) return;
+		menu.addItem((item) => {
+			item.setSection('herdr-controlled')
+				.setTitle(view === 'stream' ? 'Open as TUI' : 'Run controlled again')
+				.setIcon(view === 'stream' ? 'square-terminal' : 'book-open')
+				.onClick(() => this.detached('controlled switch', () => this.switchControlled(view === 'stream' ? 'tui' : 'stream')));
+		});
 	}
 
 	/** The eye and Reconnect, for a kind whose header leaves them out. */
@@ -1555,13 +1664,15 @@ export class TerminalView extends ItemView {
 		el.createSpan({ cls: 'herdr-terminal-status-text', text: line.text });
 		if (line.detail) el.createSpan({ cls: 'herdr-terminal-status-detail', text: line.detail });
 		const action = line.action;
-		if (!action || this.attachButtons()) return;
+		// The header has the eye and Reconnect where the kind has them; the view switch is only here.
+		if (!action || (action !== 'tui' && this.attachButtons())) return;
 		const button = el.createEl('button', {
 			cls: 'herdr-terminal-status-action',
-			text: action === 'control' ? 'Take control' : 'Reconnect',
+			text: action === 'control' ? 'Take control' : action === 'tui' ? 'Open as TUI' : 'Reconnect',
 		});
 		button.addEventListener('click', () => {
 			if (action === 'control') this.detached('mode toggle', () => this.toggleMode());
+			else if (action === 'tui') this.detached('controlled switch', () => this.switchControlled('tui'));
 			else this.detached('reconnect', () => this.terminal.reconnect());
 		});
 	}

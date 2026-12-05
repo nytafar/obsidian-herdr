@@ -138,7 +138,7 @@ describe('multiplexerControls', () => {
 		const controls = multiplexerControls(wire, () => null);
 		expect('interrupt' in controls.prompt).toBe(false);
 		expect(controls.responder).toBeUndefined();
-		expect(controls.contextUsage).toBeUndefined();
+		expect('contextUsage' in controls).toBe(false);
 	});
 
 	it('lets a caller wrap the views’ prompt and add Stop, still behind the gate', async () => {

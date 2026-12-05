@@ -31,6 +31,14 @@
  * The prompt box has an attach button for the device's image picker, and a
  * photo is scaled to 2048 px a side and encoded again before it goes
  * (`../native/imageScale.ts`), as pasted images go: `terminal.put`.
+ *
+ * A controlled Claude agent (ADR-0021) is driven here as on desktop: the same
+ * controller (`../hc/controlledAgents.ts`) attaches over the connection's
+ * terminal link, the relay socket its terminal tabs share (ADR-0020), so its
+ * prompts, Stop, cards, pickers and context breakdown go by protocol, and
+ * nothing is ever typed into its terminal (`../hc/controlledSenders.ts`).
+ * Its transcript is read from the path the hook's label names, as every
+ * agent's is here.
  */
 import {
 	MOBILE_PROMPT_STYLES,
@@ -64,6 +72,20 @@ import { NO_CONNECTION_MESSAGE, PromptHeldBack } from '../native/promptSender';
 import { deviceQueueStore } from './queueStore';
 import { HC_WIRE } from '../hc/wire';
 import { multiplexerControls } from '../native/agentControls';
+import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
+import { controlledSessionWatcher } from '../hc/controlledWatcher';
+import { controlledGuard, controlledPromptSender, type ControlledRouting } from '../hc/controlledSenders';
+import type { HcTerminalLink } from '../hc/terminalLink';
+import type { ControlledAccess } from '../hc/controlled';
+import {
+	protocolContextUsage,
+	protocolPromptSender,
+	protocolResponder,
+	protocolSessionSettings,
+} from '../claude/nativeSenders';
+import type { WaitingResponder } from '../native/pendingRequest';
+import type { ContextUsageReader } from '../native/contextBreakdown';
+import type { PromptClient } from '../native/promptSender';
 import { agentFormat, type AgentFormat } from '../agents/format';
 import { runningFormat } from '../agents/catalog';
 import { builtinCatalog } from '../agents/claude/commands';
@@ -129,12 +151,28 @@ export interface ConnectionNative {
 	models: SessionModels;
 	/** Present on a connection built with remembered sessions or a shared cache. */
 	freshness?: NativeFreshness;
+	/** The controlled Claude agents (ADR-0021) attached over the connection's terminal link; absent without one. */
+	controlled?: HcControlledAgents;
 }
 
 /** The parts of a connection the native view reads. */
 export interface NativeConnection {
 	client: HcFileReader;
 	scope: HcScope;
+	/**
+	 * The terminal link a controlled agent's channel goes on (ADR-0020: on a
+	 * phone, one relay socket for the terminal tabs); absent, no agent is
+	 * attached to, and a controlled one is shown but never typed into.
+	 */
+	link?: () => HcTerminalLink | null;
+}
+
+/** The phone's timers as a controlled agent's process takes them. */
+function claudeTimers(timers: HcTimers) {
+	return {
+		setTimeout: (callback: () => void, ms: number): unknown => timers.set(callback, ms),
+		clearTimeout: (handle: unknown): void => timers.clear(handle),
+	};
 }
 
 /**
@@ -149,10 +187,23 @@ export function connectionNative(
 	memory: { cache?: HcTranscriptCache; seeds?: SessionSeeds } = {},
 ): ConnectionNative {
 	const { client, scope } = connection;
-	const live = hcSessionWatcher(scope, {
+	const base = hcSessionWatcher(scope, {
 		writeSeen: (address, turn) =>
 			client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 	});
+	// The link is made on first use: a phone with no controlled agent dials nothing for it.
+	const link = connection.link?.() ?? null;
+	const controlled = link
+		? new HcControlledAgents({
+				link,
+				terminal: (address) => scope.terminal(address),
+				onTerminals: (listener) => scope.onIngested((address) => listener(address)),
+				timers: claudeTimers(timers),
+				writeLabels: (address, labels) => client.request('terminal.label', { terminal: address, labels }),
+			})
+		: null;
+	// This device has no home a transcript is under: only the hook's label names one.
+	const live = controlled ? controlledSessionWatcher(base, scope, controlled, { localTranscripts: false }) : base;
 	// Before the scope resolves, the panes this phone remembers answer from memory.
 	const seeds = memory.seeds;
 	const seeded = seeds ? seededWatcher(live, scope, seeds) : null;
@@ -184,7 +235,7 @@ export function connectionNative(
 			};
 		},
 	};
-	return { watcher, models, freshness };
+	return { watcher, models, freshness, ...(controlled ? { controlled } : {}) };
 }
 
 /**
@@ -204,7 +255,7 @@ function sharedOf(connection: MobileConnection, app: App, memory?: PhoneMemory):
 	let entry = shared.get(connection);
 	if (!entry) {
 		const native = connectionNative(
-			connection,
+			{ client: connection.client, scope: connection.scope, link: () => connection.transport().link ?? null },
 			WINDOW_TIMERS,
 			connection.runtime.id,
 			memory ? { cache: memory.transcripts, seeds: memory.seeds(connection.hostId) } : {},
@@ -219,9 +270,42 @@ function sharedOf(connection: MobileConnection, app: App, memory?: PhoneMemory):
 		entry = { native, senders, queues };
 		shared.set(connection, entry);
 		// Its holds and its timers go with the connection; its rows stay on the device.
-		connection.onDispose(() => queues.dispose());
+		// Its controlled agents are let go of, never stopped.
+		connection.onDispose(() => {
+			queues.dispose();
+			native.controlled?.dispose();
+		});
 	}
 	return entry;
+}
+
+/**
+ * What the phone's row actions read of a connection's controlled agents
+ * (ADR-0021): the switch's session and mode, and Stop, which interrupts
+ * before the kill. The agents a native tab attached when there are any;
+ * else Stop attaches for itself, once, over the connection's terminal link.
+ */
+export function controlledAccessFor(connection: MobileConnection): ControlledAccess | null {
+	const agents = shared.get(connection)?.native.controlled;
+	if (agents) return agents.access();
+	return {
+		session: () => null,
+		mode: () => null,
+		stop: async (address) => {
+			const link = connection.transport().link;
+			if (!link) return false;
+			const once = new HcControlledAgents({
+				link,
+				terminal: (terminal) => connection.scope.terminal(terminal),
+				timers: claudeTimers(WINDOW_TIMERS),
+			});
+			try {
+				return await once.access().stop(address);
+			} finally {
+				once.dispose();
+			}
+		},
+	};
 }
 
 /**
@@ -290,6 +374,10 @@ export interface ConnectionSenders {
 	catalog: (agent: string) => CommandCatalogSource;
 	/** The session bar's pickers for the pane's agent (#169, #170); null when its format reads none. */
 	sessionSettings: (paneId: string) => SessionSettingsSender | null;
+	/** A controlled agent's waiting card, answered with `control_response` (ADR-0021). */
+	responder: WaitingResponder;
+	/** A controlled agent's context breakdown by `get_context_usage`; null for a pane sent `/context`. */
+	contextUsage: (paneId: string) => ContextUsageReader | null;
 }
 
 /** Why Stop pressed nothing: the turn had ended, or the agent waits on a dialog Esc would answer. */
@@ -324,8 +412,14 @@ export function connectionSenders(
 			handle.release();
 		}
 	};
+	// Nothing is ever typed into a controlled agent's terminal (ADR-0021, #216 review).
+	const routing = (): ControlledRouting | null => native.controlled ?? null;
+	const agents = native.controlled;
+	const protocolClient = (): PromptClient | null => (agents ? controlledClient(agents) : null);
+	const controlledPane = (paneId: string): boolean => routing()?.controls(paneId) ?? false;
 	// No start defaults: Claude's settings on the host are not read from here.
 	const controls = multiplexerControls(HC_WIRE, client, {
+		guard: controlledGuard(routing),
 		prompt: ({ typer, keys, status }) => {
 			const delivering = deliveringSender({ client, inner: typer, texts });
 			delivering.interrupt = async (paneId) => {
@@ -353,13 +447,18 @@ export function connectionSenders(
 	};
 	// One per agent format, so a pane's change is locked across redraws.
 	const settings = new Map<string, SessionSettingsSender>();
+	const protocolSettings = protocolSessionSettings(protocolClient, () => Promise.resolve(null), 'A controlled agent');
 	return {
-		sender: controls.prompt,
+		sender: agents ? controlledPromptSender(controls.prompt, protocolPromptSender(protocolClient), routing) : controls.prompt,
 		keySender: controls.keys,
+		responder: protocolResponder(protocolClient),
+		contextUsage: (paneId) => (controlledPane(paneId) ? protocolContextUsage(protocolClient) : null),
 		catalog: (agent) =>
 			agent === 'claude' ? claudeCatalog : { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] },
 		// As desktop's herdr-core kind builds them (`multiplexerControls`).
 		sessionSettings: (paneId) => {
+			// A controlled agent's by control request, as desktop's.
+			if (controlledPane(paneId)) return protocolSettings;
 			const format = formatOf(paneId);
 			if (!format?.screenSettings) return null;
 			const kept = settings.get(format.agent);
@@ -370,8 +469,11 @@ export function connectionSenders(
 		},
 		// One driver per agent format, shared by every tab on this connection,
 		// so a pane has one answer in flight at a time (ADR-0009 §5).
-		screen: (paneId) =>
-			answerers.forPane({ endpointId, kind: 'herdr-core', paneId, screen: controls.screen, glance: () => glance(paneId) }),
+		screen: (paneId) => {
+			// A controlled agent's screen is its protocol: never read for a dialog.
+			if (glance(paneId)?.answeredByProtocol === true || controlledPane(paneId)) return null;
+			return answerers.forPane({ endpointId, kind: 'herdr-core', paneId, screen: controls.screen, glance: () => glance(paneId) });
+		},
 	};
 }
 
@@ -390,6 +492,10 @@ export interface MobileNativeOptions {
 	cwd: () => string;
 	sender: PromptSender;
 	keySender: KeySender;
+	/** A controlled agent's waiting card answers (ADR-0021); left out, none is answered by protocol. */
+	responder?: WaitingResponder;
+	/** The readout's breakdown for a controlled agent; left out or null, `/context` as before. */
+	contextUsage?: () => ContextUsageReader | null;
 	/** The waiting card's answers on the screen (ADR-0009); left out, the card only describes the block. */
 	screen?: () => ScreenAnswering | null;
 	/** The connection's prompt queues; left out, a prompt typed while the agent works goes at once. */
@@ -770,6 +876,8 @@ export class MobileNativeSurface implements SessionSurface {
 				),
 			sender: options.sender,
 			keySender: options.keySender,
+			...(options.responder ? { responder: options.responder } : {}),
+			...(options.contextUsage ? { contextUsage: options.contextUsage } : {}),
 			...(options.screen ? { screen: options.screen } : {}),
 			...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
 			...(options.queues ? { queues: options.queues } : {}),
@@ -908,6 +1016,8 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		cwd,
 		sender: senders.sender,
 		keySender: senders.keySender,
+		responder: senders.responder,
+		contextUsage: () => senders.contextUsage(context.paneId),
 		queues,
 		screen: () => senders.screen(context.paneId),
 		sessionSettings: () => senders.sessionSettings(context.paneId),

@@ -2,6 +2,9 @@ import { HERDR_CAPABILITIES, HERDR_CORE_CAPABILITIES } from '../src/runtime/kind
 import { describe, expect, it, vi } from 'vitest';
 import {
 	parseTerminalState,
+	controlledAttachRefusal,
+	CONTROLLED_SCREEN_STATUS,
+	retargetPaneLeaves,
 	terminalHeaderActions,
 	terminalViewState,
 	stateMatchesPane,
@@ -948,5 +951,49 @@ describe('hostKeyPolicyApplies (#47)', () => {
 
 	it('does nothing without a session', () => {
 		expect(hostKeyPolicyApplies({ mode: null, focusInside: true })).toBe(false);
+	});
+});
+
+describe('controlled agents in a terminal tab (#216)', () => {
+	it('attaches nothing to the stream face, offering the TUI instead', () => {
+		expect(controlledAttachRefusal('stream')).toBe(CONTROLLED_SCREEN_STATUS);
+		expect(CONTROLLED_SCREEN_STATUS.action).toBe('tui');
+		expect(controlledAttachRefusal('tui')).toBeNull();
+		expect(controlledAttachRefusal(null)).toBeNull();
+	});
+
+	it("reads the terminal's record before the row, and the row only while nothing is listed yet", () => {
+		// A controlled terminal outside the scope's rows: its record says so.
+		expect(controlledAttachRefusal('stream', null)).toBe(CONTROLLED_SCREEN_STATUS);
+		// The record says it is the TUI now, whatever the row last said.
+		expect(controlledAttachRefusal('tui', { sessionId: 's1', view: 'stream' })).toBeNull();
+		// Not listed yet: the row, if any, else nothing until the tab asks again.
+		expect(controlledAttachRefusal(undefined, { sessionId: 's1', view: 'stream' })).toBe(CONTROLLED_SCREEN_STATUS);
+		expect(controlledAttachRefusal(undefined, null)).toBeNull();
+	});
+
+	it('points the tabs of the old address on that runtime at the new one, keeping the rest of their state', async () => {
+		const leaf = (state: Record<string, unknown>) => {
+			const set: unknown[] = [];
+			return {
+				set,
+				getViewState: () => ({ type: TERMINAL_VIEW_TYPE, state }),
+				setViewState: async (next: unknown) => {
+					// The view takes its identity only after Obsidian's own setState.
+					await Promise.resolve();
+					await Promise.resolve();
+					set.push(next);
+				},
+			};
+		};
+		const shown = leaf({ paneId: 't20', endpointId: 'hc', mode: 'control', engine: 'xterm.js' });
+		const other = leaf({ paneId: 't20', endpointId: 'herdr', mode: 'control' });
+		const workspace = { getLeavesOfType: () => [shown, other] } as unknown as Parameters<typeof retargetPaneLeaves>[0];
+		// Settles only once every tab has its new state: the TUI's open after it must find the moved tab.
+		await retargetPaneLeaves(workspace, 't20', 't21', 'hc', 'native');
+		expect(shown.set).toEqual([
+			{ type: TERMINAL_VIEW_TYPE, state: { paneId: 't21', endpointId: 'hc', mode: 'control', engine: 'xterm.js', view: 'native' } },
+		]);
+		expect(other.set).toEqual([]);
 	});
 });

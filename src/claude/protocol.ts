@@ -67,6 +67,14 @@ export const CLAUDE_STREAM_ARGS: readonly string[] = Object.freeze([
 	'stdio',
 ]);
 
+/**
+ * The `type` of the lines the controlled-Claude wrapper writes among
+ * Claude's own (`./streamWrapper.ts`): `{"type":"gjetr_wrapper","event":
+ * "start","session_id":…}` as it starts, and `"event":"answered",
+ * "request_id":…` for each answer it passes on. Claude never writes it.
+ */
+export const WRAPPER_LINE_TYPE = 'gjetr_wrapper';
+
 /** A session id as `--session-id` takes it: a UUID. */
 export const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -332,7 +340,22 @@ export type StreamEvent =
 			errorCode?: string;
 			context?: ContextUsage;
 	  }
-	/** Anything else: assistant and user messages, hooks, partials, rate limits. */
+	/**
+	 * A user message carrying tool results: the tools whose calls ended, by
+	 * `tool_use_id`. A `can_use_tool` request for one of them has been
+	 * answered, by whichever client did (ADR-0021: a controlled agent's
+	 * clients see each other's answers only this way).
+	 */
+	| { type: 'tool-results'; toolUseIds: string[] }
+	/**
+	 * The controlled-Claude wrapper started (`./streamWrapper.ts`, a
+	 * {@link WRAPPER_LINE_TYPE} line): a fresh process on `sessionId`, so a
+	 * request an earlier process left in the scrollback no longer waits.
+	 */
+	| { type: 'wrapper-start'; sessionId: string }
+	/** The wrapper passed an answer to this request on to Claude, whichever client wrote it. */
+	| { type: 'wrapper-answered'; requestId: string }
+	/** Anything else: assistant and other user messages, hooks, partials, rate limits. */
 	| { type: 'other' };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -406,6 +429,10 @@ export function parseStreamLine(line: string): StreamEvent | null {
 			}
 			return { type: 'control', requestId, subtype: text(request.subtype) };
 		}
+		case 'user': {
+			const ids = toolResultIds(message);
+			return ids.length > 0 ? { type: 'tool-results', toolUseIds: ids } : { type: 'other' };
+		}
 		case 'control_cancel_request': {
 			const requestId = text(message.request_id);
 			return requestId ? { type: 'cancel', requestId } : { type: 'other' };
@@ -432,9 +459,29 @@ export function parseStreamLine(line: string): StreamEvent | null {
 			if (context) return { type: 'response', requestId, ok, model: '', mode: '', context };
 			return { type: 'response', requestId, ok, model: text(payload?.model), mode: text(payload?.mode) };
 		}
+		case WRAPPER_LINE_TYPE: {
+			if (message.event === 'start') return { type: 'wrapper-start', sessionId: text(message.session_id) };
+			const requestId = text(message.request_id);
+			if (message.event === 'answered' && requestId) return { type: 'wrapper-answered', requestId };
+			return { type: 'other' };
+		}
 		default:
 			return { type: 'other' };
 	}
+}
+
+/** The `tool_use_id` of every `tool_result` block in a user message's content. */
+function toolResultIds(message: Record<string, unknown>): string[] {
+	const content = record(message.message)?.content;
+	if (!Array.isArray(content)) return [];
+	const ids: string[] = [];
+	for (const block of content as unknown[]) {
+		const entry = record(block);
+		if (entry?.type !== 'tool_result') continue;
+		const id = text(entry.tool_use_id);
+		if (id) ids.push(id);
+	}
+	return ids;
 }
 
 /** The terminal states of `command_lifecycle`: after one, the message is no longer Claude's to answer. */

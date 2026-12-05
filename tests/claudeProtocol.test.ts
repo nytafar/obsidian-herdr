@@ -256,6 +256,22 @@ describe('parseStreamLine', () => {
 		expect(parseStreamLine('{"type":"command_lifecycle","state":"completed"}')).toEqual({ type: 'other' });
 	});
 
+	it('reads the tool calls a user message ends, which answers their requests (ADR-0021)', () => {
+		const line = JSON.stringify({
+			type: 'user',
+			message: {
+				role: 'user',
+				content: [
+					{ type: 'tool_result', tool_use_id: 'toolu_01', content: 'ok' },
+					{ type: 'text', text: 'and' },
+					{ type: 'tool_result', tool_use_id: 'toolu_02', is_error: true },
+				],
+			},
+		});
+		expect(parseStreamLine(line)).toEqual({ type: 'tool-results', toolUseIds: ['toolu_01', 'toolu_02'] });
+		expect(parseStreamLine('{"type":"user","message":{"role":"user","content":"hello"}}')).toEqual({ type: 'other' });
+	});
+
 	it('reads can_use_tool, cancels, other control requests, and drops the rest', () => {
 		expect(permission(BASH_REQUEST)).toMatchObject({ requestId: 'bash-1', toolName: 'Bash', toolUseId: 'toolu_01' });
 		expect(parseStreamLine('{"type":"control_cancel_request","request_id":"d93e1a56"}')).toEqual({ type: 'cancel', requestId: 'd93e1a56' });

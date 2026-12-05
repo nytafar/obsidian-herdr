@@ -57,16 +57,17 @@ export interface AgentControls {
 	 * The session bar's model, effort and mode changes (#161) for an agent of
 	 * `format`: control requests on the `claude` kind (#162), which reads no
 	 * format; on herdr and herdr-core the agent's own pickers on its screen
-	 * (#169, #170), so null for an agent whose format reads none. Built per
-	 * call: a caller that wants one per format keeps it.
+	 * (#169, #170), so null for an agent whose format reads none; by control
+	 * request for `paneId` when it is a herdr-core controlled agent
+	 * (ADR-0021). Built per call: a caller that wants one per format keeps it.
 	 */
-	sessionSettings?(format: AgentFormat | null): SessionSettingsSender | null;
+	sessionSettings?(format: AgentFormat | null, paneId?: string): SessionSettingsSender | null;
 	/**
-	 * The context readout's breakdown (#171), asked of the agent without
-	 * writing to the conversation; absent where the readout sends the
-	 * format's `contextCommand` instead.
+	 * The context readout's breakdown (#171) for `paneId`, asked of the agent
+	 * without writing to the conversation; absent, or null for the pane, where
+	 * the readout sends the format's `contextCommand` instead.
 	 */
-	contextUsage?: ContextUsageReader;
+	contextUsage?(paneId: string): ContextUsageReader | null;
 }
 
 /** How a multiplexer reaches one pane, each over the client read per call. */
@@ -87,8 +88,22 @@ export interface PromptWrapParts {
 	status: (paneId: string) => Promise<string | null>;
 }
 
+/**
+ * What keeps keys off panes that must not be typed into (herdr-core's
+ * controlled agents, ADR-0021): applied to the keys, the screen and the
+ * session settings driver's prompt. The views' prompt is the caller's to
+ * route, since it may go another way altogether.
+ */
+export interface WireGuard {
+	keys(inner: KeySender): KeySender;
+	screen(inner: ScreenAccess): ScreenAccess;
+	prompt(inner: PromptSender): PromptSender;
+}
+
 /** The per-caller parts of {@link multiplexerControls}. */
 export interface MultiplexerControlsOptions {
+	/** Guards on the keys, the screen and the driver's prompt; none by default. */
+	guard?: WireGuard;
 	/**
 	 * The views' prompt sender before it goes behind the pane gate; left out,
 	 * the wire's own. The phone's guards against typing a prompt twice and
@@ -116,8 +131,9 @@ export function multiplexerControls(
 	client: () => PromptClient | null,
 	options: MultiplexerControlsOptions = {},
 ): AgentControls {
-	const keys = wire.keys(client);
-	const screen = wire.screen(client);
+	const guard = options.guard;
+	const keys = guard ? guard.keys(wire.keys(client)) : wire.keys(client);
+	const screen = guard ? guard.screen(wire.screen(client)) : wire.screen(client);
 	const status = wire.status(client);
 	const owner = (): PromptClient | null => client();
 	const views = options.prompt ? options.prompt({ typer: (over) => wire.prompt(over), keys, status }) : wire.prompt(client);
@@ -131,7 +147,7 @@ export function multiplexerControls(
 			const startDefaults = options.startDefaults?.(format);
 			return screenSettingsSender({
 				screen,
-				prompt: wire.prompt(client),
+				prompt: guard ? guard.prompt(wire.prompt(client)) : wire.prompt(client),
 				reader,
 				status,
 				owner,

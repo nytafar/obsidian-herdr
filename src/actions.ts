@@ -138,6 +138,14 @@ export interface ActionHost {
 	 */
 	detachTerminalLeaves(paneId: string, endpointId: string): void;
 	/**
+	 * Points every terminal leaf showing `from` on `endpointId` at `to`, in
+	 * `view` when given: a controlled agent's view switch (ADR-0021) moves its
+	 * session to a new terminal address. Absent: tabs are left where they are.
+	 * Settles once every tab has taken its new state, so a tab opened for the
+	 * new address after it finds the moved one.
+	 */
+	retargetTerminalLeaves?(from: string, to: string, endpointId: string, view?: PaneView): void | Promise<void>;
+	/**
 	 * Takes `paneId` out of the scoped pane list on `endpointId`, so its row
 	 * goes. Only for a pane herdr has told us, in an answer rather than an
 	 * event, that it no longer has — see {@link HerdrActions.closePane}. The

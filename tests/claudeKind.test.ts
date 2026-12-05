@@ -663,7 +663,7 @@ describe('the claude kind over a fake claude', () => {
 
 	describe('the context breakdown (#171)', () => {
 		function reader(h: Harness) {
-			const read = h.kind.controls(h.connection.endpoint, () => h.client).contextUsage;
+			const read = h.kind.controls(h.connection.endpoint, () => h.client).contextUsage?.('');
 			if (!read) throw new Error('no context reader');
 			return read;
 		}
@@ -1113,7 +1113,7 @@ describe('the claude kind over a fake claude', () => {
 				settings.setModel(paneId, 'opus', 'session'),
 				settings.setEffort(paneId, 'high', 'session'),
 				settings.setMode(paneId, 'plan'),
-				controls.contextUsage?.read(paneId) ?? Promise.resolve('no breakdown'),
+				controls.contextUsage?.(paneId)?.read(paneId) ?? Promise.resolve('no breakdown'),
 			];
 		}
 
@@ -1150,7 +1150,7 @@ describe('the claude kind over a fake claude', () => {
 				[() => controls.responder?.respond(paneId, 'r-none', { type: 'allow' }), 'that request is no longer waiting'],
 				[() => settings?.setModel(paneId, '', 'session'), 'a setting needs a value'],
 				[() => settings?.setModel(paneId, 'opus', 'default'), 'Claude run by Obsidian changes this session only'],
-				[() => controls.contextUsage?.read('cl-gone'), NO_SUCH_AGENT],
+				[() => controls.contextUsage?.('cl-gone')?.read('cl-gone'), NO_SUCH_AGENT],
 				[() => controls.prompt.send('cl-gone', 'x'), NO_SUCH_AGENT],
 			];
 			for (const [call, message] of calls) {
@@ -1193,11 +1193,9 @@ describe('the claude kind over a fake claude', () => {
 			).toEqual(['connected', 'again']);
 		});
 
-		it('leave every other request to the client, which takes none', async () => {
+		it('go through the client’s agent.* methods, which refuse anything else and anything once retired', async () => {
 			const h = harness();
-			await expect(h.client.request('agent.prompt')).rejects.toThrow(
-				'agent.prompt is not supported by Claude run by Obsidian',
-			);
+			await expect(h.client.request('pane.list')).rejects.toThrow('pane.list is not supported by Claude run by Obsidian');
 			h.client.dispose();
 			await expect(h.client.request('pane.list')).rejects.toThrow(CLAUDE_NOT_CONNECTED);
 		});

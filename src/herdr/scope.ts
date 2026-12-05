@@ -122,6 +122,21 @@ export interface PaneState {
 	 * kind sets it.
 	 */
 	started?: boolean;
+	/**
+	 * A controlled Claude agent on herdr-core (ADR-0021, #216): its terminal
+	 * carries the `gjetr.stream` session label. `view` is what the terminal
+	 * runs now: `stream`, the wrapper with Claude in stream-json mode, answered
+	 * by protocol and never typed into; or `tui`, Claude's own screen after the
+	 * view switch. The terminal address changes with every switch, the session
+	 * does not. Only herdr-core sets it.
+	 */
+	controlled?: ControlledSession;
+}
+
+/** A controlled agent's session and the face its terminal runs (see {@link PaneState.controlled}). */
+export interface ControlledSession {
+	sessionId: string;
+	view: 'stream' | 'tui';
 }
 
 export interface ScopeEventMap {

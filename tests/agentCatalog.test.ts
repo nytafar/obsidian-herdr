@@ -15,6 +15,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	buildCatalog,
+	CONTROLLED_CLAUDE_ID,
+	controlledClaudeProfile,
+	menuEntries,
 	defaultEntry,
 	herdrAcceptsKind,
 	kindIssue,
@@ -105,6 +108,7 @@ describe('buildCatalog', () => {
 		// herdr-core runs any program, so no version applies there.
 		expect(ids(buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(found, { herdrVersion: null }) }))).toEqual([
 			'claude',
+			'claude-controlled',
 			'muse',
 			'letta',
 		]);
@@ -126,9 +130,9 @@ describe('buildCatalog', () => {
 			settings: settingsOf(),
 			probe: probe(['claude'], { templates: [{ name: 'reviewer' }, { name: 'broken', error: 'no command line' }] }),
 		});
-		expect(ids(catalog)).toEqual(['claude', 'template:reviewer', 'template:broken']);
-		expect(catalog[2]?.available).toBe(false);
-		expect(catalog[2]?.reason).toContain('no command line');
+		expect(ids(catalog)).toEqual(['claude', 'claude-controlled', 'template:reviewer', 'template:broken']);
+		expect(catalog[3]?.available).toBe(false);
+		expect(catalog[3]?.reason).toContain('no command line');
 		expect(buildCatalog({ runtime: LOCAL_HERDR, settings: settingsOf(), probe: probe([], { templates: [{ name: 'x' }] }) })).toEqual([]);
 	});
 
@@ -201,7 +205,36 @@ describe('buildCatalog', () => {
 		const entry = buildCatalog({ runtime: SSH_HC, settings, probe: landed }).find((e) => e.profile.id === 'user-a');
 		expect(entry).toMatchObject({ available: true, found: null, reason: null });
 		const all = probe(['claude'], { checked: new Set(programsToProbe('herdr-core', settingsOf())) });
-		expect(ids(buildCatalog({ runtime: SSH_HC, settings: settingsOf(), probe: all }))).toEqual(['claude']);
+		expect(ids(buildCatalog({ runtime: SSH_HC, settings: settingsOf(), probe: all }))).toEqual(['claude', 'claude-controlled']);
+	});
+
+	it('offers Claude controlled on herdr-core only, right after Claude Code and found where it was found (#216)', () => {
+		const onHc = buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(['claude', 'codex']) });
+		expect(ids(onHc)).toEqual(['claude', CONTROLLED_CLAUDE_ID, 'codex']);
+		expect(onHc[1]).toMatchObject({ available: true, found: true, isDefault: false, hidden: false });
+		expect(onHc[1]?.profile).toMatchObject({ name: 'Claude Code (controlled)', agent: 'claude', controlled: true });
+		expect(launchOf(controlledClaudeProfile())).toEqual({ kind: 'claude', controlled: true, label: 'Claude Code (controlled)' });
+		// Not where Claude Code was not found, not on the other kinds, not on the phone.
+		expect(ids(buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(['codex']) }))).toEqual(['codex']);
+		expect(ids(buildCatalog({ runtime: LOCAL_HERDR, settings: settingsOf(), probe: probe(['claude']) }))).toEqual(['claude']);
+		expect(ids(buildCatalog({ runtime: CLAUDE, settings: settingsOf(), probe: null }))).toEqual(['claude']);
+		expect(ids(buildCatalog({ runtime: LOCAL_HC, settings: settingsOf(), probe: probe(['claude']), controlled: false }))).toEqual(['claude']);
+		expect(kindIssue(controlledClaudeProfile(), 'herdr')).toContain('herdr-core');
+	});
+
+	it('makes Claude controlled the runtime default when chosen, and hides it like any entry', () => {
+		const chosen = buildCatalog({
+			runtime: LOCAL_HC,
+			settings: settingsOf({ defaultAgents: { [LOCAL_HC.id]: CONTROLLED_CLAUDE_ID } }),
+			probe: probe(['claude']),
+		});
+		expect(defaultEntry(chosen)?.profile.id).toBe(CONTROLLED_CLAUDE_ID);
+		const hidden = buildCatalog({
+			runtime: LOCAL_HC,
+			settings: settingsOf({ hiddenAgents: [CONTROLLED_CLAUDE_ID] }),
+			probe: probe(['claude']),
+		});
+		expect(menuEntries(hidden).map((entry) => entry.profile.id)).toEqual(['claude']);
 	});
 });
 

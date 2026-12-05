@@ -24,7 +24,7 @@
  */
 
 /** What choosing an entry means. The view dispatches on this, nothing else. */
-export type RowMenuAction = 'pin' | 'unpin' | 'rename' | 'close' | 'forget' | 'continue';
+export type RowMenuAction = 'pin' | 'unpin' | 'rename' | 'close' | 'forget' | 'continue' | 'open-tui' | 'run-controlled';
 
 /** The slice of a row this menu reads. `RowModel` satisfies it. */
 export interface RowMenuRow {
@@ -45,6 +45,11 @@ export interface RowMenuRow {
 	 * session with no transcript finds no conversation.
 	 */
 	started?: boolean;
+	/**
+	 * A controlled agent (ADR-0021) and the face its terminal runs: `stream`
+	 * offers "Open as TUI", `tui` the way back to controlled.
+	 */
+	controlled?: 'stream' | 'tui';
 }
 
 /** One entry of the context menu. */
@@ -139,6 +144,23 @@ export function rowMenuItems(
 			});
 		}
 		return items;
+	}
+	if (row.controlled === 'stream') {
+		items.push({
+			action: 'open-tui',
+			label: 'Open as TUI',
+			icon: 'square-terminal',
+			warning: false,
+			separatorBefore: false,
+		});
+	} else if (row.controlled === 'tui') {
+		items.push({
+			action: 'run-controlled',
+			label: 'Run controlled again',
+			icon: 'book-open',
+			warning: false,
+			separatorBefore: false,
+		});
 	}
 	if (can.close) {
 		items.push({

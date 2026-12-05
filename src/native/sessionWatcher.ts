@@ -90,6 +90,14 @@ export interface PaneSnapshot {
 	 */
 	request?: PendingRequest;
 	/**
+	 * The pane's dialogs come as {@link request}s only, and nothing is ever
+	 * read off or typed into its screen: herdr-core's controlled agents
+	 * (ADR-0021), whose screen is the stream-json protocol. Between the
+	 * runtime saying `blocked` and the request's own line, the waiting card
+	 * shows that it waits for the request. Absent is false.
+	 */
+	answeredByProtocol?: boolean;
+	/**
 	 * What the runtime itself knows of the session, sooner than the transcript
 	 * says it (#110, #111): the `claude` kind hears model, mode, effort and the
 	 * context window from its process. Put over the format's reading per field
@@ -120,6 +128,8 @@ export interface PaneGlance {
 	agentStatus: AgentStatus;
 	/** As {@link PaneSnapshot.blockMessage}. */
 	blockMessage?: string;
+	/** As {@link PaneSnapshot.answeredByProtocol}: no screen answer and no trust keys for this pane. */
+	answeredByProtocol?: boolean;
 }
 
 /**
@@ -197,4 +207,12 @@ export interface SessionWatcher {
 	 * its own seen state, and a herdr tab is unaffected.
 	 */
 	looking?(paneId: string, viewer: object, looking: boolean): void;
+	/**
+	 * A session model follows this pane from now until the returned call: a
+	 * kind that attaches to an agent to read and answer it does so while
+	 * anything follows it, and lets go after (herdr-core's controlled Claude
+	 * agents, ADR-0021, which a closed view detaches from and never stops).
+	 * Absent where the runtime reports every pane whether followed or not.
+	 */
+	follow?(paneId: string): Unsubscribe;
 }

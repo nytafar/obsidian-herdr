@@ -66,7 +66,8 @@ export interface RowTarget {
 }
 
 /** What the dispatcher needs of a pane: enough to name it and to rename it. */
-export type RowPane = Pick<PaneState, 'paneId' | 'name' | 'title'> & Pick<Partial<PaneState>, 'stopped' | 'started'>;
+export type RowPane = Pick<PaneState, 'paneId' | 'name' | 'title'> &
+	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled'>;
 
 /** The bit of a mouse event read here. Structural, so a test needs no DOM. */
 export interface RowPointerEvent {
@@ -136,6 +137,11 @@ export interface RowDispatchHost<E extends RowPointerEvent = MouseEvent> {
 	forgetAgent?(ref: PaneRef): Promise<boolean>;
 	/** Moves the row's conversation to another runtime (ADR-0007), reporting its own failures. */
 	continueIn?(ref: PaneRef, runtimeId: string): Promise<void>;
+	/**
+	 * Switches a controlled agent (ADR-0021) to its TUI or back to the stream
+	 * wrapper, reporting its own failures. Only a host whose runtime has them.
+	 */
+	switchControlledView?(ref: PaneRef, to: 'stream' | 'tui'): Promise<void>;
 	/** Draws the row menu at the event and calls `choose` for the entry picked. */
 	showRowMenu(event: E, items: RowMenuItem[], choose: (item: RowMenuItem) => void): void;
 	/** The rename prompt. Resolves null when it was cancelled or dismissed. */
@@ -214,6 +220,7 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 			name: pane.name,
 			stopped: pane.stopped === true,
 			started: pane.started === true,
+			...(pane.controlled ? { controlled: pane.controlled.view } : {}),
 		};
 		this.host.showRowMenu(event, rowMenuItems(row, this.can()), (item) => {
 			void this.runMenuItem(item, row, target);
@@ -259,6 +266,12 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 				if (!confirmed) return;
 				if (!this.stillCurrent(target)) return;
 				await this.host.continueIn?.(ref, runtimeId);
+				return;
+			}
+			case 'open-tui':
+			case 'run-controlled': {
+				// No question: the switch waits for nothing and refuses mid-turn.
+				await this.host.switchControlledView?.(ref, item.action === 'open-tui' ? 'tui' : 'stream');
 				return;
 			}
 			case 'close': {

@@ -84,6 +84,8 @@ export interface ListRuntimeHooks {
 	openTerminal: ActionHost['openTerminal'];
 	/** The action host's: every terminal tab of a pane on an endpoint, detached. */
 	detachTerminalLeaves: ActionHost['detachTerminalLeaves'];
+	/** A controlled agent's tabs follow its session to a new address (ADR-0021). */
+	retargetTerminalLeaves: NonNullable<ActionHost['retargetTerminalLeaves']>;
 	/** The action host's: the default agent from the catalog (#125). */
 	defaultAgent: NonNullable<ActionHost['defaultAgent']>;
 	/** This vault's id (#124), settled with its marker file. */
@@ -487,6 +489,7 @@ export class ListRuntime {
 			notice: (message) => this.env.notice(message),
 			openTerminal: (paneId, cwd, view) => this.hooks.openTerminal(paneId, cwd, view),
 			detachTerminalLeaves: (paneId, endpointId) => this.hooks.detachTerminalLeaves(paneId, endpointId),
+			retargetTerminalLeaves: (from, to, endpointId, view) => this.hooks.retargetTerminalLeaves(from, to, endpointId, view),
 			// The scope of the endpoint the action was aimed at, not `this.scope`:
 			// the toolbar can switch herdrs while the close is in flight, and a
 			// same-id pane on the other one must keep its row (issue #54, PR #89).
