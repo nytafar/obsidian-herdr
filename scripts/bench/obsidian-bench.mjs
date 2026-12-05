@@ -475,13 +475,13 @@ async function loadSuite(page) {
 async function waitInScope(page, address) {
 	try {
 		await page.until(
-			`(() => { const p = app.plugins.plugins.gjetr; return !!p?.scope?.get(${JSON.stringify(address)}); })()`,
+			`(() => { const p = app.plugins.plugins.gjetr; return !!p?.listRuntime?.scope?.get(${JSON.stringify(address)}); })()`,
 			`${address} in the plugin's scope`,
 			30_000,
 		);
 	} catch (error) {
 		const seen = await page.eval(`(() => {
-			const s = app.plugins.plugins.gjetr?.scope;
+			const s = app.plugins.plugins.gjetr?.listRuntime?.scope;
 			return { scope: s?.constructor?.name ?? null, workspace: s?.workspaceId ?? null, rows: s?.rows ? [...s.rows.keys()] : null, status: document.querySelector('.status-bar')?.innerText ?? '' };
 		})()`);
 		throw new Error(`${error.message}: ${JSON.stringify(seen)}`);
@@ -603,7 +603,7 @@ async function main() {
 	log(`First enable in this Obsidian: ${fmt(first)} ms`);
 	record('load.first', first);
 	if (want('load')) await loadSuite(page);
-	await page.until('!!app.plugins.plugins.gjetr?.scope', 'Gjetr to connect', 30_000);
+	await page.until('!!app.plugins.plugins.gjetr?.listRuntime?.scope', 'Gjetr to connect', 30_000);
 	if (want('open')) await openSuite(page, rpc);
 	if (want('emit')) await emitSuite(page, rpc);
 	if (opts.json) writeFileSync(opts.json, `${JSON.stringify(samples, null, '\t')}\n`);
