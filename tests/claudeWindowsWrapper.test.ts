@@ -177,6 +177,10 @@ describe('the pump', () => {
 		}
 	});
 
+	it("counts a replayed command (a settings change's) as no turn, as the sh reporter does", () => {
+		expect(WINDOWS_PUMP_SOURCE).toContain('(Ty(x,"user")&&!x.Contains("\\"isReplay\\":true"))');
+	});
+
 	it('signs the resume report as hc checks it, and again for a new session', () => {
 		expect(WINDOWS_PUMP_SOURCE).toContain('Environment.GetEnvironmentVariable("OSC7577_TOKEN")');
 		expect(WINDOWS_PUMP_SOURCE).toContain('Replace(" --session-id "+Q," --resume "+d).Replace(" --resume "+Q," --resume "+d)');

@@ -316,6 +316,26 @@ describe('the status reporter', () => {
 		);
 	});
 
+	it("stays done through a settings change's replayed command, which starts no turn", () => {
+		// Measured on 2.1.334 (pakkesel, 2026-12-05): `set_model` between
+		// turns writes the `/model` command back as a replayed `user` line,
+		// and no result follows it.
+		const lines = [
+			'{"type":"system","subtype":"init","session_id":"s"}',
+			'{"type":"stream_event","event":{}}',
+			'{"duration_api_ms":1,"type":"result","subtype":"success"}',
+			'{"type":"user","message":{"role":"user","content":"<local-command-stdout>Set model to haiku</local-command-stdout>"},"isReplay":true,"local_command_run":{}}',
+			'{"type":"control_response","response":{"subtype":"success","request_id":"m1"}}',
+		];
+		const { out } = awk(STATUS_REPORTER_AWK, lines);
+		const line = (n: number): string => `${lines[n]}\n`;
+		expect(out).toBe(
+			[RECORD, start(), status('idle'), line(0), status('working'), line(1), status('done'), line(2), line(3), line(4)].join(
+				'',
+			),
+		);
+	});
+
 	it('stays blocked while a parallel request waits, and says each answer once', () => {
 		const lines = [
 			permission('Bash', 'r1'),

@@ -103,7 +103,7 @@ export const WINDOWS_PUMP_SOURCE = [
 	// Idle as it starts, as the sh reporter: the row's first status.
 	'St("idle","");',
 	'string x;while((x=p.StandardOutput.ReadLine())!=null){lock(L){',
-	'bool n=Ty(x,"stream_event")||Ty(x,"assistant")||Ty(x,"user");',
+	'bool n=Ty(x,"stream_event")||Ty(x,"assistant")||(Ty(x,"user")&&!x.Contains("\\"isReplay\\":true"));',
 	'if(!n&&x.Contains("\\"subtype\\":\\"can_use_tool\\"")){var d=V(x,"request_id");if(d!="")P.Add(d);',
 	'St("blocked",x.Contains("\\"tool_name\\":\\"AskUserQuestion\\"")||x.Contains("\\"tool_name\\":\\"ExitPlanMode\\"")?"question":"permission");}',
 	'else if(!n&&Ty(x,"control_cancel_request"))P.Remove(V(x,"request_id"));',

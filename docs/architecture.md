@@ -1176,7 +1176,8 @@ after; and on a tty through util-linux `script` in
   `ssh … hc connect` link: the pump compiled, the record was listed, the
   stand-in saw no token, a 4 s "tool" after the answer read `working`
   throughout, and two 7577 reports named `--resume` with the first session
-  and then the one the second `init` named. Not run with real Claude there.
+  and then the one the second `init` named. Run with real Claude there,
+  in Obsidian, below ("Measured in Obsidian").
 
 ### Start, rows and the view switch (#216 slices 3 and 5)
 
@@ -1275,6 +1276,42 @@ after; and on a tty through util-linux `script` in
   from it; `gjetr.stream.mode` was `manual` throughout. Stop from the row,
   mid-turn: the `interrupt` was answered (`success`), the turn ended
   `error_during_execution`, then the terminal was killed and removed.
+- **Measured in Obsidian**, 2026-12-05, on pakkesel (Windows 11, Obsidian
+  1.15.1 started unelevated in the desk session and driven over CDP; local
+  Windows core, hc 0.1.22, so no `keep`; Claude Code 2.1.334, which updated
+  itself to 2.1.337 during the run; terminals `oh-test-gjetrtest*`, removed
+  after), every step through the UI's own elements: the + button's right-click
+  menu listed Claude Code, Claude Code (controlled), Codex; the controlled
+  start opened one tab in the native view ("No turns in this session yet")
+  and a Claude row; a prompt went working, done in 2 s. The model pill's
+  menu (Opus, Sonnet, Haiku, Fable) moved it to Haiku; the `+` menu's
+  permission mode (the mode pill is hidden by design) set Accept edits,
+  and `gjetr.stream.mode` read `acceptEdits`. A Write outside the cwd put
+  its card up (Allow, Deny, Allow for this session); Obsidian was closed
+  with it pending and started again over a minute later, and the card was
+  there, from the tail; Allow went working, then done 1 s later, and the
+  file was written. A `PowerShell` tool (`Start-Sleep -Seconds 15; Set-Content
+  …`) allowed from its card read `working` in the row and "Working…" in the
+  view from 0.5 s to 16.3 s, then done; never "Waiting". Open as TUI from the
+  row menu: `t35` → `t36`, one tab, terminal view, the conversation on
+  screen in manual mode. `/clear` and a "kiwi" turn there (by `hc send`)
+  moved the hook label; Run controlled again: `t36` → `t37`, one tab, native,
+  `controlled.sessionId` the cleared session, and a prompt asking for the
+  last reply answered "kiwi". Terminate agent from the row mid-tool (after
+  its confirm): the `interrupt` was answered `success`, the tool's task
+  `stopped` and its `tool_result` an error, the transcript got
+  "[Request interrupted…]", and the terminal and its tab were gone 2.3 s
+  after the confirm.
+- **A settings change between turns is not a turn.** Claude answers a
+  `set_model` by writing the `/model` command back as a `user` line with
+  `"isReplay":true` (and `local_command_run`), before the control response,
+  and no `result` follows (measured on 2.1.334, on pakkesel in Obsidian and
+  on `oma` with `claude -p` directly). Both reporters counted it as a content
+  line, so the row and the view read working until the next turn ended; they
+  now skip a `user` line carrying `"isReplay":true`. In Obsidian on the
+  fixed build, the row stayed done through the same model change.
+  `set_permission_mode` writes no such line, only a `system` `status` line
+  with the new `permissionMode`.
 
 **The native view's controller** (slice 4, `src/claude/controlledAgent.ts`,
 `src/hc/controlledAgents.ts`, `src/hc/controlledWatcher.ts`). The `claude`

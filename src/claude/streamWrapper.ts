@@ -131,7 +131,9 @@ export const STDIN_GATE_AWK =
  *   a reader that a request the scrollback still shows died with the
  *   process before), then idle.
  * - **Status.** A content line (a partial message, an assistant or user
- *   message) means working, unless a request still waits; a `can_use_tool`
+ *   message) means working, unless a request still waits; a user message
+ *   with `"isReplay":true` is not one (a `set_model` between turns writes
+ *   `/model` back that way, and no result follows); a `can_use_tool`
  *   request means blocked (kind question for `AskUserQuestion` and
  *   `ExitPlanMode`), and its id is kept; a `result` means done. Keys are
  *   matched anywhere in the line, since Claude's key order is not stable.
@@ -169,7 +171,7 @@ export const STATUS_REPORTER_AWK = [
 	'next } }',
 	'/^claude exited with code [0-9]+$/ { e = $5 + 0; if (e) out($0); exit e }',
 	'$0 == "" { next }',
-	'{ c = index($0, "{\\"type\\":\\"stream_event\\"") == 1 || index($0, "{\\"type\\":\\"assistant\\"") == 1 || index($0, "{\\"type\\":\\"user\\"") == 1;',
+	'{ c = index($0, "{\\"type\\":\\"stream_event\\"") == 1 || index($0, "{\\"type\\":\\"assistant\\"") == 1 || (index($0, "{\\"type\\":\\"user\\"") == 1 && !index($0, "\\"isReplay\\":true"));',
 	'if (!c && index($0, "\\"subtype\\":\\"can_use_tool\\"")) { i = val($0, "request_id"); if (i != "" && !(i in P)) { P[i] = 1; n++ }',
 	'st("blocked", index($0, "\\"tool_name\\":\\"AskUserQuestion\\"") || index($0, "\\"tool_name\\":\\"ExitPlanMode\\"") ? "question" : "permission") }',
 	'else if (!c && index($0, "{\\"type\\":\\"control_cancel_request\\"") == 1) { i = val($0, "request_id"); if (i in P) { delete P[i]; n-- } }',
