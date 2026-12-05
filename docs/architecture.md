@@ -1037,10 +1037,9 @@ with the remote path forced (read-only, from a script outside the repo):
 ## herdr-core: controlled Claude, the stream wrapper (#216)
 
 ADR-0021's start mode, on the spike's measurements (finding
-`stream-json-in-hc`). Built so far: the wrapper (`src/claude/streamWrapper.ts`),
-the process behind `ClaudeProcess` (`src/claude/hcStreamChild.ts`), and the
-start, rows and view switch (below, "Start, rows and the view switch"); the
-native view's controller is not wired yet. Measured on 2026-12-05
+`stream-json-in-hc`). Built: the wrapper (`src/claude/streamWrapper.ts`), the
+process behind `ClaudeProcess` (`src/claude/hcStreamChild.ts`), the native
+view's controller, and the start, rows and view switch (both below). Measured on 2026-12-05
 against the local core (hc 0.1.23, `oma`), once through `hc connect` and once
 through the plugin's SSH command (`ssh -T … sh -c '… connect'`) to this
 machine, Claude Code with `--model haiku`, terminals `oh-test-sj*`, removed
@@ -1145,6 +1144,47 @@ after:
   0.1.22, so no `keep`): the same sequence through PowerShell; the resumed
   TUI first showed a notice dialog, which Claude reports as `blocked`
   (`msg: dialog open`), and the way back was refused until it was dismissed.
+
+**The native view's controller** (slice 4, `src/claude/controlledAgent.ts`,
+`src/hc/controlledAgents.ts`, `src/hc/controlledWatcher.ts`). The `claude`
+kind's machinery, not a fork of it: a `ClaudeProcess` over the
+`HcStreamChild`, and the same senders (`src/claude/nativeSenders.ts`) over a
+client that answers the `claude` kind's `agent.*` methods. herdr-core's
+watcher is laid over for a terminal with `gjetr.stream` (not on its `tui`
+face): Claude, the stream's session (else the label's), the pending request
+as the card (`PaneSnapshot.request`, answered by `control_response`, never by
+screen keys), the session's settings from `init`; every other pane reads as
+before. A session model following the pane holds the agent
+(`SessionWatcher.follow`), which attaches; the last hold let go detaches after
+30 s, and so do a retired connection and unload: nothing is stopped or denied.
+A request leaves the card when this client answers it, when Claude cancels
+it, when a `user` line carries the `tool_result` of its `tool_use_id` (which is
+also what moves the wrapper's 7501 out of `blocked`), and at the turn's
+`result` or a new `init`; these are in the stream's own order, so a status
+event on the other connection never clears a newer request, and a parallel
+request outlives its sibling's answer. When hc's status leaves `blocked` while
+a request is still held, the `terminal.read` tail is read again; every tail
+read is applied with the live events that came meanwhile on top. Control
+request ids carry a per-client prefix (`oh-<6 base-36>-<kind>-<n>`). Measured
+on 2026-12-05 against the local core (0.1.23), two and then three plugin
+instances (each its own `hc connect` and terminal link), Claude haiku,
+terminals `oh-test-216a`, removed after:
+
+- **Another client's answer clears the card.** A allowed a Write; B, which
+  had the same request on its card and answered nothing, lost the card 200 ms
+  later (three runs: 199–201 ms), with B's status `working`.
+- **First answer wins.** A (deny) and B (allow) answered the same request in
+  the same tick, both lines written: the `tool_result` was "The user denied
+  permission to use Write.", no file was written, both cards cleared, and the
+  later answer brought no error line. Answered 50 ms apart instead, B's card
+  had already cleared and B wrote nothing.
+- **Per-client ids.** A and B asked `get_context_usage` at once; each settled
+  on its own answer.
+- **Detach, then reattach from the tail.** With a Write request pending, A
+  and B unloaded: the terminal stayed `live`, hc still `blocked/permission`.
+  A third instance attached, found the same request id in the tail 100 ms
+  after attaching, with the session id from the tail's `init`, and its allow
+  wrote the file.
 
 ## Claude run by Obsidian: the `claude` kind
 

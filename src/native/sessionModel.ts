@@ -716,6 +716,9 @@ export class SessionModel implements SessionModelView {
 		);
 		const offInfo = watcher.onSessionInfo?.((paneId) => this.onSessionInfo(paneId));
 		if (offInfo) this.bound.push(offInfo);
+		// Last, so what following sets off reaches the handlers above.
+		const offFollow = watcher.follow?.(this.paneId);
+		if (offFollow) this.bound.push(offFollow);
 	}
 
 	/**

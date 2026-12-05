@@ -86,6 +86,12 @@ export interface PromptSender {
 	 */
 	interrupt?(paneId: string): Promise<void>;
 	/**
+	 * Whether {@link interrupt} reaches this pane's agent, for a sender whose
+	 * kind has it for some panes only (herdr-core: its controlled agents,
+	 * ADR-0021). Absent, every pane can be interrupted.
+	 */
+	canInterrupt?(paneId: string): boolean;
+	/**
 	 * Why nothing may be typed into the pane now, or null: on herdr and
 	 * herdr-core, while the session bar drives one of Claude's pickers there,
 	 * or one may still be open (`./paneGate.ts`). A send then refuses with the

@@ -1,336 +1,425 @@
 /**
- * Controlled Claude on herdr-core (ADR-0021, #216 slices 3 and 5): the start
- * mode's `terminal.run`, the rows the scope makes of these terminals, the
- * view switch (kill, remove, run) and tabs following the session to its new
- * address. Every core is a fake that records what it was asked.
+ * Controlled Claude agents on herdr-core in the native view (ADR-0021,
+ * #216): which terminals are controlled, the agents a connection attaches
+ * to while a view follows them and lets go of after, the watcher laid over
+ * hc's, the `agent.*` client the `claude` kind's senders speak to, and the
+ * prompt box's per-pane routing.
  */
 
-import { describe, expect, it } from 'vitest';
-import type { ActionHost } from '../src/actions';
-import { claudeWrapperArgv } from '../src/claude/streamWrapper';
-import { HcError } from '../src/hc/connection';
-import { agentLaunchLine, HcActions, windowsAgentArgv, type HcActionScope } from '../src/hc/actions';
-import {
-	ControlledFollower,
-	controlledStreamRun,
-	controlledSwitchIssue,
-	controlledTabView,
-	controlledTuiArgs,
-	FOLLOW_WINDOW_MS,
-} from '../src/hc/controlled';
-import { controlledOf, LABEL_STREAM, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
-import { HcScope } from '../src/hc/scope';
-import type { PaneView } from '../src/native/renderMode';
+import { describe, expect, it, vi } from 'vitest';
+import { ConnectionCoordinator, endpointOf, type Connection } from '../src/connection';
+import type { HcClient, HcTimers } from '../src/hc/client';
+import { FrameKind } from '../src/hc/frames';
+import { createHerdrCoreKind } from '../src/runtime/herdrCoreKind';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
-import { DEFAULT_SETTINGS } from '../src/settings';
-import { rowMenuItems } from '../src/views/rowMenu';
+import { SessionModelRegistry } from '../src/native/sessionModel';
+import {
+	CONTROLLED_LINGER_MS,
+	controlledClient,
+	controlPrefix,
+	HcControlledAgents,
+	isControlledTerminal,
+	wrapperReports,
+} from '../src/hc/controlledAgents';
+import { controlledSessionWatcher } from '../src/hc/controlledWatcher';
+import { LABEL_STREAM, LABEL_STREAM_VIEW, parseTerminal, type HcTerminal } from '../src/hc/model';
+import { HcScope } from '../src/hc/scope';
+import { hcSessionWatcher } from '../src/hc/sessionWatcher';
+import type { HcEvent } from '../src/hc/streams';
+import type { HcTerminalLink } from '../src/hc/terminalLink';
+import { protocolPromptSender, protocolResponder, protocolSessionSettings } from '../src/claude/nativeSenders';
+import { controlledPromptSender } from '../src/runtime/herdrCoreKind';
+import { SESSION_LABEL_KEY } from '../src/sessionHook/label';
+import type { PromptSender } from '../src/native/promptSender';
+import { FakeControlledChild } from './fixtures/fakeControlledChild';
+import { fakeSpawner, manualTimers, settle, type FakeCore } from './fixtures/fakeHc';
 
-const SESSION = '0f6b2c55-3c1e-4a8e-9d1b-2f7f8c9a1b2c';
-const LOCAL_HC: RuntimeConfig = { ...newRuntime('herdr-core', 'local', [], () => 0.25), name: 'hc here' };
+const SESSION = '11111111-2222-4333-8444-555555555555';
+const CLEARED = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+const CWD = '/root/vault/notes';
+const PATH = '/root/.claude/projects/-root-vault-notes/11111111-2222-4333-8444-555555555555.jsonl';
 
-function terminal(fields: Record<string, unknown>): HcTerminal {
-	const parsed = parseTerminal({
-		address: 't20',
-		name: 'notes',
-		argv: ['sh', '-c', 'eval "$1"'],
-		cwd: '/home/lasse/hvelv/notes',
+/** A controlled terminal as hc reports it: the wrapper's `sh` in front, its status record, the stream label. */
+function controlledRecord(address: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+	return {
+		address,
+		name: `oh-test-${address}`,
+		argv: ['sh', '-c', 'eval "$1"', 'gjetr-claude'],
+		cwd: CWD,
 		state: 'live',
-		labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'stream', 'herdr.seen': '0' },
-		foreground: { pid: 10, name: 'sh', argv: ['sh', '-c', 'eval "$1"'], cwd: '/home/lasse/hvelv/notes' },
-		status: { app: 'claude-code', state: 'idle' },
+		labels: { [LABEL_STREAM]: SESSION },
+		foreground: { name: 'sh', argv: ['sh'], cwd: CWD, pid: 100 },
+		status: { state: 'idle', app: 'claude-code' },
+		reported: true,
 		turn: 0,
-		...fields,
-	});
-	if (!parsed) throw new Error('bad terminal');
-	return parsed;
-}
-
-describe('controlled start argv', () => {
-	it('runs the sh wrapper, kept with its resume report only on cores from 0.1.23', () => {
-		const old = controlledStreamRun({ windows: false, coreVersion: '0.1.22', sessionId: SESSION, resume: false, cwd: '/v' });
-		expect(old.keep).toBe(false);
-		expect(old.argv).toEqual(
-			claudeWrapperArgv({ binary: 'claude', sessionId: SESSION, resume: false, permissionMode: 'manual', resumeReport: false }),
-		);
-		const current = controlledStreamRun({ windows: false, coreVersion: '0.1.23', sessionId: SESSION, resume: true, cwd: '/v' });
-		expect(current.keep).toBe(true);
-		expect(current.argv).toEqual(
-			claudeWrapperArgv({ binary: 'claude', sessionId: SESSION, resume: true, permissionMode: 'manual', resumeReport: true }),
-		);
-		expect(controlledStreamRun({ windows: false, coreVersion: null, sessionId: SESSION, resume: false, cwd: '/v' }).keep).toBe(false);
-	});
-
-	it('runs the PowerShell wrapper on a Windows core, kept only while it reports', () => {
-		const run = controlledStreamRun({ windows: true, coreVersion: '0.1.23', sessionId: SESSION, resume: false, cwd: 'C:/Users/me/Vault' });
-		expect(run.argv[0]).toBe('powershell.exe');
-		expect(run.argv.at(-1)).toMatch(/,\$true\)$/);
-		expect(run.keep).toBe(true);
-		const old = controlledStreamRun({ windows: true, coreVersion: '0.1.22', sessionId: SESSION, resume: false, cwd: 'C:/Users/me/Vault' });
-		expect(old.argv.at(-1)).toMatch(/,\$false\)$/);
-		expect(old.keep).toBe(false);
-	});
-
-	it('resumes the same session in the TUI, in the mode the wrapper ran in', () => {
-		expect(controlledTuiArgs(SESSION)).toEqual(['--permission-mode', 'manual', '--resume', SESSION]);
-	});
-});
-
-describe('controlled rows', () => {
-	it('shows the wrapper as a Claude row with the status it reports, whatever runs in the foreground', () => {
-		const row = toHcPaneState(terminal({ status: { app: 'claude-code', state: 'blocked', kind: 'permission' } }), 'sp1');
-		expect(row).toMatchObject({ paneId: 't20', agent: 'claude', agentStatus: 'blocked', controlled: { sessionId: SESSION, view: 'stream' } });
-		// Before the reporter's first record, the label alone makes it a Claude row.
-		expect(toHcPaneState(terminal({ status: null }), 'sp1')).toMatchObject({ agent: 'claude', agentStatus: 'unknown' });
-		// A view label missing reads as the wrapper.
-		expect(controlledOf(terminal({ labels: { [LABEL_STREAM]: SESSION } }))).toEqual({ sessionId: SESSION, view: 'stream' });
-	});
-
-	it('reads the TUI like any Claude terminal, keeping the session on the row', () => {
-		const tui = terminal({
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' },
-			foreground: { pid: 11, name: 'claude', argv: ['claude'], cwd: '/v' },
-			status: { app: 'claude-code', state: 'done' },
-		});
-		expect(toHcPaneState(tui, 'sp1')).toMatchObject({ agent: 'claude', controlled: { sessionId: SESSION, view: 'tui' } });
-		// Its shell back at the prompt: the agent is gone, as for any agent.
-		const shell = terminal({
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' },
-			foreground: { pid: 12, name: 'bash', argv: ['bash', '-i'], cwd: '/v' },
-			status: null,
-		});
-		expect(toHcPaneState(shell, 'sp1')).toBeNull();
-	});
-
-	it('leaves rows without the label alone', () => {
-		const plain = terminal({ labels: {}, foreground: { pid: 13, name: 'claude', argv: ['claude'], cwd: '/v' } });
-		expect(toHcPaneState(plain, 'sp1')?.controlled).toBeUndefined();
-	});
-
-	it('says a row changed when its face does', () => {
-		const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv' });
-		scope.setSpaces([]);
-		const changed: string[] = [];
-		scope.on('changed', (paneId) => changed.push(paneId));
-		const raw = (view: string) => ({
-			address: 't20',
-			name: 'notes',
-			cwd: '/home/lasse/hvelv/notes',
-			state: 'live',
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: view },
-			status: { app: 'claude-code', state: 'idle' },
-		});
-		scope.reset(1, [raw('stream')]);
-		expect(scope.get('t20')?.controlled?.view).toBe('stream');
-		scope.reset(2, [raw('tui')]);
-		expect(changed).toEqual(['t20']);
-	});
-
-	it('offers the switch in the row menu, the way the row runs now', () => {
-		const base = { paneId: 't20', displayName: 'notes', pinned: false };
-		const labels = (controlled?: 'stream' | 'tui') => rowMenuItems({ ...base, ...(controlled ? { controlled } : {}) }, { rename: false, close: true }).map((item) => item.label);
-		expect(labels('stream')).toEqual(['Pin to top of group', 'Open as TUI', 'Terminate agent']);
-		expect(labels('tui')).toEqual(['Pin to top of group', 'Run controlled again', 'Terminate agent']);
-		expect(labels()).toEqual(['Pin to top of group', 'Terminate agent']);
-	});
-});
-
-describe('switching refused mid-turn', () => {
-	it('waits for the turn to end and for an open request to be answered', () => {
-		const stream = controlledOf(terminal({}));
-		expect(controlledSwitchIssue(terminal({}), stream, 'tui')).toBeNull();
-		expect(controlledSwitchIssue(terminal({ status: { app: 'claude-code', state: 'working' } }), stream, 'tui')).toContain('working');
-		expect(controlledSwitchIssue(terminal({ status: { app: 'claude-code', state: 'blocked' } }), stream, 'tui')).toContain('answer');
-		expect(controlledSwitchIssue(terminal({}), stream, 'stream')).toContain('already');
-		expect(controlledSwitchIssue(terminal({}), null, 'tui')).toContain('not a controlled');
-	});
-});
-
-describe('ControlledFollower', () => {
-	const row = (paneId: string, sessionId = SESSION) => ({ paneId, controlled: { sessionId, view: 'stream' as const } });
-
-	it('pairs the row that went with the one that came under the same session', () => {
-		const follower = new ControlledFollower();
-		follower.removed(row('t20'), 1000);
-		expect(follower.added(row('t21', 'other'), 1100)).toBeNull();
-		expect(follower.added(row('t22'), 1200)).toBe('t20');
-		// Once only.
-		expect(follower.added(row('t23'), 1300)).toBeNull();
-	});
-
-	it('forgets a row that went too long ago, and ignores rows that are not controlled', () => {
-		const follower = new ControlledFollower();
-		follower.removed(row('t20'), 0);
-		expect(follower.added(row('t21'), FOLLOW_WINDOW_MS + 1)).toBeNull();
-		follower.removed({ paneId: 't30' }, 0);
-		expect(follower.added({ paneId: 't31' }, 1)).toBeNull();
-	});
-
-	it('shows the native view on the wrapper and the terminal on the TUI', () => {
-		expect(controlledTabView('stream')).toBe('native');
-		expect(controlledTabView('tui')).toBe('terminal');
-	});
-});
-
-interface Recorded {
-	method: string;
-	params: Record<string, unknown>;
-}
-
-function actionHost(answer: (method: string, params: Record<string, unknown>) => unknown) {
-	const calls: Recorded[] = [];
-	const notices: string[] = [];
-	const opened: { paneId: string; view?: PaneView }[] = [];
-	const retargeted: { from: string; to: string; endpointId: string; view?: PaneView }[] = [];
-	const request = <T,>(method: string, params: unknown): Promise<T> => {
-		calls.push({ method, params: params as Record<string, unknown> });
-		try {
-			return Promise.resolve(answer(method, params as Record<string, unknown>) as T);
-		} catch (error) {
-			return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-		}
+		title: '',
+		...extra,
 	};
-	let now = 0;
-	const host: ActionHost = {
-		settings: () => ({ ...DEFAULT_SETTINGS, openTerminalAfterStart: true }),
-		runtime: () => LOCAL_HC,
-		workspaceId: () => 'sp1',
-		request,
-		connection: () => request,
-		takenAgentNames: () => new Set(),
-		agentPanes: () => [],
+}
+
+/** A Claude TUI pane with the hook's label. */
+function tuiRecord(address: string): Record<string, unknown> {
+	return {
+		address,
+		argv: ['claude'],
+		cwd: CWD,
+		state: 'live',
+		labels: { [SESSION_LABEL_KEY]: JSON.stringify({ v: 1, session: CLEARED, pid: 4242, transcript: '/x.jsonl' }) },
+		foreground: { name: 'claude', argv: ['claude'], cwd: CWD, pid: 4242 },
+		status: { state: 'idle', app: 'claude-code' },
+		reported: true,
+		turn: 0,
+		title: '',
+	};
+}
+
+function canUse(id: string, tool: string, toolUseId: string, input: Record<string, unknown> = { command: 'ls' }): string {
+	return JSON.stringify({
+		type: 'control_request',
+		request_id: id,
+		request: { subtype: 'can_use_tool', tool_name: tool, input, tool_use_id: toolUseId, permission_suggestions: [] },
+	});
+}
+
+function toolResult(toolUseId: string): string {
+	return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId }] } });
+}
+
+function setup(...records: Record<string, unknown>[]) {
+	const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv', remoteVaultPath: '/root/vault' });
+	scope.setSpaces([]);
+	scope.reset(10, records);
+	let seq = 10;
+	const send = (type: string, address: string, data: unknown): void => {
+		const event: HcEvent = { seq: ++seq, type, terminal: address, data };
+		scope.ingest(event);
+	};
+	const { timers, fire, pending } = manualTimers();
+	const children = new Map<string, FakeControlledChild>();
+	const attached: string[] = [];
+	const agents = new HcControlledAgents({
+		link: {} as HcTerminalLink,
+		terminal: (address) => scope.terminal(address),
+		timers,
+		requestPrefix: 'oh-me0001',
+		attach: (address, onResync) => {
+			attached.push(address);
+			const child = new FakeControlledChild(onResync);
+			children.set(address, child);
+			return child;
+		},
+	});
+	const watcher = controlledSessionWatcher(hcSessionWatcher(scope), scope, agents);
+	const child = (address: string): FakeControlledChild => {
+		const found = children.get(address);
+		if (!found) throw new Error(`no child for ${address}`);
+		return found;
+	};
+	return { scope, send, agents, watcher, child, attached, fire, pending };
+}
+
+describe('which terminals are controlled', () => {
+	const record = (extra: Record<string, unknown> = {}): HcTerminal => parseTerminal(controlledRecord('t1', extra)) as HcTerminal;
+
+	it('reads the stream label, and not on its TUI face or once finished', () => {
+		expect(isControlledTerminal(record())).toBe(true);
+		expect(isControlledTerminal(record({ labels: {} }))).toBe(false);
+		expect(isControlledTerminal(record({ labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' } }))).toBe(false);
+		expect(isControlledTerminal(record({ state: 'finished' }))).toBe(false);
+	});
+
+	it('attaches only while the wrapper reports: a shell in its place has no status', () => {
+		expect(wrapperReports(record())).toBe(true);
+		expect(wrapperReports(record({ status: null }))).toBe(false);
+	});
+
+	it('gives each client its own request prefix', () => {
+		expect(controlPrefix(() => 0)).toBe('oh-000000');
+		expect(controlPrefix()).toMatch(/^oh-[0-9a-z]{6}$/);
+	});
+});
+
+describe('the controlled watcher', () => {
+	it('shows a controlled terminal natively, as Claude on its stream session, and leaves a TUI pane as it was', () => {
+		const t = setup(controlledRecord('t1'), tuiRecord('t2'));
+		expect(t.watcher.unavailable?.('t1')).toBeNull();
+		expect(t.watcher.snapshot('t1')).toMatchObject({ paneId: 't1', agent: 'claude', agentSession: SESSION, agentStatus: 'idle', cwd: CWD });
+		expect(t.watcher.snapshot('t1')?.transcriptPath).toBeUndefined();
+		expect(t.watcher.snapshot('t2')).toMatchObject({ agentSession: CLEARED, transcriptPath: '/x.jsonl' });
+		expect(t.watcher.glance?.('t1')).toMatchObject({ agent: 'claude', agentSession: SESSION });
+		// Nothing attaches until a view follows.
+		expect(t.attached).toEqual([]);
+	});
+
+	it("takes the hook label's transcript when it names the stream's session, whatever its pid", () => {
+		const t = setup(
+			controlledRecord('t1', {
+				labels: {
+					[LABEL_STREAM]: SESSION,
+					[SESSION_LABEL_KEY]: JSON.stringify({ v: 1, session: SESSION, pid: 4343, transcript: PATH }),
+				},
+			}),
+		);
+		expect(t.watcher.snapshot('t1')).toMatchObject({ agentSession: SESSION, transcriptPath: PATH });
+	});
+
+	it('attaches while a view follows, shows the pending request as the card, and lets go after the linger', async () => {
+		const t = setup(controlledRecord('t1'));
+		const statuses: [string, string, string | undefined][] = [];
+		t.watcher.onStatus((paneId, status, kind) => statuses.push([paneId, status, kind]));
+		const release = t.watcher.follow?.('t1');
+		expect(t.attached).toEqual(['t1']);
+		await t.child('t1').tail([canUse('r1', 'Bash', 'tu1')]);
+		const pane = t.watcher.snapshot('t1');
+		expect(pane).toMatchObject({ agentStatus: 'blocked', blockKind: 'permission', request: { id: 'r1', toolName: 'Bash' } });
+		expect(statuses).toEqual([['t1', 'blocked', 'permission']]);
+
+		// Another client allowed it: Claude ran the call.
+		t.child('t1').line(toolResult('tu1'));
+		expect(t.watcher.snapshot('t1')?.request).toBeUndefined();
+		expect(statuses.at(-1)).toEqual(['t1', 'idle', undefined]);
+
+		release?.();
+		expect(t.agents.get('t1')).not.toBeNull();
+		t.fire(CONTROLLED_LINGER_MS);
+		expect(t.agents.get('t1')).toBeNull();
+		expect(t.child('t1').detached).toBe(true);
+		// Let go of, never stopped, and nothing denied.
+		expect(t.child('t1').ended).toBe(false);
+		expect(t.child('t1').written).toEqual([]);
+	});
+
+	it('keeps the agent for a view opened again within the linger', () => {
+		const t = setup(controlledRecord('t1'));
+		t.watcher.follow?.('t1')?.();
+		const again = t.watcher.follow?.('t1');
+		t.fire(CONTROLLED_LINGER_MS);
+		expect(t.attached).toEqual(['t1']);
+		expect(t.agents.get('t1')).not.toBeNull();
+		again?.();
+	});
+
+	it('reads the tail again when hc says the terminal left blocked while a request is held', async () => {
+		const t = setup(controlledRecord('t1', { status: { state: 'blocked', app: 'claude-code', kind: 'permission' } }));
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([canUse('r1', 'Bash', 'tu1')]);
+		t.send('status', 't1', { status: { state: 'blocked', app: 'claude-code', kind: 'permission' }, reported: true });
+		expect(t.child('t1').reads).toHaveLength(0);
+		// The other client answered; hc saw the wrapper's report before this attach saw the line.
+		t.send('status', 't1', { status: { state: 'working', app: 'claude-code' }, reported: true });
+		expect(t.child('t1').reads).toHaveLength(1);
+		await t.child('t1').tail([canUse('r1', 'Bash', 'tu1'), toolResult('tu1')]);
+		expect(t.watcher.snapshot('t1')).toMatchObject({ agentStatus: 'working' });
+		expect(t.watcher.snapshot('t1')?.request).toBeUndefined();
+	});
+
+	it('follows a /clear: the stream names the session, and the view is told', async () => {
+		const t = setup(controlledRecord('t1'));
+		const sessions: string[] = [];
+		t.watcher.onSession((_paneId, session) => sessions.push(session));
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([]);
+		t.child('t1').line(JSON.stringify({ type: 'system', subtype: 'init', session_id: CLEARED, cwd: CWD, permissionMode: 'default', model: 'claude-haiku-5-5' }));
+		expect(t.watcher.snapshot('t1')?.agentSession).toBe(CLEARED);
+		expect(sessions).toEqual([CLEARED]);
+		expect(t.watcher.snapshot('t1')?.sessionInfo).toMatchObject({ model: { id: 'claude-haiku-5-5' }, permissionMode: 'default' });
+	});
+
+	it('lets go when the terminal is switched to its TUI or finishes, and attaches nothing to a shell left in its place', async () => {
+		const t = setup(controlledRecord('t1'));
+		t.watcher.follow?.('t1');
+		await settle();
+		t.send('labels', 't1', { labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' } });
+		expect(t.agents.get('t1')).toBeNull();
+		expect(t.child('t1').detached).toBe(true);
+		// Back to the stream, but hc cleared the status: a shell, not the wrapper.
+		t.send('status', 't1', { status: null, reported: false });
+		t.send('labels', 't1', { labels: { [LABEL_STREAM]: SESSION } });
+		expect(t.attached).toEqual(['t1']);
+		// The wrapper reports again: the view that still follows attaches.
+		t.send('status', 't1', { status: { state: 'idle', app: 'claude-code' }, reported: true });
+		expect(t.attached).toEqual(['t1', 't1']);
+		t.send('finished', 't1', {});
+		expect(t.agents.get('t1')).toBeNull();
+	});
+
+	it('lets go of every agent, stopping none, when the connection is retired', () => {
+		const t = setup(controlledRecord('t1'), controlledRecord('t2'));
+		t.watcher.follow?.('t1');
+		t.watcher.follow?.('t2');
+		t.agents.dispose();
+		expect(t.child('t1').detached && t.child('t2').detached).toBe(true);
+		expect(t.child('t1').ended || t.child('t2').ended).toBe(false);
+		expect(t.agents.hold('t1')).toBeNull();
+	});
+});
+
+const ESC = '\x1b';
+const BLOCKED_STATUS = `${ESC}]7501;state=blocked:kind=permission:app=claude-code${ESC}\\`;
+/** A paint as hc writes it: CAN, the screen, the end marker, then the status record. */
+const PAINT = `\x18${ESC}[H${ESC}[2J${ESC}[1;1H${ESC}[?9001l${BLOCKED_STATUS}`;
+
+/** The real herdr-core kind over a fake `hc connect`, its runtime connected; the link dials cores of its own. */
+async function connectedKind(records: Record<string, unknown>[], tail: string[]) {
+	const { timers } = hcClientTimers();
+	const attaches: { core: FakeCore; channel: number }[] = [];
+	const { spawn, cores } = fakeSpawner((core) => {
+		let channel = 0;
+		core.handlers.set('events.subscribe', () => ({ seq: 10, channel: 1, terminals: records }));
+		core.handlers.set('doc.get', () => ({ value: { spaces: [] }, version: 1 }));
+		core.handlers.set('terminal.read', () => ({ text: tail.join('\n'), complete: true, how: 'history' }));
+		core.handlers.set('terminal.attach', (params, c, id) => {
+			channel += 10;
+			attaches.push({ core: c, channel });
+			const reply = c.rpcFrame({
+				jsonrpc: '2.0',
+				id,
+				result: { channel, automatic_input: true, resize_notifications: false, terminal: { address: params.terminal } },
+			});
+			return Buffer.concat([reply, c.frame(channel, FrameKind.Data, PAINT)]);
+		});
+	});
+	const kind = createHerdrCoreKind({
+		extraPath: () => '',
+		spawnEnv: () => ({}),
+		vaultPath: () => '/home/lasse/hvelv',
 		vaultName: () => 'hvelv',
-		notice: (message) => notices.push(message),
-		openTerminal: (paneId, _cwd, view) => {
-			opened.push(view ? { paneId, view } : { paneId });
-			return Promise.resolve();
-		},
-		detachTerminalLeaves: () => undefined,
-		retargetTerminalLeaves: (from, to, endpointId, view) => retargeted.push(view ? { from, to, endpointId, view } : { from, to, endpointId }),
-		forgetPane: () => undefined,
-		sleep: () => {
-			now += 100;
-			return Promise.resolve();
-		},
-		now: () => now,
-	};
-	return { host, calls, notices, opened, retargeted };
+		onMismatch: () => undefined,
+		currentScope: () => null,
+		spawn,
+		timers,
+	});
+	const driver = kind.connection;
+	if (!driver) throw new Error('driver');
+	const runtime: RuntimeConfig = { ...newRuntime('herdr-core', 'ssh', [], () => 0.5), host: 'asher', remoteVaultPath: '/root/vault' };
+	const coordinator = new ConnectionCoordinator({
+		endpoint: () => endpointOf(runtime),
+		driver: () => driver,
+		notice: () => undefined,
+		setError: () => undefined,
+		onReplaced: () => undefined,
+		onPrimed: () => undefined,
+	});
+	await coordinator.connect();
+	for (let i = 0; i < 4; i++) await settle();
+	const connection = coordinator.current as unknown as Connection<HcClient, HcScope>;
+	return { kind, connection, coordinator, cores, attaches, endpoint: endpointOf(runtime) };
 }
 
-function scopeOf(fields: Partial<HcActionScope> = {}, terminals: HcTerminal[] = []): () => HcActionScope {
-	return () => ({
-		space: { id: 'sp1', name: 'hvelv' },
-		coreVersion: '0.1.23',
-		terminal: (address) => terminals.find((entry) => entry.address === address),
-		...fields,
-	});
+/** The HcClient's timers, never fired: nothing here waits on them. */
+function hcClientTimers(): { timers: HcTimers } {
+	return { timers: { set: () => 0, clear: () => undefined } };
 }
 
-describe('starting Claude controlled', () => {
-	it('runs the wrapper kept, labelled with its session, and opens the native view', async () => {
-		const { host, calls, notices, opened } = actionHost(() => ({ address: 't20', name: 'notes' }));
-		const actions = new HcActions(host, scopeOf());
-		const started = await actions.startAgentHere('/home/lasse/hvelv/notes', { kind: 'claude', controlled: true, label: 'Claude Code (controlled)' });
-		const run = calls.find((call) => call.method === 'terminal.run')?.params ?? {};
-		const labels = run.labels as Record<string, string>;
-		const session = labels[LABEL_STREAM] ?? '';
-		expect(session).toMatch(/^[0-9a-f-]{36}$/);
-		expect(started).toEqual({ paneId: 't20', name: 'notes', kind: 'claude', sessionId: session });
-		expect(run).toEqual({
-			argv: claudeWrapperArgv({ binary: 'claude', sessionId: session, resume: false, permissionMode: 'manual', resumeReport: true }),
-			keep: true,
-			cwd: '/home/lasse/hvelv/notes',
-			name: 'notes',
-			labels: {
-				'herdr.seen': '0',
-				'obsidian-herdr.agent': 'claude',
-				'herdr.space': 'sp1',
-				[LABEL_STREAM]: session,
-				[LABEL_STREAM_VIEW]: 'stream',
-			},
+describe('a controlled agent in the native view, through the herdr-core kind', () => {
+	it('attaches while the model follows, shows the tail’s request as the card, answers it by protocol, and detaches on unload', async () => {
+		const rig = await connectedKind([controlledRecord('t1', { status: { state: 'blocked', app: 'claude-code', kind: 'permission' } })], [
+			JSON.stringify({ type: 'system', subtype: 'init', session_id: SESSION, cwd: CWD, permissionMode: 'default', model: 'claude-haiku-5-5' }),
+			canUse('r1', 'Bash', 'tu1'),
+		]);
+		const native = rig.kind.native;
+		if (!native) throw new Error('native');
+		const registry = new SessionModelRegistry({
+			watcher: (id) => (id === rig.endpoint.id ? native.watcher(rig.connection) : null),
+			source: (id) => (id === rig.endpoint.id ? native.transcripts(rig.endpoint, rig.connection) : null),
+			releaseGraceMs: 0,
 		});
-		expect(notices[0]).toContain('started Claude Code (controlled) agent "notes"');
-		expect(opened).toEqual([{ paneId: 't20', view: 'native' }]);
-	});
+		const handle = registry.acquire(rig.endpoint.id, 't1');
+		await vi.waitFor(() => expect(handle.model.request?.id).toBe('r1'));
+		expect(handle.model.agentStatus).toBe('blocked');
+		expect(handle.model.agentSession).toBe(SESSION);
+		expect(handle.model.sessionInfo.model?.id).toBe('claude-haiku-5-5');
+		expect(rig.attaches).toHaveLength(1);
+		const { core, channel } = rig.attaches[0] as { core: FakeCore; channel: number };
+		expect(core.calls.find((call) => call.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', history: 0 });
+		expect(core.calls.find((call) => call.method === 'terminal.attach')?.params.observe).toBeUndefined();
 
-	it('starts without keep on an older core, and through PowerShell on Windows', async () => {
-		const old = actionHost(() => ({ address: 't20' }));
-		await new HcActions(old.host, scopeOf({ coreVersion: '0.1.21' })).startAgentHere('/v', { kind: 'claude', controlled: true });
-		const oldRun = old.calls.find((call) => call.method === 'terminal.run')?.params ?? {};
-		expect(oldRun.keep).toBeUndefined();
-		expect((oldRun.argv as string[])[0]).toBe('sh');
+		// The card answers through the kind's responder, over the same connection's client.
+		const client = () => rig.connection.client;
+		await rig.kind.responder?.(client).respond('t1', 'r1', { type: 'allow' });
+		const written = core.sent(channel, FrameKind.AutomaticInput).map((frame) => frame.payload.toString('utf8'));
+		expect(written).toHaveLength(1);
+		expect(written[0]?.startsWith('\n{"type":"control_response"')).toBe(true);
+		expect(JSON.parse(written[0] ?? '')).toMatchObject({ response: { request_id: 'r1', response: { behavior: 'allow' } } });
+		expect(handle.model.request).toBeNull();
 
-		const windows = actionHost(() => ({ address: 't20' }));
-		await new HcActions({ ...windows.host, platform: () => 'win32' }, scopeOf()).startAgentHere('C:/Users/me/Vault', {
-			kind: 'claude',
-			controlled: true,
-		});
-		const run = windows.calls.find((call) => call.method === 'terminal.run')?.params ?? {};
-		expect((run.argv as string[])[0]).toBe('powershell.exe');
-		expect(run.keep).toBe(true);
+		// The prompt box goes by protocol for this pane, with Stop; the screen is not typed into.
+		const sender = rig.kind.promptSender(client);
+		expect(sender.canInterrupt?.('t1')).toBe(true);
+		await sender.send('t1', 'ping');
+		expect(core.calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		expect(rig.kind.contextUsage?.(client, 't1')).not.toBeNull();
+		expect(rig.kind.sessionSettings?.(client, null, 't1')?.scopes).toEqual(['session']);
+
+		// Obsidian unloads: the attach is let go of, the terminal is never killed.
+		await rig.kind.dispose?.();
+		expect(core.calls.some((call) => call.method === 'terminal.kill')).toBe(false);
+		handle.release();
+		rig.coordinator.dispose();
 	});
 });
 
-describe('the view switch', () => {
-	function core(fail: Record<string, HcError> = {}) {
-		return (method: string): unknown => {
-			const error = fail[method];
-			if (error) throw error;
-			if (method === 'terminal.run') return { address: 't21', name: 'notes' };
-			return null;
+describe('the controlled client and senders', () => {
+	it("speaks the claude kind's agent.* methods: prompt, respond, settings, interrupt", async () => {
+		const t = setup(controlledRecord('t1'));
+		const client = controlledClient(t.agents);
+		const sender = protocolPromptSender(() => client);
+		await sender.send('t1', 'ping');
+		// The prompt attached on its own, and the agent lingers after it.
+		expect(t.attached).toEqual(['t1']);
+		expect(t.child('t1').sent()).toEqual([{ type: 'user', message: { role: 'user', content: 'ping' } }]);
+		await t.child('t1').tail([canUse('r1', 'Bash', 'tu1')]);
+		await protocolResponder(() => client).respond('t1', 'r1', { type: 'deny' });
+		expect(t.child('t1').sent()[1]).toMatchObject({
+			type: 'control_response',
+			response: { request_id: 'r1', response: { behavior: 'deny' } },
+		});
+		await sender.interrupt('t1');
+		expect((t.child('t1').sent()[2] as { request_id: string }).request_id).toMatch(/^oh-me0001-interrupt-/);
+		const settings = protocolSessionSettings(() => client, () => Promise.resolve(null), 'A controlled agent');
+		const model = settings.setModel('t1', 'sonnet', 'session');
+		const id = (t.child('t1').sent()[3] as { request_id: string }).request_id;
+		t.child('t1').line(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: id, response: { model: 'sonnet' } } }));
+		await model;
+		expect(t.agents.get('t1')?.info.model?.id).toBe('sonnet');
+		t.fire(CONTROLLED_LINGER_MS);
+		expect(t.agents.get('t1')).toBeNull();
+	});
+
+	it('refuses a terminal that is no controlled agent', async () => {
+		const t = setup(tuiRecord('t2'));
+		await expect(controlledClient(t.agents).request('agent.prompt', { target: 't2', text: 'x' })).rejects.toThrow(/not attached/);
+		expect(t.attached).toEqual([]);
+	});
+
+	it("routes the prompt box per pane: a controlled agent's by protocol with Stop, the rest as before", async () => {
+		const plainSent: string[] = [];
+		const plain: PromptSender = {
+			send: (paneId, text) => {
+				plainSent.push(`${paneId}:${text}`);
+				return Promise.resolve();
+			},
+			blocked: () => 'a picker is open',
 		};
-	}
-
-	it('kills, removes and runs the TUI on the same session, name and labels, and the tabs follow', async () => {
-		const stream = terminal({
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'stream', 'herdr.pinned': '1', 'herdr.space': 'sp1', 'obsidian-herdr.session': '{"pid":1}' },
-		});
-		const { host, calls, opened, retargeted } = actionHost(core());
-		const actions = new HcActions(host, scopeOf({}, [stream]));
-		expect(await actions.switchControlledView('t20', 'hc-local', 'tui')).toBe('t21');
-		expect(calls.map((call) => call.method)).toEqual(['terminal.kill', 'terminal.rm', 'terminal.run']);
-		expect(calls[2]?.params).toEqual({
-			line: agentLaunchLine('claude', ['--permission-mode', 'manual', '--resume', SESSION]),
-			cwd: '/home/lasse/hvelv/notes',
-			name: 'notes',
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui', 'herdr.pinned': '1', 'herdr.space': 'sp1' },
-		});
-		expect(retargeted).toEqual([{ from: 't20', to: 't21', endpointId: 'hc-local', view: 'terminal' }]);
-		expect(opened).toEqual([{ paneId: 't21', view: 'terminal' }]);
-	});
-
-	it('goes back to the wrapper with --resume, kept, and points the tabs at the native view', async () => {
-		const tui = terminal({ labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' }, status: { app: 'claude-code', state: 'done' } });
-		const { host, calls, opened, retargeted } = actionHost(core());
-		const actions = new HcActions(host, scopeOf({}, [tui]));
-		expect(await actions.switchControlledView('t20', 'hc-local', 'stream')).toBe('t21');
-		expect(calls[2]?.params).toMatchObject({
-			argv: claudeWrapperArgv({ binary: 'claude', sessionId: SESSION, resume: true, permissionMode: 'manual', resumeReport: true }),
-			keep: true,
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'stream' },
-		});
-		expect(retargeted).toEqual([{ from: 't20', to: 't21', endpointId: 'hc-local', view: 'native' }]);
-		expect(opened).toEqual([]);
-	});
-
-	it('runs the TUI through PowerShell on a Windows core', async () => {
-		const { host, calls } = actionHost(core());
-		const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]));
-		await actions.switchControlledView('t20', 'hc-local', 'tui');
-		expect(calls[2]?.params.argv).toEqual(windowsAgentArgv('claude', ['--permission-mode', 'manual', '--resume', SESSION]));
-	});
-
-	it('touches nothing mid-turn, and says why', async () => {
-		const working = terminal({ status: { app: 'claude-code', state: 'working' } });
-		const { host, calls, notices } = actionHost(core());
-		expect(await new HcActions(host, scopeOf({}, [working])).switchControlledView('t20', 'hc-local', 'tui')).toBeNull();
-		expect(calls).toEqual([]);
-		expect(notices[0]).toContain('working');
-	});
-
-	it('keeps the session id in the notice when the new face did not start', async () => {
-		const { host, notices, retargeted } = actionHost(core({ 'terminal.run': new HcError('terminal.run', { code: -32000, message: 'spawn_failed', data: { kind: 'spawn_failed' } }) }));
-		expect(await new HcActions(host, scopeOf({}, [terminal({})])).switchControlledView('t20', 'hc-local', 'tui')).toBeNull();
-		expect(notices[0]).toContain(SESSION);
-		expect(retargeted).toEqual([]);
+		const protocolSent: string[] = [];
+		const protocol = {
+			send: (paneId: string, text: string) => {
+				protocolSent.push(`${paneId}:${text}`);
+				return Promise.resolve();
+			},
+			imagesUnavailable: () => null,
+			interrupt: () => Promise.resolve(),
+		};
+		const sender = controlledPromptSender(plain, protocol, (paneId) => paneId === 't1');
+		await sender.send('t1', 'a');
+		await sender.send('t2', 'b');
+		expect(protocolSent).toEqual(['t1:a']);
+		expect(plainSent).toEqual(['t2:b']);
+		expect(sender.canInterrupt?.('t1')).toBe(true);
+		expect(sender.canInterrupt?.('t2')).toBe(false);
+		await expect(sender.interrupt?.('t2')).rejects.toThrow();
+		expect(sender.blocked?.('t1')).toBeNull();
+		expect(sender.blocked?.('t2')).toBe('a picker is open');
+		expect(sender.imagesUnavailable?.('t1')).toBeNull();
 	});
 });

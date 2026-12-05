@@ -15,8 +15,14 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   over SSH, in WSL or on a Windows host: it keeps running when Obsidian
   closes, herdr-app and the phone see it with its status, and its row in the
   agent list is a Claude row with real working, blocked and done states. Its
-  tab opens in the native view. On herdr-core 0.1.23 and newer it is kept, so
-  a terminal that is lost comes back on the same conversation.
+  tab opens in the native view, which drives it as it drives Claude run by
+  Obsidian: permission and question cards answered over Claude's own
+  protocol, the model, effort and mode pickers, the context breakdown. A
+  request still waiting when Obsidian was closed is on its card when the view
+  opens again, and when several Obsidian windows or machines show the same
+  agent, the first answer wins and the other cards clear. On herdr-core
+  0.1.23 and newer the terminal is kept, so one that is lost comes back on the
+  same conversation.
 - **Open as TUI, and back** (#216). A controlled agent's row menu and tab menu
   offer **Open as TUI**: between turns, the agent's process is replaced by
   Claude's own terminal screen on the same conversation, under the same name,
