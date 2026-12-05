@@ -8,11 +8,19 @@
  * For a controlled terminal:
  *
  * - **Session.** The stream's own word (`system:init`, after a `/clear`
- *   too), else the session the terminal was started on (`gjetr.stream`).
- *   The transcript path is the Claude hook's label when it names that
- *   session; its pid is Claude's, never the foreground's (the wrapper's
- *   `sh`), so the hook watcher's foreground rule (ADR-0006) does not apply.
- *   Without one the format finds the transcript from cwd and session.
+ *   too), else the Claude hook's label, else the session the terminal was
+ *   last labelled with (`gjetr.stream`, `../hc/controlled.ts`,
+ *   `currentControlledSession`). The transcript path is the hook's label
+ *   when it names that session; its pid is Claude's, never the foreground's
+ *   (the wrapper's `sh`), so the hook watcher's foreground rule (ADR-0006)
+ *   does not apply. Without such a label the format finds the transcript
+ *   from cwd and session under this machine's home, which is right only for
+ *   a runtime on this machine (`localTranscripts`); anywhere else the view
+ *   says why it cannot show the agent, as it does for a TUI pane with no
+ *   label (#216 review).
+ * - **Answered by protocol only** (`PaneSnapshot.answeredByProtocol`): the
+ *   waiting card never reads or answers the screen, which is JSON, and shows
+ *   a neutral card between hc's `blocked` and the request's own line.
  * - **Status** is hc's, from the wrapper's OSC 7501 reports, except that a
  *   request the stream holds reads as `blocked` with that request at once,
  *   which the waiting card answers by protocol (`PaneSnapshot.request`),
@@ -33,8 +41,9 @@ import type { AgentStatus } from '../herdr/types.gen';
 import type { BlockKind, PaneGlance, PaneSnapshot, SessionWatcher, Unsubscribe } from '../native/sessionWatcher';
 import { sessionLabelOf } from '../sessionHook/label';
 import { isControlledTerminal, type ControlledHold, type HcControlledAgents } from './controlledAgents';
-import { streamSessionOf } from './model';
-import type { HcWatchScope } from './sessionWatcher';
+import { currentControlledSession } from './controlled';
+import type { HcTerminal } from './model';
+import { NATIVE_NO_LABEL_REASON, type HcWatchScope } from './sessionWatcher';
 
 /** The agent a controlled terminal runs (ADR-0021: Claude only). */
 const CONTROLLED_AGENT = 'claude';
@@ -44,11 +53,27 @@ interface Follower {
 	hold: ControlledHold | null;
 }
 
+export interface ControlledWatcherOptions {
+	/**
+	 * Whether the agents run on this machine, so a transcript with no hook
+	 * label is found under this machine's home. False for SSH, WSL and the
+	 * phone, where only the label names it.
+	 */
+	localTranscripts?: boolean;
+}
+
+/** The session a controlled terminal is on now: the stream's word, the hook's label, or `gjetr.stream`. */
+function sessionOf(terminal: HcTerminal, live: string | undefined): string {
+	return currentControlledSession(terminal, live) ?? '';
+}
+
 export function controlledSessionWatcher(
 	base: SessionWatcher,
 	scope: HcWatchScope,
 	agents: HcControlledAgents,
+	options: ControlledWatcherOptions = {},
 ): SessionWatcher {
+	const localTranscripts = options.localTranscripts === true;
 	const followers = new Map<string, Follower>();
 	/** Whether hc said `blocked` for each terminal with an agent, as last seen. */
 	const blocked = new Map<string, boolean>();
@@ -109,7 +134,7 @@ export function controlledSessionWatcher(
 		const terminal = scope.terminal(paneId);
 		if (!pane || !terminal || !isControlledTerminal(terminal)) return pane;
 		const agent = agents.get(paneId);
-		const session = agent?.sessionId || streamSessionOf(terminal.labels) || '';
+		const session = sessionOf(terminal, agent?.sessionId);
 		const label = sessionLabelOf(terminal.labels);
 		const request = agent?.request ?? null;
 		const status: AgentStatus = request ? 'blocked' : pane.agentStatus;
@@ -131,7 +156,22 @@ export function controlledSessionWatcher(
 			...(blockKind ? { blockKind } : {}),
 			...(request ? { request } : {}),
 			...(info && Object.keys(info).length > 0 ? { sessionInfo: info } : {}),
+			answeredByProtocol: true,
 		};
+	};
+
+	/**
+	 * Why a controlled terminal cannot be shown, or null: only when its
+	 * transcript cannot be found, which is on another machine with no hook
+	 * label naming the session (#216 review). The cards and the prompt box
+	 * work without it, but a view with no conversation and no word on why
+	 * reads as broken.
+	 */
+	const controlledUnavailable = (paneId: string): string | null => {
+		const terminal = scope.terminal(paneId);
+		if (!terminal || !isControlledTerminal(terminal) || localTranscripts) return null;
+		const session = sessionOf(terminal, agents.get(paneId)?.sessionId);
+		return sessionLabelOf(terminal.labels)?.sessionId === session ? null : NATIVE_NO_LABEL_REASON;
 	};
 
 	/**
@@ -167,10 +207,10 @@ export function controlledSessionWatcher(
 						const glance = base.glance?.(paneId) ?? null;
 						const terminal = scope.terminal(paneId);
 						if (!glance || !isControlledTerminal(terminal)) return glance;
-						const session = agents.get(paneId)?.sessionId || streamSessionOf(terminal?.labels) || '';
+						const session = terminal ? sessionOf(terminal, agents.get(paneId)?.sessionId) : '';
 						// What runs is Claude behind the wrapper, whose screen is JSON: nothing to read there.
 						const { blockMessage: _screenWords, ...rest } = glance;
-						return { ...rest, agent: CONTROLLED_AGENT, agentSession: session };
+						return { ...rest, agent: CONTROLLED_AGENT, agentSession: session, answeredByProtocol: true };
 					},
 				}
 			: {}),
@@ -218,9 +258,23 @@ export function controlledSessionWatcher(
 			};
 		},
 		unavailable(paneId: string): string | null {
-			return controlled(paneId) ? null : (base.unavailable?.(paneId) ?? null);
+			return controlled(paneId) ? controlledUnavailable(paneId) : (base.unavailable?.(paneId) ?? null);
 		},
-		...(base.onAvailability ? { onAvailability: base.onAvailability.bind(base) } : {}),
+		onAvailability(handler): Unsubscribe {
+			const offBase = base.onAvailability?.((address) => {
+				if (!controlled(address)) handler(address);
+			});
+			// Every controlled (or formerly controlled) terminal whose answer moved,
+			// a terminal that stopped being one included: the base's then speaks for it.
+			const offOverlay = onOverlayKey(
+				(pane) => (pane ? (controlledUnavailable(pane.paneId) ?? '') : ''),
+				(address) => handler(address),
+			);
+			return () => {
+				offBase?.();
+				offOverlay();
+			};
+		},
 		...(base.looking ? { looking: base.looking.bind(base) } : {}),
 		follow(paneId: string): Unsubscribe {
 			let follower = followers.get(paneId);

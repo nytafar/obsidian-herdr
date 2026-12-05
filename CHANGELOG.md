@@ -11,8 +11,8 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   agent menu (right-click on the + button) lists **Claude Code (controlled)**
   beside Claude Code, and a runtime's **Default agent** can be either, so the
   + button and the folder menus start whichever you chose. A controlled agent
-  runs Claude in its stream-json mode inside an hc terminal, on this machine,
-  over SSH, in WSL or on a Windows host: it keeps running when Obsidian
+  runs Claude in its stream-json mode inside an hc terminal, on this machine
+  or over SSH (a Windows host included): it keeps running when Obsidian
   closes, herdr-app and the phone see it with its status, and its row in the
   agent list is a Claude row with real working, blocked and done states. Its
   tab opens in the native view, which drives it as it drives Claude run by
@@ -20,15 +20,23 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   protocol, the model, effort and mode pickers, the context breakdown. A
   request still waiting when Obsidian was closed is on its card when the view
   opens again, and when several Obsidian windows or machines show the same
-  agent, the first answer wins and the other cards clear. On herdr-core
-  0.1.23 and newer the terminal is kept, so one that is lost comes back on the
-  same conversation.
+  agent, the first answer wins and the other cards clear. On another machine
+  the conversation is found through the Claude session hook, as for any
+  herdr-core agent there; without it the view says so. On a phone the native
+  view drives a controlled agent the same way, over the relay. Nothing is
+  ever typed into a controlled agent's terminal, from Obsidian or the phone.
+  Stopping one from its row interrupts its turn before it ends the agent. On
+  herdr-core 0.1.23 and newer the terminal is kept, so one that is lost comes
+  back on the conversation it was started or last switched on (measured on
+  Linux; a Windows host also needs PowerShell as herdr-core's shell, and that
+  is not measured yet).
 - **Open as TUI, and back** (#216). A controlled agent's row menu and tab menu
   offer **Open as TUI**: between turns, the agent's process is replaced by
-  Claude's own terminal screen on the same conversation, under the same name,
-  and its tabs follow it. **Run controlled again** goes the other way. A
-  terminal tab on a controlled agent never types into its protocol screen; it
-  offers **Open as TUI** instead.
+  Claude's own terminal screen on the same conversation (the one a `/clear`
+  moved to, if any) and in the same permission mode, under the same name, and
+  its tabs follow it. **Run controlled again** goes the other way. A terminal
+  tab on a controlled agent never types into its protocol screen; it offers
+  **Open as TUI** instead.
 
 ## 0.11.1 — 2026-12-05
 

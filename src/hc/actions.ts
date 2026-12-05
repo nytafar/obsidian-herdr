@@ -55,19 +55,25 @@ import {
 	LABEL_SEEN,
 	LABEL_SPACE,
 	LABEL_STREAM,
+	LABEL_STREAM_MODE,
 	LABEL_STREAM_VIEW,
+	isStreamFace,
 	parseTerminal,
 	withTabName,
 	type HcTerminal,
 } from './model';
 import {
+	controlledMode,
 	controlledStreamRun,
 	controlledSwitchIssue,
 	controlledTabView,
 	controlledTuiArgs,
 	CONTROLLED_CLAUDE_BINARY,
+	currentControlledSession,
 	newSessionId,
+	type ControlledAccess,
 } from './controlled';
+import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
 
 /** How long a started agent's tab is waited for to be named (#176). */
 export const TAB_NAME_WAIT_MS = 10_000;
@@ -210,8 +216,8 @@ export interface StartedHcAgent {
 }
 
 /** What starts a controlled agent's TUI after the view switch: Claude's own screen, in the user's shell as any agent. */
-function controlledTuiRun(windows: boolean, sessionId: string): { line: string } | { argv: string[] } {
-	const args = controlledTuiArgs(sessionId);
+function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode): { line: string } | { argv: string[] } {
+	const args = controlledTuiArgs(sessionId, mode);
 	return windows ? { argv: windowsAgentArgv('claude', args) } : { line: agentLaunchLine('claude', args) };
 }
 
@@ -244,6 +250,8 @@ export class HcActions implements RuntimeActions {
 	constructor(
 		private readonly host: ActionHost,
 		private readonly scope: () => HcActionScope | null,
+		/** The connection's controlled agents (ADR-0021), for the switch's session and mode and for Stop. */
+		private readonly controlled: () => ControlledAccess | null = () => null,
 	) {}
 
 	/** The last tab naming started, for tests; it never rejects. */
@@ -328,6 +336,7 @@ export class HcActions implements RuntimeActions {
 				run = wrapper.keep ? { argv: wrapper.argv, keep: true } : { argv: wrapper.argv };
 				labels[LABEL_STREAM] = sessionId;
 				labels[LABEL_STREAM_VIEW] = 'stream';
+				labels[LABEL_STREAM_MODE] = DEFAULT_CLAUDE_PERMISSION_MODE;
 			} else {
 				run = agent.template
 					? { argv: [agent.template] }
@@ -375,6 +384,9 @@ export class HcActions implements RuntimeActions {
 			this.host.connection() ?? (<T,>(method: string, params: unknown) => this.host.request<T>(method, params));
 		let gone: boolean;
 		try {
+			// A controlled agent is interrupted before the kill, as its own Stop does
+			// (ADR-0021): there is no stdin EOF through its terminal.
+			if (isStreamFace(this.scope()?.terminal?.(paneId))) await this.controlled()?.stop(paneId).catch(() => false);
 			gone = (await this.killAndRemove(send, paneId)) === 'gone';
 		} catch (error) {
 			this.host.notice(`Gjetr: could not close the agent. ${describe(error)}`);
@@ -423,9 +435,19 @@ export class HcActions implements RuntimeActions {
 	 * name and labels, `gjetr.stream.view` flipped. The TUI resumes the
 	 * session in the user's shell as any agent does; the way back is the
 	 * wrapper with `--resume`, kept where the core takes its resume report.
-	 * Only between turns ({@link controlledSwitchIssue}). The tabs on the old
-	 * address are pointed at the new one, in the terminal view for the TUI and
-	 * the native view for the wrapper, and the TUI's tab is opened.
+	 * Only between turns ({@link controlledSwitchIssue}).
+	 *
+	 * - **The session now**, not the one started with: a `/clear` moves it
+	 *   ({@link currentControlledSession}). When it moved, the old terminal is
+	 *   labelled with it before the kill, so another client's follower pairs
+	 *   the row that goes with the one that comes.
+	 * - **The mode now** ({@link controlledMode}), kept on the new terminal.
+	 * - **An old terminal that stays** (killed but not removed, or still
+	 *   live) holds the name, and its process may still be on the session:
+	 *   nothing is run, and the notice says so.
+	 * - The tabs on the old address are pointed at the new one, in the
+	 *   terminal view for the TUI and the native view for the wrapper, and
+	 *   only then is the TUI's tab opened, so it finds the tab it moved.
 	 */
 	async switchControlledView(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<string | null> {
 		const send = this.host.connection();
@@ -445,20 +467,29 @@ export class HcActions implements RuntimeActions {
 			this.host.notice(`Gjetr: ${issue ?? 'this agent is not a controlled one'}.`);
 			return null;
 		}
+		// The stream's word counts only on the stream face; the TUI's is its hook label.
+		const live = controlled.view === 'stream' ? this.controlled() : null;
+		const session = currentControlledSession(terminal, live?.session(paneId));
+		if (!session) {
+			this.host.notice("Gjetr: this agent's session id is not one Claude gave, so it was not switched.");
+			return null;
+		}
+		const mode = controlledMode(terminal, live?.mode(paneId));
 		const cwd = terminal.cwd;
 		let run: { line: string } | { argv: string[]; keep?: boolean };
 		try {
 			const windows = await this.coreIsWindows(send);
 			if (to === 'tui') {
-				run = controlledTuiRun(windows, controlled.sessionId);
+				run = controlledTuiRun(windows, session, mode);
 			} else {
 				const wrapper = controlledStreamRun({
 					windows,
 					coreVersion: scope?.coreVersion,
-					sessionId: controlled.sessionId,
+					sessionId: session,
 					resume: true,
 					cwd,
 					binary: CONTROLLED_CLAUDE_BINARY,
+					permissionMode: mode,
 				});
 				run = wrapper.keep ? { argv: wrapper.argv, keep: true } : { argv: wrapper.argv };
 			}
@@ -466,15 +497,28 @@ export class HcActions implements RuntimeActions {
 			this.host.notice(`Gjetr: could not switch the agent. ${describe(error)}`);
 			return null;
 		}
+		if (session !== controlled.sessionId) {
+			// Best effort: only another client's tabs read it, and they have a minute.
+			await send('terminal.label', { terminal: paneId, labels: { [LABEL_STREAM]: session } }).catch(() => undefined);
+		}
+		let removed: 'removed' | 'gone' | 'kept';
 		try {
-			await this.killAndRemove(send, paneId);
+			removed = await this.killAndRemove(send, paneId);
 		} catch (error) {
 			this.host.notice(`Gjetr: could not stop the agent to switch it. ${describe(error)}`);
 			return null;
 		}
+		if (removed === 'kept') {
+			// Its name is still taken, and a process that outlived the kill may
+			// still be on the session: a second one on it would split the conversation.
+			this.host.notice(
+				`Gjetr: herdr-core did not remove the agent's old terminal, so the agent was not switched. Close it from the list, then switch again. Its conversation is session ${session}.`,
+			);
+			return null;
+		}
 		// The session hook's label names the old process's pid; the new one writes its own.
 		const { [SESSION_LABEL_KEY]: _hook, ...kept } = terminal.labels;
-		const labels = { ...kept, [LABEL_STREAM_VIEW]: to };
+		const labels = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
 		let address: string;
 		try {
 			const result = await send<unknown>('terminal.run', {
@@ -487,11 +531,12 @@ export class HcActions implements RuntimeActions {
 			if (!address) throw new Error('herdr-core answered without a terminal address');
 		} catch (error) {
 			this.host.notice(
-				`Gjetr: the agent stopped but did not start again. ${describe(error)} Its conversation is kept as session ${controlled.sessionId}.`,
+				`Gjetr: the agent stopped but did not start again. ${describe(error)} Its conversation is kept as session ${session}.`,
 			);
 			return null;
 		}
-		this.host.retargetTerminalLeaves?.(paneId, address, endpointId, controlledTabView(to));
+		// Awaited: the TUI's open below must find the tabs already on the new address, not open another.
+		await this.host.retargetTerminalLeaves?.(paneId, address, endpointId, controlledTabView(to));
 		if (to === 'tui') await this.host.openTerminal(address, cwd, 'terminal');
 		return address;
 	}

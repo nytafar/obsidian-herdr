@@ -146,6 +146,8 @@ const NO_SENDERS: ConnectionSenders = {
 	screen: () => null,
 	catalog: () => ({ catalog: () => [] }),
 	sessionSettings: () => null,
+	responder: { respond: () => Promise.reject(new Error('no answers here')) },
+	contextUsage: () => null,
 };
 
 function mount(

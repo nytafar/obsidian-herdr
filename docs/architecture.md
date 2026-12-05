@@ -1193,15 +1193,54 @@ after; and on a tty through util-linux `script` in
   copied, `gjetr.stream.view` flipped and the session hook's
   `obsidian-herdr.session` dropped (it names the old process's pid). The TUI
   runs as any agent start (`agentLaunchLine`, or `windowsAgentArgv` on
-  Windows) with `claude --permission-mode manual --resume <id>`, no `keep`;
-  the way back is the wrapper with `--resume`, kept as at start.
+  Windows) with `claude --permission-mode <mode> --resume <id>`, no `keep`;
+  the way back is the wrapper with `--resume`, kept as at start. The session
+  and mode are the conversation as it is now, not as it started
+  (`currentControlledSession`, `controlledMode` in `src/hc/controlled.ts`):
+  on the stream face the attached controller's own session and mode, else
+  the hook label's session (a `/clear` in the TUI moves it) before
+  `gjetr.stream`, and the `gjetr.stream.mode` label (`manual` at start). A
+  session id that is not Claude's UUID shape refuses the switch. When the
+  session differs from `gjetr.stream`, the old terminal is labelled with it
+  before the kill, so another client's follower pairs the move. A `kept`
+  result from the kill (the old terminal would not go) runs nothing and says
+  which session the conversation is on. The TUI tab opens only after the
+  retarget's `setViewState`s have settled, so one tab, not two.
+- **Labels kept current.** The controller writes `gjetr.stream` and
+  `gjetr.stream.mode` (Claude's `default` written as `manual`) from each
+  `init` and each settings change, once per value (`HcControlledAgents`,
+  `writeLabels`).
 - **Tabs follow the session.** The switch points every terminal leaf on the
   old address at the new one (native view on the stream face, terminal on the
   TUI), and `ControlledFollower` in `main.ts`'s `wireScope` does the same for
   a switch made elsewhere, pairing a controlled row that left the scope with
   one that came under the same session within 60 s. A terminal tab on a
   stream face attaches nothing (`PaneTerminalHost.attachRefusal`) and offers
-  "Open as TUI"; a tab that never chose a view opens such a row native.
+  "Open as TUI"; a tab that never chose a view opens such a row native. The
+  refusal reads the scope's record (`HcScope.controlledFace`), not the row,
+  and is asked again on every ingest (`onIngested`, `recheckRefusal`): a tab
+  restored before the first snapshot does not attach and type into the
+  protocol screen. Behind it, `HcTerminalSession.input` and `reply` drop
+  everything for a stream face, and the herdr-core kind's key sender, screen
+  keys and typed prompts refuse a terminal labelled stream face, whatever its
+  foreground (after a rapid loss it is a login shell).
+- **Keys never reach a controlled terminal** (`src/hc/controlledSenders.ts`).
+  A prompt for a stream face waits up to 10 s for the controller to know the
+  terminal and for the wrapper's report (`CONTROLLED_READY_MS`), then goes by
+  protocol or fails with "not attached", typing nothing. The phone runs the
+  same controller over its relay terminal link (`src/mobile/nativeSurface.ts`)
+  and refuses a terminal tab on a stream face.
+- **No screen card.** A controlled pane's snapshot says `answeredByProtocol`;
+  the waiting card then never reads the screen or presses keys, and while hc
+  says blocked before the request's line has arrived it shows "Claude is
+  waiting" with no actions.
+- **Row Stop interrupts first.** `closePane` on a stream face asks the
+  controller to stop (an `interrupt` control request, then stdin's end), and
+  only then `terminal.kill` and `terminal.rm`.
+- **Another machine without the hook.** On a non-local runtime the native
+  view of a controlled agent needs the hook label naming its session (the
+  transcript path is the host's); without it the view gives
+  `NATIVE_NO_LABEL_REASON`, and becomes available when the label arrives.
 - **Measured** 2026-12-05 through the plugin's own `HcClient`, `HcScope` and
   `HcActions`, Claude Code 2.1.334 with `--model haiku`, terminals
   `oh-test-ctl*`, removed after. Local core 0.1.23: started kept with the
@@ -1213,6 +1252,15 @@ after; and on a tty through util-linux `script` in
   0.1.22, so no `keep`): the same sequence through PowerShell; the resumed
   TUI first showed a notice dialog, which Claude reports as `blocked`
   (`msg: dialog open`), and the way back was refused until it was dismissed.
+- **Measured after the review**, 2026-12-05, local core 0.1.23, haiku,
+  terminal `oh-test-216v`, removed after: a prompt and `setModel haiku` sent
+  right after `terminal.run` waited for the wrapper and went by protocol;
+  Open as TUI, then `/clear` in the TUI moved the hook label to a new
+  session, a prompt there ("kiwi"), and Run controlled again started with
+  `gjetr.stream` and the `init` on the cleared session and answered "kiwi"
+  from it; `gjetr.stream.mode` was `manual` throughout. Stop from the row,
+  mid-turn: the `interrupt` was answered (`success`), the turn ended
+  `error_during_execution`, then the terminal was killed and removed.
 
 **The native view's controller** (slice 4, `src/claude/controlledAgent.ts`,
 `src/hc/controlledAgents.ts`, `src/hc/controlledWatcher.ts`). The `claude`

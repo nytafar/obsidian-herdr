@@ -55,6 +55,13 @@
  *   {@link SeenTracker} writes `herdr.seen=<turn>` while the view says a
  *   person is looking.
  *
+ * - **Never into a controlled agent's stream face** (ADR-0021): keystrokes,
+ *   pastes and emulator replies are dropped for a terminal whose record (the
+ *   subscription's, else the attach reply's) carries the `gjetr.stream`
+ *   label on its stream face. Its stdin is the protocol, or after a rapid
+ *   loss a shell that would run a JSON line; the view refuses such a tab
+ *   too, once its scope lists the pane, and this holds before that.
+ *
  * Wheel scrolling is the client's: hc has no scroll method, so
  * {@link HcTerminalSession.scroll} answers false. A program that asked for
  * mouse reports gets SGR wheel reports from `PaneTerminal` (the stream carries
@@ -72,7 +79,7 @@ import { clearTimer as clearHostTimer, setTimer as setHostTimer, type HostTimer 
 import { utf8Bytes } from '../bytes';
 import { HcError, HcTimeoutError, type HcConnection, type HcEnv, type HcSpawn, type HcTimers } from './connection';
 import { HcTerminalLink } from './terminalLink';
-import { LABEL_SEEN, TerminalStore, parseTerminal } from './model';
+import { isStreamFace, LABEL_SEEN, TerminalStore, parseTerminal } from './model';
 import { SeenTracker } from './seen';
 import {
 	attachTerminal,
@@ -361,10 +368,19 @@ export class HcTerminalSession {
 		return this;
 	}
 
-	/** Keystrokes and pastes: DATA, human activity. Control mode only. */
+	/**
+	 * Whether the terminal is a controlled agent's stream face, by the newest
+	 * record this session has: the subscription's, else the attach reply's.
+	 */
+	private streamFace(): boolean {
+		const address = this.address ?? this.options.target;
+		return isStreamFace(this.store.get(address) ?? parseTerminal(this.stream?.terminal));
+	}
+
+	/** Keystrokes and pastes: DATA, human activity. Control mode only; never into a controlled agent's stream face. */
 	input(data: string | Uint8Array): boolean {
 		const stream = this.stream;
-		if (!stream || this.options.mode !== 'control' || this.disposed) return false;
+		if (!stream || this.options.mode !== 'control' || this.disposed || this.streamFace()) return false;
 		const bytes = typeof data === 'string' ? utf8Bytes(data) : data;
 		for (let at = 0; at < bytes.length; at += INPUT_CHUNK_BYTES) {
 			stream.write(bytes.subarray(at, at + INPUT_CHUNK_BYTES));
@@ -375,7 +391,7 @@ export class HcTerminalSession {
 	/** Emulator replies: AUTOMATIC_INPUT when both ends support it, else DATA. */
 	reply(data: string | Uint8Array): boolean {
 		const stream = this.stream;
-		if (!stream || this.options.mode !== 'control' || this.disposed) return false;
+		if (!stream || this.options.mode !== 'control' || this.disposed || this.streamFace()) return false;
 		stream.reply(data);
 		return true;
 	}

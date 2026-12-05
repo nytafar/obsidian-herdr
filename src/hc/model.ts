@@ -52,6 +52,12 @@ export const LABEL_STREAM = 'gjetr.stream';
  * means `stream`.
  */
 export const LABEL_STREAM_VIEW = 'gjetr.stream.view';
+/**
+ * A controlled session's permission mode (`manual`, `acceptEdits`, …), kept
+ * across the view switch: written at start, when the stream says the mode
+ * changed, and by the switch, which starts the other face in it.
+ */
+export const LABEL_STREAM_MODE = 'gjetr.stream.mode';
 
 /** The controlled session's id from a terminal's labels, or null when the terminal is not one. */
 export function streamSessionOf(labels: Readonly<Record<string, string>> | undefined): string | null {
@@ -73,6 +79,16 @@ export function streamViewOf(labels: Readonly<Record<string, string>> | undefine
  */
 export function streamWrapperRuns(terminal: Pick<HcTerminal, 'records'> | undefined): boolean {
 	return terminal?.records?.[WRAPPER_RECORD_ID]?.app === WRAPPER_RECORD_APP;
+}
+
+/**
+ * Whether a terminal is a controlled agent's stream face: labelled with its
+ * session and not switched to the TUI, whatever runs in it now. Nothing is
+ * ever typed into such a terminal, a shell that came back after a rapid loss
+ * included: its stdin is the protocol, or a shell that would run a JSON line.
+ */
+export function isStreamFace(terminal: Pick<HcTerminal, 'labels'> | null | undefined): boolean {
+	return terminal ? streamSessionOf(terminal.labels) !== null && streamViewOf(terminal.labels) === 'stream' : false;
 }
 
 /** A terminal's controlled session, or null when it is not a controlled agent's. */
