@@ -30,7 +30,6 @@ import {
 	PerfCounter,
 	isRecoverable,
 	planThemeUpdate,
-	spawnEnv,
 	statusLine,
 	summariseStderr,
 	type DebounceTimers,
@@ -576,33 +575,6 @@ describe('debounce', () => {
 		expect(timers.pending()).toBe(0);
 		timers.run();
 		expect(fn).not.toHaveBeenCalled();
-	});
-});
-
-describe('spawnEnv', () => {
-	it('leaves the environment alone when there is no extra path', () => {
-		expect(spawnEnv({ PATH: '/usr/bin' }, '', 'linux')).toEqual({ PATH: '/usr/bin' });
-		expect(spawnEnv({ PATH: '/usr/bin' }, '   ', 'linux')).toEqual({ PATH: '/usr/bin' });
-	});
-
-	it('prepends the extra directories, in order, without duplicates', () => {
-		expect(spawnEnv({ PATH: '/usr/bin:/bin' }, '~/.local/bin: /opt/homebrew/bin :/usr/bin', 'linux')).toEqual(
-			{ PATH: '~/.local/bin:/opt/homebrew/bin:/usr/bin:/bin' },
-		);
-	});
-
-	it('copies the environment rather than mutating it, and copes with no PATH', () => {
-		const env = { HOME: '/Users/lasse' };
-		const result = spawnEnv(env, '/opt/homebrew/bin', 'linux');
-		expect(result).toEqual({ HOME: '/Users/lasse', PATH: '/opt/homebrew/bin' });
-		expect(env).toEqual({ HOME: '/Users/lasse' });
-	});
-
-	it('uses Windows\' delimiter and keeps the one Path key it finds', () => {
-		expect(spawnEnv({ Path: 'C:\\Windows;C:\\Tools' }, 'C:\\Mine; c:\\tools', 'win32')).toEqual({
-			Path: 'C:\\Mine;c:\\tools;C:\\Windows',
-		});
-		expect(spawnEnv({ Path: 'C:\\A', PATH: 'C:\\B' }, 'C:\\X', 'win32')).toEqual({ Path: 'C:\\X;C:\\A' });
 	});
 });
 

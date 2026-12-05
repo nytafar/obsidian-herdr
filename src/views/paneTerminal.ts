@@ -46,7 +46,6 @@
  */
 
 import { pasteBytes } from '../voice/terminalDictation';
-import { prependPath, type HostOs } from '../platform';
 import { endpointLabel, type Endpoint } from '../connection';
 import type {
 	FrameMeta,
@@ -233,20 +232,6 @@ export class PerfCounter {
 		this.repaints = 0;
 		this.since = this.now();
 	}
-}
-
-/**
- * PATH for the spawned bridge. Obsidian inherits the launcher's environment, so
- * a GUI launch may not see `~/.local/bin`; the same `extraPath` setting that
- * feeds binary discovery is prepended here (deduplicated, order preserved), in
- * the OS's delimiter and, on Windows, under the one PATH key it already has.
- */
-export function spawnEnv(
-	env: NodeJS.ProcessEnv,
-	extraPath: string,
-	os: HostOs = process.platform,
-): NodeJS.ProcessEnv {
-	return prependPath(env, os, extraPath);
 }
 
 /** What the status line shows, derived from the session's last words. */
@@ -659,8 +644,6 @@ export interface PaneTerminalHost {
 	rendererOptions(): RendererOptions;
 	/** Cursor shape and blink (issue #52); applied in place on both engines. */
 	cursorOptions(): CursorOptions;
-	/** Environment for the spawned bridge, `extraPath` included. */
-	env(): NodeJS.ProcessEnv;
 	/** The endpoint snapshot to pin to, or null when it is no longer configured. */
 	endpointFor(endpointId: string): Endpoint | null;
 	/** `window.herdrPerf`, asked once per start (#24). */
@@ -1206,7 +1189,6 @@ export class PaneTerminal {
 					rows,
 					...(measured ? {} : { provisionalSize: true }),
 					...(revealed ? { revealed: true } : {}),
-					env: this.host.env(),
 				},
 				this.endpoint,
 			);

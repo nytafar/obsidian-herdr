@@ -72,7 +72,6 @@ import {
 	type ViewStateResult,
 	type WorkspaceLeaf,
 } from 'obsidian';
-import type HerdrPlugin from '../main';
 import {
 	cursorOptions,
 	normalizeTerminalTitleSource,
@@ -84,9 +83,11 @@ import {
 	LOCAL_ENDPOINT_ID,
 	type ConnectionClient,
 	type ConnectionScope,
+	type Endpoint,
 	type EndpointSession,
 } from '../connection';
-import type { TerminalSessionMode } from '../bridge/terminalSession';
+import type { TerminalSessionMode, TerminalStartOptions } from '../bridge/terminalSession';
+import type { EndpointResolver } from '../runtime/endpoints';
 import { createRenderer } from './renderer/create';
 import {
 	isTerminalEngine,
@@ -97,9 +98,9 @@ import { agentDisplayName } from './rowModel';
 import {
 	PaneTerminal,
 	SettingEffectQueue,
-	spawnEnv,
 	type DebounceTimers,
 	type PaneIdentity,
+	type PaneSession,
 	type PaneTerminalHost,
 	type StatusLine,
 	type TerminalEffect,
@@ -107,7 +108,7 @@ import {
 } from './paneTerminal';
 import type { PaneState } from '../herdr/scope';
 import type { SessionWatcher } from '../native/sessionWatcher';
-import { PaneContext } from './paneContext';
+import { PaneContext, type PaneContextHost } from './paneContext';
 
 import type { TabLabels } from '../tabLabels';
 import type { HostKeyDecision } from './input/inputRouter';
@@ -551,8 +552,27 @@ export class NativeLook {
 	}
 }
 
+/**
+ * What a terminal tab needs from the plugin: what its pane context needs, a
+ * bridge for its pinned endpoint, and the three things it tells the plugin.
+ */
+export interface TerminalViewHost extends Omit<PaneContextHost, 'endpoints' | 'notify'> {
+	readonly endpoints: PaneContextHost['endpoints'] & Pick<EndpointResolver, 'session'>;
+	/**
+	 * The bridge for one start on the endpoint the tab is pinned to, built by
+	 * that runtime's kind (ADR-0004, ADR-0005) and spawned with the plugin's
+	 * environment.
+	 */
+	createSession(options: TerminalStartOptions, endpoint: Endpoint): PaneSession;
+	/** Runs `listener` whenever the list's scope is replaced; returns the unsubscribe. */
+	onScopeReplaced(listener: () => void): () => void;
+	/** Told when a tab swaps its surface, for the table of contents (#119). */
+	readonly paneViews: Pick<PaneViewEvents, 'changed'>;
+	/** A tab closed or left a pane; the plugin releases it once no tab shows it. */
+	terminalTabReleased(paneId: string, endpointId: string): void;
+}
+
 export class TerminalView extends ItemView {
-	private readonly plugin: HerdrPlugin;
 	/** The pane's session and renderer, and every race between them (#83). */
 	private readonly terminal: PaneTerminal;
 	/** Last title the pinned endpoint's scope gave, kept while that scope is away. */
@@ -614,13 +634,15 @@ export class TerminalView extends ItemView {
 	 */
 	private nativeBuiltFor: string | null = null;
 
-	constructor(leaf: WorkspaceLeaf, plugin: HerdrPlugin) {
+	constructor(
+		leaf: WorkspaceLeaf,
+		private readonly host: TerminalViewHost,
+	) {
 		super(leaf);
-		this.plugin = plugin;
 		this.terminal = new PaneTerminal({
 			identity: {
 				paneId: '',
-				mode: plugin.settings.defaultAttachMode,
+				mode: host.settings().defaultAttachMode,
 				endpointId: LOCAL_ENDPOINT_ID,
 			},
 			host: this.paneTerminalHost(),
@@ -634,22 +656,12 @@ export class TerminalView extends ItemView {
 				clearTimeout: (handle) => this.containerEl.win.clearTimeout(handle),
 			},
 			// The bridge is the pinned runtime's kind's too (ADR-0005).
-			createSession: (options, endpoint) =>
-				this.plugin.endpoints.kindOf(endpoint.runtime.kind).createTerminalSession(options, endpoint),
+			createSession: (options, endpoint) => host.createSession(options, endpoint),
 			createRenderer: (options) => createRenderer(options),
 			macOS: Platform.isMacOS,
 		});
 		this.context = new PaneContext(
-			{
-				endpoints: plugin.endpoints,
-				screenAnswerers: plugin.screenAnswerers,
-				models: plugin.sessionModels,
-				queues: plugin.promptQueues,
-				settings: () => plugin.settings,
-				saveSettings: () => void plugin.saveSettings(),
-				vaultPath: () => plugin.vaultPath(),
-				notify: (message) => new Notice(message),
-			},
+			{ ...host, notify: (message) => new Notice(message) },
 			() => this.terminal.identity,
 		);
 		// #47: consulted by the workspace scope while this leaf is active, ahead
@@ -668,7 +680,7 @@ export class TerminalView extends ItemView {
 	private paneTerminalHost(): PaneTerminalHost {
 		return {
 			rendererOptions: () => {
-				const settings = this.plugin.settings;
+				const settings = this.host.settings();
 				return {
 					fontFamily: settings.terminalFontFamily,
 					fontSize: settings.terminalFontSize,
@@ -687,9 +699,8 @@ export class TerminalView extends ItemView {
 					// toggling control/observe does not have to rebuild the terminal.
 				};
 			},
-			cursorOptions: () => cursorOptions(this.plugin.settings),
-			env: () => spawnEnv(process.env, this.plugin.settings.extraPath),
-			endpointFor: (endpointId) => this.plugin.endpoints.endpoint(endpointId),
+			cursorOptions: () => cursorOptions(this.host.settings()),
+			endpointFor: (endpointId) => this.host.endpoints.endpoint(endpointId),
 			perfEnabled: () => perfEnabled(),
 			onStatus: (line) => this.renderStatus(line),
 			// A renderer is mounted, so the grace period has something to come back
@@ -723,7 +734,7 @@ export class TerminalView extends ItemView {
 	private view(): PaneView {
 		return effectivePaneView({
 			stored: this.storedView,
-			fallback: normalizePaneView(this.plugin.settings.defaultView),
+			fallback: normalizePaneView(this.host.settings().defaultView),
 			// ADR-0002: the native view reads a transcript on the pane's own host,
 			// so a tab pinned to a remote runtime keeps its terminal surface, as
 			// does one whose kind has no agent session (ADR-0005).
@@ -737,7 +748,7 @@ export class TerminalView extends ItemView {
 	 * in the native view still has an engine waiting for it.
 	 */
 	private engine(): TerminalEngine {
-		return effectiveEngine(this.storedEngine, this.plugin.settings.terminalEngine);
+		return effectiveEngine(this.storedEngine, this.host.settings().terminalEngine);
 	}
 
 	/** The adapter for a kind: the tab's own lifecycle, or a fresh native view. */
@@ -814,7 +825,7 @@ export class TerminalView extends ItemView {
 	 * asks that question.
 	 */
 	private endpointSession(): EndpointSession<ConnectionClient, ConnectionScope, TabLabels> | null {
-		return this.plugin.endpoints.session(this.terminal.identity.endpointId);
+		return this.host.endpoints.session(this.terminal.identity.endpointId);
 	}
 
 	/**
@@ -843,7 +854,7 @@ export class TerminalView extends ItemView {
 	 * calls on every header repaint.
 	 */
 	private titleContext(pane: PaneState): TitleContext {
-		const settings = this.plugin.settings;
+		const settings = this.host.settings();
 		const source = normalizeTerminalTitleSource(settings.terminalTitleSource);
 		if (source !== 'tab') return { source, tabLabel: undefined, sharing: false, agentsInTab: 1 };
 		const session = this.endpointSession();
@@ -966,7 +977,7 @@ export class TerminalView extends ItemView {
 		this.registerInterval(this.containerEl.win.setInterval(() => this.context.trustWatch.tick(), TRUST_WATCH_MS));
 		this.bindScope();
 		this.register(
-			this.plugin.onScopeReplaced(() => {
+			this.host.onScopeReplaced(() => {
 				// The scope object itself is replaced on every connect, so the old
 				// subscription is dead.
 				this.bindScope();
@@ -1029,7 +1040,7 @@ export class TerminalView extends ItemView {
 		this.updateLooking();
 		// A swap inside one leaf activates no leaf, so anything following the
 		// active native view has to be told (#100).
-		if (this.surfaces.kind !== before) this.plugin.paneViews.changed(this.leaf);
+		if (this.surfaces.kind !== before) this.host.paneViews.changed(this.leaf);
 	}
 
 	/**
@@ -1043,7 +1054,7 @@ export class TerminalView extends ItemView {
 		await this.terminal.setIdentity(identity);
 		// Pointed at another pane: the one it showed may have no tab left.
 		if (previous.paneId && (previous.paneId !== identity.paneId || previous.endpointId !== identity.endpointId)) {
-			this.plugin.terminalTabReleased(previous.paneId, previous.endpointId);
+			this.host.terminalTabReleased(previous.paneId, previous.endpointId);
 		}
 		// The scope and watcher subscriptions belong to the endpoint. A tab binds
 		// in `onOpen`, before its state names the runtime, when the endpoint is
@@ -1070,7 +1081,7 @@ export class TerminalView extends ItemView {
 		this.micEl = null;
 		await this.surfaces.release();
 		const { paneId, endpointId } = this.terminal.identity;
-		if (paneId) this.plugin.terminalTabReleased(paneId, endpointId);
+		if (paneId) this.host.terminalTabReleased(paneId, endpointId);
 		this.hostEl = null;
 		this.statusEl = null;
 		this.toggleActionEl = null;
@@ -1120,7 +1131,7 @@ export class TerminalView extends ItemView {
 		// A pane whose native view comes and goes with its session (an hc
 		// terminal's label, ADR-0006) or its agent (#155): mount whichever
 		// surface it can show now.
-		const watcher = this.plugin.endpoints.watcher(this.terminal.identity.endpointId);
+		const watcher = this.host.endpoints.watcher(this.terminal.identity.endpointId);
 		const off = watcher?.onAvailability?.((paneId) => {
 			if (paneId === this.paneId) this.detached('native availability', () => this.showSurface());
 		});
@@ -1248,7 +1259,7 @@ export class TerminalView extends ItemView {
 		// The native view has no attach connection: its runtime's watcher writes
 		// over the plugin's own (herdr-core's `herdr.seen`; herdr has no such hook).
 		this.nativeLook.set(
-			looking.native ? this.plugin.endpoints.watcher(this.terminal.identity.endpointId) : null,
+			looking.native ? this.host.endpoints.watcher(this.terminal.identity.endpointId) : null,
 			this.paneId,
 		);
 	}

@@ -369,7 +369,6 @@ function harness(options: HarnessOptions = {}) {
 	const host: PaneTerminalHost = {
 		rendererOptions: () => ({ ...state.rendererOptions }),
 		cursorOptions: () => ({ ...state.cursor }),
-		env: () => ({ PATH: '/usr/bin' }),
 		endpointFor: () => state.endpoint,
 		perfEnabled: () => false,
 		onStatus: (line) => statuses.push(line),

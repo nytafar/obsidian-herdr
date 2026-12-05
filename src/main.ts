@@ -36,8 +36,10 @@ import {
 	TerminalView,
 	switchRenderModeCommand,
 	nativeViewCommand,
+	type TerminalViewHost,
 } from './views/terminalView';
-import { spawnEnv, type TerminalSetting } from './views/paneTerminal';
+import type { TerminalSetting } from './views/paneTerminal';
+import { prependPath } from './platform';
 import { TerminalTabs } from './views/terminalTabs';
 import { SessionModelRegistry } from './native/sessionModel';
 import { PromptQueues } from './native/promptQueue';
@@ -92,7 +94,7 @@ export default class HerdrPlugin extends Plugin {
 		vaultPath: () => this.vaultPath(),
 		vaultName: () => this.app.vault.getName(),
 		extraPath: () => this.settings.extraPath,
-		spawnEnv: () => spawnEnv(process.env, this.settings.extraPath),
+		spawnEnv: () => prependPath(process.env, process.platform, this.settings.extraPath),
 		notice,
 		confirm: (question) => new ConfirmModal(this.app, question).ask(),
 	};
@@ -348,7 +350,7 @@ export default class HerdrPlugin extends Plugin {
 		// `addIcon` is global and idempotent, so once at load is enough.
 		registerKindIcons(addIcon);
 		this.registerView(AGENT_LIST_VIEW_TYPE, (leaf) => new AgentListView(leaf, this));
-		this.registerView(TERMINAL_VIEW_TYPE, (leaf) => new TerminalView(leaf, this));
+		this.registerView(TERMINAL_VIEW_TYPE, (leaf) => new TerminalView(leaf, this.terminalViewHost()));
 		this.registerView(TOC_VIEW_TYPE, (leaf) => new TocView(leaf, this));
 		// Page preview for links in the native view (#114), behind the mod key.
 		this.registerHoverLinkSource(HOVER_LINK_SOURCE, { display: 'Gjetr', defaultMod: true });
@@ -640,6 +642,26 @@ export default class HerdrPlugin extends Plugin {
 	refreshFolderHoverButton(): void {
 		if (this.settings.folderHoverButton) this.explorerButtons.enable();
 		else this.explorerButtons.disable();
+	}
+
+	/** What a terminal tab is given (`TerminalViewHost`); one per view, over the plugin's own. */
+	private terminalViewHost(): TerminalViewHost {
+		return {
+			endpoints: this.listRuntime.endpoints,
+			screenAnswerers: this.screenAnswerers,
+			models: this.sessionModels,
+			queues: this.promptQueues,
+			paneViews: this.paneViews,
+			settings: () => this.settings,
+			saveSettings: () => void this.saveSettings(),
+			vaultPath: () => this.vaultPath(),
+			createSession: (options, endpoint) =>
+				this.listRuntime.endpoints
+					.kindOf(endpoint.runtime.kind)
+					.createTerminalSession({ ...options, env: this.env.spawnEnv() }, endpoint),
+			onScopeReplaced: (listener) => this.listRuntime.onScopeReplaced(listener),
+			terminalTabReleased: (paneId, endpointId) => this.terminalTabReleased(paneId, endpointId),
+		};
 	}
 
 	/** Runs `listener` whenever the list's scope is replaced (`ListRuntime.onScopeReplaced`). */

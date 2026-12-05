@@ -216,8 +216,6 @@ export class MobileTerminalSurface implements SessionSurface {
 					scrollback: MOBILE_SCROLLBACK_BYTES,
 				}),
 				cursorOptions: () => ({ cursorStyle: 'block', cursorBlink: false }),
-				// The relay's `hc connect` has the host's environment; nothing is spawned here.
-				env: () => ({}),
 				// The tab stays on the connection it was mounted with; a new one remounts it.
 				endpointFor: () => endpoint,
 				perfEnabled: () => false,
