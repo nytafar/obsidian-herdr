@@ -3,7 +3,7 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased
+## 0.11.2 — 2026-12-05
 
 ### Added
 
@@ -37,6 +37,21 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   its tabs follow it. **Run controlled again** goes the other way. A terminal
   tab on a controlled agent never types into its protocol screen; it offers
   **Open as TUI** instead.
+
+### Fixed
+
+- **A terminal tab's controls stay on its own runtime** (#54). The prompt box,
+  the waiting card and the session bar's pickers of a tab pinned to one
+  runtime could reach the agent list's runtime once the list had switched to
+  another; they now always go to the tab's.
+- A remote vault path typed with a space before or after it is trimmed for
+  the folder buttons in the file explorer, as it already was for the rest.
+
+### Changed
+
+- Under the hood, the plugin's code is split into smaller parts, each with its
+  own tests, so later changes are safer. Nothing you use should look or work
+  differently.
 
 ## 0.11.1 — 2026-12-05
 
