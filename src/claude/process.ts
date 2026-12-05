@@ -19,6 +19,7 @@
  */
 
 import { LineSplitter } from '../herdr/lineSplitter';
+import { utf8Text } from '../bytes';
 import {
 	contextUsageRequest,
 	controlResponse,
@@ -32,7 +33,10 @@ import {
 	type StreamEvent,
 } from './protocol';
 
-/** The slice of a `ChildProcess` used here. */
+/**
+ * The slice of a `ChildProcess` used here; an hc terminal behind the stream
+ * wrapper is the other one (`./hcStreamChild.ts`).
+ */
 export interface ClaudeChild {
 	readonly pid?: number;
 	stdin: {
@@ -40,8 +44,8 @@ export interface ClaudeChild {
 		end(): void;
 		on(event: 'error', handler: (error: Error) => void): unknown;
 	} | null;
-	stdout: { on(event: 'data', handler: (chunk: Buffer) => void): unknown } | null;
-	stderr: { on(event: 'data', handler: (chunk: Buffer) => void): unknown } | null;
+	stdout: { on(event: 'data', handler: (chunk: Uint8Array) => void): unknown } | null;
+	stderr: { on(event: 'data', handler: (chunk: Uint8Array) => void): unknown } | null;
 	on(event: 'exit', handler: (code: number | null, signal: string | null) => void): unknown;
 	on(event: 'error', handler: (error: Error) => void): unknown;
 	kill(signal?: NodeJS.Signals): boolean;
@@ -146,7 +150,7 @@ export class ClaudeProcess {
 			for (const line of this.splitter.push(chunk)) this.line(line);
 		});
 		child.stderr?.on('data', (chunk) => {
-			this.stderr = (this.stderr + chunk.toString('utf8')).slice(-STDERR_TAIL_BYTES);
+			this.stderr = (this.stderr + utf8Text(chunk)).slice(-STDERR_TAIL_BYTES);
 		});
 		child.on('error', (error) => {
 			// Spawn failures (ENOENT) arrive here, with no exit to follow.
