@@ -37,6 +37,26 @@ export const LABEL_AGENT = 'obsidian-herdr.agent';
  * of the user's, so no list shows it.
  */
 export const LABEL_DICTATION = 'gjetr.dictation';
+/**
+ * On a controlled Claude terminal (ADR-0021, #216), the Claude session id the
+ * stream wrapper was started with. Its presence marks the terminal as
+ * stream-json behind the wrapper: answered by protocol, never by keys, its
+ * screen JSON. The view switch keeps it on the TUI terminal that replaces it,
+ * so rows and tabs follow the session, not the terminal address.
+ */
+export const LABEL_STREAM = 'gjetr.stream';
+/**
+ * Which face of a controlled session the terminal runs: `stream` (the
+ * wrapper) or `tui` (Claude's own screen, after the view switch). Absent
+ * means `stream`.
+ */
+export const LABEL_STREAM_VIEW = 'gjetr.stream.view';
+
+/** The controlled session's id from a terminal's labels, or null when the terminal is not one. */
+export function streamSessionOf(labels: Readonly<Record<string, string>> | undefined): string | null {
+	const id = labels?.[LABEL_STREAM];
+	return typeof id === 'string' && id !== '' ? id : null;
+}
 
 export interface HcForeground {
 	pid: number | null;
