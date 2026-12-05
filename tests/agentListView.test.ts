@@ -18,8 +18,9 @@ import { quickSettingsItems, type QuickSettings } from '../src/views/quickSettin
 import { AgentCatalogs } from '../src/agents/catalogs';
 import { endpointOf, type Connection } from '../src/connection';
 import { defaultLocalRuntime } from '../src/runtimes';
-import { DEFAULT_SETTINGS } from '../src/settings';
+import { agentListHost } from '../src/views/agentListHost';
 import { hostEl } from './fixtures/dom';
+import { fakeListDeps } from './fixtures/agentListHost';
 
 /** Lets every microtask queued so far run. */
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -37,8 +38,9 @@ describe('the + button on a mounted list', () => {
 			endpoint: endpointOf(runtime),
 			client: { ping: () => Promise.resolve() },
 		} as unknown as Connection;
-		const settings = structuredClone(DEFAULT_SETTINGS);
-		const agentCatalogs = new AgentCatalogs({
+		const deps = fakeListDeps(runtime);
+		const settings = deps.settingsValue;
+		deps.catalogs = new AgentCatalogs({
 			connection: () => connection,
 			endpoint: () => endpointOf(runtime),
 			settings: () => settings,
@@ -47,30 +49,18 @@ describe('the + button on a mounted list', () => {
 				return Promise.resolve({ found: new Set(['codex']), herdrVersion: '0.9.5' });
 			},
 		});
-		const plugin = {
-			settings,
-			endpoint: endpointOf(runtime),
-			agentCatalogs,
-			capabilities: () => ({ startAgent: true }),
-			connectionState: () => 'not connected',
-			onScopeReplaced: () => () => undefined,
-			endpoints: { session: () => null, kindUnavailable: () => null, pinnedPaneIds: () => [] },
-			showGetStarted: () => false,
-			herdrVaultPath: () => '/vault',
-			actions: { startAgentHere: () => Promise.resolve(null) },
-		};
 		const { el, host } = hostEl();
-		const listView = new view.AgentListView({} as never, plugin as never);
+		const listView = new view.AgentListView({} as never, agentListHost(deps));
 		Object.assign(listView, { contentEl: host });
-		return { listView, el, probes: () => probes };
+		return { listView, el, deps, probes: () => probes };
 	}
 
 	it('starts no probe from building the toolbar or from any repaint', async () => {
-		const { listView, probes } = mounted();
+		const { listView, deps, probes } = mounted();
 		await (listView as unknown as { onOpen(): Promise<void> }).onOpen();
-		const render = (listView as unknown as { render(): void }).render.bind(listView);
-		render();
-		render();
+		// A rebind repaints at once, as a reconnect does.
+		deps.runtime.replace();
+		deps.runtime.replace();
 		await settle();
 		expect(probes()).toBe(0);
 	});

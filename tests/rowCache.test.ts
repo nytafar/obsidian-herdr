@@ -18,28 +18,10 @@ import {
 import * as view from '../src/views/agentListView';
 import type { PaneState } from '../src/herdr/scope';
 import type { ConnectionState } from '../src/settings';
-import { endpointOf } from '../src/connection';
 import { defaultLocalRuntime } from '../src/runtimes';
-import { DEFAULT_SETTINGS } from '../src/settings';
+import { agentListHost } from '../src/views/agentListHost';
 import { hostEl, type FakeElement } from './fixtures/dom';
-
-function pane(paneId: string, extra: Partial<PaneState> = {}): PaneState {
-	return {
-		paneId,
-		workspaceId: 'space-1',
-		tabId: 'tab-1',
-		agent: 'claude',
-		name: `agent-${paneId}`,
-		agentStatus: 'idle',
-		title: '',
-		label: '',
-		cwd: '/vault',
-		focused: false,
-		tokens: {},
-		statusChangedSeq: 0,
-		...extra,
-	};
-}
+import { fakeListDeps, fakeSession, pane } from './fixtures/agentListHost';
 
 function memoryStore() {
 	const data = new Map<string, unknown>();
@@ -192,41 +174,26 @@ describe('openWhenLive', () => {
 	});
 });
 
-/** A list view on the DOM fixture, over a plugin whose connection a test moves. */
+/** A list view on the DOM fixture, over a list runtime whose connection a test moves. */
 function mountedList(cache: AgentRowCache, runtime = defaultLocalRuntime()) {
-	const settings = structuredClone(DEFAULT_SETTINGS);
-	const live: { state: ConnectionState; panes: PaneState[] | null } = { state: 'connecting', panes: null };
-	const session = () =>
-		live.panes
-			? {
-					scope: {
-						workspaceId: 'space-1',
-						list: () => live.panes ?? [],
-						get: (id: string) => live.panes?.find((row) => row.paneId === id),
-						on: () => () => undefined,
-					},
-					tabLabels: { labels: () => new Map(), subscribe: () => () => undefined, ensure: () => undefined },
-				}
-			: null;
-	const plugin = {
-		settings,
-		endpoint: endpointOf(runtime),
-		rowCache: cache,
-		agentCatalogs: { cachedCatalog: () => [] },
-		capabilities: () => ({ startAgent: true, focus: true }),
-		connectionState: () => live.state,
-		onScopeReplaced: () => () => undefined,
-		endpoints: { session, kindUnavailable: () => null, pinnedPaneIds: () => [] },
-		showGetStarted: () => false,
-		herdrVaultPath: () => '/vault',
-		herdrHomePath: () => '/home/me',
-	};
+	const deps = fakeListDeps(runtime);
+	deps.runtime.state = 'connecting';
+	deps.rowCache = cache;
 	const { el, host } = hostEl();
-	const listView = new view.AgentListView({} as never, plugin as never);
+	const listView = new view.AgentListView({} as never, agentListHost(deps));
 	Object.assign(listView, { contentEl: host });
-	const render = () => (listView as unknown as { render(): void }).render();
+	const live = {
+		set state(state: ConnectionState) {
+			deps.runtime.state = state;
+		},
+		/** Publishes a resolved scope with `panes`, as a reconnect does, and repaints. */
+		publish(panes: PaneState[]) {
+			deps.runtime.live = fakeSession(panes);
+			deps.runtime.replace();
+		},
+	};
 	const open = () => (listView as unknown as { onOpen(): Promise<void> }).onOpen();
-	return { el, live, render, open, runtimeId: runtime.id };
+	return { el, live, open, runtimeId: runtime.id };
 }
 
 const names = (el: FakeElement) => el.findAll('herdr-agent-name').map((name) => name.textContent);
@@ -249,8 +216,7 @@ describe('the agent list before the connection is live', () => {
 
 		// The snapshot no longer has t2 and brings t3: t2 goes, nothing is greyed.
 		list.live.state = 'connected';
-		list.live.panes = [pane('t1'), pane('t3')];
-		list.render();
+		list.live.publish([pane('t1'), pane('t3')]);
 		expect(list.el.findAll('herdr-list-connecting')).toHaveLength(0);
 		expect(list.el.findAll('herdr-agent-list-cached')).toHaveLength(0);
 		expect(names(list.el)).toEqual(['agent-t1', 'agent-t3']);

@@ -25,6 +25,7 @@ import { SettingsStore } from './settingsStore';
 import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
 import { TransitionNotifier, sendOsNotification } from './notify';
 import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
+import { agentListHost, type AgentListHost } from './views/agentListHost';
 import { TOC_VIEW_TYPE, TocView, revealTocView } from './native/tocView';
 import { registerOutlineSwap } from './native/tocOutline';
 import { HOVER_LINK_SOURCE } from './native/noteLinks';
@@ -347,7 +348,7 @@ export default class HerdrPlugin extends Plugin {
 		// Agent kind marks must exist before the first row is drawn (issue #19);
 		// `addIcon` is global and idempotent, so once at load is enough.
 		registerKindIcons(addIcon);
-		this.registerView(AGENT_LIST_VIEW_TYPE, (leaf) => new AgentListView(leaf, this));
+		this.registerView(AGENT_LIST_VIEW_TYPE, (leaf) => new AgentListView(leaf, this.agentListHost()));
 		this.registerView(TERMINAL_VIEW_TYPE, (leaf) => new TerminalView(leaf, this));
 		this.registerView(TOC_VIEW_TYPE, (leaf) => new TocView(leaf, this));
 		// Page preview for links in the native view (#114), behind the mod key.
@@ -704,6 +705,24 @@ export default class HerdrPlugin extends Plugin {
 			vaultId: () => this.vaultIdentity.id(),
 			configDir: () => this.app.vault.configDir,
 		};
+	}
+
+	/** What an agent list acts through (`views/agentListHost.ts`). */
+	private agentListHost(): AgentListHost {
+		return agentListHost({
+			...this.env,
+			runtime: this.listRuntime,
+			getStarted: this.getStarted,
+			showGetStarted: () => this.showGetStarted(),
+			getStartedReason: () => this.getStartedReason(),
+			catalogs: this.agentCatalogs,
+			rowCache: this.rowCache,
+			graduation: this.graduation,
+			openTerminal: (paneId) => this.terminals.open(paneId),
+			openRelaySetup: (runtimeId) => this.openRelaySetup(runtimeId),
+			refreshLists: () => this.refreshAgentList(),
+			refreshFolderButton: () => this.refreshFolderHoverButton(),
+		});
 	}
 
 	/** What the folder commands and menus act through (`folderActions.ts`). */
