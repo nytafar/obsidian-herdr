@@ -1141,11 +1141,12 @@ denial (measured live).
 binaries (override, the usual directories, extra PATH, the login shell's
 PATH); the client answers `ping` at once and its one `connected` edge primes
 the scope (`src/claude/scope.ts`) from the stored rows. The client's
-`request` takes the native view's methods: `agent.prompt`,
-`agent.interrupt` and `agent.respond`, and the session bar's
-`agent.set_model`, `agent.set_effort` and `agent.set_permission_mode`
-(#162, "Model, effort, permission mode and context"). Its tab labels are
-empty; there are no tabs.
+`request` takes no method: the native view's controls (prompt, interrupt,
+the waiting card's answers, and the session bar's model, effort and
+permission mode, #162, "Model, effort, permission mode and context") call
+the agent table directly for the connection's runtime
+(`RuntimeKindAdapter.controls` in `src/runtime/claudeKind.ts`). Its tab
+labels are empty; there are no tabs.
 
 **The native view.** The transcript stays the content (ADR-0003), from this
 machine's files, path derived from cwd and session. Measured 2026-11-06: a
@@ -2373,7 +2374,7 @@ Claude's user settings give it (`modelSettings.<id>.effortLevel`, then
 `~/.claude/settings.json` on the runtime's machine: hc's `machine.exec` and
 `file.read` on herdr-core, this machine's file on local herdr, nothing on herdr
 over SSH (`src/runtime/claudeDefaults.ts`). The `claude` kind has no screen: the
-mode its process starts with (`agent.start_info`), and the model and effort the
+mode its process starts with (read from the agent table), and the model and effort the
 settings give a new session (an alias as the alias, its effort the newest
 model of that family the settings name). Read live on hc 0.1.21 with 2.1.332
 (fixture `claude-2.1.332/hc-fresh-session.txt`): version, Opus 5.5, high and
@@ -2502,7 +2503,7 @@ session already held: Claude's format reads the `isMeta` output after a
 line's `uuid`), the same line that gives the window (#160). None of these
 lines is a turn; a `<command-name>/context` written as a `user` line would
 not be one either. On the `claude` kind the reader is `get_context_usage`
-(`RuntimeKindAdapter.contextUsage`, `agent.context_usage` on its client),
+(the `contextUsage` of its `RuntimeKindAdapter.controls`, straight to the agent table),
 at any status but a block, which writes nothing to the conversation; its
 `maxTokens` goes in the overlay as the runtime's window, and a stopped
 agent is resumed for it as for a setting. Measured 2026-11-06 on 2.1.318,

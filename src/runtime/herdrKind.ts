@@ -87,12 +87,6 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 	 * only searches, since an override is read from the runtime itself.
 	 */
 	const discovered = new Map<string, string>();
-	/** The local ends of SSH tunnels: a client on one of them talks to a herdr on another machine. */
-	const tunnelSockets = new Set<string>();
-	const overSsh = (client: unknown): boolean => {
-		const socket = (client as { socket?: unknown } | null)?.socket;
-		return typeof socket !== 'string' || tunnelSockets.has(socket);
-	};
 	const discoverLocal = (runtime: Readonly<RuntimeConfig>) =>
 		discoverHerdr(
 			{
@@ -195,10 +189,7 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 					host: runtime.host,
 					remoteSocketPath: runtime.socketPath,
 					onStatus: (status) => {
-						if (status.state === 'connected') {
-							tunnelSockets.add(status.localSocketPath);
-							onSocket(status.localSocketPath);
-						}
+						if (status.state === 'connected') onSocket(status.localSocketPath);
 					},
 				});
 			},
@@ -268,12 +259,15 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 		},
 		// The prompt behind the pane gate, keys, screen and the session bar's
 		// pickers (#169, #170), assembled as on every multiplexer. Claude's
-		// effort default per model comes from its settings on this machine; not
-		// for a herdr over SSH, whose files this side cannot read.
-		controls: (client) =>
+		// effort default per model comes from its settings on this machine: only
+		// for a local herdr, and only while its connection is there to drive the
+		// pickers. Not for a herdr over SSH, whose files this side cannot read.
+		controls: (endpoint, client) =>
 			multiplexerControls(HERDR_WIRE, client, {
 				startDefaults: (format) =>
-					format.agent === 'claude' && !overSsh(client()) ? localClaudeDefaults() : undefined,
+					format.agent === 'claude' && endpoint.runtime.target === 'local' && client() !== null
+						? localClaudeDefaults()
+						: undefined,
 			}),
 		// One `tab.list` cache per connection (issue #43), over its own client
 		// and scope.

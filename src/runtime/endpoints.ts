@@ -34,7 +34,6 @@ import { isPanePinned, pinnedPaneIds, togglePanePin, type HerdrSettings } from '
 import type { RuntimeConfig, RuntimeKind, RuntimeSettings } from '../runtimes';
 import type { TabLabels } from '../tabLabels';
 import type { CommandCatalogSource } from '../native/commandCatalog';
-import type { PromptClient } from '../native/promptSender';
 import type { AgentControls } from '../native/agentControls';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
@@ -228,20 +227,22 @@ export class EndpointResolver {
 	 * What a native view's prompt and key senders go through: its own
 	 * runtime's client, only where the kind can back a native view there.
 	 */
-	client(endpointId: string): PromptClient | null {
+	client(endpointId: string): ConnectionClient | null {
 		const session = this.session(endpointId);
 		if (!session) return null;
 		return this.native(session.endpoint) ? session.client : null;
 	}
 
 	/**
-	 * A native view's controls of a pane on this endpoint: its kind's, over
-	 * {@link client} read per call. Null when the settings no longer hold the
-	 * runtime. Built anew on every call; a caller that wants one kept keeps it.
+	 * A native view's controls of a pane on this endpoint: its kind's, given
+	 * the endpoint as resolved now and {@link client} read per call. Null when
+	 * the settings no longer hold the runtime. Built anew on every call; a
+	 * caller that wants one kept keeps it.
 	 */
 	controls(endpointId: string): AgentControls | null {
-		const kind = this.kind(endpointId);
-		return kind ? kind.controls(() => this.client(endpointId)) : null;
+		const endpoint = this.endpoint(endpointId);
+		if (!endpoint) return null;
+		return this.kindOf(endpoint.runtime.kind).controls(endpoint, () => this.client(endpointId));
 	}
 
 	/**

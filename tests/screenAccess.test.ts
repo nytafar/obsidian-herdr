@@ -25,10 +25,14 @@ import { hcScreenAccess, hcTextKeys } from '../src/hc/wire';
 import { HcClient } from '../src/hc/client';
 import { FrameKind } from '../src/hc/frames';
 import { createHerdrKind } from '../src/runtime/herdrKind';
+import { endpointOf } from '../src/connection';
+import { newRuntime } from '../src/runtimes';
 import { createHerdrCoreKind } from '../src/runtime/herdrCoreKind';
 import { createClaudeKind } from '../src/runtime/claudeKind';
 import { fakeSpawner, HELLO_RESULT, RpcError, type FakeCore } from './fixtures/fakeHc';
 
+/** A local runtime's endpoint, which the kinds' controls are given. */
+const LOCAL = endpointOf(newRuntime('herdr', 'local', []));
 const SCREENS = join(__dirname, 'fixtures', 'screens', 'claude-2.1.318');
 const HERDR_SCREEN = readFileSync(join(SCREENS, 'herdr-ask-single.txt'), 'utf8');
 const HC_SCREEN = readFileSync(join(SCREENS, 'hc-ask-single.txt'), 'utf8');
@@ -284,8 +288,8 @@ describe('screen access through the kind adapter', () => {
 			ptyPlatform: null,
 		});
 
-		expect(typeof herdr.controls(() => null).screen?.press).toBe('function');
-		expect(typeof core.controls(() => null).screen?.type).toBe('function');
+		expect(typeof herdr.controls(LOCAL, () => null).screen?.press).toBe('function');
+		expect(typeof core.controls(LOCAL, () => null).screen?.type).toBe('function');
 		expect('screen' in claude).toBe(false);
 		void claude.dispose();
 	});

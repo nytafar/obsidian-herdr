@@ -280,7 +280,7 @@ describe('a kind this build cannot run yet', () => {
 			`Gjetr: ${HERDR_CORE_UNAVAILABLE}.`,
 			`Gjetr: ${HERDR_CORE_UNAVAILABLE}.`,
 		]);
-		await expect(core.controls(() => null).prompt.send('t1', 'hi')).rejects.toThrow(
+		await expect(core.controls(endpoint, () => null).prompt.send('t1', 'hi')).rejects.toThrow(
 			HERDR_CORE_UNAVAILABLE,
 		);
 	});

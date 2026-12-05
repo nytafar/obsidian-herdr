@@ -12,6 +12,10 @@ import type { KeySender, PromptClient, PromptSender } from '../src/native/prompt
 import type { ScreenAccess } from '../src/native/screenAccess';
 import type { ScreenSettingsDeps } from '../src/native/screenSettings';
 import { CLAUDE_FORMAT } from '../src/agents/claude/format';
+import { endpointOf } from '../src/connection';
+import type { HerdrClient } from '../src/herdr/client';
+import { createHerdrKind } from '../src/runtime/herdrKind';
+import { defaultLocalRuntime, newRuntime } from '../src/runtimes';
 
 const captured = vi.hoisted(() => ({ deps: [] as unknown[] }));
 
@@ -161,5 +165,37 @@ describe('multiplexerControls', () => {
 		controls.sessionSettings?.(CLAUDE_FORMAT);
 		await lastDeps().prompt.send('p1', '/effort');
 		expect(log[log.length - 1]).toBe('prompt p1 /effort over client');
+	});
+});
+
+describe('the herdr kind’s start defaults', () => {
+	const herdr = createHerdrKind({
+		extraPath: () => '',
+		vaultPath: () => '/v',
+		onUnsupportedMethod: () => undefined,
+		isPublished: () => true,
+	});
+	const local = endpointOf(defaultLocalRuntime());
+	const overSsh = endpointOf({ ...newRuntime('herdr', 'ssh', []), host: 'lasse@xl' });
+	const client = { request: () => Promise.resolve() } as unknown as HerdrClient;
+
+	it('reads Claude’s settings on this machine for a local herdr while it is connected', () => {
+		herdr.controls(local, () => client).sessionSettings?.(CLAUDE_FORMAT);
+		expect(typeof lastDeps().startDefaults).toBe('function');
+	});
+
+	it('reads none for a herdr over SSH, whose files are on another machine', () => {
+		herdr.controls(overSsh, () => client).sessionSettings?.(CLAUDE_FORMAT);
+		expect(lastDeps().startDefaults).toBeUndefined();
+	});
+
+	it('reads none while the local herdr has no connection, asked when the driver is built', () => {
+		let current: HerdrClient | null = null;
+		const controls = herdr.controls(local, () => current);
+		controls.sessionSettings?.(CLAUDE_FORMAT);
+		expect(lastDeps().startDefaults).toBeUndefined();
+		current = client;
+		controls.sessionSettings?.(CLAUDE_FORMAT);
+		expect(typeof lastDeps().startDefaults).toBe('function');
 	});
 });

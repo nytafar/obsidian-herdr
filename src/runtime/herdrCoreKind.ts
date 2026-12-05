@@ -406,7 +406,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		// The prompt behind the pane gate, keys, screen and the session bar's
 		// pickers (#169, #170), as on herdr. Claude's effort default per model
 		// comes from its settings on the core's machine.
-		controls: (client) =>
+		controls: (_endpoint, client) =>
 			multiplexerControls(HC_WIRE, client, {
 				startDefaults: (format) =>
 					format.agent === 'claude'

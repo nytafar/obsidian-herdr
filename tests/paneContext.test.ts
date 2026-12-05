@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { endpointOf, type Endpoint } from '../src/connection';
+import { endpointOf, type ConnectionClient, type Endpoint } from '../src/connection';
 import { PaneContext, NATIVE_UNKNOWN_RUNTIME_REASON, type PaneContextHost } from '../src/views/paneContext';
 import { HERDR_CAPABILITIES, type RuntimeKindAdapter } from '../src/runtime/kind';
 import { ScreenAnswerers } from '../src/native/screenAnswerers';
@@ -47,7 +47,7 @@ function fakeKind(
 		nativeUnavailable: null,
 		capabilities: HERDR_CAPABILITIES,
 		native: NATIVE,
-		controls: (client: () => PromptClient | null): AgentControls => ({
+		controls: (_endpoint: Endpoint, client: () => PromptClient | null): AgentControls => ({
 			prompt: {
 				send: (paneId: string, text: string) => {
 					sent.push(`${kind}:${paneId}:${text}:${client() === null ? 'no client' : 'client'}`);
@@ -110,7 +110,7 @@ function harness(
 		unavailable: (paneId) => panes[paneId]?.unavailable ?? null,
 	} as SessionWatcher;
 	const identity = { paneId: 'w1:p1', endpointId: 'local', ...options.identity };
-	const client = { request: () => Promise.resolve() } as unknown as PromptClient;
+	const client = { request: () => Promise.resolve() } as unknown as ConnectionClient;
 	const host: PaneContextHost = {
 		endpoints: {
 			endpoint: (id) => {
@@ -122,7 +122,9 @@ function harness(
 			// As the resolver builds them: the endpoint's kind's, over its own client.
 			controls: (id) => {
 				const runtime = settings.runtimes.find((candidate) => candidate.id === id);
-				return runtime ? (kinds[runtime.kind] as RuntimeKindAdapter).controls(() => (id === 'local' ? client : null)) : null;
+				return runtime
+					? (kinds[runtime.kind] as RuntimeKindAdapter).controls(endpointOf(runtime), () => (id === 'local' ? client : null))
+					: null;
 			},
 			commandCatalog: () => null,
 		},
