@@ -24,7 +24,7 @@
  *   `can_use_tool` request (kind question for `AskUserQuestion` and
  *   `ExitPlanMode`), done on a `result`. Keys are matched anywhere in the
  *   line, since Claude's key order is not stable.
- * - **Resume** (cores 0.1.22 and newer, {@link HC_RESUME_REPORT_VERSION}).
+ * - **Resume** (cores 0.1.23 and newer, {@link HC_RESUME_REPORT_VERSION}; 0.1.22 gives terminals no `OSC7577_TOKEN`).
  *   An OSC 7577 report naming the same wrapper with `--resume <id>`, so a
  *   kept terminal that is lost comes back on the same session. The resumed
  *   wrapper reports itself again, so a second loss resumes too.
@@ -57,7 +57,7 @@ import { CLAUDE_STREAM_ARGS, SESSION_ID_RE } from './protocol';
 import type { ClaudePermissionMode } from '../runtimes';
 
 /** The first herdr-core whose kept terminals resume from an OSC 7577 report. */
-export const HC_RESUME_REPORT_VERSION = '0.1.22';
+export const HC_RESUME_REPORT_VERSION = '0.1.23';
 
 /** hc's cap on one OSC 7577 frame, `ESC ] 7577 ;` and the terminator included (`resume/protocol.rs`). */
 export const OSC7577_FRAME_LIMIT = 8192;

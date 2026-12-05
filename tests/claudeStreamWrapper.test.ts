@@ -156,9 +156,9 @@ describe('the wrapper argv', () => {
 		);
 	});
 
-	it('reports resume only to cores from 0.1.22', () => {
+	it('reports resume only to cores from 0.1.23', () => {
 		expect(coreTakesResumeReport('0.1.21')).toBe(false);
-		expect(coreTakesResumeReport('0.1.22')).toBe(true);
+		expect(coreTakesResumeReport('0.1.22')).toBe(false);
 		expect(coreTakesResumeReport('0.1.23')).toBe(true);
 		expect(coreTakesResumeReport('v0.2.0')).toBe(true);
 		expect(coreTakesResumeReport('1.0.0')).toBe(true);
