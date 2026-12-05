@@ -35,7 +35,7 @@ import { binaryNotFound, expandHome, resolveHerdrBinary } from '../herdr/binary'
 import { ClaudeActions } from '../claude/actions';
 import { ALLOW_ONCE_NO_TERMINAL, ClaudeAgents, type ClaudeQuestion, type StoredClaudeSession } from '../claude/agents';
 import type { ClaudeSpawn, ClaudeTimers } from '../claude/process';
-import type { ContextUsage } from '../claude/protocol';
+import type { SessionControl } from '../claude/protocol';
 import {
 	defaultPtySpawn,
 	defaultPtyTools,
@@ -46,10 +46,11 @@ import {
 } from '../claude/pty';
 import { ClaudeShells, isShellId } from '../claude/shells';
 import { ClaudeTerminalSession } from '../claude/terminalSession';
-import { ClaudeClient, ClaudeScope, NoTabLabels } from '../claude/scope';
+import { CLAUDE_NOT_CONNECTED, ClaudeClient, ClaudeScope, NoTabLabels } from '../claude/scope';
 import { localSettingsTarget, nodeProjectRootEnv, type LocalSettingsTarget } from '../claude/projectRoot';
 import { contextBreakdownOf } from '../claude/sessionInfo';
 import { claudeSessionWatcher } from '../claude/sessionWatcher';
+import { promptImages } from '../native/promptImages';
 import { NO_CONNECTION_MESSAGE } from '../native/promptSender';
 import type { SettingScope } from '../native/sessionSettings';
 import type { SessionWatcher } from '../native/sessionWatcher';
@@ -214,6 +215,12 @@ export type ClaudeKind = RuntimeKindAdapter<ClaudeClient, ClaudeScope, Connectio
 	dispose(): Promise<void>;
 };
 
+/** A session setting's value as the bar picked it; an empty one is refused. */
+function settingValue(value: string): string {
+	if (typeof value !== 'string' || !value) throw new Error('a setting needs a value');
+	return value;
+}
+
 /** A row id: `cl-` and eight base-36 digits, unused in `taken`. */
 export function newClaudeAgentId(taken: ReadonlySet<string>, random: () => number = Math.random): string {
 	for (;;) {
@@ -362,92 +369,100 @@ export function createClaudeKind(host: ClaudeKindHost): ClaudeKind {
 			if (view === 'native' && !isShellId(paneId)) agents.useNative(endpoint.runtime.id, paneId);
 		},
 		createActions: (actionHost) => new ClaudeActions(actionHost, agents, shells),
-		// The native view's controls, over the agent's own process (ADR-0007).
-		controls: (client) => ({
-			prompt: {
-				// Images go as stream-json image blocks (#144); the TUI, when it
-				// is up, hands the prompt to the headless process like any other.
-				// A held row and Send now (#159) are the same line: a turn that
-				// runs takes it in at its next tool boundary, under its uuid (#158).
-				async send(paneId, text, images = []) {
-					const connected = client();
-					if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-					await connected.request('agent.prompt', {
-						target: paneId,
-						text,
-						...(images.length ? { images: [...images] } : {}),
-					});
-				},
-				imagesUnavailable: () => null,
-				async interrupt(paneId) {
-					const connected = client();
-					if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-					await connected.request('agent.interrupt', { target: paneId });
-				},
-			},
-			// Nothing here is a terminal to press keys in; the card answers requests instead.
-			keys: { sendKeys: () => Promise.reject(refuse()) },
-			responder: {
-				async respond(paneId, requestId, answer) {
-					const connected = client();
-					if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-					await connected.request('agent.respond', { target: paneId, request: requestId, answer });
-				},
-			},
-			// The session bar's pickers (#162): control requests over the agent's
-			// own process, session only, mid-turn too (they apply from the next
-			// turn). The default is never saved from here: how a `/model <alias>`
-			// user message behaves over stream-json is not measured.
-			sessionSettings: () => {
-				const request = async (method: string, params: Record<string, string>): Promise<void> => {
-					const connected = client();
-					if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-					await connected.request(method, params);
-				};
-				const sessionOnly = (scope: SettingScope): void => {
-					if (scope !== 'session') throw new Error('Claude run by Obsidian changes this session only');
-				};
-				return {
-					scopes: ['session'],
-					settings: ['model', 'effort', 'mode'],
-					midTurn: true,
-					async setModel(paneId, model, scope) {
-						sessionOnly(scope);
-						await request('agent.set_model', { target: paneId, model });
+		// The native view's controls, over the agent's own process (ADR-0007):
+		// straight to the agent table, for the runtime of the connection read at
+		// each call. Every one is async, so what the table throws at once (an
+		// interrupt or an answer with no process, a refused setting) rejects.
+		controls: (_endpoint, client) => {
+			/**
+			 * The connection's runtime as it is now: none while the endpoint's
+			 * connection is not the published one, and a retired one says so.
+			 */
+			const runtimeOf = (): string => {
+				const connected = client();
+				if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
+				if (connected.state === 'disposed') throw new Error(CLAUDE_NOT_CONNECTED);
+				return connected.runtimeId;
+			};
+			return {
+				prompt: {
+					// Images go as stream-json image blocks (#144); the TUI, when it
+					// is up, hands the prompt to the headless process like any other.
+					// A held row and Send now (#159) are the same line: a turn that
+					// runs takes it in at its next tool boundary, under its uuid (#158).
+					// Settles once the prompt is written, which a switch from the
+					// terminal view can take a moment to allow, or never will be.
+					async send(paneId, text, images = []) {
+						await agents.prompt(runtimeOf(), paneId, text, promptImages(images));
 					},
-					async setEffort(paneId, effort, scope) {
-						sessionOnly(scope);
-						await request('agent.set_effort', { target: paneId, effort });
+					imagesUnavailable: () => null,
+					async interrupt(paneId) {
+						agents.interrupt(runtimeOf(), paneId);
 					},
-					setMode: (paneId, mode) => request('agent.set_permission_mode', { target: paneId, mode }),
-					// Before the first `system:init`: the mode the plugin starts the
-					// process with, and the model and effort Claude's user settings give
-					// a new session. `manual` is what `--permission-mode` takes for the
-					// mode Claude writes as `default`.
-					async readStart(paneId) {
-						const connected = client();
-						if (!connected) return null;
-						const start = await connected
-							.request<{ permissionMode?: unknown }>('agent.start_info', { target: paneId })
-							.catch(() => null);
-						const info = { ...((await startDefaults(null).catch(() => null)) ?? {}) };
-						const mode = typeof start?.permissionMode === 'string' ? start.permissionMode : '';
-						if (mode) info.permissionMode = mode === 'manual' ? 'default' : mode;
-						return Object.keys(info).length > 0 ? info : null;
-					},
-				};
-			},
-			// The readout's breakdown (#171): `get_context_usage`, which writes
-			// nothing to the conversation, where herdr and herdr-core send `/context`.
-			contextUsage: {
-				async read(paneId) {
-					const connected = client();
-					if (!connected) throw new Error(NO_CONNECTION_MESSAGE);
-					const usage = await connected.request<ContextUsage>('agent.context_usage', { target: paneId });
-					return contextBreakdownOf(usage, `get_context_usage-${++contextReads}`);
 				},
-			},
-		}),
+				// Nothing here is a terminal to press keys in; the card answers requests instead.
+				keys: { sendKeys: () => Promise.reject(refuse()) },
+				responder: {
+					async respond(paneId, requestId, answer) {
+						agents.respond(runtimeOf(), paneId, requestId, answer);
+					},
+				},
+				// The session bar's pickers (#162): control requests over the agent's
+				// own process, session only, mid-turn too (they apply from the next
+				// turn), each settling once Claude has answered, with its refusal as
+				// the error. The default is never saved from here: how a
+				// `/model <alias>` user message behaves over stream-json is not
+				// measured.
+				sessionSettings: () => {
+					const change = async (paneId: string, control: () => SessionControl): Promise<void> => {
+						const runtimeId = runtimeOf();
+						await agents.changeSetting(runtimeId, paneId, control());
+					};
+					const sessionOnly = (scope: SettingScope): void => {
+						if (scope !== 'session') throw new Error('Claude run by Obsidian changes this session only');
+					};
+					return {
+						scopes: ['session'],
+						settings: ['model', 'effort', 'mode'],
+						midTurn: true,
+						async setModel(paneId, model, scope) {
+							sessionOnly(scope);
+							await change(paneId, () => ({ setting: 'model', model: settingValue(model) }));
+						},
+						async setEffort(paneId, effort, scope) {
+							sessionOnly(scope);
+							await change(paneId, () => ({ setting: 'effort', effort: settingValue(effort) }));
+						},
+						setMode: (paneId, mode) => change(paneId, () => ({ setting: 'mode', mode: settingValue(mode) })),
+						// Before the first `system:init`: the mode the plugin starts the
+						// process with, and the model and effort Claude's user settings give
+						// a new session. `manual` is what `--permission-mode` takes for the
+						// mode Claude writes as `default`. A mode that cannot be read, a
+						// retired connection's included, leaves only the defaults.
+						async readStart(paneId) {
+							if (!client()) return null;
+							let mode: string | null = null;
+							try {
+								mode = agents.permissionMode(runtimeOf(), paneId);
+							} catch {
+								mode = null;
+							}
+							const info = { ...((await startDefaults(null).catch(() => null)) ?? {}) };
+							if (mode) info.permissionMode = mode === 'manual' ? 'default' : mode;
+							return Object.keys(info).length > 0 ? info : null;
+						},
+					};
+				},
+				// The readout's breakdown (#171): `get_context_usage`, which writes
+				// nothing to the conversation, where herdr and herdr-core send `/context`.
+				contextUsage: {
+					async read(paneId) {
+						const usage = await agents.contextUsage(runtimeOf(), paneId);
+						return contextBreakdownOf(usage, `get_context_usage-${++contextReads}`);
+					},
+				},
+			};
+		},
 		createTabLabels: () => new NoTabLabels(),
 		statusLines: (connection, context) =>
 			connection ? withStatusError(claudeStatusLines(connection, terminalUnavailable), context.error) : unconnectedStatusLines(context),

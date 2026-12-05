@@ -35,7 +35,6 @@ import type {
 	ConnectionTunnel,
 	Endpoint,
 } from '../connection';
-import type { PromptClient } from '../native/promptSender';
 import type { AgentControls } from '../native/agentControls';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
@@ -533,15 +532,16 @@ export interface RuntimeKindAdapter<
 	 */
 	probeAgents?(connection: Connection<C, S, T>, programs: readonly string[]): Promise<AgentProbe>;
 	/**
-	 * The native view's controls of a pane's agent, over the client of the
-	 * tab's runtime read per call (`../native/agentControls.ts`): the prompt
+	 * The native view's controls of a pane's agent on `endpoint`, over that
+	 * endpoint's connection's client, read per call and null while it is not
+	 * the published one (`../native/agentControls.ts`): the prompt
 	 * box's sender, the waiting card's keys and answers, the screen a dialog
 	 * is answered on (#164, ADR-0009), the session bar's pickers (#161) and
 	 * the context readout's breakdown (#171). Each is there only for a kind
 	 * that has it: a multiplexer builds them with `multiplexerControls`, the
 	 * `claude` kind over its own process (ADR-0007).
 	 */
-	controls(client: () => PromptClient | null): AgentControls;
+	controls(endpoint: Endpoint, client: () => C | null): AgentControls;
 	/**
 	 * The tab labels views on this connection read, built once per connection.
 	 * `alive()` is true while that connection is the published one.

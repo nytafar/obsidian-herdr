@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { endpointOf, type Connection } from '../src/connection';
+import { endpointOf, type Connection, type Endpoint } from '../src/connection';
 import { EndpointResolver, PIN_SETTLE_MS } from '../src/runtime/endpoints';
 import { HERDR_CAPABILITIES, HERDR_CORE_CAPABILITIES, type RuntimeKindAdapter, type TranscriptAccess } from '../src/runtime/kind';
 import { createHerdrKind } from '../src/runtime/herdrKind';
@@ -69,7 +69,7 @@ function harness(published: RuntimeConfig | null, panes: Pane[] = []) {
 			return { dispose: () => undefined };
 		},
 		// The controls, as the kind builds them, over the client it was given.
-		controls: (over: () => unknown) => ({ kind: name, over }),
+		controls: (endpoint: Endpoint, over: () => unknown) => ({ kind: name, endpoint, over }),
 		...extra,
 	});
 	const kinds = {
@@ -221,13 +221,27 @@ describe('an unknown endpoint id', () => {
 describe('the controls', () => {
 	it('are the endpoint’s kind’s, over its own client read per call, and none for an unknown id', () => {
 		const { resolver, client } = harness(CORE_A);
-		const own = resolver.controls(CORE_A.id) as unknown as { kind: string; over: () => unknown };
+		const own = resolver.controls(CORE_A.id) as unknown as { kind: string; endpoint: Endpoint; over: () => unknown };
 		expect(own.kind).toBe('herdr-core');
+		expect(own.endpoint.id).toBe(CORE_A.id);
 		expect(own.over()).toBe(client);
-		// Another runtime of the same kind never gets the published client.
-		const other = resolver.controls(CORE_B.id) as unknown as { over: () => unknown };
+		// Another runtime of the same kind never gets the published client, but
+		// is given its own endpoint, from the settings.
+		const other = resolver.controls(CORE_B.id) as unknown as { endpoint: Endpoint; over: () => unknown };
+		expect(other.endpoint.id).toBe(CORE_B.id);
 		expect(other.over()).toBeNull();
 		expect(resolver.controls('rt-gone')).toBeNull();
+	});
+
+	it('are given the connection’s own endpoint snapshot, not the settings as they are now', () => {
+		const { resolver, settings } = harness(XL);
+		settings.runtimes = settings.runtimes.map((runtime) =>
+			runtime.id === XL.id ? { ...runtime, target: 'local' as const } : runtime,
+		);
+		const own = resolver.controls(XL.id) as unknown as { endpoint: Endpoint; over: () => unknown };
+		expect(own.endpoint.runtime.target).toBe('ssh');
+		// herdr over SSH has no native view, so its controls get no client.
+		expect(own.over()).toBeNull();
 	});
 });
 
