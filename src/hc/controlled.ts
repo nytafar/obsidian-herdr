@@ -24,8 +24,10 @@
 import type { ControlledSession, PaneState } from '../herdr/scope';
 import { claudeWrapperArgv, coreTakesResumeReport } from '../claude/streamWrapper';
 import { windowsClaudeWrapperArgv } from '../claude/windowsWrapper';
-import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
-import type { HcTerminal } from './model';
+import { SESSION_ID_RE } from '../claude/protocol';
+import { DEFAULT_CLAUDE_PERMISSION_MODE, normalizePermissionMode, type ClaudePermissionMode } from '../runtimes';
+import { sessionLabelOf } from '../sessionHook/label';
+import { LABEL_STREAM_MODE, streamSessionOf, type HcTerminal } from './model';
 
 /** The program a controlled agent runs, as the catalog names Claude Code. */
 export const CONTROLLED_CLAUDE_BINARY = 'claude';
@@ -76,6 +78,36 @@ export function controlledTuiArgs(sessionId: string, permissionMode: ClaudePermi
 	return ['--permission-mode', permissionMode, '--resume', sessionId];
 }
 
+/**
+ * The session a controlled terminal is on now, which a `/clear` moves
+ * (#216 review): the stream's own word (`live`, the controller's current
+ * session) when one is attached, else the session the Claude hook labelled
+ * the terminal with, else the session it was started on (`gjetr.stream`).
+ *
+ * The hook's label on a controlled terminal is always its own Claude's: the
+ * start sets none and the switch drops the old face's, so on the TUI face it
+ * is the TUI's session after a `/clear`, and on the stream face the one
+ * `claude -p` reported. Only a well-formed id is taken, since it becomes an
+ * argument of the next face's command line.
+ */
+export function currentControlledSession(terminal: Pick<HcTerminal, 'labels'>, live?: string | null): string | null {
+	if (live && SESSION_ID_RE.test(live)) return live;
+	const hook = sessionLabelOf(terminal.labels)?.sessionId;
+	if (hook && SESSION_ID_RE.test(hook)) return hook;
+	const started = streamSessionOf(terminal.labels);
+	return started && SESSION_ID_RE.test(started) ? started : null;
+}
+
+/**
+ * The permission mode a controlled session runs in now: the stream's word
+ * (`live`, from its `init` or a mode change) when one is attached, else the
+ * mode kept on the terminal ({@link LABEL_STREAM_MODE}), else `manual`.
+ * Claude's own `default` is `manual`.
+ */
+export function controlledMode(terminal: Pick<HcTerminal, 'labels'>, live?: string | null): ClaudePermissionMode {
+	return normalizePermissionMode(live || terminal.labels[LABEL_STREAM_MODE] || DEFAULT_CLAUDE_PERMISSION_MODE);
+}
+
 /** A fresh Claude session id. */
 export function newSessionId(): string {
 	return crypto.randomUUID();
@@ -102,6 +134,23 @@ export function controlledSwitchIssue(terminal: Pick<HcTerminal, 'status' | 'lab
  */
 export function controlledTabView(view: ControlledSession['view']): 'native' | 'terminal' {
 	return view === 'stream' ? 'native' : 'terminal';
+}
+
+/**
+ * What the view switch and Stop read of a connection's controlled agents
+ * (`./controlledAgents.ts`), so the actions need not hold them.
+ */
+export interface ControlledAccess {
+	/** The stream's current session, for an agent attached here; null when none is or it has not said. */
+	session(address: string): string | null;
+	/** The stream's current permission mode, in Claude's word; null when unknown. */
+	mode(address: string): string | null;
+	/**
+	 * The controller's stop: the `interrupt` request, then `terminal.kill`.
+	 * False when no agent could be attached (the wrapper does not report),
+	 * which leaves the kill to the caller.
+	 */
+	stop(address: string): Promise<boolean>;
 }
 
 /** How long a controlled row that went is waited for under another address. */

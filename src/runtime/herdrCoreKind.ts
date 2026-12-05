@@ -62,13 +62,19 @@ import { hcSessionWatcher } from '../hc/sessionWatcher';
 import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
 import { controlledSessionWatcher } from '../hc/controlledWatcher';
 import {
+	controlledPromptSender,
+	guardedKeySender,
+	guardedPromptSender,
+	guardedScreenAccess,
+} from '../hc/controlledSenders';
+import {
 	protocolContextUsage,
 	protocolPromptSender,
 	protocolResponder,
 	protocolSessionSettings,
 } from '../claude/nativeSenders';
 import { localSettingsTarget, nodeProjectRootEnv } from '../claude/projectRoot';
-import { imagesUnavailable, type PromptClient, type PromptSender } from '../native/promptSender';
+import type { PromptClient } from '../native/promptSender';
 import { HcTranscriptSource } from '../hc/transcriptSource';
 import { HcTranscriptCache } from '../hc/transcriptCache';
 import { HcCommandCatalog } from '../hc/commandCatalog';
@@ -163,6 +169,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	};
 	const isControlled = (client: () => PromptClient | null, paneId: string): boolean =>
 		controlledOf(client())?.controls(paneId) ?? false;
+	/** What keeps keys off a connection's controlled terminals (`hc/controlledSenders.ts`). */
+	const routingOf = (client: () => PromptClient | null) => () => controlledOf(client());
 	const remoteTranscripts = new WeakMap<HcScope, HcTranscriptSource>();
 	// The newest lines of the files read over every connection, by runtime:
 	// what a view reopened, or one reconnect later, paints at once.
@@ -239,7 +247,12 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 							client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 					});
 					const agents = controlled.get(scope);
-					if (agents) watcher = controlledSessionWatcher(watcher, scope, agents);
+					if (agents) {
+						watcher = controlledSessionWatcher(watcher, scope, agents, {
+							// This machine's home holds the transcripts of a local runtime only.
+							localTranscripts: !isRemoteTarget(connection.endpoint.runtime.target),
+						});
+					}
 					watchers.set(scope, watcher);
 				}
 				return watcher;
@@ -326,10 +339,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				let releaseLink: (() => void) | null = null;
 				// Where Claude writes a project rule is known on this machine only.
 				const local = !isRemoteTarget(runtime.target);
+				// The client is made below; the label writes go through it once it is.
+				let labelClient: HcClient | null = null;
 				const agents = new HcControlledAgents({
 					link,
 					timers: NODE_SESSION_TIMERS,
 					...(local ? { settings: (cwd: string) => localSettingsTarget(cwd, nodeProjectRootEnv()) } : {}),
+					writeLabels: (address, labels) =>
+						labelClient ? labelClient.request('terminal.label', { terminal: address, labels }) : Promise.reject(new Error('not connected')),
 				});
 				liveControlled.add(agents);
 				const client = new HcClient({
@@ -351,6 +368,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					},
 				});
 				controlled.set(client, agents);
+				labelClient = client;
 				client.on('connected', () => {
 					releaseLink ??= link.hold();
 					// After a redial the link may have gone down with the runtime's
@@ -370,7 +388,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				if (runtime.target === 'ssh') sshScopes.add(scope);
 				const agents = controlled.get(client);
 				if (agents) {
-					agents.setTerminals((address) => scope.terminal(address));
+					agents.setTerminals(
+						(address) => scope.terminal(address),
+						(listener) => scope.onIngested((address) => listener(address)),
+					);
 					controlled.set(scope, agents);
 				}
 				// herdr-app wrote its document: spaces or tab names may have moved.
@@ -447,10 +468,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			}
 		},
 		createActions: (actionHost) =>
-			new HcActions(actionHost, () => {
-				const scope = host.currentScope();
-				return scope instanceof HcScope ? scope : null;
-			}),
+			new HcActions(
+				actionHost,
+				() => {
+					const scope = host.currentScope();
+					return scope instanceof HcScope ? scope : null;
+				},
+				// The view switch's session and mode, and Stop's interrupt (ADR-0021).
+				() => {
+					const scope = host.currentScope();
+					return scope ? (controlled.get(scope)?.access() ?? null) : null;
+				},
+			),
 		// The agent catalog's probe (issue #125): this machine's binary search
 		// on a local runtime, one `machine.exec` over the connection on an SSH
 		// one, and hc's templates either way.
@@ -484,10 +513,11 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		promptSender: (client) => controlledPromptSender(
 			gatePromptSender(hcPromptSender(client), () => client()),
 			protocolPromptSender(controlledClientOf(client)),
-			(paneId) => isControlled(client, paneId),
+			routingOf(client),
 		),
-		keySender: (client) => hcKeySender(client),
-		screen: (client) => hcScreenAccess(client),
+		// Never into a controlled agent's terminal, from any path (#216 review).
+		keySender: (client) => guardedKeySender(hcKeySender(client), routingOf(client)),
+		screen: (client) => guardedScreenAccess(hcScreenAccess(client), routingOf(client)),
 		// A controlled agent's cards come with its requests (`PaneSnapshot.request`).
 		responder: (client) => protocolResponder(controlledClientOf(client)),
 		// The context breakdown by `get_context_usage` for a controlled agent;
@@ -501,8 +531,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				? protocolSessionSettings(controlledClientOf(client), hcStartDefaults(client), 'A controlled agent')
 				: format?.screenSettings
 				? screenSettingsSender({
-						screen: hcScreenAccess(client),
-						prompt: hcPromptSender(client),
+						screen: guardedScreenAccess(hcScreenAccess(client), routingOf(client)),
+						prompt: guardedPromptSender(hcPromptSender(client), routingOf(client)),
 						reader: format.screenSettings,
 						status: hcAgentStatus(client),
 						owner: () => client(),
@@ -527,28 +557,6 @@ function hcStartDefaults(client: () => PromptClient | null) {
 	});
 }
 
-/**
- * herdr-core's prompt box sender: a controlled agent's (ADR-0021) by
- * protocol, with images and Stop; every other pane's as before.
- */
-export function controlledPromptSender(
-	plain: PromptSender,
-	protocol: ReturnType<typeof protocolPromptSender>,
-	isControlled: (paneId: string) => boolean,
-): PromptSender {
-	return {
-		send: (paneId, text, images, options) =>
-			isControlled(paneId) ? protocol.send(paneId, text, images, options) : plain.send(paneId, text, images, options),
-		imagesUnavailable: (paneId) => (isControlled(paneId) ? null : imagesUnavailable(plain, paneId)),
-		interrupt: (paneId) =>
-			isControlled(paneId) ? protocol.interrupt(paneId) : Promise.reject(new Error(NO_INTERRUPT_HERE)),
-		canInterrupt: (paneId) => isControlled(paneId),
-		blocked: (paneId) => (isControlled(paneId) ? null : (plain.blocked?.(paneId) ?? null)),
-	};
-}
-
-/** Said if Stop reaches a pane that is no controlled agent; the box does not offer it there. */
-const NO_INTERRUPT_HERE = 'only a controlled agent can be stopped from here';
 
 /** The settings tab's status for a herdr-core connection. */
 export function hcStatusLines(connection: {

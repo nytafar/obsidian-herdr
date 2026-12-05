@@ -923,6 +923,21 @@ export class PaneTerminal {
 	}
 
 	/**
+	 * Asks the host's {@link PaneTerminalHost.attachRefusal} again: the
+	 * runtime learned the pane, or its labels moved (#216 review: a restored
+	 * tab may start before the scope lists its pane). A start whose answer
+	 * changed is made again, which detaches a session now refused and
+	 * attaches one no longer refused.
+	 */
+	async recheckRefusal(): Promise<void> {
+		const { paneId } = this.paneIdentity;
+		if (!paneId || !this.opened || this.isSuspended) return;
+		const now = this.host.attachRefusal?.(paneId) ?? null;
+		if ((now?.text ?? null) === (this.refused?.text ?? null)) return;
+		await this.start();
+	}
+
+	/**
 	 * Hidden (the grace period ran out) or revealed. Hiding hands the session back
 	 * to herdr and disposes the renderer — the only way to stop ghostty-web's
 	 * 60 fps repaint loop and free its canvas (#15) — carrying the scrollback

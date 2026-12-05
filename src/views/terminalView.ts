@@ -150,9 +150,22 @@ export const CONTROLLED_SCREEN_STATUS: StatusLine = {
 	action: 'tui',
 };
 
-/** The strip for a pane: {@link CONTROLLED_SCREEN_STATUS} on a controlled agent's stream face, else none. */
-export function controlledAttachRefusal(controlled: ControlledSession | null | undefined): StatusLine | null {
-	return controlled?.view === 'stream' ? CONTROLLED_SCREEN_STATUS : null;
+/**
+ * The strip for a pane: {@link CONTROLLED_SCREEN_STATUS} on a controlled
+ * agent's stream face, else none. The face is read off the terminal's record
+ * where the runtime has one (`ConnectionScope.controlledFace`), so a
+ * controlled terminal outside the scope's rows is refused too; else off the
+ * row. A runtime that has not listed its terminals yet refuses nothing here:
+ * the tab asks again when it does ({@link PaneTerminal.recheckRefusal}), and
+ * until then the session itself drops every key for a terminal whose record
+ * carries the stream label (`../hc/terminalSession.ts`).
+ */
+export function controlledAttachRefusal(
+	face: 'stream' | 'tui' | null | undefined,
+	controlled?: ControlledSession | null,
+): StatusLine | null {
+	const view = face === undefined ? controlled?.view : face;
+	return view === 'stream' ? CONTROLLED_SCREEN_STATUS : null;
 }
 
 export const TERMINAL_VIEW_TYPE = 'herdr-terminal';
@@ -343,21 +356,28 @@ export function stateMatchesPane(raw: unknown, paneId: string, endpointId: strin
  * `view` when given, keeping the rest of its state (mode, engine). A
  * controlled agent's view switch (ADR-0021) moves its session to a new
  * terminal address, and its tabs follow the session there.
+ *
+ * Settles once every leaf has taken its new state: a tab's identity moves
+ * only after its view's `setState` awaited Obsidian's, so an open for the new
+ * address in the same tick would find no tab on it and open a second one.
  */
-export function retargetPaneLeaves(
+export async function retargetPaneLeaves(
 	workspace: Pick<Workspace, 'getLeavesOfType'>,
 	from: string,
 	to: string,
 	endpointId: string,
 	view?: PaneView,
-): void {
+): Promise<void> {
 	if (from === to) return;
+	const moves: Promise<void>[] = [];
 	for (const leaf of workspace.getLeavesOfType(TERMINAL_VIEW_TYPE)) {
 		const current = leaf.getViewState();
 		if (!stateMatchesPane(current.state, from, endpointId)) continue;
 		const state = { ...(current.state ?? {}), paneId: to, ...(view ? { view } : {}) };
-		void leaf.setViewState({ ...current, state });
+		moves.push(leaf.setViewState({ ...current, state }));
 	}
+	// One tab that failed to move must not keep the others' open from happening.
+	await Promise.allSettled(moves);
 }
 
 /**
@@ -743,7 +763,10 @@ export class TerminalView extends ItemView {
 				if (switchedPane) this.lastTitle = '';
 				this.refreshHeader();
 			},
-			attachRefusal: (paneId) => controlledAttachRefusal(this.controlled(paneId)),
+			attachRefusal: (paneId) => {
+				const scope = paneId ? this.endpointSession()?.scope : null;
+				return controlledAttachRefusal(scope?.controlledFace?.(paneId), this.controlled(paneId));
+			},
 		};
 	}
 
@@ -1180,6 +1203,11 @@ export class TerminalView extends ItemView {
 			scope.on('changed', (paneId) => {
 				if (paneId === this.paneId) this.scheduleHeader();
 			}),
+			// A controlled agent's stream face is never attached (ADR-0021): asked
+			// again whenever the pane's record moves, the first listing included.
+			scope.onIngested?.((address) => {
+				if (address === null || address === this.paneId) this.detached('controlled check', () => this.terminal.recheckRefusal());
+			}) ?? (() => undefined),
 			scope.on('removed', (pane) => {
 				if (pane.tabId === scope.get(this.paneId)?.tabId) this.scheduleHeader();
 			}),
@@ -1197,6 +1225,8 @@ export class TerminalView extends ItemView {
 		if (off) this.unbindScope.push(off);
 		// A new connection is a new watcher, which knows nothing of this look yet.
 		this.updateLooking();
+		// A tab that started before this connection's scope could say whether its pane is a controlled agent's.
+		this.detached('controlled check', () => this.terminal.recheckRefusal());
 	}
 
 	/** Coalesces a burst of scope events into one retitle per animation frame. */
