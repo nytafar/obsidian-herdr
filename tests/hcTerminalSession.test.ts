@@ -176,6 +176,20 @@ describe('the herdr-core terminal session', () => {
 		]);
 	});
 
+	it("never types into a controlled agent's stream face, whatever the view decided (#216 review)", async () => {
+		const record = { ...RECORD, labels: { 'gjetr.stream': '11111111-2222-4333-8444-555555555555', 'gjetr.stream.view': 'stream' } };
+		const h = harness('control', { record });
+		h.session.start();
+		await settle();
+		expect(h.session.input('{"type":"user"}\r')).toBe(false);
+		expect(h.session.reply('\x1b[?1;2c')).toBe(false);
+		expect(h.core().sent(1).filter((frame) => frame.kind === FrameKind.Data || frame.kind === FrameKind.AutomaticInput)).toEqual([]);
+		// Switched to its TUI under the same record: typing as any terminal.
+		h.event('labels', { labels: { 'gjetr.stream': '11111111-2222-4333-8444-555555555555', 'gjetr.stream.view': 'tui' } }, 11);
+		await settle();
+		expect(h.session.input('x')).toBe(true);
+	});
+
 	it('answers as DATA to a core without automatic_input (0.1.17)', async () => {
 		const h = harness('control', { features: ['framed', 'attach', 'events', 'resize_notifications'], automaticInput: false });
 		h.session.start();

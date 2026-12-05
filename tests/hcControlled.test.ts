@@ -15,6 +15,7 @@ import { newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { SessionModelRegistry } from '../src/native/sessionModel';
 import {
 	CONTROLLED_LINGER_MS,
+	CONTROLLED_READY_MS,
 	controlledClient,
 	controlPrefix,
 	HcControlledAgents,
@@ -24,11 +25,11 @@ import {
 import { controlledSessionWatcher } from '../src/hc/controlledWatcher';
 import { LABEL_STREAM, LABEL_STREAM_VIEW, parseTerminal, type HcTerminal } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
-import { hcSessionWatcher } from '../src/hc/sessionWatcher';
+import { hcSessionWatcher, NATIVE_NO_LABEL_REASON } from '../src/hc/sessionWatcher';
 import type { HcEvent } from '../src/hc/streams';
 import type { HcTerminalLink } from '../src/hc/terminalLink';
 import { protocolPromptSender, protocolResponder, protocolSessionSettings } from '../src/claude/nativeSenders';
-import { controlledPromptSender } from '../src/runtime/herdrCoreKind';
+import { controlledPromptSender } from '../src/hc/controlledSenders';
 import { SESSION_LABEL_KEY } from '../src/sessionHook/label';
 import type { PromptSender } from '../src/native/promptSender';
 import { FakeControlledChild } from './fixtures/fakeControlledChild';
@@ -86,6 +87,10 @@ function toolResult(toolUseId: string): string {
 }
 
 function setup(...records: Record<string, unknown>[]) {
+	return setupWith({ localTranscripts: true }, ...records);
+}
+
+function setupWith(options: { localTranscripts: boolean; writeLabels?: (address: string, labels: Record<string, string>) => Promise<unknown> }, ...records: Record<string, unknown>[]) {
 	const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv', remoteVaultPath: '/root/vault' });
 	scope.setSpaces([]);
 	scope.reset(10, records);
@@ -100,8 +105,10 @@ function setup(...records: Record<string, unknown>[]) {
 	const agents = new HcControlledAgents({
 		link: {} as HcTerminalLink,
 		terminal: (address) => scope.terminal(address),
+		onTerminals: (listener) => scope.onIngested((address) => listener(address)),
 		timers,
 		requestPrefix: 'oh-me0001',
+		...(options.writeLabels ? { writeLabels: options.writeLabels } : {}),
 		attach: (address, onResync) => {
 			attached.push(address);
 			const child = new FakeControlledChild(onResync);
@@ -109,7 +116,7 @@ function setup(...records: Record<string, unknown>[]) {
 			return child;
 		},
 	});
-	const watcher = controlledSessionWatcher(hcSessionWatcher(scope), scope, agents);
+	const watcher = controlledSessionWatcher(hcSessionWatcher(scope), scope, agents, { localTranscripts: options.localTranscripts });
 	const child = (address: string): FakeControlledChild => {
 		const found = children.get(address);
 		if (!found) throw new Error(`no child for ${address}`);
@@ -328,6 +335,8 @@ describe('a controlled agent in the native view, through the herdr-core kind', (
 		await vi.waitFor(() => expect(handle.model.request?.id).toBe('r1'));
 		expect(handle.model.agentStatus).toBe('blocked');
 		expect(handle.model.agentSession).toBe(SESSION);
+		// The waiting card never reads this pane's screen (#216 review).
+		expect(handle.model.answeredByProtocol).toBe(true);
 		expect(handle.model.sessionInfo.model?.id).toBe('claude-haiku-5-5');
 		expect(rig.attaches).toHaveLength(1);
 		const { core, channel } = rig.attaches[0] as { core: FakeCore; channel: number };
@@ -378,6 +387,7 @@ describe('the controlled client and senders', () => {
 		expect((t.child('t1').sent()[2] as { request_id: string }).request_id).toMatch(/^oh-me0001-interrupt-/);
 		const settings = protocolSessionSettings(() => client, () => Promise.resolve(null), 'A controlled agent');
 		const model = settings.setModel('t1', 'sonnet', 'session');
+		await settle();
 		const id = (t.child('t1').sent()[3] as { request_id: string }).request_id;
 		t.child('t1').line(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: id, response: { model: 'sonnet' } } }));
 		await model;
@@ -410,7 +420,8 @@ describe('the controlled client and senders', () => {
 			imagesUnavailable: () => null,
 			interrupt: () => Promise.resolve(),
 		};
-		const sender = controlledPromptSender(plain, protocol, (paneId) => paneId === 't1');
+		const t = setup(controlledRecord('t1'), tuiRecord('t2'));
+		const sender = controlledPromptSender(plain, protocol, () => t.agents);
 		await sender.send('t1', 'a');
 		await sender.send('t2', 'b');
 		expect(protocolSent).toEqual(['t1:a']);
@@ -421,5 +432,129 @@ describe('the controlled client and senders', () => {
 		expect(sender.blocked?.('t1')).toBeNull();
 		expect(sender.blocked?.('t2')).toBe('a picker is open');
 		expect(sender.imagesUnavailable?.('t1')).toBeNull();
+	});
+});
+
+describe('the controlled agents after the review of #216', () => {
+	const initLine = (session: string, mode = 'default') =>
+		JSON.stringify({ type: 'system', subtype: 'init', session_id: session, cwd: CWD, permissionMode: mode, model: 'claude-haiku-5-5' });
+
+	it('keeps the stream label on the session a /clear moved to, and the mode label on the mode, once each', async () => {
+		const writes: { address: string; labels: Record<string, string> }[] = [];
+		const t = setupWith(
+			{
+				localTranscripts: true,
+				writeLabels: (address, labels) => {
+					writes.push({ address, labels });
+					return Promise.resolve(null);
+				},
+			},
+			controlledRecord('t1'),
+		);
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([]);
+		t.child('t1').line(initLine(CLEARED, 'acceptEdits'));
+		expect(writes).toEqual([{ address: 't1', labels: { [LABEL_STREAM]: CLEARED, 'gjetr.stream.mode': 'acceptEdits' } }]);
+		// The same again writes nothing; the core's echo of the labels settles it.
+		t.child('t1').line(initLine(CLEARED, 'acceptEdits'));
+		t.send('labels', 't1', { labels: { [LABEL_STREAM]: CLEARED, 'gjetr.stream.mode': 'acceptEdits' } });
+		t.child('t1').line(initLine(CLEARED, 'acceptEdits'));
+		expect(writes).toHaveLength(1);
+		// Claude's `default` is the mode the plugin calls `manual`.
+		t.child('t1').line(initLine(CLEARED, 'default'));
+		expect(writes.at(-1)).toEqual({ address: 't1', labels: { 'gjetr.stream.mode': 'manual' } });
+		// What the view switch reads.
+		expect(t.agents.access().session('t1')).toBe(CLEARED);
+		expect(t.agents.access().mode('t1')).toBe('default');
+	});
+
+	it("says why on another machine with no hook label for the session, and reads the hook's session before the start's", () => {
+		const t = setupWith({ localTranscripts: false }, controlledRecord('t1'));
+		expect(t.watcher.unavailable?.('t1')).toBe(NATIVE_NO_LABEL_REASON);
+		// The hook labelled the session a /clear moved to: that one, with its path.
+		const moved = setupWith(
+			{ localTranscripts: false },
+			controlledRecord('t1', {
+				labels: { [LABEL_STREAM]: SESSION, [SESSION_LABEL_KEY]: JSON.stringify({ v: 1, session: CLEARED, pid: 9, transcript: '/root/c.jsonl' }) },
+			}),
+		);
+		expect(moved.watcher.unavailable?.('t1')).toBeNull();
+		expect(moved.watcher.snapshot('t1')).toMatchObject({ agentSession: CLEARED, transcriptPath: '/root/c.jsonl', answeredByProtocol: true });
+	});
+
+	it('tells the view when the label that makes it available arrives', () => {
+		const t = setupWith({ localTranscripts: false }, controlledRecord('t1'));
+		const told: string[] = [];
+		t.watcher.onAvailability?.((paneId) => told.push(paneId));
+		t.send('labels', 't1', { labels: { [LABEL_STREAM]: SESSION, [SESSION_LABEL_KEY]: JSON.stringify({ v: 1, session: SESSION, pid: 9, transcript: PATH }) } });
+		expect(told).toContain('t1');
+		expect(t.watcher.unavailable?.('t1')).toBeNull();
+	});
+
+	it('holds an early prompt until the wrapper reports, then sends it by protocol', async () => {
+		const t = setup(controlledRecord('t1', { status: null }));
+		const prompt = controlledClient(t.agents).request('agent.prompt', { target: 't1', text: 'early' });
+		await settle();
+		expect(t.attached).toEqual([]);
+		t.send('status', 't1', { status: { state: 'idle', app: 'claude-code' }, reported: true });
+		await prompt;
+		expect(t.child('t1').sent()).toEqual([{ type: 'user', message: { role: 'user', content: 'early' } }]);
+	});
+
+	it('gives up on an early prompt when the terminal never reports, typing nothing', async () => {
+		const t = setup(controlledRecord('t1', { status: null }));
+		const prompt = controlledClient(t.agents).request('agent.prompt', { target: 't1', text: 'early' }).catch((error: unknown) => error);
+		await settle();
+		t.fire(CONTROLLED_READY_MS);
+		expect(String(await prompt)).toMatch(/not attached/);
+		expect(t.attached).toEqual([]);
+	});
+
+	it("stops through the controller: the interrupt request, then the kill", async () => {
+		const t = setup(controlledRecord('t1'));
+		const stopping = t.agents.access().stop('t1');
+		await settle();
+		expect(t.attached).toEqual(['t1']);
+		await t.child('t1').tail([]);
+		expect(t.child('t1').sent()[0]).toMatchObject({ type: 'control_request', request: { subtype: 'interrupt' } });
+		t.child('t1').line(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: SESSION }));
+		await settle();
+		// Then the end of its input, which the terminal's child turns into the kill.
+		expect(t.child('t1').ended).toBe(true);
+		t.child('t1').exit();
+		expect(await stopping).toBe(true);
+		// A terminal whose wrapper does not report is left to the caller's kill.
+		const shell = setup(controlledRecord('t2', { status: null }));
+		expect(await shell.agents.access().stop('t2')).toBe(false);
+	});
+});
+
+describe('keys and controlled terminals, through the herdr-core kind', () => {
+	it("refuses keys, screen keys and typed prompts for a controlled agent's terminal, and lets every other pane have them", async () => {
+		const rig = await connectedKind(
+			[controlledRecord('t1'), { ...tuiRecord('t2'), name: 'tui' }, controlledRecord('t3', { status: null, foreground: { name: 'bash', argv: ['bash'], cwd: CWD, pid: 300 } })],
+			[],
+		);
+		const client = () => rig.connection.client;
+		const core = rig.cores[0] as FakeCore;
+		const keys = rig.kind.keySender(client);
+		await expect(keys.sendKeys('t1', ['Down', 'Enter'])).rejects.toThrow(/runs controlled/);
+		// A shell back in its place after a rapid loss: the label still says so.
+		await expect(keys.sendKeys('t3', ['Enter'])).rejects.toThrow(/runs controlled/);
+		const screen = rig.kind.screen?.(client);
+		await expect(screen?.press('t1', 'enter') ?? Promise.resolve()).rejects.toThrow(/runs controlled/);
+		await expect(screen?.type('t1', 'yes') ?? Promise.resolve()).rejects.toThrow(/runs controlled/);
+		expect(core.calls.some((call) => call.method === 'terminal.keys' || call.method === 'terminal.send')).toBe(false);
+		// The prompt box sends a shell-faced controlled terminal nothing typed either.
+		const sending = rig.kind.promptSender(client).send('t3', 'echo $(touch /tmp/x)').catch((error: unknown) => error);
+		await settle();
+		expect(core.calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		void sending;
+		// Another pane on the same core: keys as before.
+		core.handlers.set('terminal.keys', () => ({}));
+		await keys.sendKeys('t2', ['Enter']);
+		expect(core.calls.filter((call) => call.method === 'terminal.keys').map((call) => call.params.terminal)).toEqual(['t2']);
+		await rig.kind.dispose?.();
+		rig.coordinator.dispose();
 	});
 });

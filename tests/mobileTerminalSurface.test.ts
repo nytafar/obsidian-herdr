@@ -25,6 +25,7 @@ import type { TouchGestures } from '../src/mobile/touchScroll';
 import type { PaneSession } from '../src/views/paneTerminal';
 import type { FitResult, RendererOptions, TerminalRenderer } from '../src/views/renderer/TerminalRenderer';
 import { Component } from './fixtures/obsidian';
+import { HcScope } from '../src/hc/scope';
 import { hostEl, type FakeElement } from './fixtures/dom';
 
 type Listener = (...args: unknown[]) => void;
@@ -199,8 +200,13 @@ const settle = async (): Promise<void> => {
 	for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-function setup() {
+function setup(records?: Record<string, unknown>[]) {
 	const win = fakeWindow();
+	const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv', remoteVaultPath: '/home/lasse/hvelv' });
+	scope.setSpaces([]);
+	// Listed with nothing in it unless the test lists terminals, or leaves them unlisted (an empty list).
+	if (records === undefined) scope.reset(1, []);
+	else if (records.length > 0) scope.reset(1, records);
 	const sessions: FakeSession[] = [];
 	const renderers: FakeRenderer[] = [];
 	let boxChanged: () => void = () => undefined;
@@ -248,6 +254,7 @@ function setup() {
 		},
 	};
 	const connection = {
+		scope,
 		url: 'wss://relay.example/secret',
 		transport: () => ({
 			url: 'wss://relay.example/secret',
@@ -279,6 +286,7 @@ function setup() {
 	};
 	return {
 		win,
+		scope,
 		sessions,
 		renderers,
 		surface,
@@ -308,6 +316,38 @@ function setup() {
 }
 
 describe('the mobile terminal surface', () => {
+	const controlled = (view: string): Record<string, unknown> => ({
+		address: 't9t',
+		cwd: '/home/lasse/hvelv',
+		state: 'live',
+		labels: { 'gjetr.stream': '11111111-2222-4333-8444-555555555555', 'gjetr.stream.view': view },
+		foreground: { pid: 5, name: 'sh', argv: ['sh'] },
+		status: { app: 'claude-code', state: 'idle' },
+	});
+
+	it("attaches nothing to a controlled agent's stream face, and says to use the native view (#216 review)", async () => {
+		const t = setup([controlled('stream')]);
+		t.surface.mount(t.host);
+		await settle();
+		expect(t.sessions).toHaveLength(0);
+		expect(t.el.findAll('herdr-mobile-terminal-status')[0]?.textContent).toContain('Use the native view');
+	});
+
+	it('asks again once the relay lists the pane: a stream face found late is let go of', async () => {
+		const t = setup([]);
+		t.surface.mount(t.host);
+		await settle();
+		expect(t.sessions).toHaveLength(1);
+		t.scope.reset(2, [controlled('stream')]);
+		await settle();
+		expect(t.sessions[0]?.disposed).toBe(true);
+		expect(t.sessions).toHaveLength(1);
+		// Switched to its TUI: a terminal like any other.
+		t.scope.reset(3, [controlled('tui')]);
+		await settle();
+		expect(t.sessions).toHaveLength(2);
+	});
+
 	it('attaches to the agent in control mode over the relay, with xterm.js', async () => {
 		const t = setup();
 		t.surface.mount(t.host);

@@ -253,6 +253,8 @@ export class PaneContext {
 		const trustKey = this.trustKey();
 		const glance = (): PaneGlance | null =>
 			paneId ? (this.host.endpoints.watcher(endpointId)?.glance?.(paneId) ?? null) : null;
+		// A controlled agent's screen is its protocol (ADR-0021): nothing reads or answers it.
+		if (glance()?.answeredByProtocol === true) return null;
 		const kind = this.kind();
 		const screen = kind?.screen?.(() => this.host.endpoints.client(endpointId));
 		const running = agent ?? glance()?.agent ?? undefined;

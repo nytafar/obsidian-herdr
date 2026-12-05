@@ -21,6 +21,7 @@ import { closeConfirmation } from '../views/rowMenu';
 import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
 import { ConfirmModal } from '../views/modals';
 import type { MobileConnection } from './connection';
+import { controlledAccessFor } from './nativeSurface';
 import { saveListOptions, storedListOptions } from './device';
 import { MOBILE_SESSION_VIEW_TYPE, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
 import {
@@ -321,7 +322,7 @@ export class MobileAgents {
 			},
 			defaultAgent: () => this.defaultLaunch(connection),
 		});
-		return new HcActions(host, () => connection.scope);
+		return new HcActions(host, () => connection.scope, () => controlledAccessFor(connection));
 	}
 
 	/** The tabs showing `paneId` on the host connected now; another host's tab of that address is another agent. */

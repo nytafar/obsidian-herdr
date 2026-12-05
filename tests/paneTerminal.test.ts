@@ -482,6 +482,25 @@ describe('PaneTerminal.attach', () => {
 		expect(h.lastStatus().text).toBe('Controlling this pane on local.');
 	});
 
+	it('asks again when the runtime learns the pane: a session now refused goes, and comes back when it is not (#216 review)', async () => {
+		const h = harness();
+		await h.terminal.attach(h.hostEl);
+		expect(h.sessions).toHaveLength(1);
+		// Nothing moved: nothing restarts.
+		await h.terminal.recheckRefusal();
+		expect(h.sessions).toHaveLength(1);
+		// The scope listed the pane as a controlled agent's stream face.
+		const refusal: StatusLine = { text: 'controlled', warning: false, detail: null, action: 'tui' };
+		h.state.attachRefusal = refusal;
+		await h.terminal.recheckRefusal();
+		expect(h.sessions[0]?.disposed).toBe(1);
+		expect(h.sessions).toHaveLength(1);
+		expect(h.lastStatus()).toBe(refusal);
+		h.state.attachRefusal = null;
+		await h.terminal.recheckRefusal();
+		expect(h.sessions).toHaveLength(2);
+	});
+
 	it('starts nothing without a pane id', async () => {
 		const h = harness({ identity: { paneId: '' } });
 		await h.terminal.attach(h.hostEl);

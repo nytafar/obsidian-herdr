@@ -1590,7 +1590,7 @@ export default class HerdrPlugin extends Plugin {
 		const follower = new ControlledFollower();
 		scope.on('added', (pane) => {
 			const from = follower.added(pane, Date.now());
-			if (from && pane.controlled) retargetPaneLeaves(this.app.workspace, from, pane.paneId, endpoint.id, controlledTabView(pane.controlled.view));
+			if (from && pane.controlled) void retargetPaneLeaves(this.app.workspace, from, pane.paneId, endpoint.id, controlledTabView(pane.controlled.view));
 		});
 		scope.on('removed', (pane) => {
 			follower.removed(pane, Date.now());

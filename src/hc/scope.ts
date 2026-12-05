@@ -26,6 +26,7 @@ import {
 } from '../herdr/scope';
 import type { ConnectionScope } from '../connection';
 import {
+	controlledOf,
 	cwdOf,
 	inHcScope,
 	resolveHcScope,
@@ -54,6 +55,8 @@ export interface HcScopeOptions {
 
 export class HcScope implements ConnectionScope {
 	private readonly store = new TerminalStore();
+	/** Whether a snapshot has listed the core's terminals: before it, a record missing says nothing. */
+	private listed = false;
 	private rows = new Map<string, PaneState>();
 	private spaces: HcSpace[] | null = null;
 	private resolution: HcScopeResolution = { kind: 'none', method: 'none' };
@@ -113,6 +116,17 @@ export class HcScope implements ConnectionScope {
 		return this.rows.get(paneId);
 	}
 
+	/**
+	 * Which face of a controlled agent the terminal runs, off its record:
+	 * null for one that is none or that the core does not have, undefined
+	 * before the first snapshot.
+	 */
+	controlledFace(paneId: string): 'stream' | 'tui' | null | undefined {
+		const record = this.store.get(paneId);
+		if (!record) return this.listed ? null : undefined;
+		return controlledOf(record)?.view ?? null;
+	}
+
 	/** The raw record behind a row, or any terminal on the core. */
 	terminal(address: string): HcTerminal | undefined {
 		return this.store.get(address);
@@ -148,6 +162,7 @@ export class HcScope implements ConnectionScope {
 
 	/** Snapshot (subscribe reply or `missed`): replaces every terminal. */
 	reset(seq: number, terminals: readonly unknown[]): void {
+		this.listed = true;
 		this.store.reset(seq, terminals);
 		this.reconcile();
 		this.emitIngested(null, 'snapshot');

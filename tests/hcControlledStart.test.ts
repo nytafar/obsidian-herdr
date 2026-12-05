@@ -17,8 +17,9 @@ import {
 	controlledTabView,
 	controlledTuiArgs,
 	FOLLOW_WINDOW_MS,
+	type ControlledAccess,
 } from '../src/hc/controlled';
-import { controlledOf, LABEL_STREAM, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
+import { controlledOf, LABEL_STREAM, LABEL_STREAM_MODE, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
 import type { PaneView } from '../src/native/renderMode';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
@@ -205,7 +206,9 @@ function actionHost(answer: (method: string, params: Record<string, unknown>) =>
 			return Promise.resolve();
 		},
 		detachTerminalLeaves: () => undefined,
-		retargetTerminalLeaves: (from, to, endpointId, view) => retargeted.push(view ? { from, to, endpointId, view } : { from, to, endpointId }),
+		retargetTerminalLeaves: (from, to, endpointId, view) => {
+			retargeted.push(view ? { from, to, endpointId, view } : { from, to, endpointId });
+		},
 		forgetPane: () => undefined,
 		sleep: () => {
 			now += 100;
@@ -246,6 +249,7 @@ describe('starting Claude controlled', () => {
 				'herdr.space': 'sp1',
 				[LABEL_STREAM]: session,
 				[LABEL_STREAM_VIEW]: 'stream',
+				[LABEL_STREAM_MODE]: 'manual',
 			},
 		});
 		expect(notices[0]).toContain('started Claude Code (controlled) agent "notes"');
@@ -292,7 +296,7 @@ describe('the view switch', () => {
 			line: agentLaunchLine('claude', ['--permission-mode', 'manual', '--resume', SESSION]),
 			cwd: '/home/lasse/hvelv/notes',
 			name: 'notes',
-			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui', 'herdr.pinned': '1', 'herdr.space': 'sp1' },
+			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui', [LABEL_STREAM_MODE]: 'manual', 'herdr.pinned': '1', 'herdr.space': 'sp1' },
 		});
 		expect(retargeted).toEqual([{ from: 't20', to: 't21', endpointId: 'hc-local', view: 'terminal' }]);
 		expect(opened).toEqual([{ paneId: 't21', view: 'terminal' }]);
@@ -332,5 +336,137 @@ describe('the view switch', () => {
 		expect(await new HcActions(host, scopeOf({}, [terminal({})])).switchControlledView('t20', 'hc-local', 'tui')).toBeNull();
 		expect(notices[0]).toContain(SESSION);
 		expect(retargeted).toEqual([]);
+	});
+});
+
+describe('the view switch, on the session as it is now (#216 review)', () => {
+	const CLEARED = '9a8b7c6d-1111-4222-8333-444455556666';
+	const hookLabel = (session: string) => ({
+		'obsidian-herdr.session': JSON.stringify({ v: 1, session, pid: 4242, transcript: `/home/lasse/.claude/projects/x/${session}.jsonl` }),
+	});
+	function core(answers: Record<string, (params: Record<string, unknown>) => unknown> = {}) {
+		return (method: string, params: Record<string, unknown>): unknown => {
+			const answer = answers[method];
+			if (answer) return answer(params);
+			if (method === 'terminal.run') return { address: 't21', name: 'notes' };
+			return null;
+		};
+	}
+	const access = (fields: Partial<ControlledAccess> = {}): ControlledAccess => ({
+		session: () => null,
+		mode: () => null,
+		stop: () => Promise.resolve(false),
+		...fields,
+	});
+
+	it('runs controlled again on the session a /clear in the TUI moved to, in the mode kept on the terminal', async () => {
+		const tui = terminal({
+			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui', [LABEL_STREAM_MODE]: 'acceptEdits', ...hookLabel(CLEARED) },
+			status: { app: 'claude-code', state: 'done' },
+		});
+		const { host, calls } = actionHost(core());
+		expect(await new HcActions(host, scopeOf({}, [tui])).switchControlledView('t20', 'hc-local', 'stream')).toBe('t21');
+		// The old terminal is labelled with the session first, so another client's tabs pair the move.
+		expect(calls.map((call) => call.method)).toEqual(['terminal.label', 'terminal.kill', 'terminal.rm', 'terminal.run']);
+		expect(calls[0]?.params).toEqual({ terminal: 't20', labels: { [LABEL_STREAM]: CLEARED } });
+		expect(calls[3]?.params).toMatchObject({
+			argv: claudeWrapperArgv({ binary: 'claude', sessionId: CLEARED, resume: true, permissionMode: 'acceptEdits', resumeReport: true }),
+			labels: { [LABEL_STREAM]: CLEARED, [LABEL_STREAM_VIEW]: 'stream', [LABEL_STREAM_MODE]: 'acceptEdits' },
+		});
+		expect((calls[3]?.params.labels as Record<string, string>)['obsidian-herdr.session']).toBeUndefined();
+	});
+
+	it("opens the TUI on the stream's current session and mode, as the attached controller says", async () => {
+		const { host, calls } = actionHost(core());
+		const actions = new HcActions(host, scopeOf({}, [terminal({})]), () => access({ session: () => CLEARED, mode: () => 'plan' }));
+		await actions.switchControlledView('t20', 'hc-local', 'tui');
+		const run = calls.find((call) => call.method === 'terminal.run')?.params ?? {};
+		expect(run.line).toBe(agentLaunchLine('claude', ['--permission-mode', 'plan', '--resume', CLEARED]));
+		expect(run.labels).toMatchObject({ [LABEL_STREAM]: CLEARED, [LABEL_STREAM_MODE]: 'plan' });
+	});
+
+	it("takes no session id that is not Claude's into a command line", async () => {
+		const tui = terminal({ labels: { [LABEL_STREAM]: 'x; touch /tmp/owned', [LABEL_STREAM_VIEW]: 'tui' }, status: { app: 'claude-code', state: 'done' } });
+		const { host, calls, notices } = actionHost(core());
+		expect(await new HcActions(host, scopeOf({}, [tui])).switchControlledView('t20', 'hc-local', 'stream')).toBeNull();
+		expect(calls).toEqual([]);
+		expect(notices[0]).toContain('not one Claude gave');
+	});
+
+	it('runs nothing when the old terminal stays, and says why', async () => {
+		const live = new HcError('terminal.rm', { code: -32000, message: 'live', data: { kind: 'live' } });
+		const { host, calls, notices, opened } = actionHost(
+			core({
+				'terminal.rm': () => {
+					throw live;
+				},
+			}),
+		);
+		expect(await new HcActions(host, scopeOf({}, [terminal({})])).switchControlledView('t20', 'hc-local', 'tui')).toBeNull();
+		expect(calls.some((call) => call.method === 'terminal.run')).toBe(false);
+		expect(notices[0]).toContain('did not remove');
+		expect(notices[0]).toContain(SESSION);
+		expect(opened).toEqual([]);
+	});
+
+	it('opens the TUI only once the tabs are on the new address', async () => {
+		const order: string[] = [];
+		const { host } = actionHost(core());
+		const actions = new HcActions(
+			{
+				...host,
+				retargetTerminalLeaves: async () => {
+					await Promise.resolve();
+					order.push('retargeted');
+				},
+				openTerminal: () => {
+					order.push('opened');
+					return Promise.resolve();
+				},
+			},
+			scopeOf({}, [terminal({})]),
+		);
+		await actions.switchControlledView('t20', 'hc-local', 'tui');
+		expect(order).toEqual(['retargeted', 'opened']);
+	});
+});
+
+describe('stopping a controlled agent from its row', () => {
+	it('interrupts through the controller before the kill', async () => {
+		const order: string[] = [];
+		const { host, calls } = actionHost((method) => {
+			order.push(method);
+			return null;
+		});
+		const actions = new HcActions(host, scopeOf({}, [terminal({})]), () => ({
+			session: () => null,
+			mode: () => null,
+			stop: (address) => {
+				order.push(`stop ${address}`);
+				return Promise.resolve(true);
+			},
+		}));
+		expect(await actions.closePane('t20', 'hc-local')).toBe(true);
+		expect(order).toEqual(['stop t20', 'terminal.kill', 'terminal.rm']);
+		expect(calls).toHaveLength(2);
+	});
+
+	it('kills a TUI face or any other terminal as before', async () => {
+		const order: string[] = [];
+		const { host } = actionHost((method) => {
+			order.push(method);
+			return null;
+		});
+		const tui = terminal({ labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' } });
+		const actions = new HcActions(host, scopeOf({}, [tui]), () => ({
+			session: () => null,
+			mode: () => null,
+			stop: () => {
+				order.push('stop');
+				return Promise.resolve(true);
+			},
+		}));
+		await actions.closePane('t20', 'hc-local');
+		expect(order).toEqual(['terminal.kill', 'terminal.rm']);
 	});
 });

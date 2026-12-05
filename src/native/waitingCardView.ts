@@ -240,6 +240,11 @@ export interface WaitingCardViewOptions {
 export const TRUST_CLAIMED_TEXT =
 	'Gjetr has already answered this prompt once and does not answer it twice. Check the terminal and answer it there.';
 
+/** The title of the card a protocol-answered pane shows before its request arrives. */
+export const AWAITING_REQUEST_TITLE = 'Claude is waiting';
+/** What that card says. */
+export const AWAITING_REQUEST_TEXT = 'Waiting for the request. It shows here as soon as it arrives.';
+
 /** The format a model's session is read with: absent is the default agent's (ADR-0010). */
 function modelFormat(model: SessionModelView | null): AgentFormat | null {
 	return model?.format === undefined ? defaultAgentFormat() : model.format;
@@ -309,9 +314,17 @@ export class WaitingCardView {
 		}
 		const model = this.options.model();
 		const request = this.options.responder ? (model?.request ?? null) : null;
-		const screen = request ? null : (this.options.screen?.() ?? null);
+		// A controlled agent's screen is its protocol (ADR-0021): never read or
+		// answered, and no trust keys either.
+		const protocolOnly = model?.answeredByProtocol === true;
+		const screen = request || protocolOnly ? null : (this.options.screen?.() ?? null);
 		if (screen && this.updateScreen(root, model, screen)) return;
 		this.dropScreen('the card changed');
+		if (protocolOnly && !request) {
+			this.renderAwaiting(root);
+			this.options.setPromptHidden(true);
+			return;
+		}
 		// The same request still waiting: the card on screen is already it.
 		if (request && request === this.waitingRequest && this.waitingEl) {
 			this.options.setPromptHidden(true);
@@ -417,6 +430,28 @@ export class WaitingCardView {
 			applyFold();
 		});
 		this.renderContent(content, card, component, feedback);
+	}
+
+	/**
+	 * The card while a pane answered by protocol only says `blocked` and its
+	 * request has not come yet (#216 review): the status reaches the core
+	 * from the wrapper a moment before the request's own line reaches this
+	 * view. Nothing to press; the request's card replaces it. Kept, not drawn
+	 * again, while it stays.
+	 */
+	private renderAwaiting(root: HTMLElement): void {
+		if (this.waitingEl?.hasClass('herdr-native-waiting-awaiting') && this.waitingEl.parentElement === root) return;
+		this.clear();
+		const el = root.createDiv({
+			cls: ['herdr-native-waiting', 'herdr-native-sizer', 'herdr-native-waiting-awaiting'],
+			attr: { role: 'region', 'aria-label': AWAITING_REQUEST_TITLE },
+		});
+		this.waitingEl = el;
+		el.createDiv({ cls: 'herdr-native-waiting-head' }).createDiv({
+			cls: 'herdr-native-waiting-title',
+			text: AWAITING_REQUEST_TITLE,
+		});
+		el.createDiv({ cls: 'herdr-native-waiting-hint', text: AWAITING_REQUEST_TEXT, attr: { role: 'status' } });
 	}
 
 	/**
