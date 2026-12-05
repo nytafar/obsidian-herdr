@@ -1034,6 +1034,67 @@ with the remote path forced (read-only, from a script outside the repo):
   limit hc's 8 MB cap ended the first page at line 609 and the second
   continued at 610.
 
+## herdr-core: controlled Claude, the stream wrapper (#216)
+
+ADR-0021's start mode, on the spike's measurements (finding
+`stream-json-in-hc`). Built so far: the wrapper (`src/claude/streamWrapper.ts`)
+and the process behind `ClaudeProcess` (`src/claude/hcStreamChild.ts`); the
+start action, scope, rows and views are not wired yet. Measured on 2026-12-05
+against the local core (hc 0.1.23, `oma`), once through `hc connect` and once
+through the plugin's SSH command (`ssh -T … sh -c '… connect'`) to this
+machine, Claude Code with `--model haiku`, terminals `oh-test-sj*`, removed
+after:
+
+- **The wrapper's shape.** `sh -c 'eval "$1"' gjetr-claude <script> <gate>
+  <reporter> <--session-id|--resume> <id> claude <args…>`, 1,937 bytes in
+  all; its OSC 7577 report is about 2.6 KB of the 8,192 hc takes. The script
+  reads its own text as `$1`, so the report names the same argv with
+  `--resume`, and a resumed wrapper reports that argv again: a second loss
+  (11 s after the first resume) resumed on the same session too. hc runs a
+  report's argv directly (`resume/launch.rs`, `run_resume`), so no shell
+  re-reads it.
+- **The gate cannot be a foreground pipeline member.** sh waits for every
+  member, and the gate, blocked reading the tty, would keep the terminal open
+  after Claude exits until the next line arrives. The pipeline runs in the
+  background with `wait $!` on the reporter, the gate reading `</dev/tty`
+  (a background list's stdin is `/dev/null` otherwise); Claude's stage puts
+  back SIGINT and SIGQUIT, which a background list starts ignored. sh's exit
+  ends the gate through the tty's hangup.
+- **The paint holds whole JSON lines.** Rows shorter than the grid are
+  complete lines on screen, so a reattach that read the paint would deliver
+  old events again. The paint is not one frame: hc cuts the stream into DATA
+  frames of at most 16 KiB (`wire.rs`, `CHUNK`) and live bytes can follow the
+  paint in the same frame. Its end is the `ESC[?9001l` (or `h`) that
+  `paint_state` writes after the screen, in every core since 0.1.11; only
+  the status records and an unfinished escape follow it. The cursor position
+  just before it says whether the paint ended inside a line (measured:
+  `ESC[7;8H` after a 7-character partial line), whose rest is then dropped.
+  Over the live runs, no event came from a paint (0 of 0 on every reattach).
+- **Writes are AUTOMATIC_INPUT, not DATA.** hc counts DATA as a person
+  typing (`input.rs`, `Gate`): it takes the terminal's size, and a line
+  ending in LF never "sends" the draft hc tracks, so an `hc send` to the
+  agent waited out the 60 s draft timeout (measured: 65 s). With the same
+  lines as AUTOMATIC_INPUT, which reaches the program the same way and is
+  not human activity, the send took 6.0 s, its usual quiet wait.
+- **A rapid loss becomes a shell.** A kept terminal lost again within 10 s
+  of a resume restarts as the login shell (`resume.rs`, `RAPID_LOSS_MS`), and
+  a JSON line typed into a shell is a command line. So the child writes
+  nothing on an attach until that attach's bytes show the wrapper's own
+  `OSC 7501 …:app=claude-code` (the paint repeats the record; hc clears it on
+  a loss, and the reporter writes `idle` as it starts), and exits after 10 s
+  without one. Measured: SIGTERM 3 s after a resume brought back `bash` with
+  no status; the child exited with "the terminal no longer runs the agent",
+  and a prompt holding `$(touch …)` sent meanwhile never reached the shell.
+- **Live, both transports:** `system:init` carried the given session id; a
+  typed `hello there` and ctrl+c (`terminal.send`, `terminal.keys`) left
+  Claude answering; a `can_use_tool` request survived the child detaching,
+  was found in the `terminal.read` tail (50–53 lines, `complete: true`) by a
+  new child and answered from it; the link dropped (`link.drop`, which over
+  SSH ends the ssh child) and the child came back resumed and answered the
+  next prompt; SIGTERM to the root (local) resumed in 3 s on the same session
+  and address; stop sent `interrupt` mid-turn (`error_during_execution`),
+  then `terminal.kill`, and the stream closed `killed`.
+
 ## Claude run by Obsidian: the `claude` kind
 
 ADR-0007's simple mode: Claude Code processes the plugin starts itself,
