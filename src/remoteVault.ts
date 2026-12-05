@@ -103,7 +103,9 @@ export interface VaultSearchInput {
 
 /**
  * Where the search looks, in order. The vault roots people use first, the
- * home folder last and one level shallower. macOS's `~/Library` is skipped in
+ * home folder last and one level shallower. On a case-insensitive disk (macOS)
+ * `~/Vaults` and `~/vaults` are one folder, walked once: a root that is the
+ * one before it is skipped. macOS's `~/Library` is skipped in
  * the walk of the home folder, so the iCloud and cloud storage folders inside
  * it are roots of their own.
  */
@@ -165,7 +167,7 @@ export const POSIX_VAULT_SEARCH_SCRIPT =
 	'"; fi; ' +
 	'exec 3>&1; for r in ' +
 	POSIX_VAULT_ROOTS.map((root) => (root ? `"$HOME/${root}"` : '"$HOME"')).join(' ') +
-	'; do [ -d "$r" ] || continue; d=4; [ "$r" = "$HOME" ] && d=3; ' +
+	'; do [ -d "$r" ] || continue; [ -n "$o" ] && [ "$r" -ef "$o" ] && continue; o=$r; d=4; [ "$r" = "$HOME" ] && d=3; ' +
 	'h=$($t find "$r" -maxdepth $d ' +
 	'"(" -type d "(" -name node_modules -o -name Library -o -name snap ")" -prune ")" ' +
 	'-o "(" -type f -name .gjetr -print ")" ' +

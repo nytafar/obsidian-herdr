@@ -466,7 +466,7 @@ describe.skipIf(WINDOWS)("the resume report's mac", () => {
 		}
 	});
 
-	const shasum = spawnSync('/bin/sh', ['-c', 'command -v shasum']).stdout.toString('utf8').trim();
+	const shasum = WINDOWS ? '' : spawnSync('/bin/sh', ['-c', 'command -v shasum']).stdout.toString('utf8').trim();
 	it.runIf(shasum !== '')('matches them with shasum -a 256, as on macOS', () => {
 		// A PATH with the tools the snippet needs and no sha256sum.
 		const bin = mkdtempSync(join(tmpdir(), 'oh-shasum-'));
