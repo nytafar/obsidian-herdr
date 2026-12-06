@@ -39,6 +39,7 @@ import type { HcLeaseStore } from './leaseStore';
 import {
 	collectManagedBindings,
 	hcScopeKey,
+	CODEX_UPDATED,
 	type CollectedBinding,
 	type CollectedBindings,
 	type HcManagedCodex,
@@ -79,6 +80,8 @@ export interface ManagedScopeSource extends ManagedScopeView {
 	terminals(): HcTerminal[];
 	terminal(address: string): HcTerminal | undefined;
 	onIngested(listener: IngestListener): () => void;
+	/** Lays the managed rows anew after a flag held here moved ({@link HcManagedAgents.rows}). */
+	managedRowsChanged?(): void;
 }
 
 export interface HcManagedAgentsOptions {
@@ -124,6 +127,8 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly offLeases: () => void;
 	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
 	private readonly restarting = new Set<string>();
+	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
+	private readonly updated = new Set<string>();
 	private disposed = false;
 
 	constructor(private readonly options: HcManagedAgentsOptions) {
@@ -186,7 +191,12 @@ export class HcManagedAgents implements ConversationSource {
 			if (!binding.serverRunning) {
 				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true });
 			} else if (!binding.tui) {
-				rows.push({ address: binding.server, title: TERMINAL_CLOSED, agentStatus: 'idle' });
+				rows.push({
+					address: binding.server,
+					title: TERMINAL_CLOSED,
+					agentStatus: 'idle',
+					...(this.updated.has(binding.session.bindingId) ? { canRestart: true } : {}),
+				});
 			}
 		}
 		return rows;
@@ -225,12 +235,16 @@ export class HcManagedAgents implements ConversationSource {
 
 	/**
 	 * What the terminal view shows for this pane in place of a terminal, or
-	 * null for one it attaches to: a row that is the App Server alone while it
-	 * runs (§7 rule 2), whose output is no conversation.
+	 * null for one it attaches to. A row that is an App Server is never
+	 * attached (§7 rule 2), whose output is no conversation: before the first
+	 * message it says when the terminal opens (§21.1), alone while it runs
+	 * that the terminal closed, and once it ended that Restart comes first.
 	 */
 	terminalPlaceholder(address: string): string | null {
 		const pane = this.pane(address);
-		return pane?.role === 'server' && pane.collected?.serverRunning ? TERMINAL_CLOSED_PLACEHOLDER : null;
+		if (pane?.role === 'start') return TERMINAL_OPENS_LATER;
+		if (pane?.role !== 'server') return null;
+		return pane.collected?.serverRunning === false ? SERVER_STOPPED_PROBLEM : TERMINAL_CLOSED_PLACEHOLDER;
 	}
 
 	/**
@@ -384,6 +398,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
 		this.sync();
+		if (!started.ok && started.reason === CODEX_UPDATED) this.markUpdated(binding.session.bindingId, true);
 		return started.ok ? { address: started.address } : { problem: started.reason };
 	}
 
@@ -404,6 +419,7 @@ export class HcManagedAgents implements ConversationSource {
 		const before = agent.binding.session.generation;
 		const placement = this.placementOf(agent.binding);
 		this.restarting.add(bindingId);
+		this.markUpdated(bindingId, false);
 		let result;
 		try {
 			result = await this.options.bootstrap.restart(agent.binding, placement);
@@ -414,6 +430,15 @@ export class HcManagedAgents implements ConversationSource {
 		this.sync();
 		if (!result.ok) return result.reason;
 		return result.tui.ok ? null : result.tui.reason;
+	}
+
+	/** Sets or clears a binding's "Codex updated" flag, and lays the rows anew when it moved. */
+	private markUpdated(bindingId: string, updated: boolean): void {
+		if (this.updated.has(bindingId) === updated) return;
+		if (updated) this.updated.add(bindingId);
+		else this.updated.delete(bindingId);
+		this.options.scope.managedRowsChanged?.();
+		this.changedBinding(bindingId);
 	}
 
 	/** {@link restart}, as the actions ask it. */
@@ -445,6 +470,7 @@ export class HcManagedAgents implements ConversationSource {
 		agent.dispose();
 		this.agents.delete(bindingId);
 		this.rowAt.delete(bindingId);
+		this.updated.delete(bindingId);
 		this.sync();
 		return true;
 	}
@@ -579,6 +605,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (from.session.generation > before) {
 			into.session.generation = from.session.generation;
 			agent.generationChanged(before);
+			this.markUpdated(agent.bindingId, false);
 			moved = true;
 		}
 		return moved;

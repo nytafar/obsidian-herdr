@@ -13,7 +13,7 @@ import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
 import { PLAIN_CODEX_REASON, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
-import { MANAGED_UNAVAILABLE, managedPlatform, NOT_CONFIRMED, UNFINISHED_GRACE_MS } from '../src/codex/managed';
+import { MANAGED_UNAVAILABLE, managedPlatform, NOT_CONFIRMED, TERMINAL_OPENS_LATER, UNFINISHED_GRACE_MS } from '../src/codex/managed';
 import { codexCapabilities, NOT_RECORDED } from '../src/codex/managedAgent';
 import { PromptUnconfirmed } from '../src/native/promptSender';
 import { LEASE_DOC } from '../src/agentSession/inputLease';
@@ -183,6 +183,14 @@ describe('the first message is the start (§21.1)', () => {
 		await settle();
 		expect(textOf(model)).toContain('ok first words');
 		model.dispose();
+	});
+
+	it('before the first message the terminal surface shows what to do, never the hidden App Server', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		expect(a.agents.terminalPlaceholder(started.binding.server ?? '')).toBe(TERMINAL_OPENS_LATER);
 	});
 
 	it('Codex refusing the thread aborts the start: the App Server goes, nothing is left, the draft stays', async () => {

@@ -136,6 +136,12 @@ export interface PaneState {
 	 * row offers "Restart". Only herdr-core sets it.
 	 */
 	serverStopped?: boolean;
+	/**
+	 * A managed Codex agent whose App Server runs a Codex older than the one
+	 * installed now (spec 0.12.0, §8.3): its row offers "Restart" too. Only
+	 * herdr-core sets it.
+	 */
+	canRestart?: boolean;
 }
 
 /** A controlled agent's session and the face its terminal runs (see {@link PaneState.controlled}). */

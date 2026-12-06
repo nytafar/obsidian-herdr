@@ -152,6 +152,39 @@ export const CONTROLLED_SCREEN_STATUS: StatusLine = {
 	action: 'tui',
 };
 
+/** What "Open in terminal" does, as steps the view supplies (spec 0.12.0, §10.1). */
+export interface OpenInTerminalSteps {
+	/** Asks the kind: the address to attach to, why there is none, or null for a pane with no input owner. */
+	open(): Promise<{ address: string } | { problem: string } | null>;
+	problem(text: string): void;
+	/** Attaches the tab to the address in control mode. */
+	attach(address: string): Promise<void>;
+	/** Shows the terminal; `moveInput` false when the kind moved the input already. */
+	show(moveInput: boolean): Promise<void>;
+	focus(): void;
+}
+
+/**
+ * "Open in terminal": the kind moves the input and starts the TUI, the tab
+ * attaches to it and shows it without moving the input a second time (one
+ * versioned write, E6). A pane with no input owner is only switched, as the
+ * view switch does; a problem switches nothing.
+ */
+export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<void> {
+	const opened = await steps.open();
+	if (opened === null) {
+		await steps.show(true);
+		return;
+	}
+	if ('problem' in opened) {
+		steps.problem(opened.problem);
+		return;
+	}
+	await steps.attach(opened.address);
+	await steps.show(false);
+	steps.focus();
+}
+
 /**
  * The strip for a pane: {@link CONTROLLED_SCREEN_STATUS} on a controlled
  * agent's stream face, else none. The face is read off the terminal's record
@@ -1655,7 +1688,7 @@ export class TerminalView extends ItemView {
 	 * it survives a restart. To or from native this is a surface swap; pinning
 	 * the view the tab was following anyway changes nothing on screen.
 	 */
-	async setPaneView(view: PaneView): Promise<void> {
+	async setPaneView(view: PaneView, options: { moveInput?: boolean } = {}): Promise<void> {
 		if (this.storedView === view) return;
 		const before = this.view();
 		this.storedView = view;
@@ -1667,7 +1700,9 @@ export class TerminalView extends ItemView {
 		// this tab has just stopped following it.
 		await this.showSurface();
 		// The kind may move the agent's process with the view (ADR-0007's D2):
-		// told after the swap, so a terminal has let go of the TUI first.
+		// told after the swap, so a terminal has let go of the TUI first. Not when
+		// the caller moved it already ("Open in terminal"): one write, not two.
+		if (options.moveInput === false) return;
 		const paneId = this.terminal.identity.paneId;
 		const endpoint = this.context.endpoint();
 		if (paneId && endpoint) this.context.kind()?.paneViewChosen?.(endpoint, paneId, this.view());
@@ -1681,25 +1716,24 @@ export class TerminalView extends ItemView {
 	 * shows the terminal and takes the focus. Any other pane only switches.
 	 */
 	private async openInTerminal(): Promise<void> {
-		const identity = this.terminal.identity;
 		const endpoint = this.context.endpoint();
-		const opening = identity.paneId && endpoint ? this.context.kind()?.openInTerminal?.(endpoint, identity.paneId) : undefined;
-		const opened = opening ? await opening : null;
-		if (opened === null) {
-			await this.setPaneView('terminal');
-			return;
-		}
-		if ('problem' in opened) {
-			new Notice(`Gjetr: ${opened.problem}`);
-			return;
-		}
-		if (opened.address !== identity.paneId || identity.mode !== 'control') {
-			this.updateToggleAction('control');
-			this.app.workspace.requestSaveLayout();
-			await this.setIdentity({ ...identity, paneId: opened.address, mode: 'control' });
-		}
-		await this.setPaneView('terminal');
-		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+		await openInTerminalSteps({
+			open: () => {
+				const paneId = this.terminal.identity.paneId;
+				const opening = paneId && endpoint ? this.context.kind()?.openInTerminal?.(endpoint, paneId) : undefined;
+				return opening ?? Promise.resolve(null);
+			},
+			problem: (text) => void new Notice(`Gjetr: ${text}`),
+			attach: async (address) => {
+				const identity = this.terminal.identity;
+				if (address === identity.paneId && identity.mode === 'control') return;
+				this.updateToggleAction('control');
+				this.app.workspace.requestSaveLayout();
+				await this.setIdentity({ ...identity, paneId: address, mode: 'control' });
+			},
+			show: (moveInput) => this.setPaneView('terminal', { moveInput }),
+			focus: () => this.app.workspace.setActiveLeaf(this.leaf, { focus: true }),
+		});
 	}
 
 	/**

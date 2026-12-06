@@ -11,6 +11,7 @@ import { CODEX_UPDATED, commitLabels, serverLabels, serverTerminalName, tuiLabel
 import { RESUME_FAILED_PREFIX, SERVER_STOPPED_TEXT, THREAD_SWITCHED } from '../src/codex/managedAgent';
 import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
 import { INPUT_TERMINAL } from '../src/hc/managedInput';
+import { rowMenuItems } from '../src/views/rowMenu';
 import { SessionModel } from '../src/native/sessionModel';
 import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
 import { ManagedRig, SCOPE_KEY, settle, type RigClient } from './fixtures/managedRig';
@@ -94,6 +95,8 @@ describe('the App Server stopped (§8.3)', () => {
 		rig.core.finish(tuiAddress);
 		rig.sync();
 		expect(await a.agents.openTerminal(server)).toEqual({ problem: SERVER_STOPPED_PROBLEM });
+		// Its terminal surface says the same rather than show the ended App Server's screen (§7 rule 2).
+		expect(a.agents.terminalPlaceholder(server)).toBe(SERVER_STOPPED_PROBLEM);
 		expect(rig.core.methods('a').filter((method) => method === 'terminal.run')).toEqual([]);
 		model.dispose();
 	});
@@ -280,6 +283,10 @@ describe('Codex updated under a running server (§8.3)', () => {
 		rig.core.preflight = preflightOutput({ ver: 'codex-cli 0.175.0' });
 		expect(await a.agents.openTerminal(server)).toEqual({ problem: CODEX_UPDATED });
 		expect(rig.core.methods('a').filter((method) => method === 'terminal.run')).toEqual([]);
+		// What the problem asks for is on the row while the App Server still runs.
+		const row = a.scope.list().find((pane) => pane.paneId === server);
+		expect(row?.canRestart).toBe(true);
+		expect(rowMenuItems({ paneId: server, displayName: 'codex', pinned: false, canRestart: true }).map((item) => item.action)).toContain('restart');
 		expect(await a.agents.restart(server)).toBeNull();
 		await settle();
 		const restarted = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'server');

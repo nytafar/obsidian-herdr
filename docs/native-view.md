@@ -557,7 +557,8 @@ the terminal.
   and a new terminal; Gjetr never restarts it without you. Answers and
   sends from before the restart are ended, not resent.
 - **Codex updated** under a running server: the terminal does not open until
-  you restart the App Server.
+  you restart the App Server; from then on the row's menu offers **Restart**
+  while the old server still runs.
 - "Codex could not reopen this thread": Gjetr never starts a new thread in
   its place.
 - "The terminal moved to another thread. This view shows the thread the

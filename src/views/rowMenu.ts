@@ -61,6 +61,8 @@ export interface RowMenuRow {
 	controlled?: 'stream' | 'tui';
 	/** A managed Codex agent whose App Server stopped (spec 0.12.0, §8.3): "Restart" is offered. */
 	serverStopped?: boolean;
+	/** A managed Codex agent whose App Server runs an older Codex than the installed one (§8.3): "Restart" is offered too. */
+	canRestart?: boolean;
 }
 
 /** One entry of the context menu. */
@@ -156,7 +158,7 @@ export function rowMenuItems(
 		}
 		return items;
 	}
-	if (row.serverStopped) {
+	if (row.serverStopped || row.canRestart) {
 		// No automatic restart (§8.3): the user chooses it, on the same thread.
 		items.push({
 			action: 'restart',
