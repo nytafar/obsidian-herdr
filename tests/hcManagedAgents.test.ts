@@ -93,6 +93,20 @@ describe('a managed pane in the native view (§6.1, §6.4)', () => {
 		model.dispose();
 	});
 
+	it('tells the view the thread\'s status once the link is live, not hc\'s from before it (§9.4)', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding();
+		await settle();
+		const tui = seeded.tui ?? '';
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle(12);
+		expect(a.watcher.snapshot(tui)?.agentStatus).toBe('idle');
+		expect(model.agentStatus).toBe('idle');
+		model.dispose();
+	});
+
 	it('shares one agent per binding: the same conversation, whichever pane opens it', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');

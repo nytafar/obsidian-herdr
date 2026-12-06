@@ -531,6 +531,10 @@ export class ManagedAgent {
 		}
 		sink(delivery);
 		if (delivery.type === 'snapshot' || delivery.type === 'ended') this.host.changed?.();
+		// The link is live only once its snapshot has been handed over: the
+		// status the row shows from then on (§9.4) is told again after that,
+		// when the epoch no longer reads as closed.
+		if (delivery.type === 'snapshot') void Promise.resolve().then(() => this.host.changed?.());
 	}
 
 	// ------------------------------------------------------------ control ---
