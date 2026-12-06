@@ -19,9 +19,14 @@ export class MemoryDoc implements VersionedDocPort {
 	beforeSet: (() => void) | null = null;
 	/** Awaited before the next write is judged: the core's answer is slow. */
 	holdSet: (() => Promise<void>) | null = null;
-	/** The next write's answer is lost: `landed` writes it first, `dropped` does not. */
-	lose: 'landed' | 'dropped' | null = null;
+	/**
+	 * The next write's answer is lost: `landed` writes it first, `dropped`
+	 * does not, and `late` keeps it for {@link landLate}, as a call past its
+	 * deadline whose request still reaches the core.
+	 */
+	lose: 'landed' | 'dropped' | 'late' | null = null;
 	failGet = false;
+	private late: { value: unknown; version: number } | null = null;
 
 	async get(): Promise<{ value: unknown; version: number }> {
 		this.gets++;
@@ -40,6 +45,10 @@ export class MemoryDoc implements VersionedDocPort {
 		const lose = this.lose;
 		this.lose = null;
 		if (lose === 'dropped') throw new Error('reply lost');
+		if (lose === 'late') {
+			this.late = { value, version };
+			throw new Error('reply lost');
+		}
 		if (version !== this.version) {
 			if (lose) throw new Error('reply lost');
 			return 'conflict';
@@ -47,6 +56,15 @@ export class MemoryDoc implements VersionedDocPort {
 		this.write(value);
 		if (lose === 'landed') throw new Error('reply lost');
 		return 'ok';
+	}
+
+	/** The write `late` kept reaches the core now: it lands only at the version it was made at. */
+	landLate(): boolean {
+		const late = this.late;
+		this.late = null;
+		if (!late || late.version !== this.version) return false;
+		this.write(late.value);
+		return true;
 	}
 
 	write(value: unknown): void {

@@ -13,11 +13,14 @@
  *   once: if the requirements do not hold then, the intent is turned down
  *   and nothing is sent. A conflict from another binding's write is read
  *   again and tried again, at most three writes in all (§10.1).
- * - **A lost reply** (the write's answer never came: `set` threw) gives no
- *   permit. The document is read again, and the permit is ours only if the
- *   lease shows our intent id and our session (§21.2). When that read fails
- *   too, the permit may stand in the core for an intent nothing was sent
- *   for: the port owes its withdrawal, and pays it once the core answers.
+ * - **A lost reply** (the write's answer never came: `set` threw, a call
+ *   past its deadline too) gives no permit. The document is read again, and
+ *   the permit is ours only if the lease shows our intent id and our session
+ *   (§21.2). When that read fails, or still shows the version the write was
+ *   made at (a write past its deadline may land after it), the permit may
+ *   stand in the core for an intent nothing was sent for: the port owes its
+ *   withdrawal, pays it once the core answers, and withdraws it wherever it
+ *   sees it later, since a late write can land after the debt was paid.
  * - **Owed writes.** A settle, an unconfirm or a withdrawal the core could
  *   not take (unreachable) is kept and written again on the next fresh copy
  *   and before the next permit, so a `pending` this client owes a write to
@@ -138,7 +141,9 @@ export async function requestPermit(port: VersionedDocPort, bindingId: string, a
 			if (!again || 'unreadable' in again.doc) return { granted: false, code: 'owner-unknown', maybeWritten: { replaced } };
 			if (again.lease && holdsPermit(again.lease, ask.intentId, ask)) return { granted: true, lease: again.lease, replaced };
 			const verdict = permit(again.lease, ask);
-			return { granted: false, code: isRejected(verdict) ? verdict : 'owner-unknown' };
+			const code = isRejected(verdict) ? verdict : 'owner-unknown';
+			// Still at the version written at: the write may land yet, so nothing is sent and it is to be withdrawn.
+			return again.version === current.version ? { granted: false, code, maybeWritten: { replaced } } : { granted: false, code };
 		}
 		if (answer === 'ok') return { granted: true, lease: next, replaced };
 		if (attempt + 1 >= LEASE_WRITE_ATTEMPTS) return { granted: false, code: 'owner-unknown' };
@@ -246,6 +251,14 @@ export function leasePort(
 		outcomes.add(key);
 		if (outcomes.size > REMEMBERED_OUTCOMES) outcomes.delete(outcomes.values().next().value as string);
 	};
+	/**
+	 * Permits whose write may have landed with nothing sent for them, and
+	 * what each replaced: withdrawn wherever this port sees them, for a write
+	 * past its deadline can land after its owed withdrawal found nothing.
+	 */
+	const unsent = new Map<string, PendingSend | null>();
+	const unsentHere = (pending: PendingSend | null | undefined): pending is PendingSend =>
+		!!pending && unsent.has(pending.intentId) && pending.by === client.clientId && pending.session === client.session;
 	/** Whether evidence of this send's outcome is known here: it is settled, never brought back. */
 	const finished = (pending: PendingSend): boolean =>
 		outcomes.has(`i:${pending.intentId}`) || (pending.request !== undefined && outcomes.has(`r:${pending.request}`));
@@ -277,6 +290,24 @@ export function leasePort(
 		const left = result.status === 'rejected' ? null : result.lease?.pending;
 		if (follow && left && finished(left)) await write(left.intentId, settleStep(left.intentId), ++order, false);
 	};
+	/**
+	 * A permit nothing was sent for, in the core as read now: back to what it
+	 * replaced, and forgotten once it is gone. True when one was withdrawn.
+	 */
+	const withdrawUnsent = async (): Promise<boolean> => {
+		let withdrawn: string | null = null;
+		const result = await updateLease(doc, bindingId, (lease) => {
+			if (!lease) return 'owner-unknown';
+			const pending = lease.pending;
+			if (!unsentHere(pending)) return lease;
+			withdrawn = pending.intentId;
+			return withdrawStep(pending.intentId, unsent.get(pending.intentId) ?? null)(lease);
+		});
+		keep(result);
+		if (result.status !== 'written' || withdrawn === null) return false;
+		unsent.delete(withdrawn);
+		return true;
+	};
 	/** Runs every owed write once more, as the call it came from; each is a compare-and-set on its intent, so a stale one changes nothing. */
 	const pay = (): Promise<void> => {
 		if (paying) return paying;
@@ -293,12 +324,20 @@ export function leasePort(
 		async permit(ask) {
 			await pay();
 			const seq = ++order;
-			const result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
-			if (result.granted) local = result.lease;
-			else if (result.maybeWritten) {
+			let result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
+			// The block may be an earlier permit of ours nothing was sent for, landed late: it goes, and the permit is asked once more.
+			if (!result.granted && result.code === 'send-pending' && unsent.size > 0 && (await withdrawUnsent())) {
+				result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
+			}
+			if (result.granted) {
+				local = result.lease;
+				unsent.delete(ask.intentId);
+			} else if (result.maybeWritten) {
 				// Nothing was sent for it: once the core answers, the permit goes back to what it replaced.
 				const debt = owed.get(ask.intentId);
 				if (!debt || debt.seq <= seq) owed.set(ask.intentId, { seq, step: withdrawStep(ask.intentId, result.maybeWritten.replaced) });
+				unsent.set(ask.intentId, result.maybeWritten.replaced);
+				if (unsent.size > REMEMBERED_OUTCOMES) unsent.delete(unsent.keys().next().value as string);
 			}
 			return result;
 		},
@@ -339,6 +378,8 @@ export function leasePort(
 			// A send whose outcome is known here, back in the core (another writer brought it back): settled.
 			const pending = local?.pending;
 			if (pending && finished(pending)) void write(pending.intentId, settleStep(pending.intentId), ++order, false);
+			// A permit nothing was sent for, landed after its reply was lost: withdrawn.
+			else if (unsentHere(pending)) void withdrawUnsent();
 		},
 		lease: () => local,
 	};

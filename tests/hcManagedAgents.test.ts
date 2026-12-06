@@ -916,6 +916,32 @@ describe('senders for managed panes (§10.2)', () => {
 });
 
 describe('the input lease in hc (§10.1)', () => {
+	it('a permit write answered past its deadline that lands after the read again blocks nothing: nothing went, and the next message goes', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const seeded = rig.seedBinding();
+		await settle();
+		const tui = seeded.tui ?? '';
+		const bindingId = seeded.binding.session.bindingId;
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle();
+		let land = (): void => undefined;
+		rig.core.holdNext.set('doc.set', [new Promise<void>((resolve) => (land = resolve))]);
+		await expect(a.prompt.send(tui, 'second')).rejects.toThrow();
+		expect(seeded.app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(0);
+		// The write reaches the core now, at the version it was made at.
+		land();
+		await wait(10);
+		await settle();
+		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
+		await a.prompt.send(tui, 'third');
+		await settle();
+		expect(textOf(model)).toContain('ok third');
+		expect(seeded.app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
+		model.dispose();
+	});
+
 	it('maps a stale write to conflict, a missing document to version 0, and throws any other failure', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
