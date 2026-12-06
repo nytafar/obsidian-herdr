@@ -1,0 +1,593 @@
+#!/usr/bin/env node
+// Spec 0.12.0 phase S (S0–S2) against one Codex binary, in Herdr Core:
+// managed bootstrap, Validation B again (h1–h3), reconnect and replay to our
+// own client, N1 (Native answers while the TUI shows the dialog), interrupt,
+// steer, turn/start during a turn, file change request form, a prompt typed
+// in the TUI, /new in the TUI, server restart and resume failure.
+//
+//   scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex <path> [--only a,b] [--out DIR]
+//
+// Every App Server message in and out is in messages.jsonl; run.log is the
+// run log of spec §15; results.json has every scenario's facts.
+import { writeFileSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { Rig, sleep, DIALOG, tuiReady } from './lib/rig.mjs';
+import { startStub } from './lib/responsesStub.mjs';
+import { AppServerClient, isRequest, isNote } from './lib/appServerClient.mjs';
+
+const args = process.argv.slice(2);
+const opt = (n, f) => (args.indexOf(n) < 0 ? f : args[args.indexOf(n) + 1]);
+const CODEX = opt('--codex', '/usr/bin/codex');
+const ONLY = opt('--only', '') ? new Set(opt('--only', '').split(',')) : null;
+const stamp = new Date().toISOString().replace(/[:.]/g, '').slice(0, 15);
+const rig = new Rig({ codex: CODEX, out: opt('--out', `${process.env.GJETR_SCRATCH ?? '/tmp'}/codex-${stamp}`) });
+const results = { codex: { path: CODEX, version: rig.version }, scenarios: {}, counters: rig.counters };
+let gitCommit = 'unknown';
+try {
+	gitCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+} catch {
+	/* not in a checkout */
+}
+results.commit = gitCommit;
+results.command = `scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs ${args.join(' ')}`;
+
+const watchdog = setTimeout(() => {
+	rig.log('WATCHDOG: stopping');
+	finish(2);
+}, Number(opt('--max-seconds', '600')) * 1000);
+
+const stub = await startStub({ countFile: rig.countFile, log: (l) => rig.log(l) });
+rig.writeConfig(stub.url);
+rig.log(`codex ${CODEX} (${rig.version}); stub ${stub.url}; commit ${gitCommit}`);
+rig.log(`command ${results.command}`);
+const coreStatus = rig.startCore();
+results.core = { version: coreStatus.version, pid: coreStatus.pid };
+
+const bindingId = randomUUID().replace(/-/g, '');
+let generation = 1;
+let server = null;
+let native = null;
+let threadId = null;
+let tui = null;
+let tuiSeq = 0;
+const reqKey = (m) => `${typeof m.id}:${m.id}`;
+
+function finish(code) {
+	clearTimeout(watchdog);
+	try {
+		native?.close();
+	} catch {
+		/* gone */
+	}
+	results.stub = stub.requests;
+	results.rollouts = rig.rollouts().map((p) => p.slice(rig.codexHome.length));
+	results.executions = readFileSync(rig.countFile, 'utf8').split('\n').filter(Boolean);
+	writeFileSync(`${rig.out}/results.json`, JSON.stringify(results, null, 2));
+	rig.log(`core stopped: ${rig.stop()}`);
+	stub.close();
+	rig.log(`wrote ${rig.out}`);
+	process.exit(code);
+}
+
+async function scenario(name, fn) {
+	if (ONLY && !ONLY.has(name)) return;
+	rig.log(`===== ${name} =====`);
+	const r = { ok: false };
+	results.scenarios[name] = r;
+	try {
+		Object.assign(r, (await fn(r)) ?? {});
+		if (r.ok === false && !r.why) r.ok = true;
+	} catch (e) {
+		r.ok = false;
+		r.error = e.message;
+		if (e.screen) r.screen = e.screen.slice(-1500);
+		rig.log(`!! ${name}: ${e.message}`);
+	}
+	rig.log(`----- ${name}: ${r.ok ? 'ok' : 'FAILED'} ${r.why ?? ''}`);
+}
+
+const turnDone = (c, turnId, timeout = 20000) => c.waitFor(isNote('turn/completed', (p) => (p.turn?.id ?? p.turnId) === turnId), timeout);
+const turnIdOf = (res) => res?.turn?.id;
+
+async function startTurn(c, text, extra = {}) {
+	const clientUserMessageId = `intent-${randomUUID()}`;
+	const res = await c.call('turn/start', { threadId, input: [{ type: 'text', text, text_elements: [] }], clientUserMessageId, ...extra });
+	return { turnId: turnIdOf(res), clientUserMessageId, res };
+}
+
+async function newTui(label) {
+	tuiSeq++;
+	tui = rig.startTui(`gs-tui-${tuiSeq}`, server.socket, threadId);
+	const s = await rig.waitScreen(tui, tuiReady, 15000).catch((e) => {
+		rig.saveScreen(tui, `${label}-not-ready`);
+		throw e;
+	});
+	rig.saveScreen(tui, `${label}-ready`);
+	return s;
+}
+
+/** Loaded threads the user can see: App Server also loads ephemeral ones of its own (the title call). */
+const ephemeral = new Set();
+function harvest(c) {
+	for (const m of c?.messages ?? []) if (m.method === 'thread/started' && m.params?.thread?.ephemeral) ephemeral.add(m.params.thread.id);
+}
+async function loaded(c = native) {
+	const r = await c.call('thread/loaded/list', {});
+	harvest(c);
+	results.ephemeralThreads = [...ephemeral];
+	return r.data.filter((id) => !ephemeral.has(id));
+}
+
+// ---------------------------------------------------------------- S1 / G1: one start order, exactly one thread
+async function freshServer(tag) {
+	const id = randomUUID().replace(/-/g, '');
+	const s = rig.startServer(id, 1);
+	const c = await rig.connect(s.socket, `native-${tag}`);
+	return { id, s, c };
+}
+/** Is the TUI still live a few seconds on, and what did it print? */
+async function tuiSurvives(address, label, ms = 4000) {
+	await sleep(ms);
+	const st = rig.state(address);
+	const screen = rig.saveScreen(address, label);
+	return { live: st.state === 'live', state: st, error: (screen.match(/Error:.*$/m) ?? [null])[0] };
+}
+function cleanup(...addresses) {
+	for (const a of addresses) if (a) rig.kill(a);
+}
+
+await scenario('g1-b10-tui-on-empty-thread', async (r) => {
+	const { s, c } = await freshServer('b10');
+	const st = await c.call('thread/start', { cwd: rig.work });
+	r.rolloutsBeforeTui = rig.rollouts().filter((p) => p.includes(st.thread.id)).length;
+	const t = rig.startTui('gs-b10', s.socket, st.thread.id);
+	r.tui = await tuiSurvives(t, 'b10-empty-thread', 5000);
+	// And when a turn then starts?
+	if (r.tui.live) {
+		const res = await c.call('turn/start', { threadId: st.thread.id, input: [{ type: 'text', text: 'hello b10', text_elements: [] }] });
+		await turnDone(c, res.turn.id).catch(() => null);
+		r.tuiAfterTurn = await tuiSurvives(t, 'b10-after-turn', 3000);
+	}
+	r.loaded = (await c.call('thread/loaded/list', {})).data.length;
+	r.ok = r.tui.live && (!r.tuiAfterTurn || r.tuiAfterTurn.live);
+	if (!r.ok) r.why = `TUI did not survive on a thread without turns: ${r.tuiAfterTurn?.error ?? r.tui.error}`;
+	c.close();
+	cleanup(t, s.address);
+});
+
+await scenario('g1-reserve2-tui-first', async (r) => {
+	const { s, c } = await freshServer('r2');
+	r.loadedBefore = (await c.call('thread/loaded/list', {})).data;
+	const t = rig.hc(['run', '--bg', '--no-parent', '--no-notify', '--name', 'gs-r2', '--cwd', rig.work, '--', rig.codex, '--remote', `unix://${s.socket}`]).address;
+	await rig.waitScreen(t, tuiReady, 15000).catch(() => null);
+	await sleep(2000);
+	const ids = (await c.call('thread/loaded/list', {})).data;
+	r.loadedAfterTui = ids;
+	r.tui = await tuiSurvives(t, 'r2-tui-first', 500);
+	if (ids.length === 1) {
+		const res = await c.request('thread/resume', { threadId: ids[0], excludeTurns: true });
+		r.adopt = res.error ? { error: res.error } : { ok: true };
+		if (!res.error) {
+			const ts = await c.call('turn/start', { threadId: ids[0], input: [{ type: 'text', text: 'hello r2', text_elements: [] }] });
+			await turnDone(c, ts.turn.id);
+			r.tuiShowsReply = await rig.waitScreen(t, (x) => x.includes('ok hello r2'), 5000).then(() => true, () => false);
+			r.tuiAfterTurn = await tuiSurvives(t, 'r2-after-turn', 1000);
+			r.loadedAfterTurn = (await c.call('thread/loaded/list', {})).data.length;
+		}
+	}
+	r.ok = ids.length === 1 && r.adopt?.ok && r.tuiAfterTurn?.live && r.loadedAfterTurn === 1;
+	if (!r.ok) r.why = `loaded ${ids.length}, adopt ${JSON.stringify(r.adopt)}, TUI live ${r.tuiAfterTurn?.live}`;
+	c.close();
+	cleanup(t, s.address);
+});
+
+// Reserve 1: Gjetr starts the thread, sends the first message, and starts the
+// TUI once the first turn has started. This binding carries the rest of the run.
+await scenario('g1-reserve1-tui-after-first-turn', async (r) => {
+	server = rig.startServer(bindingId, generation);
+	const t = Date.now();
+	native = await rig.connect(server.socket, 'native');
+	r.socketUpMs = Date.now() - t;
+	const st = await native.call('thread/start', { cwd: rig.work });
+	threadId = st.thread.id;
+	r.threadId = threadId;
+	r.threadStartKeys = Object.keys(st);
+	rig.hc(['label', server.address, `gjetr.codex.thread=${threadId}`]);
+	r.serverPid = rig.pid(server.address);
+	r.loadedAfterStart = await loaded();
+	const { turnId, clientUserMessageId } = await startTurn(native, 'hello first');
+	await native.waitFor(isNote('turn/started', (p) => p.turn?.id === turnId), 10000);
+	r.rolloutAtTurnStarted = rig.rollouts().filter((p) => p.includes(threadId)).length;
+	await newTui('r1-after-turn-started');
+	const done = await turnDone(native, turnId);
+	r.firstTurn = { turnId, status: done.params.turn?.status };
+	r.tui = await tuiSurvives(tui, 'r1-settled', 3000);
+	r.tuiShowsReply = rig.screen(tui).includes('ok hello first');
+	r.tuiPid = rig.pid(tui);
+	const userItems = native.messages.filter((m) => m.method === 'item/completed' && m.params?.item?.type === 'userMessage');
+	r.clientIdEcho = userItems.map((m) => m.params.item.clientId ?? null);
+	r.clientIdMatches = r.clientIdEcho.includes(clientUserMessageId);
+	// A second prompt from Native shows in the TUI.
+	const second = await startTurn(native, 'hello second');
+	await turnDone(native, second.turnId);
+	r.tuiShowsSecond = await rig.waitScreen(tui, (x) => x.includes('ok hello second'), 5000).then(() => true, () => false);
+	r.loadedAfterTurns = await loaded();
+	r.rolloutsForThread = rig.rollouts().filter((p) => p.includes(threadId)).length;
+	r.oneThread = r.loadedAfterTurns.length === 1 && r.loadedAfterTurns[0] === threadId;
+	r.ok = r.oneThread && r.tui.live && r.tuiShowsSecond && r.firstTurn.status === 'completed';
+	if (!r.ok) r.why = `one thread ${r.oneThread}, TUI live ${r.tui.live} (${r.tui.error}), shows second ${r.tuiShowsSecond}`;
+});
+
+// ---------------------------------------------------------------- S0 / G4: Validation B again
+async function approvalByKey(label, { killBeforeAnswer = false, tuiAfter = false } = {}) {
+	const r = { label };
+	if (tuiAfter) {
+		rig.kill(tui);
+		await sleep(500);
+	}
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, `run ${label}`, { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	r.request = { id: req.id, idType: typeof req.id, itemId: req.params.itemId, turnId: req.params.turnId, sameTurn: req.params.turnId === turnId };
+	if (killBeforeAnswer) {
+		await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+		rig.saveScreen(tui, `${label}-dialog-before-kill`);
+		rig.kill(tui);
+		await sleep(2000);
+		r.resolvedWhileDetached = native.since(before).some((m) => m.method === 'serverRequest/resolved');
+	}
+	if (killBeforeAnswer || tuiAfter) await newTui(`${label}-resumed`);
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG), 15000);
+	rig.saveScreen(tui, `${label}-dialog`);
+	r.tuiPid = rig.pid(tui);
+	rig.keys(tui, 'y');
+	rig.counters.keyAnswers++;
+	const resolved = await native.waitFor((m) => m.method === 'serverRequest/resolved' && m.params?.requestId === req.id && native.messages.indexOf(m) >= before);
+	r.resolved = resolved.params;
+	const done = await turnDone(native, turnId);
+	r.turnStatus = done.params.turn?.status;
+	await sleep(300);
+	rig.saveScreen(tui, `${label}-after`);
+	r.executions = rig.executions(label);
+	r.ok = r.executions === 1 && r.turnStatus === 'completed' && r.request.sameTurn && !r.resolvedWhileDetached;
+	if (!r.ok) r.why = `executions ${r.executions}, turn ${r.turnStatus}`;
+	return r;
+}
+
+await scenario('h1-preconnected', () => approvalByKey('h1'));
+await scenario('h2-kill-and-resume', () => approvalByKey('h2', { killBeforeAnswer: true }));
+await scenario('h3-tui-after-request', () => approvalByKey('h3', { tuiAfter: true }));
+
+// ---------------------------------------------------------------- S1 / G3: replay to our own client
+async function reconnectNative(label, { experimentalApi = true, initialTurnsPage = true } = {}) {
+	harvest(native);
+	native.close();
+	await sleep(200);
+	const c = await rig.connect(server.socket, label, { experimentalApi });
+	const params = { threadId, excludeTurns: true };
+	if (initialTurnsPage) params.initialTurnsPage = { limit: 5, itemsView: 'full' };
+	const sent = performance.now();
+	const res = await c.request('thread/resume', params);
+	const answeredAt = performance.now();
+	native = c;
+	return { res, rtt: answeredAt - sent, answeredAt: c.now() };
+}
+
+await scenario('g3-replay-to-native', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'run g3', { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+	r.original = { id: req.id, idType: typeof req.id };
+	const { res, answeredAt } = await reconnectNative('native-g3');
+	if (res.error) throw new Error(`resume: ${res.error.message}`);
+	const page = res.result.initialTurnsPage;
+	r.initialTurnsPage = page ? { turns: page.data.length, backwardsCursor: page.backwardsCursor ?? null } : null;
+	const snapTurn = page?.data.find((t) => t.id === turnId);
+	r.snapshotTurn = snapTurn ? { status: snapTurn.status, items: snapTurn.items.map((i) => `${i.type}:${i.status ?? ''}`) } : null;
+	r.threadStatusInResume = res.result.thread?.status ?? null;
+	const replay = await native.waitFor((m) => m.method === 'item/commandExecution/requestApproval', 5000).catch(() => null);
+	r.replayed = replay ? { id: replay.id, idType: typeof replay.id, sameId: replay.id === req.id, msAfterResume: Math.round((replay.at - answeredAt) * 10) / 10 } : null;
+	// The TUI answers; Native's new epoch sees resolved and the end.
+	rig.keys(tui, 'y');
+	rig.counters.keyAnswers++;
+	await native.waitFor((m) => m.method === 'serverRequest/resolved' && m.params?.requestId === req.id);
+	const done = await turnDone(native, turnId);
+	r.turnStatus = done.params.turn.status;
+	// One end state: snapshot + events of this epoch against a fresh read.
+	const read = await native.call('thread/read', { threadId, includeTurns: true });
+	const truth = read.thread.turns.find((t) => t.id === turnId);
+	const merged = mergeTurn(snapTurn, native.messages, turnId);
+	r.mergedEqualsRead = JSON.stringify(merged) === JSON.stringify(summaryOfTurn(truth));
+	r.merged = merged;
+	r.read = summaryOfTurn(truth);
+	r.executions = rig.executions('g3');
+	r.ok = !!r.replayed && r.replayed.sameId && r.mergedEqualsRead && r.executions === 1;
+	if (!r.ok) r.why = !r.replayed ? 'no replay to our client' : 'merge or count mismatch';
+});
+
+function summaryOfTurn(t) {
+	if (!t) return null;
+	return { id: t.id, status: t.status, items: t.items.map((i) => ({ id: i.id, type: i.type, status: i.status ?? null, text: i.text ?? null })) };
+}
+/** The spec's monotone merge (§9.2), the minimum: snapshot first, then completed items and the turn's end. */
+function mergeTurn(snap, messages, turnId) {
+	const items = new Map();
+	let status = snap?.status ?? 'inProgress';
+	for (const i of snap?.items ?? []) items.set(i.id, { id: i.id, type: i.type, status: i.status ?? null, text: i.text ?? null });
+	const done = new Set();
+	for (const m of messages) {
+		const p = m.params ?? {};
+		if ((p.turnId ?? p.turn?.id) !== turnId) continue;
+		if (m.method === 'item/started' && !items.has(p.item.id)) items.set(p.item.id, { id: p.item.id, type: p.item.type, status: p.item.status ?? null, text: p.item.text ?? null });
+		if (m.method === 'item/completed' && !done.has(p.item.id)) {
+			items.set(p.item.id, { id: p.item.id, type: p.item.type, status: p.item.status ?? null, text: p.item.text ?? null });
+			done.add(p.item.id);
+		}
+		if (m.method === 'turn/completed') status = p.turn.status;
+	}
+	return { id: turnId, status, items: [...items.values()] };
+}
+
+await scenario('g3-no-experimental', async (r) => {
+	// Same, but the client does not opt into the experimental API.
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'run g3b', { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+	const { res, answeredAt } = await reconnectNative('native-g3b', { experimentalApi: false, initialTurnsPage: false });
+	r.resumeError = res.error?.message ?? null;
+	const replay = await native.waitFor((m) => m.method === 'item/commandExecution/requestApproval', 5000).catch(() => null);
+	r.replayed = replay ? { id: replay.id, sameId: replay.id === req.id, msAfterResume: Math.round((replay.at - answeredAt) * 10) / 10 } : null;
+	rig.keys(tui, 'y');
+	rig.counters.keyAnswers++;
+	await turnDone(native, turnId);
+	// Back to an experimental client for the rest.
+	await reconnectNative('native-main');
+	r.executions = rig.executions('g3b');
+	r.ok = !r.resumeError && r.executions === 1;
+	r.replayWithoutExperimental = !!r.replayed;
+});
+
+// ---------------------------------------------------------------- S2 / N1
+async function nativeAnswers(label, decision) {
+	const r = { decision };
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, `run ${label}`, { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+	rig.saveScreen(tui, `${label}-dialog`);
+	r.availableDecisions = req.params.availableDecisions ?? null;
+	native.respond(req.id, { decision });
+	rig.counters.nativeAnswers++;
+	const resolved = await native.waitFor((m) => m.method === 'serverRequest/resolved' && m.params?.requestId === req.id && native.messages.indexOf(m) >= before);
+	r.resolved = !!resolved;
+	const done = await turnDone(native, turnId);
+	r.turnStatus = done.params.turn.status;
+	const item = native.messages.find((m) => m.method === 'item/completed' && m.params?.item?.id === req.params.itemId);
+	r.itemStatus = item?.params.item.status ?? null;
+	// The TUI's dialog closes without a key.
+	try {
+		await rig.waitScreen(tui, (s) => !s.includes(DIALOG), 5000);
+		r.tuiDialogClosed = true;
+	} catch (e) {
+		r.tuiDialogClosed = false;
+	}
+	rig.saveScreen(tui, `${label}-after-native-answer`);
+	r.executions = rig.executions(label);
+	// The TUI takes the next prompt without a restart; what does our client see of it (E10)?
+	const pidBefore = rig.pid(tui);
+	const mark = native.messages.length;
+	rig.send(tui, `typed in tui after ${label}`);
+	const started = await native.waitFor((m) => native.messages.indexOf(m) >= mark && m.method === 'turn/started', 10000).catch(() => null);
+	r.tuiNextPrompt = !!started;
+	if (started) {
+		const tid = started.params.turn.id;
+		await turnDone(native, tid).catch(() => null);
+		const user = native.messages.find((m) => native.messages.indexOf(m) >= mark && m.method === 'item/completed' && m.params?.item?.type === 'userMessage');
+		r.typedInTuiSeenAs = user ? { clientId: user.params.item.clientId ?? null, content: user.params.item.content } : null;
+		r.typedInTuiMethods = [...new Set(native.since(mark).map((m) => m.method))];
+	}
+	r.tuiSamePid = rig.pid(tui) === pidBefore;
+	const expected = decision === 'accept' ? 1 : 0;
+	r.ok = r.executions === expected && r.tuiDialogClosed && r.tuiNextPrompt && r.tuiSamePid;
+	if (!r.ok) r.why = `executions ${r.executions} (want ${expected}), dialog closed ${r.tuiDialogClosed}, next prompt ${r.tuiNextPrompt}`;
+	return r;
+}
+await scenario('n1-accept', () => nativeAnswers('n1a', 'accept'));
+await scenario('n1-decline', () => nativeAnswers('n1d', 'decline'));
+
+// ---------------------------------------------------------------- S2: Native link breaks before / after its answer
+await scenario('break-after-answer', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'run brk', { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+	native.respond(req.id, { decision: 'accept' });
+	rig.counters.nativeAnswers++;
+	const { res } = await reconnectNative('native-brk');
+	r.resumeOk = !res.error;
+	const replay = await native.waitFor((m) => m.method === 'item/commandExecution/requestApproval', 3000).catch(() => null);
+	r.replayedAfterAnswer = !!replay;
+	const done = await turnDone(native, turnId).catch(() => null);
+	r.turnStatus = done?.params.turn.status ?? 'not seen in new epoch';
+	if (!done) {
+		const read = await native.call('thread/read', { threadId, includeTurns: true });
+		r.turnStatus = read.thread.turns.find((t) => t.id === turnId)?.status;
+	}
+	await rig.waitScreen(tui, (s) => !s.includes(DIALOG), 5000).catch(() => null);
+	r.executions = rig.executions('brk');
+	r.ok = r.executions === 1 && !r.replayedAfterAnswer;
+});
+
+await scenario('break-before-answer-native-answers-replay', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'run brk2', { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+	await reconnectNative('native-brk2');
+	const replay = await native.waitFor((m) => m.method === 'item/commandExecution/requestApproval', 5000);
+	r.replayedId = replay.id;
+	native.respond(replay.id, { decision: 'accept' });
+	rig.counters.nativeAnswers++;
+	await native.waitFor((m) => m.method === 'serverRequest/resolved' && m.params?.requestId === req.id);
+	await turnDone(native, turnId);
+	r.tuiDialogClosed = await rig.waitScreen(tui, (s) => !s.includes(DIALOG), 5000).then(() => true, () => false);
+	r.executions = rig.executions('brk2');
+	r.ok = r.executions === 1 && r.tuiDialogClosed;
+});
+
+// ---------------------------------------------------------------- S1: snapshot during streamed text; S2: interrupt
+await scenario('snapshot-mid-text-and-interrupt', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'slow s1');
+	await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/agentMessage/delta', 10000);
+	await sleep(1200);
+	// A second client resumes mid-text: does the snapshot carry the unfinished text?
+	const other = await rig.connect(server.socket, 'observer');
+	const res = await other.call('thread/resume', { threadId, excludeTurns: true, initialTurnsPage: { limit: 2, itemsView: 'full' } });
+	const t = res.initialTurnsPage?.data.find((x) => x.id === turnId);
+	const msg = t?.items.find((i) => i.type === 'agentMessage');
+	r.snapshotTurnStatus = t?.status ?? null;
+	r.snapshotAgentMessage = msg ? { status: msg.status ?? null, textLength: (msg.text ?? '').length } : null;
+	r.observerGetsDeltas = await other.waitFor((m) => m.method === 'item/agentMessage/delta', 2000).then(() => true, () => false);
+	r.threadStatusMidTurn = res.thread?.status ?? null;
+	// Interrupt, then the same interrupt again.
+	const i1 = await native.request('turn/interrupt', { threadId, turnId });
+	rig.counters.interrupts++;
+	r.interrupt1 = i1.error ? { error: i1.error } : { result: i1.result };
+	const done = await turnDone(native, turnId, 10000);
+	r.turnStatus = done.params.turn.status;
+	const i2 = await native.request('turn/interrupt', { threadId, turnId });
+	r.interrupt2 = i2.error ? { error: i2.error } : { result: i2.result };
+	other.close();
+	r.ok = r.turnStatus === 'interrupted';
+});
+
+await scenario('steer', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'slow s2');
+	await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/agentMessage/delta', 10000);
+	const s = await native.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text: 'steered text', text_elements: [] }] });
+	r.steer = s.error ? { error: s.error } : { result: s.result };
+	const done = await turnDone(native, turnId, 20000);
+	r.turnStatus = done.params.turn.status;
+	r.userMessagesInTurn = native.since(before).filter((m) => m.method === 'item/completed' && m.params?.item?.type === 'userMessage' && m.params.turnId === turnId).length;
+	const late = await native.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text: 'too late', text_elements: [] }] });
+	r.steerAfterEnd = late.error ? { error: late.error } : { result: late.result };
+	r.ok = !s.error;
+});
+
+await scenario('turn-start-during-turn', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'slow s3');
+	await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/agentMessage/delta', 10000);
+	const second = await native.request('turn/start', { threadId, input: [{ type: 'text', text: 'second while running', text_elements: [] }] });
+	r.second = second.error ? { error: second.error } : { turnId: second.result.turn?.id, sameTurn: second.result.turn?.id === turnId };
+	await turnDone(native, turnId, 20000).catch(() => null);
+	if (second.result?.turn?.id && second.result.turn.id !== turnId) await turnDone(native, second.result.turn.id, 20000).catch(() => null);
+	r.turnsStarted = native.since(before).filter((m) => m.method === 'turn/started').map((m) => m.params.turn.id);
+	r.ok = true;
+});
+
+// ---------------------------------------------------------------- S2: other request forms, for the card's text only
+await scenario('file-change-request-form', async (r) => {
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'patch pf', { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.id !== undefined && m.method?.includes('requestApproval'), 15000).catch(() => null);
+	r.method = req?.method ?? null;
+	r.params = req ? Object.keys(req.params) : null;
+	r.sample = req?.params ?? null;
+	if (req) {
+		const screen = await rig.waitScreen(tui, (s) => s.includes('Would you like'), 8000).catch((e) => e.screen);
+		writeFileSync(`${rig.out}/screen-patch-dialog.txt`, screen ?? '');
+		rig.keys(tui, 'y');
+		rig.counters.keyAnswers++;
+	}
+	await turnDone(native, turnId, 15000).catch(() => null);
+	r.ok = !!req;
+});
+
+// ---------------------------------------------------------------- S2: the TUI moves to another thread
+await scenario('tui-new-thread', async (r) => {
+	const mark = native.messages.length;
+	await rig.waitScreen(tui, (s) => !s.includes('Would you like') && s.includes('Ask Codex'), 8000).catch(() => null);
+	const loadedBefore = await loaded();
+	rig.send(tui, '/new');
+	await sleep(2500);
+	rig.saveScreen(tui, 'after-slash-new');
+	r.methodsSeen = [...new Set(native.since(mark).map((m) => m.method))];
+	r.threadStarted = native.since(mark).filter((m) => m.method === 'thread/started').map((m) => ({ id: m.params.thread?.id, ephemeral: m.params.thread?.ephemeral }));
+	r.loadedBefore = loadedBefore;
+	r.loadedAfter = await loaded();
+	r.detectable = r.threadStarted.some((t) => !t.ephemeral) || r.loadedAfter.length !== loadedBefore.length;
+	// The TUI is on another thread now: put it back on ours for the rest.
+	rig.kill(tui);
+	await sleep(300);
+	await newTui('after-new-resumed');
+	r.ok = true;
+});
+
+// ---------------------------------------------------------------- S2: server restart and resume
+await scenario('server-restart', async (r) => {
+	r.oldServerPid = rig.pid(server.address);
+	rig.kill(tui);
+	rig.kill(server.address);
+	harvest(native);
+	native.close();
+	rig.counters.restarts++;
+	await sleep(500);
+	generation++;
+	server = rig.startServer(bindingId, generation);
+	native = await rig.connect(server.socket, `native-gen${generation}`);
+	const res = await native.request('thread/resume', { threadId, excludeTurns: true, initialTurnsPage: { limit: 3 } });
+	r.resume = res.error ? { error: res.error } : { ok: true, turns: res.result.initialTurnsPage?.data.length ?? null };
+	r.newServerPid = rig.pid(server.address);
+	await newTui('gen2');
+	const before = native.messages.length;
+	const { turnId } = await startTurn(native, 'run gen2', { approvalPolicy: 'untrusted' });
+	const req = await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/commandExecution/requestApproval', 15000);
+	r.firstRequestIdOnNewServer = { id: req.id, type: typeof req.id };
+	await rig.waitScreen(tui, (s) => s.includes(DIALOG));
+	rig.keys(tui, 'y');
+	rig.counters.keyAnswers++;
+	await turnDone(native, turnId);
+	r.executions = rig.executions('gen2');
+	const bad = await native.request('thread/resume', { threadId: '00000000-0000-0000-0000-000000000000', excludeTurns: true });
+	r.resumeUnknownThread = bad.error ? { error: bad.error } : { unexpectedlyOk: true };
+	r.loaded = await loaded();
+	r.ok = !res.error && r.executions === 1;
+});
+
+// ---------------------------------------------------------------- S1: an aborted start
+await scenario('aborted-start', async (r) => {
+	const before = rig.rollouts().length;
+	const st = await native.call('thread/start', { cwd: rig.work });
+	r.extraThread = st.thread.id;
+	await sleep(500);
+	r.rolloutsBefore = before;
+	r.rolloutsAfterStartNoTurn = rig.rollouts().length;
+	r.fileForEmptyThread = rig.rollouts().some((p) => p.includes(st.thread.id));
+	r.ok = true;
+});
+
+// ---------------------------------------------------------------- S3: hold the server for a client over SSH
+// With --hold-ssh, write ssh-ready.json and wait (≤ 180 s) for ssh-done: a client
+// outside this namespace reaches the socket through `codex app-server proxy`.
+if (args.includes('--hold-ssh')) {
+	await scenario('hold-for-ssh', async (r) => {
+		const { existsSync } = await import('node:fs');
+		writeFileSync(`${rig.out}/ssh-ready.json`, JSON.stringify({ socket: server.socket, threadId, codex: CODEX, countFile: rig.countFile }));
+		rig.log(`holding for SSH: ${server.socket}`);
+		const until = Date.now() + 180000;
+		while (!existsSync(`${rig.out}/ssh-done`) && Date.now() < until) await sleep(250);
+		r.done = existsSync(`${rig.out}/ssh-done`);
+		r.executionsSsh = rig.executions('ssh1');
+		r.ok = r.done;
+	});
+}
+
+results.ids = { bindingId, threadId, generation, serverAddress: server?.address, tuiAddress: tui, serverPid: server ? rig.pid(server.address) : null, tuiPid: tui ? rig.pid(tui) : null };
+results.totalExecutions = readFileSync(rig.countFile, 'utf8').split('\n').filter(Boolean).length;
+finish(0);
