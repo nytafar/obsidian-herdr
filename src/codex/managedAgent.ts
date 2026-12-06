@@ -477,7 +477,7 @@ export class ManagedAgent {
 	 * the start (§21.1); after it, `turn/start` behind the lease, or a steer
 	 * of the running turn when `steer` is asked and one runs.
 	 */
-	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string } = {}): Promise<IntentReceipt & { intentId?: string }> {
+	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string; held?: boolean } = {}): Promise<IntentReceipt & { intentId?: string }> {
 		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
 		if (this.phaseNow === 'uncommitted') return this.first(text);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
@@ -491,7 +491,10 @@ export class ManagedAgent {
 		if (options.steer && running) return { ...(await control.send({ type: 'steer', intentId, turnId: running, text })), intentId };
 		const receipt = await control.send(
 			{ type: 'prompt', intentId, text },
-			options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {},
+			{
+				...(options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {}),
+				...(options.held ? { held: true } : {}),
+			},
 		);
 		return { ...receipt, intentId };
 	}

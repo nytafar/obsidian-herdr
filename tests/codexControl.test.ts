@@ -617,6 +617,43 @@ describe('no byte for a request not delivered', () => {
 	});
 });
 
+describe('a queued row is never folded into a running turn (§21.5, B16)', () => {
+	const idle = (app: App): void => {
+		app.turns[1] = turnJson('t1', 'completed', [userJson('u1', 'run it')]);
+		app.status = { type: 'idle' };
+	};
+
+	it('the last check comes after E2: a turn the TUI started while the permit was written holds the row back, nothing sent', async () => {
+		const r = await rig(idle);
+		r.app.server.answer.set('turn/start', turnResult('t9'));
+		let release = (): void => {};
+		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+		const sending = r.control.send(prompt('q1', 'queued'), { held: true });
+		await flush();
+		r.app.note('turn/started', { turn: turnJson('t9', 'inProgress') });
+		await flush();
+		expect(r.thread.runningTurnId()).toBe('t9');
+		release();
+		expect(await sending).toMatchObject({ status: 'rejected', code: 'turn-running' });
+		expect(r.app.bytes).toEqual([]);
+		expect(r.lease()?.pending).toBeNull();
+	});
+
+	it('a prompt the user sends is not held: it joins the running turn, as §21.5 says', async () => {
+		const r = await rig(idle);
+		r.app.server.answer.set('turn/start', turnResult('t9'));
+		let release = (): void => {};
+		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+		const sending = r.control.send(prompt('p1', 'now'));
+		await flush();
+		r.app.note('turn/started', { turn: turnJson('t9', 'inProgress') });
+		await flush();
+		release();
+		expect(await sending).toEqual({ status: 'accepted', turnId: 't9', merged: true });
+		expect(r.app.bytes).toHaveLength(1);
+	});
+});
+
 describe('a permit that goes nowhere never lifts the block before it (§21.2)', () => {
 	const unconfirmedPrompt = async (r: Rig): Promise<void> => {
 		const sending = r.control.send(prompt('i1'));

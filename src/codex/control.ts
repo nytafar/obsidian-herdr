@@ -6,7 +6,9 @@
  * - **prompt**: `turn/start` with `clientUserMessageId`
  *   `gjetr:<clientId>:<intentId>` (§21.4). A `turn/start` while a turn runs
  *   is folded into it and answers with that turn (§21.5): the receipt says
- *   `merged`, and nothing is sent again.
+ *   `merged`, and nothing is sent again. A queue row (`held`) is checked for
+ *   a running turn after its permit, right before the bytes, and held back
+ *   with `turn-running` instead.
  * - **steer**: `turn/steer`, behind a capability. A turn that has ended is
  *   `stale-turn`; nothing is sent as a new prompt here.
  * - **interrupt**: `turn/interrupt` after the stop check (E5), which writes
@@ -113,6 +115,13 @@ export interface CodexControlOptions {
 export interface SendOptions {
 	/** "Send anyway" on the unconfirmed prompt with this intent id (§21.2). */
 	sendAnyway?: string;
+	/**
+	 * A row of the plugin's queue (B16, E7): checked for a running turn right
+	 * before its bytes, after the permit (§21.5), and held back with
+	 * `turn-running` if one runs, so a row never joins a turn it was not
+	 * typed for.
+	 */
+	held?: boolean;
 }
 
 const REJECT_TEXT: Record<RejectCode, string> = {
@@ -122,6 +131,7 @@ const REJECT_TEXT: Record<RejectCode, string> = {
 	'stale-generation': 'Codex was restarted since this was asked.',
 	'stale-epoch': 'The connection to Codex changed. Check the conversation and answer again.',
 	'stale-turn': 'That turn has ended.',
+	'turn-running': 'A turn is running.',
 	'request-gone': 'Codex is no longer asking this.',
 	unsupported: 'This view cannot send that to Codex. Answer in the terminal.',
 	'not-connected': 'Not connected to Codex.',
@@ -231,6 +241,11 @@ export class CodexControl {
 			return rejected(gone ?? 'not-connected');
 		}
 		const before = thread.runningTurnId();
+		// The queue's last status check (§21.5) comes here, after E2: a turn the TUI started meanwhile holds the row back.
+		if (sendOptions.held && intent.type === 'prompt' && before !== null) {
+			await lease.withdraw(intent.intentId, replaced);
+			return rejected('turn-running');
+		}
 		ledger.record(intent, generation, link.epoch);
 		const messageId = gjetrMessageId(clientId, intent.intentId);
 		let receipt: IntentReceipt;

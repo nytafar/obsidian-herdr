@@ -37,6 +37,8 @@ export type RejectCode =
 	| 'stale-generation'
 	| 'stale-epoch'
 	| 'stale-turn'
+	/** A held queue row found a turn running right before it went (§21.5): it waits for the next one. */
+	| 'turn-running'
 	| 'request-gone'
 	| 'unsupported'
 	| 'not-connected'
