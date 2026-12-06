@@ -547,6 +547,21 @@ describe('the first message is the start (§21.1)', () => {
 		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
 	});
 
+	it('once a probe confirms the first message, the agent holds nothing for Send anyway, also where the TUI did not start', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const { server, agent } = await unconfirmedFirst(rig, a);
+		expect(a.prompt.unconfirmed?.(server)).toMatchObject({ intentId: agent.firstIntentId });
+		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
+		a.codexRefused = false;
+		await wait(80);
+		await settle();
+		expect(agent.phase).toBe('thread');
+		// The tab stays on the server's address; nothing there offers to send the delivered message again.
+		expect(a.agents.pane(server)?.role).toBe('server');
+		expect(a.prompt.unconfirmed?.(server)).toBeNull();
+	});
+
 	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
 		const rig = new ManagedRig();
 		// A rest between probes far longer than the test: only Try again can ask.

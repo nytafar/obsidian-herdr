@@ -196,6 +196,38 @@ describe('§10.3, §21.2, §21.5: what the prompt box says of a send', () => {
 		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
 	});
 
+	it("a send's own unconfirmed line follows the sender's record: once delivery is confirmed, Send anyway is gone", async () => {
+		const message = 'Not confirmed as sent. Check the conversation before sending again.';
+		let unconfirmed: { message: string; intentId: string } | null = null;
+		const sent: { text: string; options: PromptSendOptions | undefined }[] = [];
+		const sender: PromptSender = {
+			send: async (_paneId, text, _images, options) => {
+				sent.push({ text, options });
+				unconfirmed = { message, intentId: 'intent-1' };
+				throw new PromptUnconfirmed(message, 'intent-1');
+			},
+			unconfirmed: () => unconfirmed,
+		};
+		const { el, host } = hostEl();
+		const box = new PromptBox({ paneId: () => 'p1', sender, notify: () => {} });
+		box.mount(host);
+		box.setStatus('idle');
+		el.find('herdr-native-prompt-input').value = 'first words';
+		await box.send();
+		const receipt = el.find('herdr-native-prompt-receipt');
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(false);
+		expect(el.findAll('herdr-native-prompt-send-anyway')).toHaveLength(1);
+		// A probe found the message delivered: the agent's record has nothing unconfirmed now. A click before the redraw sends nothing.
+		unconfirmed = null;
+		el.find('herdr-native-prompt-send-anyway').dispatch('click');
+		await flush();
+		expect(sent).toHaveLength(1);
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
+		expect(el.findAll('herdr-native-prompt-send-anyway')).toHaveLength(0);
+		box.refresh();
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
+	});
+
 	it('says a prompt folded into the running turn went there, and nothing more', async () => {
 		const { box, el, sent } = boxWith(async () => ({ note: 'Added to the running turn' }));
 		el.find('herdr-native-prompt-input').value = 'also this';
