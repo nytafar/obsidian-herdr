@@ -128,6 +128,8 @@ export interface CollectedBindings {
 	bindings: CollectedBinding[];
 	unverified: UnverifiedTerminal[];
 	unfinished: UnfinishedStart[];
+	/** When the first start still in its grace (another Obsidian's, perhaps under way) leaves it, on the clock; absent when none is. */
+	graceEnds?: number;
 }
 
 export interface CollectOptions {
@@ -197,8 +199,12 @@ export function collectManagedBindings(
 		if (!thread) {
 			const startedAt = server.codex.startedAt;
 			const young = options.now !== undefined && startedAt !== null && options.now - startedAt < UNFINISHED_GRACE_MS;
-			if (!options.inFlight?.has(bindingId) && !young) {
-				out.unfinished.push({ address: server.terminal.address, bindingId, ...(server.codex.first ? { first: server.codex.first } : {}) });
+			if (!options.inFlight?.has(bindingId)) {
+				if (!young) {
+					out.unfinished.push({ address: server.terminal.address, bindingId, ...(server.codex.first ? { first: server.codex.first } : {}) });
+				} else if (startedAt !== null) {
+					out.graceEnds = Math.min(out.graceEnds ?? Number.POSITIVE_INFINITY, startedAt + UNFINISHED_GRACE_MS);
+				}
 			}
 			refuse('its App Server has no thread yet');
 			continue;
@@ -347,7 +353,11 @@ export interface TuiPlacement {
 export class HcManagedCodex {
 	/** Starts this client made and has not committed, by binding id. */
 	private readonly pending = new Map<string, ManagedBinding>();
-	/** The last preflight's answer, for the settings' agent table. */
+	/**
+	 * The connection's last preflight answer (its program, as the + menu
+	 * starts it), for the menu and the settings' agent table. An agent's own
+	 * check of its program, for its TUI or a restart, is never this one.
+	 */
 	lastPreflight: PreflightResult | null = null;
 
 	constructor(private readonly options: HcManagedCodexOptions) {}
@@ -372,8 +382,18 @@ export class HcManagedCodex {
 		return send;
 	}
 
-	/** The preflight (§8.1), over one `machine.exec`; asked again before every start of a server or a TUI. */
+	/**
+	 * The connection's preflight (§8.1), as the connection and a new start
+	 * ask it: its answer is {@link lastPreflight}.
+	 */
 	async preflight(cwd: string, program = MANAGED_AGENT): Promise<PreflightResult> {
+		const result = await this.check(cwd, program);
+		this.lastPreflight = result;
+		return result;
+	}
+
+	/** The preflight (§8.1), over one `machine.exec`; asked again before every start of a server or a TUI. */
+	private async check(cwd: string, program: string): Promise<PreflightResult> {
 		let result: PreflightResult;
 		try {
 			const answer = await this.requester()<{ stdout?: unknown; truncated?: boolean; timed_out?: boolean } | null>(
@@ -387,7 +407,6 @@ export class HcManagedCodex {
 		} catch (error) {
 			result = { ok: false, reason: `the check on the agent host failed: ${describeHcError(error)}` };
 		}
-		this.lastPreflight = result;
 		return result;
 	}
 
@@ -543,8 +562,10 @@ export class HcManagedCodex {
 		}
 		// The name is one for every generation: an earlier App Server's TUI is never this one's (§21.2).
 		if (this.liveTui(bindingId, name, (gen) => gen !== generation)) return { ok: false, reason: EARLIER_TUI_OPEN };
-		const checked = await this.preflight(placement.cwd, binding.codex.path);
+		const checked = await this.check(placement.cwd, binding.codex.path);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
+		// A restart seen while the check ran: this TUI was asked for, and its input taken, at the generation before (§21.2).
+		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		if (checked.codex !== binding.codex.path || checked.version !== binding.codex.version) {
 			return { ok: false, reason: CODEX_UPDATED };
 		}
@@ -628,13 +649,27 @@ export class HcManagedCodex {
 	/**
 	 * Removes a server terminal a crashed start left behind ("Unfinished
 	 * managed start", §8.2). Only one without a thread: a committed binding
-	 * is ended with {@link terminate}.
+	 * is ended with {@link terminate}. The labels are read from the core
+	 * right before the kill, not from the local copy, which may not have
+	 * heard yet that another window just committed it.
 	 */
 	async removeUnfinished(address: string): Promise<boolean> {
-		const record = this.options.terminals().find((terminal) => terminal.address === address);
-		const codex = readCodexLabels(record?.labels);
-		if (!record || !codex || codex.role !== 'server' || codex.thread) return false;
-		await this.killAndRemove(this.requester(), address);
+		const unfinished = (record: HcTerminal | null | undefined): boolean => {
+			const codex = readCodexLabels(record?.labels);
+			return !!record && !!codex && codex.role === 'server' && !codex.thread;
+		};
+		if (!unfinished(this.options.terminals().find((terminal) => terminal.address === address))) return false;
+		const send = this.requester();
+		let now: HcTerminal | null;
+		try {
+			now = parseTerminal(await send<unknown>('terminal.get', { terminal: address }));
+		} catch (error) {
+			// Gone already: nothing for Remove to do.
+			if (error instanceof HcError && error.kind === 'not_found') return false;
+			throw error;
+		}
+		if (!unfinished(now)) return false;
+		await this.killAndRemove(send, address);
 		return true;
 	}
 
@@ -662,7 +697,7 @@ export class HcManagedCodex {
 		const bindingId = binding.session.bindingId;
 		const from = binding.session.generation;
 		const ours = (gen: number): boolean => gen <= from;
-		const checked = await this.preflight(placement.cwd, binding.codex.path);
+		const checked = await this.check(placement.cwd, binding.codex.path);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
 		if (this.newestGeneration(bindingId) > from) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		let send: Requester;

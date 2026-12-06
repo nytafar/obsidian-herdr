@@ -10,11 +10,21 @@
 import { describe, expect, it } from 'vitest';
 import { HC_SSH_OPTIONS } from '../src/hc/client';
 import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
-import { PLAIN_CODEX_REASON, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
+import { PLAIN_CODEX_REASON, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
-import { MANAGED_UNAVAILABLE, managedPlatform, NOT_CONFIRMED, TERMINAL_OPENS_LATER, UNFINISHED_GRACE_MS } from '../src/codex/managed';
-import { codexCapabilities, NOT_RECORDED } from '../src/codex/managedAgent';
+import {
+	firstLabels,
+	MANAGED_UNAVAILABLE,
+	managedPlatform,
+	NOT_CONFIRMED,
+	serverLabels,
+	serverTerminalName,
+	socketPath,
+	TERMINAL_OPENS_LATER,
+	UNFINISHED_GRACE_MS,
+} from '../src/codex/managed';
+import { codexCapabilities, FIRST_NOT_RECORDED, FIRST_PROBE_TRIES, FIRST_UNCONFIRMED, NOT_RECORDED } from '../src/codex/managedAgent';
 import { PromptUnconfirmed } from '../src/native/promptSender';
 import { LEASE_DOC } from '../src/agentSession/inputLease';
 import { effectivePaneView } from '../src/native/paneSurface';
@@ -23,13 +33,39 @@ import { codexProxyArgv } from '../src/runtime/herdrCoreKind';
 import { withPaneReason } from '../src/views/paneContext';
 import type { WireGuard } from '../src/native/agentControls';
 import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
-import { ManagedRig, SCOPE_KEY, settle, VAULT } from './fixtures/managedRig';
+import { ManagedRig, SCOPE_KEY, settle, SOCKET_DIR, VAULT, type RigClient } from './fixtures/managedRig';
 
 const START = { cwd: `${VAULT}/notes`, scope: SCOPE_KEY, endpointId: 'local' };
 const PLACEMENT = { cwd: `${VAULT}/notes`, space: null };
 
 function textOf(model: { state: unknown }): string {
 	return JSON.stringify(model.state);
+}
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * `a`'s first message, whose turn started while nothing of it reached `a`,
+ * and which Codex then stops answering in `a` only: no probe of `a`'s can
+ * tell, so the start is unconfirmed (§21.1).
+ */
+async function unconfirmedFirst(rig: ManagedRig, a: RigClient) {
+	const started = await a.agents.start(START, PLACEMENT);
+	if (!started.ok) throw new Error(started.reason);
+	const server = started.binding.server ?? '';
+	const app = rig.server(started.binding.socket);
+	app.muteAfter.add('turn/start');
+	const sending = a.prompt.send(server, 'first words');
+	await settle();
+	app.muteAfter.clear();
+	app.mute = false;
+	a.codexRefused = true;
+	app.dropConnections();
+	await expect(sending).rejects.toBeInstanceOf(PromptUnconfirmed);
+	await settle();
+	const agent = a.agents.agent(started.binding);
+	expect(agent.phase).toBe('unconfirmed');
+	return { started, server, app, agent, bindingId: started.binding.session.bindingId };
 }
 
 describe('a managed pane in the native view (§6.1, §6.4)', () => {
@@ -497,6 +533,163 @@ describe('the first message is the start (§21.1)', () => {
 		a.agents.sync();
 		expect(a.agents.bindings().unfinished).toEqual([]);
 	});
+
+	it('a first message left unconfirmed by a passing Codex error is asked again on its own timer, with no news from the core', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const { server, agent, bindingId } = await unconfirmedFirst(rig, a);
+		// Codex answers this window again; herdr-core has nothing new to say.
+		a.codexRefused = false;
+		await wait(80);
+		await settle();
+		expect(agent.phase).toBe('thread');
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
+	});
+
+	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
+		const rig = new ManagedRig();
+		// A rest between probes far longer than the test: only Try again can ask.
+		const a = rig.client('a', { agentOptions: { reconnectDelay: (attempt) => (attempt >= FIRST_PROBE_TRIES ? 600_000 : 5) } });
+		const { server, agent } = await unconfirmedFirst(rig, a);
+		const conversation = agent.open(() => undefined);
+		expect(conversation.facts().problem).toBe(FIRST_UNCONFIRMED);
+		a.codexRefused = false;
+		conversation.retry();
+		await wait(40);
+		await settle();
+		expect(agent.phase).toBe('thread');
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		conversation.close();
+	});
+
+	it('a client that read an unfinished start inside its grace commits it once the grace ends, with no news from the core', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		rig.server(started.binding.socket).onRequest = (method) => {
+			if (method === 'turn/start') rig.core.failNext.set('terminal.label', [hcError('terminal.label', 'internal')]);
+		};
+		await a.prompt.send(server, 'first words');
+		await settle();
+		a.agents.dispose();
+		const c = rig.client('c', { wakeDelay: (ms) => Math.min(ms, 5) });
+		await settle();
+		expect(c.agents.bindings().unfinished).toEqual([]);
+		// The grace ends; the core stays quiet.
+		rig.now += UNFINISHED_GRACE_MS;
+		await wait(80);
+		await settle(20);
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(c.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([started.binding.session.bindingId]);
+	});
+
+	it('a start another window committed while this one waited on Codex leaves the unconfirmed phase here, its first intent settled', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const b = rig.client('b');
+		const { server, agent, bindingId, app } = await unconfirmedFirst(rig, a);
+		// B reads the start after the grace, and Codex tells B the thread has its turn: B commits it.
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await settle(20);
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(b.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([bindingId]);
+		// A, which Codex still does not answer, follows the published thread.
+		expect(agent.phase).toBe('thread');
+		expect(agent.binding.session.sessionId).toBe(rig.labels(server)?.thread);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, pending: null });
+		const tui = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'tui')?.address ?? '';
+		expect(a.agents.pane(tui)?.role).toBe('tui');
+		expect(a.agents.blockedReason(tui)).toBeNull();
+		// Codex answers A again: the next message goes, once.
+		a.codexRefused = false;
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle(20);
+		await a.prompt.send(tui, 'second words');
+		await settle();
+		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(2);
+		model.dispose();
+	});
+
+	it('two windows committing the same start write the same thread label harmlessly: one turn, one TUI, the input left as it was', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const b = rig.client('b');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const bindingId = started.binding.session.bindingId;
+		const app = rig.server(started.binding.socket);
+		app.onRequest = (method) => {
+			if (method === 'turn/start') rig.core.failNext.set('terminal.label', [hcError('terminal.label', 'internal')]);
+		};
+		await a.prompt.send(server, 'first words');
+		await settle();
+		expect(a.agents.agent(started.binding).owesCommit).toBe(true);
+		// One read: A writes the commit it owes, and B, past the grace, commits from the core.
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await settle(30);
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(a.agents.agent(started.binding).owesCommit).toBe(false);
+		expect(b.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([bindingId]);
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live')).toHaveLength(1);
+		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, pending: null });
+	});
+
+	it('the first turn is sent only once its thread is recorded in herdr-core: a core that does not take it starts nothing', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		app.onRequest = (method) => {
+			if (method === 'thread/start') rig.core.failNext.set('terminal.label', [hcError('terminal.label', 'internal')]);
+		};
+		await expect(a.prompt.send(server, 'first words')).rejects.toThrow(FIRST_NOT_RECORDED);
+		await settle();
+		expect(app.requests.map((request) => request.method)).not.toContain('turn/start');
+		expect(rig.core.terminals.size).toBe(0);
+		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
+	});
+
+	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {
+		const rig = new ManagedRig();
+		const bindingId = rig.bindingId();
+		const threadId = 'thread-late';
+		const socket = socketPath(SOCKET_DIR, bindingId, 1);
+		const app = rig.server(socket);
+		// A start whose window marked its thread, and whose first turn has not reached Codex yet.
+		app.seed(threadId, [], `${VAULT}/notes`);
+		rig.core.listening.add(socket);
+		const server = rig.core.add({
+			name: serverTerminalName(bindingId),
+			cwd: `${VAULT}/notes`,
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 1, socket, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: rig.now }),
+				...firstLabels(threadId),
+			},
+		}).address;
+		const b = rig.client('b');
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await settle(20);
+		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(1);
+		expect(rig.labels(server)?.thread).toBeNull();
+		// The first turn lands; then its window goes. A later read asks again.
+		app.seed(threadId, [['first words', 'ok first words']], `${VAULT}/notes`);
+		rig.now += RECOVER_REST_MS;
+		rig.sync();
+		await settle(20);
+		expect(rig.labels(server)?.thread).toBe(threadId);
+		expect(b.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([bindingId]);
+	});
 });
 
 describe('the preflight of a connection (§8.1, §11.1)', () => {
@@ -518,6 +711,26 @@ describe('the preflight of a connection (§8.1, §11.1)', () => {
 		await b.agents.checkPreflight(VAULT);
 		expect(b.agents.startIssue()).toBe(MANAGED_UNAVAILABLE);
 		expect(rig.core.methods('b')).not.toContain('machine.exec');
+	});
+
+	it("an agent's own Codex check, for its TUI or a restart, never stands for the connection's", async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		await a.agents.checkPreflight(VAULT);
+		expect(a.agents.startIssue()).toBeNull();
+		// The agent's Codex is gone from the host; the connection's default one still works.
+		const seeded = rig.seedBinding({ tui: false });
+		await settle();
+		rig.core.failNext.set('machine.exec', [hcError('machine.exec', 'internal')]);
+		const opened = await a.agents.openTerminal(seeded.server);
+		expect(opened && 'problem' in opened ? opened.problem : null).toContain('check');
+		expect(a.agents.startIssue()).toBeNull();
+		rig.core.finish(seeded.server);
+		rig.sync();
+		await settle();
+		rig.core.failNext.set('machine.exec', [hcError('machine.exec', 'internal')]);
+		expect(await a.agents.restart(seeded.server)).toContain('check');
+		expect(a.agents.startIssue()).toBeNull();
 	});
 });
 

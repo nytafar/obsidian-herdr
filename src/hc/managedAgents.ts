@@ -22,6 +22,7 @@
  */
 
 import type { InputLease } from '../agentSession/inputLease';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import {
 	MANAGED_AGENT,
 	MANAGED_UNAVAILABLE,
@@ -70,8 +71,16 @@ export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to
 /** Why "Codex (managed)" is not offered before the connection's preflight answered (§8.1, §11.1). */
 export const PREFLIGHT_NOT_RUN = 'the check of Codex on the agent host has not run on this connection yet';
 
-/** How long an unfinished start whose first turn Codex could not tell about rests before it is asked again (§21.1). */
-const RECOVER_REST_MS = 30_000;
+/**
+ * How long an unfinished start rests before Codex is asked about its first
+ * turn again (§21.1): after no answer, and after a first "no turn", which a
+ * probe that came between the thread's mark and the first turn's request also
+ * gets. Only a second "no turn", a rest later, leaves it for Remove.
+ */
+export const RECOVER_REST_MS = 30_000;
+
+/** How soon a refused drop of an older generation's `pending` is tried again (§21.2). */
+export const DROP_RETRY_MS = 5_000;
 
 /** Why "Open in terminal" starts no TUI while the input could not be recorded in herdr-core (§10.1, §21.2). */
 export const TUI_NEEDS_INPUT = 'Gjetr could not record in herdr-core that the terminal has input, so the terminal was not started. Try again.';
@@ -109,6 +118,12 @@ export interface HcManagedAgentsOptions {
 	channel(binding: ManagedBinding): Promise<MessageChannel>;
 	/** The clock, for the unfinished starts' grace; `Date.now` otherwise. */
 	now?(): number;
+	/**
+	 * The real wait before a read of the core due `ms` from now on the clock
+	 * ({@link now}): a grace ending, a rest over, a drop to try again. The
+	 * wait itself when left out; tests whose clock jumps shorten it.
+	 */
+	wakeDelay?(ms: number): number;
 	/** Overrides for the agents, in tests. */
 	agentOptions?: Partial<Pick<ManagedAgentHost, 'lingerMs' | 'firstTurnWaitMs' | 'reconnectDelay' | 'checkingMs' | 'answerConfirmMs'>>;
 }
@@ -143,8 +158,15 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly restarting = new Set<string>();
 	/** Bindings whose older generation's `pending` is being dropped (§21.2). */
 	private readonly dropping = new Set<string>();
-	/** Unfinished starts with a first message this client asked Codex about (§21.1): asking, found empty, or resting until then. */
-	private readonly recovering = new Map<string, { state: 'asking' | 'empty' } | { state: 'rest'; until: number }>();
+	/**
+	 * Unfinished starts with a first message this client asked Codex about
+	 * (§21.1): asking, found empty, or resting until then; `noTurn` when the
+	 * last answer was that the thread has no turn yet.
+	 */
+	private readonly recovering = new Map<string, { state: 'asking' | 'empty' } | { state: 'rest'; until: number; noTurn: boolean }>();
+	/** The one timer for a read of the core nothing on the core would prompt, and when it is due on the clock. */
+	private wakeTimer: HostTimer | null = null;
+	private wakeAt = Number.POSITIVE_INFINITY;
 	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
 	private readonly updated = new Set<string>();
 	private disposed = false;
@@ -409,12 +431,17 @@ export class HcManagedAgents implements ConversationSource {
 			if (surface === 'terminal') throw new Error(TERMINAL_OPENS_LATER);
 			return;
 		}
-		const agent = pane.agent;
+		await this.takeFor(pane.agent, surface);
+	}
+
+	/** E6 for an agent at its generation now; resolves with the generation the core took it at, rejects as {@link take}. */
+	private async takeFor(agent: ManagedAgent, surface: 'native' | 'terminal'): Promise<number> {
 		const generation = agent.binding.session.generation;
 		const write = await this.options.leases.lease(agent.bindingId).take(surface, generation, this.oldServersEnded(agent.bindingId, generation));
 		if (write.status === 'rejected') throw new Error(INPUT_UNKNOWN);
 		agent.clearInputNote();
 		this.changedBinding(agent.bindingId);
+		return generation;
 	}
 
 	/** Whether no server of the binding older than `generation` still runs, as the core last reported (§21.2). */
@@ -445,16 +472,19 @@ export class HcManagedAgents implements ConversationSource {
 			return { address };
 		}
 		if (pane.role === 'start') return { problem: TERMINAL_OPENS_LATER };
-		// Step 1: an unreachable core still switches the tab to a TUI there is; E8 holds then.
-		const taken = await this.take(address, 'terminal').then(
-			() => true,
-			() => false,
-		);
 		const binding = pane.agent.binding;
+		// Step 1: an unreachable core still switches the tab to a TUI there is; E8 holds then. A restart seen while the
+		// write was under way moved the binding past the generation it was written at: written again, once, at the new one.
+		let taken: number | null = null;
+		for (let tries = 0; tries < 2 && taken !== binding.session.generation; tries++) {
+			taken = await this.takeFor(pane.agent, 'terminal').catch(() => null);
+			if (taken === null) break;
+		}
 		if (binding.tui && this.options.scope.terminal(binding.tui)?.state !== 'finished') return { address: binding.tui };
-		// No TUI is started past a lease the core did not move: it would run a generation the lease is not at (§21.2).
-		if (!taken) return { problem: TUI_NEEDS_INPUT };
-		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
+		// No TUI is started past a lease the core did not move to its generation: the lease, the server and the TUI share one (§21.2).
+		if (taken !== binding.session.generation) return { problem: TUI_NEEDS_INPUT };
+		const collected = this.collected.bindings.find((each) => each.session.bindingId === pane.agent.bindingId);
+		if (collected && !collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
 		this.sync();
 		if (!started.ok && started.reason === CODEX_UPDATED) this.markUpdated(binding.session.bindingId, true);
@@ -614,10 +644,18 @@ export class HcManagedAgents implements ConversationSource {
 		for (const bindingId of before) if (!after.has(bindingId)) changed.add(bindingId);
 		for (const bindingId of after) if (!before.has(bindingId)) changed.add(bindingId);
 		const rows = new Map<string, string>();
-		for (const flight of this.inFlight.values()) {
-			if (flight.binding.server) rows.set(flight.binding.session.bindingId, flight.binding.server);
+		for (const [bindingId, flight] of [...this.inFlight]) {
+			const agent = this.agents.get(bindingId);
+			// Another window committed this start while this one could not tell whether its first turn started (§21.1).
+			const published = this.collected.bindings.find((binding) => binding.session.bindingId === bindingId);
+			if (published && agent?.committedElsewhere(published.session.sessionId)) {
+				this.inFlight.delete(bindingId);
+				changed.add(bindingId);
+				continue;
+			}
+			if (flight.binding.server) rows.set(bindingId, flight.binding.server);
 			// A first turn that ran while herdr-core did not take its thread label: written now, if it takes it (§21.1).
-			void this.agents.get(flight.binding.session.bindingId)?.retryCommit();
+			void agent?.retryCommit();
 		}
 		for (const binding of this.collected.bindings) {
 			const bindingId = binding.session.bindingId;
@@ -647,6 +685,26 @@ export class HcManagedAgents implements ConversationSource {
 		for (const bindingId of changed) this.changedBinding(bindingId);
 		for (const start of this.collected.unfinished) this.recover(start);
 		for (const binding of this.collected.bindings) this.dropOlderPending(binding);
+		// Another window's start still in its grace is read again when the grace ends: a quiet core sends nothing then.
+		if (this.collected.graceEnds !== undefined) this.wakeBy(this.collected.graceEnds);
+	}
+
+	/**
+	 * A read of the core at `at` on the clock, for what nothing on the core
+	 * would prompt: a grace ending, a rest over, a refused write to try
+	 * again. One timer, kept for the earliest time asked; each read asks
+	 * again for what it still waits on.
+	 */
+	private wakeBy(at: number): void {
+		if (this.disposed || at >= this.wakeAt) return;
+		clearTimer(this.wakeTimer);
+		this.wakeAt = at;
+		const due = Math.max(0, at - this.now());
+		this.wakeTimer = setTimer(() => {
+			this.wakeTimer = null;
+			this.wakeAt = Number.POSITIVE_INFINITY;
+			this.sync();
+		}, this.options.wakeDelay?.(due) ?? due);
 	}
 
 	/**
@@ -665,8 +723,15 @@ export class HcManagedAgents implements ConversationSource {
 		void this.options.leases
 			.lease(bindingId)
 			.dropOlderPending(generation)
-			.catch(() => undefined)
-			.finally(() => this.dropping.delete(bindingId));
+			.then(
+				(write) => write.status === 'rejected',
+				() => true,
+			)
+			.then((refused) => {
+				this.dropping.delete(bindingId);
+				// A core that did not take it now gets asked again by itself: no other event may come to ask from.
+				if (refused) this.wakeBy(this.now() + DROP_RETRY_MS);
+			});
 	}
 
 	/**
@@ -675,15 +740,22 @@ export class HcManagedAgents implements ConversationSource {
 	 * gone with the commit it owed, or never learnt whether its turn started.
 	 * Codex's word that the thread has a turn commits it here, as that client
 	 * would have: the thread label, the lease where there is none, and the
-	 * TUI. A thread with no turn is left for Remove; no answer is asked again
-	 * after a rest. Nothing is ever started anew.
+	 * TUI. No answer is asked again after a rest, and so is a first "no
+	 * turn": the probe may have come between the thread's mark and the first
+	 * turn's request. A second "no turn", a rest later, leaves it for Remove.
+	 * Nothing is ever started anew.
 	 */
 	private recover(start: UnfinishedStart): void {
 		const threadId = start.first;
 		const bindingId = start.bindingId;
 		if (!threadId || this.inFlight.has(bindingId)) return;
 		const known = this.recovering.get(bindingId);
-		if (known && (known.state !== 'rest' || known.until > this.now())) return;
+		if (known?.state === 'rest' && known.until > this.now()) {
+			this.wakeBy(known.until);
+			return;
+		}
+		if (known && known.state !== 'rest') return;
+		const saidNoTurn = known?.state === 'rest' && known.noTurn;
 		const terminal = this.options.scope.terminal(start.address);
 		const codex = readCodexLabels(terminal?.labels);
 		if (!terminal || terminal.state === 'finished' || !codex?.scope || !codex.socket || !codex.bin || !codex.version || codex.generation === null) return;
@@ -695,7 +767,11 @@ export class HcManagedAgents implements ConversationSource {
 			tui: null,
 		};
 		this.recovering.set(bindingId, { state: 'asking' });
-		const rest = (): void => void this.recovering.set(bindingId, { state: 'rest', until: this.now() + RECOVER_REST_MS });
+		const rest = (noTurn = false): void => {
+			const until = this.now() + RECOVER_REST_MS;
+			this.recovering.set(bindingId, { state: 'rest', until, noTurn });
+			this.wakeBy(until);
+		};
 		const delay = this.options.agentOptions?.reconnectDelay;
 		void probeFirstTurn({
 			channel: () => this.options.channel(binding),
@@ -706,14 +782,14 @@ export class HcManagedAgents implements ConversationSource {
 		})
 			.then(async (probed) => {
 				if (this.disposed) return;
-				if (probed === 'no') return void this.recovering.set(bindingId, { state: 'empty' });
+				if (probed === 'no') return saidNoTurn ? void this.recovering.set(bindingId, { state: 'empty' }) : rest(true);
 				if (probed === 'unknown') return rest();
 				const result = await this.options.bootstrap.afterFirstTurn(binding, threadId, this.placementOf(binding));
 				if (result.commit.ok) this.recovering.delete(bindingId);
 				else rest();
 				this.sync();
 			})
-			.catch(rest);
+			.catch(() => rest());
 	}
 
 	private now(): number {
@@ -775,6 +851,8 @@ export class HcManagedAgents implements ConversationSource {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		clearTimer(this.wakeTimer);
+		this.wakeTimer = null;
 		this.offScope();
 		this.offResolved();
 		this.offLeases();

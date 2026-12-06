@@ -3221,15 +3221,24 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   on it after `turn/started` of the first message: the commit point. Before
   that only the starting client knows the start; another client lists a
   server without a thread as an unfinished start only after two minutes.
-  Beside the first `turn/start`, `gjetr.codex.first` names the thread it
-  went to. It is not the commit point: it is what a later read commits from
-  once the starting client is gone with the commit it owed (Obsidian closed
-  before the label landed). Any client that lists the start as unfinished
-  asks Codex with `thread/resume` and commits only when it answers; a
-  thread with no rollout stays unfinished for Remove. A first turn whose
-  fate no probe could tell is published nowhere, not even by the client
-  that sent it, until a probe finds the turn. The TUI carries binding,
-  role `tui`, scope, thread and generation.
+  Before the first `turn/start`, `gjetr.codex.first` names the thread it
+  goes to, and the turn is sent only once the core took it: a core outage
+  after `thread/start` then starts nothing, rather than a turn no window
+  could find once Obsidian closed. It is not the commit point: it is what a
+  later read commits from once the starting client is gone with the commit
+  it owed (Obsidian closed before the label landed). Any client that lists
+  the start as unfinished asks Codex with `thread/resume` and commits only
+  when it answers. A thread with no rollout is asked again 30 s later (the
+  first ask may have come between the mark and the turn), and stays
+  unfinished for Remove after the second. A first turn whose fate no probe
+  could tell is published nowhere, not even by the client that sent it,
+  until a probe finds the turn or another window commits it; the starting
+  client asks again every 15 s on its own timer, and at once on Try again.
+  A start still in its grace, a rest over and a refused drop of an old
+  generation's `pending` are read again on a timer, since a quiet core
+  sends nothing then. Remove reads the server's labels from the core right
+  before it kills it. The TUI carries binding, role `tui`, scope, thread
+  and generation.
 - **Preflight.** One `sh` script once per connection, as it comes up, and
   again per start of a server or a TUI: Linux host,
   the program resolved to one absolute path (a mise or asdf shim resolved
@@ -3243,7 +3252,8 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   `data.json` opens it for that test. Mac or Windows hosts, WSL and phones
   are not offered. The + menu offers "Codex (managed)" only once the
   connection's preflight passed too; until it answered, and when it failed,
-  only plain Codex is there.
+  only plain Codex is there. An agent's own check of its program, for its
+  TUI or a restart, never stands for the connection's.
 - **The lease** is the document `gjetr-codex` on the agent's core,
   `{ v: 1, leases: { [bindingId]: { owner, holder, term, generation,
   pending } } }`. Every send from the native view (prompt, steer, answer)
