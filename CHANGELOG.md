@@ -3,6 +3,33 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.11.3 — 2026-12-06
+
+### Fixed
+
+- **A space set for a herdr-core runtime that is not there no longer makes a
+  new one.** A space named in the runtime's settings that herdr-app's
+  document does not have, because it was renamed, removed or mistyped, was
+  taken for an id, and agents started from Obsidian were labelled with it.
+  herdr-app turns a space it does not know into a new one, so a second,
+  unnamed space appeared in Herdr while the agent list stayed empty. Now the
+  list and the runtime's status say which space is not there, and starting an
+  agent says so instead, until the space is back or the setting changes. A
+  space set by its id keeps working when it is renamed. Starting an agent
+  also waits until the spaces have been read, so none starts outside every
+  space just after connecting.
+- **A failed read of herdr-app's spaces is not taken for no spaces.** The
+  list keeps the spaces it had, or waits, instead of falling back to the
+  terminals under the vault and starting agents outside any space; the
+  runtime's status says why, and the spaces are read again shortly after.
+- **A herdr workspace set in the settings that herdr does not have is
+  reported**, as for herdr-core, instead of an empty list that looked like no
+  agents. That covers an id from another herdr server and a workspace since
+  closed, which binds again when it comes back. A workspace name typed into
+  the field finds its workspace.
+
+Agents already running are never moved or relabelled.
+
 ## 0.11.2 — 2026-12-05
 
 ### Added
