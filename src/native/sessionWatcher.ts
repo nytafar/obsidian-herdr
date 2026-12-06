@@ -19,6 +19,8 @@
 import type { AgentStatus } from '../herdr/types.gen';
 import type { PendingRequest } from './pendingRequest';
 import type { SessionInfo } from './conversation';
+import type { AgentSessionRef } from '../agentSession/ref';
+import type { AgentVocabulary } from '../agents/format';
 
 export type Unsubscribe = () => void;
 
@@ -104,6 +106,16 @@ export interface PaneSnapshot {
 	 * by the session model; absent where the runtime knows nothing of its own.
 	 */
 	sessionInfo?: SessionInfo;
+	/**
+	 * The thread a managed agent's pane runs (spec 0.12.0, §6.1, §6.4): its
+	 * content is read through the runtime's thread source, not from a
+	 * transcript. `key` says "the same conversation" (`c:<binding>:<thread>`,
+	 * without the generation): a pane whose key did not move is not opened
+	 * again, and a pane at a new address with the same key shows the same
+	 * conversation. Only a runtime that verified the binding for this very
+	 * pane sets it; absent everywhere else.
+	 */
+	thread?: { key: string; session: AgentSessionRef; vocabulary: AgentVocabulary };
 }
 
 /**

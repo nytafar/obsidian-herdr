@@ -32,6 +32,34 @@ import type { ScreenAccess } from './screenAccess';
 import { screenSettingsSender, type ScreenSettingsDeps } from './screenSettings';
 import type { SessionSettingsSender } from './sessionSettings';
 
+/** Who has a managed agent's input, as this client's local copy has it (spec 0.12.0, §10.1). */
+export interface InputState {
+	/** `unknown` while the lease cannot be read, or has no entry (E8). */
+	owner: 'native' | 'terminal' | 'unknown';
+	/** Whether this client is the native view's holder. */
+	mine: boolean;
+	/** Whether a send from a native view is not settled (E4). */
+	pending: boolean;
+	/** What moved the owner without this client asking, for the strip (E10); null otherwise. */
+	note: string | null;
+}
+
+/**
+ * Input ownership for panes whose agent has one (managed Codex, spec 0.12.0,
+ * §10.1): the local copy, to draw from, and the explicit switch (E6). The
+ * core decides every send; this only says who it last said has input.
+ */
+export interface InputOwnership {
+	/** The local copy for the pane, or null for a pane whose agent has no input owner. */
+	state(paneId: string): InputState | null;
+	/** E6: this client's explicit switch. Resolves once the core took the write; rejects with why it did not. */
+	take(paneId: string, surface: 'native' | 'terminal'): Promise<void>;
+	/** Hears a pane whose input state may have moved. */
+	on(listener: (paneId: string) => void): () => void;
+	/** Why the pane's queue waits, or null when its rows may go (E7). */
+	queuePaused?(paneId: string): string | null;
+}
+
 /** What the native view sends to a pane's agent, over one runtime's client. */
 export interface AgentControls {
 	/**
@@ -68,6 +96,8 @@ export interface AgentControls {
 	 * the readout sends the format's `contextCommand` instead.
 	 */
 	contextUsage?(paneId: string): ContextUsageReader | null;
+	/** Who has the input of a pane whose agent has an owner (spec 0.12.0, §10.1); absent on kinds with none. */
+	input?: InputOwnership;
 }
 
 /** How a multiplexer reaches one pane, each over the client read per call. */

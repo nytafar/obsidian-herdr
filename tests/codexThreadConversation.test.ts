@@ -400,7 +400,7 @@ describe('evidence', () => {
 
 	it('a break, and a thread started that is not ephemeral', () => {
 		const o = open();
-		const thread = { id: 'other', ephemeral: true, name: null, status: { type: 'idle' as const, waitingOnApproval: false, waitingOnUserInput: false }, turns: [] };
+		const thread = { id: 'other', ephemeral: true, name: null, status: { type: 'idle' as const, waitingOnApproval: false, waitingOnUserInput: false }, turns: [], parentThreadId: null, agentRole: null };
 		o.server.event({ type: 'threadStarted', thread });
 		expect(o.evidence.some((e) => e.type === 'threadStarted')).toBe(false);
 		o.server.event({ type: 'threadStarted', thread: { ...thread, ephemeral: false } });

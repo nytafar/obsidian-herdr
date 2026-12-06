@@ -1,0 +1,310 @@
+/**
+ * Managed Codex on herdr-core, wired as the kind wires it (spec 0.12.0, C2):
+ * a managed pane reads as its thread in the native view, a plain Codex pane
+ * stays a terminal and says why, the first message is the start (§21.1),
+ * the server stands for the row while the TUI is gone (§7 rule 2), the
+ * input lease lives in hc's versioned document, and an unfinished start
+ * waits out its grace before another client lists it.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { HC_SSH_OPTIONS } from '../src/hc/client';
+import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
+import { PLAIN_CODEX_REASON, SERVER_STOPPED, TERMINAL_CLOSED } from '../src/hc/managedAgents';
+import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
+import { managedGuard } from '../src/hc/managedSenders';
+import { MANAGED_UNAVAILABLE, managedPlatform, NOT_CONFIRMED, UNFINISHED_GRACE_MS } from '../src/codex/managed';
+import { codexCapabilities } from '../src/codex/managedAgent';
+import { LEASE_DOC } from '../src/agentSession/inputLease';
+import { effectivePaneView } from '../src/native/paneSurface';
+import { SessionModel } from '../src/native/sessionModel';
+import { codexProxyArgv } from '../src/runtime/herdrCoreKind';
+import { withPaneReason } from '../src/views/paneContext';
+import type { WireGuard } from '../src/native/agentControls';
+import { hcError } from './fixtures/fakeManagedHc';
+import { ManagedRig, SCOPE_KEY, settle, VAULT } from './fixtures/managedRig';
+
+const START = { cwd: `${VAULT}/notes`, scope: SCOPE_KEY, endpointId: 'local' };
+const PLACEMENT = { cwd: `${VAULT}/notes`, space: null };
+
+function textOf(model: { state: unknown }): string {
+	return JSON.stringify(model.state);
+}
+
+describe('a managed pane in the native view (§6.1, §6.4)', () => {
+	it('reads as its thread: the snapshot names it, and a session model shows its turns over the App Server', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding({ exchanges: [['hello', 'hi there']] });
+		await settle();
+		const tui = seeded.tui ?? '';
+		const snapshot = a.watcher.snapshot(tui);
+		expect(snapshot).toMatchObject({
+			paneId: tui,
+			agent: 'codex',
+			agentSession: seeded.threadId,
+			answeredByProtocol: true,
+			thread: { key: `c:${seeded.binding.session.bindingId}:${seeded.threadId}` },
+		});
+		expect(a.watcher.unavailable?.(tui)).toBeNull();
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle();
+		expect(textOf(model)).toContain('hi there');
+		expect(textOf(model)).toContain('hello');
+		expect(model.loaded).toBe(true);
+		model.dispose();
+	});
+
+	it('shares one agent per binding: the same conversation, whichever pane opens it', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding({ tui: false });
+		await settle();
+		const atServer = a.agents.pane(seeded.server);
+		expect(atServer?.role).toBe('server');
+		expect(a.agents.agent(seeded.binding)).toBe(atServer?.agent);
+	});
+
+	it('a plain Codex terminal stays a terminal and says why, even with a stored native view', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const plain = rig.core.add({ name: 'codex', cwd: `${VAULT}/notes`, argv: ['codex'], labels: { 'obsidian-herdr.agent': 'codex' } });
+		rig.sync();
+		await settle();
+		expect(a.watcher.unavailable?.(plain.address)).toBe(PLAIN_CODEX_REASON);
+		expect(a.watcher.snapshot(plain.address)?.thread).toBeUndefined();
+		const where = withPaneReason({ remote: false, kindReason: null }, a.watcher.unavailable?.(plain.address) ?? null);
+		expect(effectivePaneView({ stored: 'native', fallback: 'native', ...where })).toBe('terminal');
+		// Nothing it sends goes as an intent.
+		await a.prompt.send(plain.address, 'hi');
+		expect(a.plain).toEqual([`${plain.address}:hi`]);
+	});
+
+	it('a managed TUI on a platform the rule refuses says the rule, and stays a terminal', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { platformIssue: () => MANAGED_UNAVAILABLE });
+		const seeded = rig.seedBinding();
+		await settle();
+		expect(a.agents.pane(seeded.tui ?? '')).toBeNull();
+		expect(a.watcher.unavailable?.(seeded.tui ?? '')).toBe(MANAGED_UNAVAILABLE);
+	});
+});
+
+describe('the rows (§7 rule 2, §8.3)', () => {
+	it('the App Server stands for the row while the TUI is gone, and says so; then that it stopped', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding({ tui: false });
+		await settle();
+		const row = a.scope.list().find((pane) => pane.paneId === seeded.server);
+		expect(row).toMatchObject({ agent: 'codex', title: TERMINAL_CLOSED });
+		expect(a.watcher.snapshot(seeded.server)?.thread?.key).toContain(seeded.threadId);
+		rig.core.finish(seeded.server);
+		rig.sync();
+		expect(a.scope.list().find((pane) => pane.paneId === seeded.server)?.title).toBe(SERVER_STOPPED);
+	});
+
+	it('a TUI with its server running is an ordinary Codex row', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding();
+		await settle();
+		const rows = a.scope.list();
+		expect(rows.map((pane) => pane.paneId)).toEqual([seeded.tui]);
+		expect(rows[0]?.title).toBe('');
+	});
+});
+
+describe('the first message is the start (§21.1)', () => {
+	it('starts the thread and its first turn on one link, then commits, writes the lease and starts the TUI', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		expect(a.agents.pane(server)?.role).toBe('start');
+		expect(a.watcher.unavailable?.(server)).toBeNull();
+		const moved: [string, string][] = [];
+		a.agents.onMoved((from, to) => moved.push([from, to]));
+		await a.prompt.send(server, 'first words');
+		await settle();
+		const labels = rig.labels(server);
+		expect(labels?.thread).toMatch(/^thread-/);
+		const bindingId = started.binding.session.bindingId;
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, generation: 1 });
+		const tui = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'tui');
+		expect(tui).toBeDefined();
+		expect(a.agents.pane(tui?.address ?? '')?.role).toBe('tui');
+		expect(moved).toEqual([[server, tui?.address]]);
+		const app = rig.server(started.binding.socket);
+		expect(app.requests.map((r) => r.method)).toEqual(['initialize', 'thread/start', 'turn/start']);
+		expect(String(app.requests[2]?.params.clientUserMessageId)).toMatch(/^gjetr:client-a:/);
+		const model = new SessionModel({ endpointId: 'local', paneId: tui?.address ?? '', watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle();
+		expect(textOf(model)).toContain('ok first words');
+		model.dispose();
+	});
+
+	it('Codex refusing the thread aborts the start: the App Server goes, nothing is left, the draft stays', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		rig.server(started.binding.socket).failNext.set('thread/start', { code: -32603, message: 'boom' });
+		await expect(a.prompt.send(server, 'first words')).rejects.toThrow(NOT_CONFIRMED);
+		await settle();
+		expect(rig.core.terminals.size).toBe(0);
+		expect(rig.leaseDoc()).toBeNull();
+	});
+
+	it('Codex refusing the first turn aborts with its words', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		rig.server(started.binding.socket).failNext.set('turn/start', { code: -32600, message: 'input too long' });
+		await expect(a.prompt.send(started.binding.server ?? '', 'x')).rejects.toThrow('Codex refused the first message: input too long');
+		await settle();
+		expect(rig.core.terminals.size).toBe(0);
+	});
+
+	it('another client never sees an uncommitted start as an agent, and lists it as unfinished only after the grace', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const b = rig.client('b');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		b.agents.sync();
+		expect(b.agents.pane(started.binding.server ?? '')).toBeNull();
+		expect(b.agents.bindings().unfinished).toEqual([]);
+		expect(a.agents.bindings().unfinished).toEqual([]);
+		rig.now += UNFINISHED_GRACE_MS;
+		b.agents.sync();
+		expect(b.agents.bindings().unfinished).toEqual([{ address: started.binding.server, bindingId: started.binding.session.bindingId }]);
+		// Its own start, still held, is never unfinished.
+		a.agents.sync();
+		expect(a.agents.bindings().unfinished).toEqual([]);
+	});
+});
+
+describe('senders for managed panes (§10.2)', () => {
+	it('keys and the screen are refused; the prompt goes as an intent', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding();
+		await settle();
+		const calls: string[] = [];
+		const inner: WireGuard = {
+			keys: () => ({ sendKeys: (paneId) => (calls.push(`keys:${paneId}`), Promise.resolve()) }),
+			screen: () => ({
+				read: (paneId) => (calls.push(`read:${paneId}`), Promise.resolve('')),
+				press: (paneId) => (calls.push(`press:${paneId}`), Promise.resolve()),
+				type: (paneId) => (calls.push(`type:${paneId}`), Promise.resolve()),
+			}),
+			prompt: (sender) => sender,
+		};
+		const guard = managedGuard(inner, () => a.agents);
+		const tui = seeded.tui ?? '';
+		await expect(guard.keys({ sendKeys: () => Promise.resolve() }).sendKeys(tui, ['Enter'])).rejects.toThrow(MANAGED_NO_KEYS);
+		const screen = guard.screen({ read: () => Promise.resolve(''), press: () => Promise.resolve(), type: () => Promise.resolve() });
+		await expect(screen.read(tui)).rejects.toThrow(MANAGED_NO_KEYS);
+		await expect(screen.type(tui, 'x')).rejects.toThrow(MANAGED_NO_KEYS);
+		expect(calls).toEqual([]);
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle();
+		await a.prompt.send(tui, 'second');
+		await settle();
+		expect(a.plain).toEqual([]);
+		expect(textOf(model)).toContain('ok second');
+		model.dispose();
+	});
+});
+
+describe('the input lease in hc (§10.1)', () => {
+	it('maps a stale write to conflict, a missing document to version 0, and throws any other failure', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const doc = hcLeaseDoc(() => a.requester);
+		expect(await doc.get()).toEqual({ value: null, version: 0 });
+		expect(await doc.set({ v: 1, leases: {} }, 0)).toBe('ok');
+		expect(await doc.set({ v: 1, leases: {} }, 0)).toBe('conflict');
+		rig.core.failNext.set('doc.set', [hcError('doc.set', 'internal')]);
+		await expect(doc.set({ v: 1, leases: {} }, 1)).rejects.toThrow();
+		await expect(hcLeaseDoc(() => null).get()).rejects.toThrow('not connected');
+	});
+
+	it('keeps each port fresh from doc events, and forgets the owner while disconnected', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding({ owner: 'native', holder: 'client-a' });
+		await settle();
+		const lease = a.leases.lease(seeded.binding.session.bindingId);
+		await settle();
+		expect(lease.read()).toBe(true);
+		expect(lease.lease()).toMatchObject({ owner: 'native', holder: 'client-a' });
+		const heard: string[] = [];
+		a.leases.on((bindingId) => heard.push(bindingId));
+		const b = rig.client('b');
+		await b.leases.lease(seeded.binding.session.bindingId).take('terminal', 1);
+		await settle();
+		expect(lease.lease()).toMatchObject({ owner: 'terminal', holder: null });
+		expect(heard).toContain(seeded.binding.session.bindingId);
+		a.disconnect();
+		expect(lease.read()).toBe(false);
+		await a.connect();
+		expect(lease.read()).toBe(true);
+	});
+
+	it('create writes the native owner; remove drops only that binding', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const one = rig.seedBinding();
+		const two = rig.seedBinding();
+		await settle();
+		await a.leases.remove(one.binding);
+		expect(Object.keys(rig.leaseDoc()?.leases ?? {})).toEqual([two.binding.session.bindingId]);
+		await a.leases.create(one.binding);
+		expect(rig.leaseDoc()?.leases[one.binding.session.bindingId]).toMatchObject({ owner: 'native', holder: 'client-a' });
+	});
+
+	it('a store on its own reads nothing until asked', async () => {
+		const store = new HcLeaseStore({ send: () => null, client: { clientId: 'x', session: 's' } });
+		expect(store.lease('b').read()).toBe(false);
+		await store.refresh();
+		expect(store.lease('b').lease()).toBeNull();
+		store.docChanged('another-doc');
+		store.docChanged(LEASE_DOC);
+	});
+});
+
+describe('platform and transport', () => {
+	it('the hidden preview opens a Linux host over SSH from a Linux or macOS desktop, and nothing else', () => {
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin' })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin', preview: true })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux', preview: true })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'win32', preview: true })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: 'darwin', preview: true })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'local', device: 'desktop', clientOs: 'linux' })).toBeNull();
+	});
+
+	it('reaches a remote App Server through `codex app-server proxy` over ssh, every word quoted', () => {
+		expect(codexProxyArgv('lasse@xl', '/home/lasse/.local/bin/codex', '/run/user/1000/gjetr/codex/a b.1.sock')).toEqual([
+			'ssh',
+			'-T',
+			...HC_SSH_OPTIONS,
+			'lasse@xl',
+			"exec /home/lasse/.local/bin/codex app-server proxy --sock '/run/user/1000/gjetr/codex/a b.1.sock'",
+		]);
+	});
+
+	it('offers steer and Stop from the tested version on, and neither before the server has said its version', () => {
+		expect(codexCapabilities(null)).toEqual({ steer: false, interrupt: false });
+		expect(codexCapabilities('0.171.0')).toEqual({ steer: false, interrupt: false });
+		expect(codexCapabilities('0.172.0')).toEqual({ steer: true, interrupt: true });
+		expect(codexCapabilities('0.174.0')).toEqual({ steer: true, interrupt: true });
+	});
+});

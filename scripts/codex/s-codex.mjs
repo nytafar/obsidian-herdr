@@ -505,11 +505,28 @@ await scenario('steer', async (r) => {
 	const before = native.messages.length;
 	const { turnId } = await startTurn(native, 'slow s2');
 	await native.waitFor((m) => native.messages.indexOf(m) >= before && m.method === 'item/agentMessage/delta', 10000);
-	const s = await native.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text: 'steered text', text_elements: [] }] });
+	// Does a steer's clientUserMessageId come back as the userMessage's clientId (spec §21.2, §21.4)?
+	const steerMessageId = `gjetr:rig:steer-${randomUUID()}`;
+	const s = await native.request('turn/steer', {
+		threadId,
+		expectedTurnId: turnId,
+		input: [{ type: 'text', text: 'steered text', text_elements: [] }],
+		clientUserMessageId: steerMessageId,
+	});
 	r.steer = s.error ? { error: s.error } : { result: s.result };
 	const done = await turnDone(native, turnId, 20000);
 	r.turnStatus = done.params.turn.status;
-	r.userMessagesInTurn = native.since(before).filter((m) => m.method === 'item/completed' && m.params?.item?.type === 'userMessage' && m.params.turnId === turnId).length;
+	const userItems = native
+		.since(before)
+		.filter((m) => (m.method === 'item/started' || m.method === 'item/completed') && m.params?.item?.type === 'userMessage' && m.params.turnId === turnId);
+	r.userMessagesInTurn = userItems.filter((m) => m.method === 'item/completed').length;
+	r.steerMessageId = steerMessageId;
+	r.userMessageClientIds = userItems.map((m) => ({ method: m.method, id: m.params.item.id, clientId: m.params.item.clientId ?? null }));
+	r.steerEchoesClientId = userItems.some((m) => m.params.item.clientId === steerMessageId);
+	// And in the thread's own record: a fresh resume's page.
+	const page = await native.request('thread/turns/list', { threadId, limit: 2 });
+	const turn = page.result?.data?.find((t) => t.id === turnId);
+	r.snapshotUserClientIds = turn ? turn.items.filter((i) => i.type === 'userMessage').map((i) => i.clientId ?? null) : null;
 	const late = await native.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text: 'too late', text_elements: [] }] });
 	r.steerAfterEnd = late.error ? { error: late.error } : { result: late.result };
 	r.ok = !s.error;

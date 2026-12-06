@@ -1,0 +1,671 @@
+/**
+ * One managed Codex agent as one Gjetr client holds it (spec 0.12.0, §6.4,
+ * §7, §8, §21.1): the binding, its conversation, its control and its
+ * intents, kept per **binding**, not per pane. A session model that opens the
+ * agent at a new address (the TUI started, or the row went from the TUI to
+ * the server and back) gets the same conversation, the same cards and the
+ * same ledger.
+ *
+ * - **Before the first message** the start is uncommitted (§21.1): the
+ *   conversation is empty, and the first prompt sends the thread's start and
+ *   its first turn on one link. Once the turn has started, the bootstrap
+ *   commits (the thread label, the input lease, the TUI) and the agent reads
+ *   its thread like any other. No confirmation for the new thread aborts the
+ *   start: the App Server goes, the draft stays, and nothing is left behind.
+ * - **The thread** is read by a {@link ThreadConversation} over one
+ *   {@link CodexLink} per epoch, opened while a session model holds the agent
+ *   and let go {@link LINGER_MS} after the last one did (§8.3).
+ * - **Control** is {@link CodexControl}, behind the input lease the host
+ *   gives, with the capabilities read off the server's version.
+ *
+ * No hc and no Obsidian here: the host opens channels, keeps the lease and
+ * runs the bootstrap's steps (`../hc/managedAgents.ts`). No Node either: a
+ * channel is the host's to open.
+ */
+
+import { gjetrMessageId, IntentLedger, messageOrigin, type IntentReceipt } from '../agentSession/intent';
+import type { InputLease, OutsideInput } from '../agentSession/inputLease';
+import type { LeasePort, LeaseWrite } from '../agentSession/leaseProtocol';
+import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
+import type { AgentStatus } from '../herdr/types.gen';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
+import type { WaitingAnswer } from '../native/pendingRequest';
+import { CodexControl } from './control';
+import { CodexLink, LinkClosedError, type LinkDelivery } from './link';
+import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding } from './managed';
+import { RpcCallError } from './rpc';
+import { isOverloaded } from './retry';
+import { emptyThread, type ThreadState } from './threadReducer';
+import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
+import type { WireTurn } from './wire';
+import { CODEX_METHOD } from './wireContract';
+import type { MessageChannel } from './wsClient';
+
+/** How long the link is kept after the last view let go of the agent (§8.3). */
+export const LINGER_MS = 30_000;
+
+/** How long the first turn's `turn/started` is waited for after `turn/start` answered (§21.1). */
+export const FIRST_TURN_WAIT_MS = 5_000;
+
+/** What the agent needs of its binding's input lease: a {@link LeasePort} with the local copy. */
+export interface ManagedLease extends LeasePort {
+	/** The local copy, for drawing and matching evidence only (E1); null when unread or missing. */
+	lease(): InputLease | null;
+	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
+	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
+	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
+	take?(surface: 'native' | 'terminal', generation: number): Promise<LeaseWrite>;
+}
+
+/** The view while the App Server is down (§8.3): nothing restarts it but the user. */
+export const SERVER_STOPPED_TEXT = "Codex's App Server has stopped. Restart it, or terminate the agent.";
+
+/** The view once Codex refused to reopen the thread (§8.3, B24); never a new thread. */
+export const RESUME_FAILED_PREFIX = 'Codex could not reopen this thread';
+
+/** The view once the TUI moved to another thread (§8.3, B25). */
+export const THREAD_SWITCHED = 'The terminal moved to another thread. This view shows the thread the agent was started with.';
+
+/** What the strip says once a message typed in the terminal moved the input there (E10). */
+export const TYPED_IN_TERMINAL = 'Something was typed in the terminal. The terminal has input now.';
+
+/** What the strip says of a user message whose origin Codex did not say (§21.4): the owner stays. */
+export const UNKNOWN_ORIGIN = 'A message arrived that Gjetr cannot place. Input stays where it was.';
+
+/** The bootstrap's steps around the first message (§21.1), which the host runs over hc. */
+export interface ManagedFirstTurn {
+	/**
+	 * The first turn has started on `threadId`: the commit point, the lease
+	 * and the TUI. Resolves with why the commit failed, or null.
+	 */
+	committed(binding: ManagedBinding, threadId: string): Promise<string | null>;
+	/** No confirmation for the new thread: the App Server goes (§21.1). */
+	abort(binding: ManagedBinding): Promise<void>;
+}
+
+export interface ManagedAgentHost {
+	/** This Gjetr client: one vault on one device. */
+	clientId: string;
+	/** Gjetr's version, for `clientInfo`. */
+	clientVersion: string;
+	/** A WebSocket to the binding's App Server on its socket now; rejects while it cannot. */
+	channel(binding: ManagedBinding): Promise<MessageChannel>;
+	/** The binding's input lease (`../hc/leaseStore.ts`). */
+	lease: ManagedLease;
+	/** The bootstrap's steps; present for a start this client made and has not committed. */
+	firstTurn?: ManagedFirstTurn;
+	/** The agent's folder, for the first message's `thread/start`. */
+	cwd?: string;
+	/** Something a row or a view shows moved: status, phase, owner. */
+	changed?(): void;
+	lingerMs?: number;
+	firstTurnWaitMs?: number;
+	reconnectDelay?: (attempt: number) => number;
+	checkingMs?: number;
+	answerConfirmMs?: number;
+}
+
+/** Where the agent is (§8.3, §21.1). */
+export type ManagedPhase =
+	/** No thread yet: the first message starts it. */
+	| 'uncommitted'
+	/** The first message is on its way. */
+	| 'starting'
+	/** The start was given up: nothing was started. */
+	| 'aborted'
+	/** The thread is read and answered. */
+	| 'thread';
+
+/**
+ * What Codex may be sent on a server of `version` (§10.2): steer and
+ * interrupt were measured on every version managed mode starts (finding
+ * `codex-app-server`, S2), so they follow the version floor; a server not
+ * heard from yet offers neither. A method a newer server lacks is an
+ * ordinary error for that intent.
+ */
+export function codexCapabilities(version: string | null): { steer: boolean; interrupt: boolean } {
+	const known = version !== null && compareVersions(version, MIN_CODEX_VERSION) >= 0;
+	return { steer: known, interrupt: known };
+}
+
+/** A fresh intent id. */
+export function newIntentId(): string {
+	return crypto.randomUUID();
+}
+
+function rejected(message: string, code: 'not-connected' | 'send-pending' | 'agent-refused' = 'agent-refused'): IntentReceipt {
+	return { status: 'rejected', code, message };
+}
+
+export class ManagedAgent {
+	readonly ledger = new IntentLedger();
+	readonly binding: ManagedBinding;
+	private readonly host: ManagedAgentHost;
+	private phaseNow: ManagedPhase;
+	private problemText: string | null = null;
+	/** The empty conversation before the thread exists. */
+	private readonly startState: ThreadState = emptyThread();
+	private thread: ThreadConversation<CodexLink> | null = null;
+	private control: CodexControl | null = null;
+	private readonly handles = new Set<AgentConversation>();
+	private lingerTimer: HostTimer | null = null;
+	private disposed = false;
+	/** What moved the input without this client asking, for the strip; null otherwise. */
+	private note: string | null = null;
+	/** The App Server's terminal has ended (§8.3): no link is dialled until a restart. */
+	private stopped = false;
+	/** Why Codex refused `thread/resume`, until the user tries again (B24). */
+	private resumeRefused: string | null = null;
+	/** The TUI moved to another thread (B25): the view is paused on the binding's own. */
+	private switchedAway = false;
+
+	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
+		this.binding = binding;
+		this.host = host;
+		this.phaseNow = binding.session.sessionId ? 'thread' : 'uncommitted';
+	}
+
+	get bindingId(): string {
+		return this.binding.session.bindingId;
+	}
+
+	get phase(): ManagedPhase {
+		return this.phaseNow;
+	}
+
+	/** The conversation's key (§6.1): the binding and its thread, without the generation. */
+	get key(): string {
+		return threadKey(this.bindingId, this.binding.session.sessionId);
+	}
+
+	/** The thread's conversation while it is open; null otherwise. */
+	get conversation(): ThreadConversation<CodexLink> | null {
+		return this.thread;
+	}
+
+	/** Why the view cannot show or send what it should, beside the thread's own problem. */
+	get problem(): string | null {
+		if (this.switchedAway) return THREAD_SWITCHED;
+		if (this.stopped) return SERVER_STOPPED_TEXT;
+		if (this.resumeRefused !== null) return this.resumeRefused;
+		return this.problemText;
+	}
+
+	/** Whether the TUI moved to another thread (B25): nothing is sent from the view then. */
+	get switched(): boolean {
+		return this.switchedAway;
+	}
+
+	/** Whether the App Server's terminal has ended (§8.3). */
+	get serverStopped(): boolean {
+		return this.stopped;
+	}
+
+	/**
+	 * What hc says of the App Server's terminal, after every record (§8.3,
+	 * §9.5): an ended one stops the dialling, and the view says so.
+	 */
+	setServerRunning(running: boolean): void {
+		if (this.stopped === !running) return;
+		this.stopped = !running;
+		this.say({ type: 'facts' });
+		this.host.changed?.();
+		if (running) this.thread?.retry();
+	}
+
+	/**
+	 * The binding has a new server generation (a restart, here or by another
+	 * client, §8.3): the old one's intents end, every card of it goes, and
+	 * the thread is read anew on the new socket. A problem of the old server
+	 * is over.
+	 */
+	generationChanged(oldGeneration: number): void {
+		this.ledger.endGeneration(oldGeneration);
+		this.stopped = false;
+		this.resumeRefused = null;
+		this.switchedAway = false;
+		this.thread?.setGeneration(this.binding.session.generation);
+		this.say({ type: 'facts' });
+		this.host.changed?.();
+	}
+
+	/** What moved the input without this client asking (E10), until this client takes it again. */
+	get inputNote(): string | null {
+		return this.note;
+	}
+
+	/** The user took input somewhere: what the strip said before is over. */
+	clearInputNote(): void {
+		if (this.note === null) return;
+		this.note = null;
+		this.host.changed?.();
+	}
+
+	private setNote(note: string): void {
+		if (this.note === note) return;
+		this.note = note;
+		this.host.changed?.();
+	}
+
+	// ------------------------------------------------------------ the conversation ---
+
+	/** Opens the agent's conversation for one holder (a session model); `close()` lets go. */
+	open(changed: (change: ConversationChange) => void): Conversation {
+		const handle = new AgentConversation(this, changed);
+		this.handles.add(handle);
+		clearTimer(this.lingerTimer);
+		this.lingerTimer = null;
+		if (this.phaseNow === 'thread') this.ensureThread();
+		return handle;
+	}
+
+	/** @internal A holder let go. */
+	release(handle: AgentConversation): void {
+		if (!this.handles.delete(handle) || this.handles.size > 0 || this.disposed) return;
+		clearTimer(this.lingerTimer);
+		this.lingerTimer = setTimer(() => {
+			this.lingerTimer = null;
+			if (this.handles.size === 0) this.closeThread();
+		}, this.host.lingerMs ?? LINGER_MS);
+	}
+
+	/** @internal The state a holder reads. */
+	state(): ThreadState {
+		return this.thread?.state ?? this.startState;
+	}
+
+	/** @internal What a holder reads beside the turns. */
+	facts(): ConversationFacts {
+		const problem = this.problem;
+		if (this.thread) {
+			const facts = this.thread.facts();
+			return problem ? { ...facts, problem } : facts;
+		}
+		return {
+			loaded: this.phaseNow !== 'thread',
+			problem,
+			sessionInfo: {},
+			earlier: 'none',
+			requests: [],
+			waiting: null,
+		};
+	}
+
+	/** @internal "Try again": after a refused resume too, which is never retried by itself (B24). */
+	retry(): void {
+		if (this.resumeRefused !== null) {
+			this.resumeRefused = null;
+			this.say({ type: 'facts' });
+		}
+		this.thread?.retry();
+	}
+
+	/** @internal */
+	loadEarlier(): void {
+		this.thread?.loadEarlier();
+	}
+
+	private say(change: ConversationChange): void {
+		for (const handle of [...this.handles]) handle.say(change);
+	}
+
+	private ensureThread(): void {
+		if (this.thread || this.disposed || !this.binding.session.sessionId) return;
+		const thread = new ThreadConversation<CodexLink>(
+			this.binding.session,
+			(change) => {
+				if (this.thread === thread || this.thread === null) this.say(change);
+				if (change.type === 'facts') this.host.changed?.();
+			},
+			{
+				connect: (connect, sink) => this.connect(connect, sink),
+				...(this.host.reconnectDelay ? { reconnectDelay: this.host.reconnectDelay } : {}),
+				...(this.host.checkingMs !== undefined ? { checkingMs: this.host.checkingMs } : {}),
+			},
+		);
+		this.thread = thread;
+		thread.onEvidence((evidence) => this.onEvidence(thread, evidence));
+		const capabilities = (): { steer: boolean; interrupt: boolean } => codexCapabilities(thread.codexVersion());
+		this.control = new CodexControl({
+			clientId: this.host.clientId,
+			bindingId: this.bindingId,
+			thread,
+			lease: this.host.lease,
+			ledger: this.ledger,
+			capabilities: {
+				get steer() {
+					return capabilities().steer;
+				},
+				get interrupt() {
+					return capabilities().interrupt;
+				},
+			},
+			...(this.host.answerConfirmMs !== undefined ? { answerConfirmMs: this.host.answerConfirmMs } : {}),
+		});
+		this.say({ type: 'replaced' });
+	}
+
+	private closeThread(): void {
+		const thread = this.thread;
+		const control = this.control;
+		this.thread = null;
+		this.control = null;
+		control?.dispose();
+		thread?.close();
+	}
+
+	/** One epoch's link: a channel to the binding's socket now, resuming the thread. */
+	private async connect(connect: ThreadConnect, sink: (delivery: LinkDelivery) => void): Promise<CodexLink | null> {
+		// Nothing to dial: the server ended, or Codex refused the thread and only the user tries again.
+		if (this.stopped || this.resumeRefused !== null) return null;
+		let channel: MessageChannel;
+		try {
+			channel = await this.host.channel(this.binding);
+		} catch {
+			return null;
+		}
+		return new CodexLink(
+			{ channel, epoch: connect.epoch, target: { resume: connect.threadId }, clientVersion: this.host.clientVersion },
+			(delivery) => this.onDelivery(delivery, sink),
+		);
+	}
+
+	/** What the thread learns that the agent acts on itself: input typed elsewhere (E10). */
+	private onEvidence(thread: ThreadConversation<CodexLink>, evidence: ThreadEvidence): void {
+		if (evidence.type === 'userMessage') this.outsideInput(thread, evidence);
+		if (evidence.type === 'threadStarted') this.threadStarted(thread, evidence);
+	}
+
+	/**
+	 * B25 (§21.5): on the binding's private server only the TUI makes
+	 * threads, so a lasting `thread/started` with no parent and no agent role,
+	 * on the open epoch, after the commit, is the TUI moving to another
+	 * thread. The view does not follow: it stays on the binding's thread,
+	 * paused, and the input goes to the terminal.
+	 */
+	private threadStarted(thread: ThreadConversation<CodexLink>, evidence: Extract<ThreadEvidence, { type: 'threadStarted' }>): void {
+		const started = evidence.thread;
+		if (this.phaseNow !== 'thread' || evidence.epoch !== thread.openEpoch()) return;
+		if (started.ephemeral || started.parentThreadId !== null || started.agentRole !== null) return;
+		if (started.id === this.binding.session.sessionId || this.switchedAway) return;
+		this.switchedAway = true;
+		void this.host.lease.take?.('terminal', this.binding.session.generation).catch(() => undefined);
+		this.say({ type: 'facts' });
+		this.host.changed?.();
+	}
+
+	/**
+	 * E10 as §21.4 has it: a user message on the open epoch with a client id
+	 * that is not Gjetr's, while the native view owns input, moves the owner
+	 * to the terminal, if the core still has the term this client saw. A
+	 * message with no client id says nothing of where it came from: a note,
+	 * and the owner stays.
+	 */
+	private outsideInput(thread: ThreadConversation<CodexLink>, evidence: Extract<ThreadEvidence, { type: 'userMessage' }>): void {
+		if (!evidence.live || evidence.epoch !== thread.openEpoch()) return;
+		const origin = messageOrigin(evidence.clientId);
+		if (origin === 'gjetr') return;
+		const lease = this.host.lease.lease();
+		if (!lease || lease.owner !== 'native') return;
+		if (origin === 'unknown') {
+			this.setNote(UNKNOWN_ORIGIN);
+			return;
+		}
+		const current = evidence.generation === this.binding.session.generation && lease.generation === evidence.generation;
+		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term });
+		void moved
+			?.then((write) => {
+				if (write.status === 'written' && write.lease.owner === 'terminal') this.setNote(TYPED_IN_TERMINAL);
+			})
+			.catch(() => undefined);
+	}
+
+	/** Every delivery of the thread's links passes here first: what the agent itself must know of. */
+	private onDelivery(delivery: LinkDelivery, sink: (delivery: LinkDelivery) => void): void {
+		// B24: Codex refused to reopen the thread. Stop here; never start another.
+		if (delivery.type === 'ended' && delivery.error instanceof RpcCallError && delivery.error.method === CODEX_METHOD.threadResume && !isOverloaded(delivery.error)) {
+			this.resumeRefused = `${RESUME_FAILED_PREFIX}: ${rpcWords(delivery.error)}`;
+		}
+		sink(delivery);
+		if (delivery.type === 'snapshot' || delivery.type === 'ended') this.host.changed?.();
+	}
+
+	// ------------------------------------------------------------ control ---
+
+	/** The turn running now, as the conversation knows it. */
+	runningTurnId(): string | null {
+		return this.thread?.runningTurnId() ?? null;
+	}
+
+	/** Whether Stop reaches the agent: a thread open on a server that takes it. */
+	canInterrupt(): boolean {
+		return this.thread !== null && codexCapabilities(this.thread.codexVersion()).interrupt;
+	}
+
+	/**
+	 * A prompt from the box or the queue. Before the first message this is
+	 * the start (§21.1); after it, `turn/start` behind the lease, or a steer
+	 * of the running turn when `steer` is asked and one runs.
+	 */
+	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string } = {}): Promise<IntentReceipt> {
+		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
+		if (this.phaseNow === 'uncommitted') return this.first(text);
+		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
+		if (this.phaseNow === 'aborted') return rejected(NOT_CONFIRMED, 'not-connected');
+		if (this.switchedAway) return rejected(THREAD_SWITCHED);
+		if (this.stopped) return rejected(SERVER_STOPPED_TEXT, 'not-connected');
+		const control = this.control;
+		if (!control) return rejected('Not connected to Codex.', 'not-connected');
+		const intentId = newIntentId();
+		const running = this.runningTurnId();
+		if (options.steer && running) return control.send({ type: 'steer', intentId, turnId: running, text });
+		return control.send(
+			{ type: 'prompt', intentId, text },
+			options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {},
+		);
+	}
+
+	/** Stop: the running turn, behind the stop check (E5). */
+	async interrupt(): Promise<IntentReceipt> {
+		const control = this.control;
+		const turnId = this.runningTurnId();
+		if (!control || !turnId) return rejected('Nothing is running.', 'not-connected');
+		return control.send({ type: 'interrupt', intentId: newIntentId(), turnId });
+	}
+
+	/** A card's answer to the request `requestId` names (`PendingRequest.id`). */
+	async answer(requestId: string, answer: WaitingAnswer): Promise<IntentReceipt> {
+		const control = this.control;
+		const thread = this.thread;
+		if (!control || !thread) return rejected('Not connected to Codex.', 'not-connected');
+		const held = thread.request(requestId);
+		if (!held) return { status: 'rejected', code: 'request-gone', message: 'Codex is no longer asking this.' };
+		return control.send({ type: 'answer', intentId: newIntentId(), request: held.key, answer });
+	}
+
+	/**
+	 * The status a row and a view show (§9.4): the thread's while a link is
+	 * open, else hc's for the terminal (`fallback`).
+	 */
+	status(fallback: AgentStatus): AgentStatus {
+		const thread = this.thread;
+		if (this.phaseNow === 'starting') return 'working';
+		if (this.stopped) return 'unknown';
+		if (!thread || thread.openEpoch() === null) return fallback;
+		const status = thread.threadStatus();
+		const facts = thread.facts();
+		if (facts.requests.length > 0 || facts.waiting) return 'blocked';
+		switch (status?.type) {
+			case 'active':
+				return status.waitingOnApproval || status.waitingOnUserInput ? 'blocked' : 'working';
+			case 'idle':
+				return fallback === 'done' ? 'done' : 'idle';
+			case 'notLoaded':
+				return 'idle';
+			case 'systemError':
+				return 'unknown';
+			default:
+				return thread.runningTurnId() ? 'working' : fallback;
+		}
+	}
+
+	// ------------------------------------------------------------ the first message (§21.1) ---
+
+	private async first(text: string): Promise<IntentReceipt> {
+		const firstTurn = this.host.firstTurn;
+		const cwd = this.host.cwd;
+		if (!firstTurn || cwd === undefined) return rejected('This agent was started elsewhere and has no thread yet.', 'not-connected');
+		this.setPhase('starting');
+		const intentId = newIntentId();
+		const messageId = gjetrMessageId(this.host.clientId, intentId);
+		const generation = this.binding.session.generation;
+		const started = new Set<string>();
+		const waiters = new Map<string, () => void>();
+		const sink = (delivery: LinkDelivery): void => {
+			if (delivery.type !== 'event' || delivery.event.type !== 'turnStarted') return;
+			started.add(delivery.event.turn.id);
+			waiters.get(delivery.event.turn.id)?.();
+		};
+		let link: CodexLink;
+		let threadId: string;
+		try {
+			link = new CodexLink({ channel: await this.host.channel(this.binding), epoch: 0, target: { start: { cwd } }, clientVersion: this.host.clientVersion }, sink);
+			threadId = (await link.ready).thread.id;
+		} catch {
+			return this.abort();
+		}
+		this.ledger.record({ type: 'prompt', intentId, text }, generation, 0);
+		let turn: WireTurn | null = null;
+		try {
+			if (link.isOver) {
+				// It broke between the thread's answer and the first turn: a new link sends it, on the thread we got.
+				link = new CodexLink({ channel: await this.host.channel(this.binding), epoch: 0, target: { bare: threadId }, clientVersion: this.host.clientVersion }, sink);
+				await link.ready;
+			}
+			turn = await link.startTurn(text, messageId);
+		} catch (error) {
+			if (error instanceof RpcCallError && !isOverloaded(error)) {
+				link.close();
+				await firstTurn.abort(this.binding).catch(() => undefined);
+				this.setPhase('aborted', NOT_CONFIRMED);
+				const receipt: IntentReceipt = rejected(`Codex refused the first message: ${rpcWords(error)}`);
+				this.ledger.receipt(intentId, receipt);
+				return receipt;
+			}
+			if (!(error instanceof LinkClosedError)) {
+				link.close();
+				return this.abort(intentId);
+			}
+			// The answer was lost: whether the turn started, only the thread can say. A resume works only once it has.
+			link.close();
+			if (!(await this.threadHasTurn(threadId))) return this.abort(intentId);
+		}
+		if (turn && !started.has(turn.id)) {
+			const id = turn.id;
+			await new Promise<void>((resolve) => {
+				const timer = setTimer(resolve, this.host.firstTurnWaitMs ?? FIRST_TURN_WAIT_MS);
+				waiters.set(id, () => {
+					clearTimer(timer);
+					resolve();
+				});
+			});
+		}
+		link.close();
+		const problem = await firstTurn.committed(this.binding, threadId).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+		this.binding.session.sessionId = threadId;
+		const receipt: IntentReceipt = { status: 'accepted', ...(turn ? { turnId: turn.id } : {}) };
+		this.ledger.receipt(intentId, receipt);
+		this.setPhase('thread', problem);
+		if (this.handles.size > 0) this.ensureThread();
+		return receipt;
+	}
+
+	/** Whether the thread can be resumed, which it can only once its first turn started (finding `codex-app-server`). */
+	private async threadHasTurn(threadId: string): Promise<boolean> {
+		try {
+			const probe = new CodexLink(
+				{ channel: await this.host.channel(this.binding), epoch: 0, target: { resume: threadId }, clientVersion: this.host.clientVersion },
+				() => undefined,
+			);
+			const snapshot = await probe.ready;
+			probe.close();
+			return snapshot.thread.id === threadId;
+		} catch {
+			return false;
+		}
+	}
+
+	private async abort(intentId?: string): Promise<IntentReceipt> {
+		await this.host.firstTurn?.abort(this.binding).catch(() => undefined);
+		this.setPhase('aborted', NOT_CONFIRMED);
+		const receipt = rejected(NOT_CONFIRMED, 'not-connected');
+		if (intentId) this.ledger.receipt(intentId, receipt);
+		return receipt;
+	}
+
+	private setPhase(phase: ManagedPhase, problem: string | null = this.problemText): void {
+		this.phaseNow = phase;
+		this.problemText = problem;
+		this.say({ type: 'facts' });
+		this.host.changed?.();
+	}
+
+	/** The agent is let go of: its connection's registry is retired, or the plugin unloads. */
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		clearTimer(this.lingerTimer);
+		this.lingerTimer = null;
+		this.closeThread();
+		this.handles.clear();
+	}
+}
+
+/** What Codex said, without the method the error names first. */
+function rpcWords(error: RpcCallError): string {
+	return error.message.startsWith(`${error.method}: `) ? error.message.slice(error.method.length + 2) : error.message;
+}
+
+/** One holder's view of a {@link ManagedAgent}'s conversation. */
+class AgentConversation implements Conversation {
+	private closed = false;
+
+	constructor(
+		private readonly agent: ManagedAgent,
+		private readonly changed: (change: ConversationChange) => void,
+	) {}
+
+	get state(): ThreadState {
+		return this.agent.state();
+	}
+
+	facts(): ConversationFacts {
+		return this.agent.facts();
+	}
+
+	setLive(): void {
+		// The link is held while anybody holds the agent; nothing reads cheaper unseen.
+	}
+
+	retry(): void {
+		if (!this.closed) this.agent.retry();
+	}
+
+	loadEarlier(): void {
+		if (!this.closed) this.agent.loadEarlier();
+	}
+
+	close(): void {
+		if (this.closed) return;
+		this.closed = true;
+		this.agent.release(this);
+	}
+
+	say(change: ConversationChange): void {
+		if (!this.closed) this.changed(change);
+	}
+}
+
+/** The vocabulary a managed Codex thread is shown with. */
+export const MANAGED_VOCABULARY = CODEX_VOCABULARY;

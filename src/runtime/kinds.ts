@@ -43,6 +43,9 @@ export function createKinds(env: PluginEnv, published: PublishedScope): Record<R
 					`Gjetr: ${runtimeDisplayName(runtime)} speaks herdr-core generation ${mismatch.server ?? 'unknown'}, this plugin speaks ${mismatch.expected}. Connecting anyway.`,
 				),
 			currentScope: () => published.current(),
+			clientId: () => env.clientId?.() ?? '',
+			clientVersion: () => env.pluginVersion?.() ?? '0.0.0',
+			codexRemotePreview: () => env.settings().codexManagedRemotePreview === true,
 		}),
 		claude: createClaudeKind({
 			extraPath: () => env.extraPath(),

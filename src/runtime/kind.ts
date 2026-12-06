@@ -36,6 +36,7 @@ import type {
 	Endpoint,
 } from '../connection';
 import type { AgentControls } from '../native/agentControls';
+import type { ConversationSource } from '../native/conversationSource';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import type { CommandCatalogSource } from '../native/commandCatalog';
@@ -259,6 +260,12 @@ export interface NativeSessionAdapter<
 		connection: Connection<C, S, T> | null,
 		agent: string,
 	): CommandCatalogSource | null;
+	/**
+	 * Where managed agents' threads are read over one live connection (spec
+	 * 0.12.0, §6.1): herdr-core's managed Codex. Absent, or null, where the
+	 * kind has none: every pane reads its transcript.
+	 */
+	threads?(connection: Connection<C, S, T>): ConversationSource | null;
 }
 
 /**
@@ -355,6 +362,8 @@ export interface RuntimeActions {
 	resumeAgent?(paneId: string): Promise<void>;
 	/** Removes a stopped row for good; only a kind whose rows can be stopped. */
 	forgetAgent?(paneId: string, endpointId: string): Promise<boolean>;
+	/** "Restart" a managed agent whose App Server stopped (spec 0.12.0, §8.3); only a kind that has them. */
+	restartAgent?(paneId: string): Promise<void>;
 	/**
 	 * What graduating a row needs (ADR-0007): its cwd and session, after its
 	 * process has stopped, and the permission mode it ran in. Null when the
@@ -513,6 +522,13 @@ export interface RuntimeKindAdapter<
 	 * terminal that attaches asks for the TUI itself.
 	 */
 	paneViewChosen?(endpoint: Endpoint, paneId: string, view: 'native' | 'terminal'): void;
+	/**
+	 * "Open in terminal" on a pane whose agent has an input owner (spec
+	 * 0.12.0, §10.1): the input moved to the terminal, and the terminal to
+	 * attach, started when it was missing; why there is none; or null for a
+	 * pane that opens as any other.
+	 */
+	openInTerminal?(endpoint: Endpoint, paneId: string): Promise<{ address: string } | { problem: string } | null>;
 	/**
 	 * A terminal tab closed whose runtime is no longer in the registry, so no
 	 * endpoint names it: the `claude` kind ends a shell that is still its own

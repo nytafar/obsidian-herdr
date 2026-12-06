@@ -44,6 +44,19 @@ export const LABEL_CODEX_SOCK = 'gjetr.codex.sock';
 export const LABEL_CODEX_BIN = 'gjetr.codex.bin';
 /** The version that program had when the server started, on the server. */
 export const LABEL_CODEX_VER = 'gjetr.codex.ver';
+/** When the start began, in epoch ms, on the server: how long another client waits before calling it unfinished. */
+export const LABEL_CODEX_STARTED = 'gjetr.codex.started';
+
+/**
+ * How long a server without a thread may be another Obsidian's start in
+ * progress (Lasse, 2026-12-06): until then no client lists it as an
+ * "Unfinished managed start", since Remove would end a start still running.
+ */
+export const UNFINISHED_GRACE_MS = 2 * 60_000;
+
+/** What "Remove" on an unfinished start asks first: it may be another Obsidian's start, still under way. */
+export const REMOVE_UNFINISHED_QUESTION =
+	'Remove this managed Codex start? Another Obsidian may still be starting it; removing it ends that start.';
 
 export type ManagedRole = 'server' | 'tui';
 
@@ -97,6 +110,8 @@ export interface CodexLabels {
 	socket: string | null;
 	bin: string | null;
 	version: string | null;
+	/** When the start began (epoch ms); null when the label is missing or not a number. */
+	startedAt: number | null;
 }
 
 function label(labels: Readonly<Record<string, string>>, key: string): string | null {
@@ -120,7 +135,12 @@ export function readCodexLabels(labels: Readonly<Record<string, string>> | undef
 		socket: label(labels, LABEL_CODEX_SOCK),
 		bin: label(labels, LABEL_CODEX_BIN),
 		version: label(labels, LABEL_CODEX_VER),
+		startedAt: startedAtOf(label(labels, LABEL_CODEX_STARTED)),
 	};
+}
+
+function startedAtOf(value: string | null): number | null {
+	return value !== null && /^[0-9]+$/.test(value) ? Number(value) : null;
 }
 
 /** Whether a terminal is a managed agent's App Server, which no list shows as an agent (§7 rule 3). */
@@ -135,6 +155,8 @@ export interface ServerStart {
 	generation: number;
 	socket: string;
 	codex: { path: string; version: string };
+	/** When the start began (epoch ms), for the grace before another client calls it unfinished. */
+	startedAt?: number;
 }
 
 /** The server terminal's labels: no thread yet, and no `herdr.space`, so Herdr's app leaves it out of its tabs. */
@@ -147,6 +169,7 @@ export function serverLabels(start: ServerStart): Record<string, string> {
 		[LABEL_CODEX_SOCK]: start.socket,
 		[LABEL_CODEX_BIN]: start.codex.path,
 		[LABEL_CODEX_VER]: start.codex.version,
+		...(start.startedAt !== undefined ? { [LABEL_CODEX_STARTED]: String(Math.floor(start.startedAt)) } : {}),
 	};
 }
 
@@ -246,6 +269,12 @@ export interface ManagedPlatformQuery {
 	clientOs: string | null;
 	/** The agent's host OS (`uname -s`) once a preflight said; for a local core it is this machine's. */
 	hostOs?: string | null;
+	/**
+	 * The hidden `codexManagedRemotePreview` setting (only in `data.json`, off):
+	 * opens a Linux host over SSH from a Linux or macOS desktop for the main
+	 * test there (R4), before the table's row is turned on for everyone.
+	 */
+	preview?: boolean;
 }
 
 /**
@@ -273,7 +302,8 @@ export function managedPlatform(query: ManagedPlatformQuery): string | null {
 	const path = query.target === 'local' ? 'socket' : 'ssh';
 	const host = query.target === 'local' ? (query.clientOs === 'linux' ? 'Linux' : query.clientOs) : (query.hostOs ?? 'Linux');
 	const row = MANAGED_PLATFORMS.find((entry) => entry.host === host && entry.client === query.clientOs && entry.path === path);
-	return row?.offered ? null : MANAGED_UNAVAILABLE;
+	if (row?.offered) return null;
+	return query.preview === true && path === 'ssh' && row ? null : MANAGED_UNAVAILABLE;
 }
 
 // ---------------------------------------------------------------------------

@@ -20,7 +20,7 @@ import {
 } from '../src/hc/managedCodex';
 import { toHcPaneState } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
-import { MANAGED_UNAVAILABLE, serverLabels, type ManagedBinding } from '../src/codex/managed';
+import { MANAGED_UNAVAILABLE, serverLabels, UNFINISHED_GRACE_MS, type ManagedBinding } from '../src/codex/managed';
 import type { PaneView } from '../src/native/renderMode';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { DEFAULT_SETTINGS } from '../src/settings';
@@ -118,8 +118,9 @@ describe('start (§21.1): the App Server only, uncommitted', () => {
 			argv: ['sh', '-c', 'umask 077; mkdir -p "$1" && exec "$2" app-server --listen "unix://$1/$3"', 'sh', DIR, '/usr/bin/codex', `${ID_A}.1.sock`],
 			cwd: '/home/lasse/hvelv/notes',
 			name: 'gjetr-codex-aaaaaaaa',
-			labels: serverLabels({ bindingId: ID_A, scope: SPACE, generation: 1, socket, codex: { path: '/usr/bin/codex', version: '0.174.0' } }),
+			labels: serverLabels({ bindingId: ID_A, scope: SPACE, generation: 1, socket, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: 0 }),
 		});
+		expect((run.labels as Record<string, string>)['gjetr.codex.started']).toBe('0');
 		// Uncommitted: only the client that started it knows it.
 		expect(manager.inFlight()).toEqual(new Set([ID_A]));
 		const own = manager.bindings(SPACE, 'local');
@@ -217,12 +218,17 @@ describe('§8.2 failure rows, as amended by §21.1', () => {
 		expect(manager.bindings(SPACE, 'local')).toEqual({ bindings: [], unverified: [], unfinished: [] });
 	});
 
-	it('crash between the thread and its label: never a row, never adopted, listed as unfinished, and removable', async () => {
+	it('crash between the thread and its label: never a row, never adopted, listed as unfinished after the grace, and removable', async () => {
 		const core = new FakeManagedCore();
-		const crashed = managed(core);
+		const time = clock();
+		const crashed = managed(core, { time });
 		await started(crashed);
 		// The Obsidian that started it is gone; another one, or this one after a restart, reads the core.
-		const after = managed(core, { client: 'b' });
+		const after = managed(core, { client: 'b', time });
+		// Within two minutes of its start it may be another Obsidian's start still under way: not listed.
+		await time.sleep(UNFINISHED_GRACE_MS - 1_000);
+		expect(after.bindings(SPACE, 'local').unfinished).toEqual([]);
+		await time.sleep(1_000);
 		expect(after.bindings(SPACE, 'local')).toEqual({ bindings: [], unverified: [], unfinished: [{ address: 't1', bindingId: ID_A }] });
 		// Not for another vault's scope.
 		expect(after.bindings('space:sp2', 'local').unfinished).toEqual([]);

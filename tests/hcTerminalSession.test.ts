@@ -190,6 +190,25 @@ describe('the herdr-core terminal session', () => {
 		expect(h.session.input('x')).toBe(true);
 	});
 
+	it('passes keystrokes through its one input gate, read per write (spec 0.12.0, E9)', async () => {
+		let open = false;
+		const asked: string[] = [];
+		const h = harness('control', {}, ['hc', 'connect'], {
+			inputGate: (address) => {
+				asked.push(address);
+				return open;
+			},
+		});
+		h.session.start();
+		await settle();
+		expect(h.session.input('typed while native\r')).toBe(false);
+		open = true;
+		expect(h.session.input('ls\r')).toBe(true);
+		expect(h.core().sent(1).filter((frame) => frame.kind === FrameKind.Data).map((frame) => frame.payload.toString())).toEqual(['ls\r']);
+		// Asked by the terminal's address once attached, not the name the tab was opened with.
+		expect(asked).toEqual(['t7', 't7']);
+	});
+
 	it('answers as DATA to a core without automatic_input (0.1.17)', async () => {
 		const h = harness('control', { features: ['framed', 'attach', 'events', 'resize_notifications'], automaticInput: false });
 		h.session.start();

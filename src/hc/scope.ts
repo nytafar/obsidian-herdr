@@ -28,6 +28,7 @@ import type { ConnectionScope } from '../connection';
 import {
 	controlledOf,
 	cwdOf,
+	isPinned,
 	inHcScope,
 	resolveHcScope,
 	spaceTabLabels,
@@ -53,6 +54,20 @@ export interface HcScopeOptions {
 	remoteVaultPath?: string;
 }
 
+/**
+ * A managed Codex binding's row where the scope's own rule does not make it
+ * (spec 0.12.0, §7 rule 2): its App Server alone while its TUI is gone, or a
+ * state the row says over its TUI's.
+ */
+export interface ManagedRow {
+	/** The row's address: the TUI's, else the App Server's. */
+	address: string;
+	/** What the row says it is: "Terminal closed", "App Server stopped". */
+	title: string;
+	/** The status the row shows where hc's says nothing of the thread. */
+	agentStatus: PaneState['agentStatus'];
+}
+
 export class HcScope implements ConnectionScope {
 	private readonly store = new TerminalStore();
 	/** Whether a snapshot has listed the core's terminals: before it, a record missing says nothing. */
@@ -65,6 +80,7 @@ export class HcScope implements ConnectionScope {
 	private statusSeq = 0;
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
 	private readonly docListeners = new Set<() => void>();
+	private readonly anyDocListeners = new Set<(name: string) => void>();
 	private readonly tabListeners = new Set<() => void>();
 	private readonly ingestListeners = new Set<IngestListener>();
 
@@ -74,6 +90,12 @@ export class HcScope implements ConnectionScope {
 	 * report (ADR-0021).
 	 */
 	coreVersion: string | null = null;
+
+	/**
+	 * The managed Codex rows of this scope (spec 0.12.0, §7 rule 2), asked on
+	 * every reconcile; set by the kind once the connection's agents exist.
+	 */
+	managedRows: (() => readonly ManagedRow[]) | null = null;
 
 	constructor(private readonly options: HcScopeOptions) {}
 
@@ -189,6 +211,7 @@ export class HcScope implements ConnectionScope {
 		if (event.type === 'doc') {
 			const name = (event.data as { name?: unknown } | null)?.name;
 			if (name === 'herdr-app') for (const listener of [...this.docListeners]) listener();
+			if (typeof name === 'string') for (const listener of [...this.anyDocListeners]) listener(name);
 			return;
 		}
 		if (!this.store.apply(event)) return;
@@ -218,6 +241,12 @@ export class HcScope implements ConnectionScope {
 				// One bad subscriber must not stop the others or the event stream.
 			}
 		}
+	}
+
+	/** Called with the name of every document the core says changed (the input lease's, spec 0.12.0, §10.1). */
+	onDoc(listener: (name: string) => void): Unsubscribe {
+		this.anyDocListeners.add(listener);
+		return () => this.anyDocListeners.delete(listener);
 	}
 
 	/** Called when the `herdr-app` document changed and should be read again. */
@@ -311,6 +340,7 @@ export class HcScope implements ConnectionScope {
 			if (old && old.agentStatus !== row.agentStatus) row.statusChangedSeq = ++this.statusSeq;
 			next.set(row.paneId, row);
 		}
+		this.addManagedRows(next, scopeId);
 		const before = this.rows;
 		this.rows = next;
 		if (resolved) this.emit('workspaceResolved', this.workspaceId, this.method);
@@ -328,6 +358,39 @@ export class HcScope implements ConnectionScope {
 			) {
 				this.emit('changed', paneId, old, row);
 			}
+		}
+	}
+
+	/** Lays the managed rows over `next`: an App Server standing for its row, a state over a TUI's (§7 rule 2). */
+	private addManagedRows(next: Map<string, PaneState>, scopeId: string): void {
+		let managed: readonly ManagedRow[];
+		try {
+			managed = this.managedRows?.() ?? [];
+		} catch {
+			return;
+		}
+		for (const managedRow of managed) {
+			const terminal = this.store.get(managedRow.address);
+			if (!terminal) continue;
+			const old = this.rows.get(managedRow.address);
+			const row: PaneState = next.get(managedRow.address) ?? {
+				paneId: terminal.address,
+				workspaceId: scopeId,
+				tabId: '',
+				agent: 'codex',
+				name: terminal.name ?? '',
+				agentStatus: managedRow.agentStatus,
+				title: '',
+				label: '',
+				cwd: cwdOf(terminal),
+				focused: false,
+				tokens: {},
+				statusChangedSeq: old?.statusChangedSeq ?? 0,
+				pinned: isPinned(terminal),
+			};
+			row.title = managedRow.title;
+			if (!next.has(row.paneId) && old && old.agentStatus !== row.agentStatus) row.statusChangedSeq = ++this.statusSeq;
+			next.set(row.paneId, row);
 		}
 	}
 

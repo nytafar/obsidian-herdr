@@ -55,6 +55,7 @@ import {
 import type { SessionHandleOf, SessionModels, SessionModelView, Unsubscribe } from './sessionModel';
 import { clearTimer, setTimer } from '../hostTimers';
 import { onPaneGateChange } from './paneGate';
+import type { InputOwnership } from './agentControls';
 
 /** One prompt the plugin holds for a pane. */
 export interface QueuedPrompt {
@@ -89,6 +90,12 @@ export interface QueueStore {
 export const RESTORED_IN_FLIGHT =
 	'It was being sent when Obsidian closed, so Claude may have it already. Check the conversation, then send it now or discard it';
 
+/**
+ * Why rows wait at an address their agent left, when they could not follow
+ * it cleanly (spec 0.12.0, §7 rule 8): the user sends or discards them.
+ */
+export const QUEUE_MOVED = "Paused: this agent's terminal changed.";
+
 /** How long a handed-over row waits for its turn to start before the next may go. */
 export const TURN_GRACE_MS = 10_000;
 
@@ -112,6 +119,12 @@ export interface PaneQueueOptions {
 	onHolding?: (holding: boolean) => void;
 	timers?: QueueTimers;
 	turnGraceMs?: number;
+	/**
+	 * Why the rows wait whatever the agent does, or null (spec 0.12.0, E7):
+	 * a managed agent's input is the terminal's or another window's. Asked
+	 * before every row; {@link PaneQueue.inputChanged} says when to ask again.
+	 */
+	paused?(): string | null;
 }
 
 /** Whether the agent is at rest, which is when held rows go out. */
@@ -138,6 +151,8 @@ export class PaneQueue {
 	private suspended = 0;
 	/** {@link retry} was asked while a row was on its way. */
 	private retryAfter = false;
+	/** Why the rows wait whatever else holds, until they are gone ({@link holdFor}). */
+	private heldFor: string | null = null;
 	private nextId = 1;
 	private readonly listeners = new Set<() => void>();
 
@@ -148,6 +163,45 @@ export class PaneQueue {
 	/** The held rows, oldest first. */
 	get rows(): readonly QueuedPrompt[] {
 		return this.list;
+	}
+
+	/** Why the rows wait (E7, §7 rule 8): shown above them; null while they go as usual. */
+	get pausedReason(): string | null {
+		return this.heldFor ?? this.options.paused?.() ?? null;
+	}
+
+	/** Whether a row is on its way to the runtime now. */
+	get busy(): boolean {
+		return this.delivering || this.list.some((row) => row.sending);
+	}
+
+	/** Holds every row with `reason` until the user has sent or discarded them all. */
+	holdFor(reason: string): void {
+		this.heldFor = reason;
+		this.changed();
+	}
+
+	/**
+	 * Takes every row out, as a {@link QueueStore} keeps them, for another
+	 * queue to {@link restore}: nothing while one is on its way.
+	 */
+	takeAll(): StoredPrompt[] {
+		if (this.busy || this.list.length === 0) return [];
+		const rows = this.list.map((row): StoredPrompt => ({ text: row.text, images: [...row.images], error: row.error }));
+		this.list = [];
+		this.awaitingTurn = false;
+		this.clearGrace();
+		this.heldFor = null;
+		this.agentStatus = 'unknown';
+		this.options.onHolding?.(false);
+		this.changed();
+		return rows;
+	}
+
+	/** Who has the agent's input may have moved: draw again, and send if the rows may go now. */
+	inputChanged(): void {
+		this.changed();
+		this.retry();
 	}
 
 	/** The status the queue last heard; `unknown` while it holds nothing. */
@@ -290,6 +344,7 @@ export class PaneQueue {
 	private pump(): void {
 		if (this.delivering || this.awaitingTurn || this.suspended > 0) return;
 		if (!atRest(this.agentStatus)) return;
+		if (this.pausedReason !== null) return;
 		const row = this.list.find((candidate) => !candidate.sending && candidate.error === null);
 		if (!row) return;
 		void this.deliver(row);
@@ -359,6 +414,7 @@ export class PaneQueue {
 		this.list = this.list.filter((candidate) => candidate.id !== id);
 		if (this.list.length === 0) {
 			this.awaitingTurn = this.awaitingTurn && sent;
+			this.heldFor = null;
 			// Nothing is heard while nothing is held: the next hold reads afresh.
 			this.agentStatus = 'unknown';
 			this.options.onHolding?.(false);
@@ -389,6 +445,11 @@ export interface PromptQueuesOptions {
 	gateChanges?: (listener: () => void) => () => void;
 	/** Where rows are kept beyond memory; left out (desktop), a reload drops them. */
 	store?: QueueStore;
+	/**
+	 * Who has the input of a runtime's panes (spec 0.12.0, §10.1), or null on
+	 * a kind with no owner: a queue waits while its pane's is elsewhere (E7).
+	 */
+	input?(endpointId: string): InputOwnership | null;
 }
 
 /** The registry key of a pane on a runtime; a newline is in neither id. */
@@ -402,7 +463,7 @@ function queueKey(endpointId: string, paneId: string): string {
  * whether or not a view is open; an empty one holds nothing.
  */
 export class PromptQueues implements PromptQueueSource {
-	private readonly queues = new Map<string, { queue: PaneQueue; release: () => void }>();
+	private readonly queues = new Map<string, { queue: PaneQueue; release: () => void; off?: () => void }>();
 	/** Stops listening to the pane gate. */
 	private readonly gateOff: () => void;
 
@@ -434,12 +495,16 @@ export class PromptQueues implements PromptQueueSource {
 			notify: this.options.notify,
 			timers: this.options.timers,
 			turnGraceMs: this.options.turnGraceMs,
+			paused: () => this.options.input?.(endpointId)?.queuePaused?.(paneId) ?? null,
 			onHolding: (holding) => {
 				if (!holding) release();
 				else if (!hold) hold = new Hold(this.options.models.acquire(endpointId, paneId), queue);
 			},
 		});
-		this.queues.set(key, { queue, release });
+		const off = this.options.input?.(endpointId)?.on((changed) => {
+			if (changed === paneId) queue.inputChanged();
+		});
+		this.queues.set(key, { queue, release, ...(off ? { off } : {}) });
 		const store = this.options.store;
 		if (store) {
 			// Listening before the restore: a restored row may go out within it,
@@ -452,10 +517,30 @@ export class PromptQueues implements PromptQueueSource {
 		return queue;
 	}
 
+	/**
+	 * A managed agent's row moved to a new address (spec 0.12.0, §7 rule 8):
+	 * its rows go to the queue there. Where that queue has rows already, or
+	 * a row is on its way, they stay where they were, paused with {@link
+	 * QUEUE_MOVED}: nothing is sent to another address by itself, and nothing
+	 * is lost.
+	 */
+	move(endpointId: string, from: string, to: string): void {
+		if (from === to) return;
+		const source = this.queues.get(queueKey(endpointId, from))?.queue;
+		if (!source || source.rows.length === 0) return;
+		const target = this.queues.get(queueKey(endpointId, to))?.queue;
+		if ((target && target.rows.length > 0) || source.busy) {
+			source.holdFor(QUEUE_MOVED);
+			return;
+		}
+		this.queue(endpointId, to).restore(source.takeAll());
+	}
+
 	/** Drops every queue and lets every model go. `onunload` only. */
 	dispose(): void {
 		this.gateOff();
 		for (const entry of this.queues.values()) {
+			entry.off?.();
 			entry.release();
 			entry.queue.dispose();
 		}

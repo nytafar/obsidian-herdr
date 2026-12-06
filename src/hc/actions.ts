@@ -395,15 +395,26 @@ export class HcActions implements RuntimeActions {
 	 * both. The tab opens in the native view on the App Server's address,
 	 * with an empty conversation.
 	 */
+	/** "Restart" (spec 0.12.0, §8.3): a new App Server on the same thread, and a new TUI. */
+	async restartAgent(paneId: string): Promise<void> {
+		const managed = this.managed();
+		if (!managed?.restartAgent) return;
+		const problem = await managed.restartAgent(paneId).catch((error: unknown) => describeHcError(error));
+		if (problem) this.host.notice(`Gjetr: could not restart the agent. ${sentence(problem)}`);
+	}
+
 	private async startManaged(folderAbsPath: string, agent: StartAgentOptions): Promise<StartedHcAgent | null> {
 		const runtime = this.host.runtime();
 		const platform = this.host.platform?.();
-		const refused = managedPlatform({
-			target: runtime.target,
-			device: platform ? 'desktop' : 'phone',
-			clientOs: platform ?? null,
-		});
 		const access = this.managed();
+		// The connection's own answer when it has one (it knows the hidden preview), else the table's.
+		const refused = access?.platformIssue
+			? access.platformIssue()
+			: managedPlatform({
+					target: runtime.target,
+					device: platform ? 'desktop' : 'phone',
+					clientOs: platform ?? null,
+				});
 		if (refused || !access) {
 			this.host.notice(`Gjetr: ${refused ?? 'managed Codex is not available from this device yet'}.`);
 			return null;
@@ -413,7 +424,11 @@ export class HcActions implements RuntimeActions {
 			this.host.notice('Gjetr: this vault has no scope on herdr-core yet, so nothing was started.');
 			return null;
 		}
-		const started = await access.start({ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command });
+		const space = this.scope()?.space;
+		const started = await access.start(
+			{ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command },
+			{ cwd: folderAbsPath, space: space ? { id: space.id } : null },
+		);
 		if (!started.ok) {
 			this.host.notice(`Gjetr: could not start ${agentLabel(agent)}. ${sentence(started.reason)}`);
 			return null;
@@ -433,6 +448,20 @@ export class HcActions implements RuntimeActions {
 	async closePane(paneId: string, endpointId: string): Promise<boolean> {
 		const send: Requester =
 			this.host.connection() ?? (<T,>(method: string, params: unknown) => this.host.request<T>(method, params));
+		// A managed Codex agent ends whole (spec 0.12.0, §8.3): its turn, its TUI, its App Server, its lease.
+		const managed = this.managed();
+		if (managed?.terminateAgent) {
+			try {
+				if (await managed.terminateAgent(paneId)) {
+					this.host.forgetPane(paneId, endpointId);
+					this.host.detachTerminalLeaves(paneId, endpointId);
+					return true;
+				}
+			} catch (error) {
+				this.host.notice(`Gjetr: could not close the agent. ${describeHcError(error)}`);
+				return false;
+			}
+		}
 		let gone: boolean;
 		try {
 			// A controlled agent is interrupted before the kill, as its own Stop does

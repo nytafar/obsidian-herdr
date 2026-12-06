@@ -23,4 +23,12 @@ export interface PluginEnv {
 	notice(message: string): void;
 	/** A yes-or-no modal; true on confirm. */
 	confirm(question: ConfirmOptions): Promise<boolean>;
+	/**
+	 * This Gjetr client's id: one vault on one device, minted once and kept
+	 * on the device, never in `data.json` (spec 0.12.0, §10.1). Absent in a
+	 * host that has none (tests), which gives managed Codex no lease holder.
+	 */
+	clientId?(): string;
+	/** The plugin's version, for what it tells an agent's server it is. */
+	pluginVersion?(): string;
 }

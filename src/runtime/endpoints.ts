@@ -35,6 +35,7 @@ import type { RuntimeConfig, RuntimeKind, RuntimeSettings } from '../runtimes';
 import type { TabLabels } from '../tabLabels';
 import type { CommandCatalogSource } from '../native/commandCatalog';
 import type { AgentControls } from '../native/agentControls';
+import type { ConversationSource } from '../native/conversationSource';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import { nativeAdapterFor, type NativeSessionAdapter, type RuntimeActions, type RuntimeKindAdapter } from './kind';
@@ -201,6 +202,16 @@ export class EndpointResolver {
 		const connection = this.connection(endpointId);
 		if (!connection) return null;
 		return this.native(connection.endpoint)?.watcher(connection) ?? null;
+	}
+
+	/**
+	 * Where this runtime's managed threads are read (spec 0.12.0, §6.1), or
+	 * null while it is not the published one or has none.
+	 */
+	threads(endpointId: string): ConversationSource | null {
+		const connection = this.connection(endpointId);
+		if (!connection) return null;
+		return this.native(connection.endpoint)?.threads?.(connection) ?? null;
 	}
 
 	/** Where this runtime's transcripts are read, or null while they cannot be. */

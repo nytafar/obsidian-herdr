@@ -119,6 +119,10 @@ export interface WireThread {
 	status: WireThreadStatus;
 	/** Empty when asked without turns. */
 	turns: WireTurn[];
+	/** The thread a subagent's thread was spawned from; null for a thread of its own (B25, §21.5). */
+	parentThreadId: string | null;
+	/** A subagent thread's role; null for a thread of its own. */
+	agentRole: string | null;
 }
 
 export interface WireTurnsPage {
@@ -293,6 +297,8 @@ export function parseThread(value: unknown): WireThread | null {
 		name: text(thread.name),
 		status: parseThreadStatus(thread.status),
 		turns: turns(thread.turns),
+		parentThreadId: text(thread.parentThreadId),
+		agentRole: text(thread.agentRole),
 	};
 }
 

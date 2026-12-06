@@ -178,6 +178,12 @@ export interface HerdrSettings extends RuntimeSettings {
 	 * synced, never a machine value.
 	 */
 	vaultId?: string;
+	/**
+	 * Managed Codex from this desktop to a Linux host over SSH before that
+	 * row of the platform table is offered to everyone (spec 0.12.0, §8.1):
+	 * for the main test from a Mac (R4). Hidden: only in `data.json`, off.
+	 */
+	codexManagedRemotePreview?: boolean;
 	/** Name pattern for started agents. Supports `{folder}`, `{vault}`, `{n}`. */
 	agentNamePattern: string;
 	/** Terminal font family. Empty follows the Obsidian monospace font. */

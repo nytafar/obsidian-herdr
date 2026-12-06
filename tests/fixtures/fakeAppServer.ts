@@ -1,0 +1,332 @@
+/**
+ * A fake Codex App Server on the wire (spec 0.12.0, §6.3): JSON-RPC over
+ * in-memory channels, the methods managed mode calls and the notifications
+ * the recordings hold (`tests/fixtures/codex-app-server/`), so the managed
+ * agents, their links and their conversations run as they do against
+ * `codex app-server`. One server per socket; several clients (Gjetr windows,
+ * the TUI) may hold links to it at once, each hearing its thread's events.
+ *
+ * What the recordings show and this keeps: `turn/start` answers with the
+ * turn, then `turn/started`, the prompt's `userMessage` with the client's id
+ * as `clientId` (a steer's too, measured in `steer-echo/`), the reply, and
+ * `turn/completed`; a steer with no turn running is `-32600`; a thread
+ * resumes only once its first turn started.
+ */
+
+import type { MessageChannel } from '../../src/codex/wsClient';
+import { memoryChannelPair, type ChannelServer } from './codexServer';
+
+type Json = Record<string, unknown>;
+
+interface RawTurn {
+	id: string;
+	items: Json[];
+	status: 'inProgress' | 'completed' | 'interrupted';
+}
+
+export interface RawThread {
+	id: string;
+	cwd: string;
+	turns: RawTurn[];
+	ephemeral: boolean;
+}
+
+interface Connection {
+	server: ChannelServer;
+	threads: Set<string>;
+}
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+export class FakeAppServer {
+	version = '0.174.0';
+	readonly connections: Connection[] = [];
+	/** Every request any client sent, in order. */
+	readonly requests: { method: string; params: Json }[] = [];
+	/** Whether a channel opens; false is the socket gone. */
+	listening = true;
+	/** Whether a turn finishes on its own right after its reply; false keeps it running. */
+	autoComplete = true;
+	/** An error the next request of a method answers with. */
+	readonly failNext = new Map<string, { code: number; message: string }>();
+	/** While true, requests are done but nothing reaches any client: no answer, no event. */
+	mute = false;
+	/** Methods whose requests are lost before the server reads them. */
+	readonly lose = new Set<string>();
+	/** Methods done as asked whose answers are never sent (a lost reply). */
+	readonly swallow = new Set<string>();
+	private n = 0;
+
+	/** The threads on disk (`~/.codex`): shared by every server of one host, as a restarted server reads them. */
+	constructor(
+		readonly name = 'server',
+		readonly threads = new Map<string, RawThread>(),
+	) {}
+
+	/** A client's channel to this server; rejects while it does not listen. */
+	channel(): Promise<MessageChannel> {
+		if (!this.listening) return Promise.reject(new Error(`ENOENT: ${this.name} is not listening`));
+		const { channel, server } = memoryChannelPair();
+		const connection: Connection = { server, threads: new Set() };
+		this.connections.push(connection);
+		server.onClientMessage = (text) => {
+			const message = JSON.parse(text) as { id?: number | string; method?: string; params?: Json };
+			if (message.id === undefined || typeof message.method !== 'string') return;
+			const id = message.id;
+			const method = message.method;
+			const params = message.params ?? {};
+			this.requests.push({ method, params });
+			if (this.lose.has(method)) return;
+			void Promise.resolve().then(() => this.answer(connection, id, method, params));
+		};
+		return Promise.resolve(channel);
+	}
+
+	/** Seeds a thread with finished turns, each a prompt and a reply. */
+	seed(threadId: string, exchanges: readonly [prompt: string, reply: string][], cwd = '/w'): RawThread {
+		const thread: RawThread = { id: threadId, cwd, turns: [], ephemeral: false };
+		for (const [prompt, reply] of exchanges) {
+			const turnId = this.id('turn');
+			thread.turns.push({ id: turnId, status: 'completed', items: [this.userItem(prompt, null), this.agentItem(reply)] });
+		}
+		this.threads.set(threadId, thread);
+		return thread;
+	}
+
+	/** The server ends: every channel closes and nothing listens. */
+	stop(): void {
+		this.listening = false;
+		for (const connection of this.connections) connection.server.end('server went away');
+	}
+
+	/** Every client's connection breaks; the server goes on listening. */
+	dropConnections(): void {
+		for (const connection of this.connections) connection.server.end('connection reset');
+	}
+
+	/** Something typed in the TUI: a turn with a user message no Gjetr client sent (E10). */
+	typedInTerminal(threadId: string, text: string, clientId: string | null = null): string {
+		const thread = this.need(threadId);
+		const running = this.running(thread);
+		if (running) {
+			this.addItem(thread, running, this.userItem(text, clientId));
+			return running.id;
+		}
+		return this.beginTurn(thread, text, clientId).id;
+	}
+
+	/** The TUI moved to another thread (`/new`, `/resume`): a non-ephemeral `thread/started` (B25). */
+	switchThread(threadId: string, extra: Json = {}): void {
+		const thread: RawThread = { id: threadId, cwd: '/w', turns: [], ephemeral: false };
+		this.threads.set(threadId, thread);
+		for (const connection of this.connections) {
+			connection.server.send(JSON.stringify({ method: 'thread/started', params: { thread: { ...this.threadJson(thread, false), ...extra } } }));
+		}
+	}
+
+	/** Finishes the running turn of a thread with a reply. */
+	finish(threadId: string, reply = 'done'): void {
+		const thread = this.need(threadId);
+		const turn = this.running(thread);
+		if (!turn) return;
+		this.addItem(thread, turn, this.agentItem(reply));
+		this.complete(thread, turn, 'completed');
+	}
+
+	/** Lets the answers and events under way arrive. */
+	settle(): Promise<void> {
+		return flush();
+	}
+
+	// ---------------------------------------------------------------- the wire ---
+
+	private answer(connection: Connection, id: number | string, method: string, params: Json): void {
+		const failure = this.failNext.get(method);
+		if (failure) {
+			this.failNext.delete(method);
+			connection.server.send(JSON.stringify({ id, error: failure }));
+			return;
+		}
+		const reply = (result: unknown): void => {
+			if (!this.swallow.has(method) && !this.mute) connection.server.send(JSON.stringify({ id, result }));
+		};
+		const refuse = (code: number, message: string): void => connection.server.send(JSON.stringify({ id, error: { code, message } }));
+		switch (method) {
+			case 'initialize':
+				return reply({ userAgent: `codex_cli_rs/${this.version} (Linux 6.0; x86_64)`, codexHome: '/home/user/.codex', platformOs: 'linux', platformFamily: 'unix' });
+			case 'thread/start': {
+				const thread: RawThread = { id: this.id('thread'), cwd: typeof params.cwd === 'string' ? params.cwd : '/', turns: [], ephemeral: false };
+				this.threads.set(thread.id, thread);
+				connection.threads.add(thread.id);
+				reply({ thread: this.threadJson(thread, false) });
+				connection.server.send(JSON.stringify({ method: 'thread/started', params: { thread: this.threadJson(thread, false) } }));
+				return;
+			}
+			case 'thread/resume': {
+				const thread = this.threads.get(String(params.threadId));
+				// A thread without a turn is not on disk yet: it does not resume (finding codex-app-server).
+				if (!thread || thread.turns.length === 0) return refuse(-32600, `no rollout found for thread id ${String(params.threadId)}`);
+				connection.threads.add(thread.id);
+				const page = params.initialTurnsPage as { limit?: number } | undefined;
+				return reply({
+					thread: this.threadJson(thread, false),
+					...(page ? { initialTurnsPage: this.page(thread, null, page.limit ?? 20) } : {}),
+				});
+			}
+			case 'thread/read': {
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				return reply({ thread: this.threadJson(thread, params.includeTurns === true) });
+			}
+			case 'thread/turns/list': {
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				return reply(this.page(thread, typeof params.cursor === 'string' ? params.cursor : null, Number(params.limit ?? 20)));
+			}
+			case 'thread/loaded/list':
+				return reply({ data: [...this.threads.keys()], nextCursor: null });
+			case 'turn/start': {
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				connection.threads.add(thread.id);
+				const text = inputText(params);
+				const clientId = typeof params.clientUserMessageId === 'string' ? params.clientUserMessageId : null;
+				const running = this.running(thread);
+				if (running) {
+					// Merged into the running turn (finding S2): the answer is that turn.
+					reply({ turn: this.turnJson(running, false) });
+					this.addItem(thread, running, this.userItem(text, clientId));
+					return;
+				}
+				const turn: RawTurn = { id: this.id('turn'), status: 'inProgress', items: [] };
+				thread.turns.push(turn);
+				reply({ turn: this.turnJson(turn, false) });
+				this.started(thread, turn, text, clientId);
+				return;
+			}
+			case 'turn/steer': {
+				const thread = this.threads.get(String(params.threadId));
+				const running = thread ? this.running(thread) : null;
+				if (!thread || !running) return refuse(-32600, 'no active turn to steer');
+				if (params.expectedTurnId !== running.id) return refuse(-32600, 'expected turn is not the active turn');
+				reply({ turnId: running.id });
+				this.addItem(thread, running, this.userItem(inputText(params), typeof params.clientUserMessageId === 'string' ? params.clientUserMessageId : null));
+				return;
+			}
+			case 'turn/interrupt': {
+				const thread = this.threads.get(String(params.threadId));
+				const running = thread ? this.running(thread) : null;
+				if (!thread || !running || running.id !== params.turnId) return refuse(-32600, 'no active turn to interrupt');
+				reply({});
+				this.complete(thread, running, 'interrupted');
+				return;
+			}
+			default:
+				return refuse(-32601, `unknown method ${method}`);
+		}
+	}
+
+	private beginTurn(thread: RawThread, text: string, clientId: string | null): RawTurn {
+		const turn: RawTurn = { id: this.id('turn'), status: 'inProgress', items: [] };
+		thread.turns.push(turn);
+		this.started(thread, turn, text, clientId);
+		return turn;
+	}
+
+	private started(thread: RawThread, turn: RawTurn, text: string, clientId: string | null): void {
+		this.notify(thread.id, 'turn/started', { threadId: thread.id, turn: this.turnJson(turn, false) });
+		this.addItem(thread, turn, this.userItem(text, clientId));
+		if (this.autoComplete) {
+			this.addItem(thread, turn, this.agentItem(`ok ${text}`));
+			this.complete(thread, turn, 'completed');
+		}
+	}
+
+	private addItem(thread: RawThread, turn: RawTurn, item: Json): void {
+		turn.items.push(item);
+		this.notify(thread.id, 'item/started', { threadId: thread.id, turnId: turn.id, item: { ...item, completedAtMs: null } });
+		this.notify(thread.id, 'item/completed', { threadId: thread.id, turnId: turn.id, item });
+	}
+
+	private complete(thread: RawThread, turn: RawTurn, status: 'completed' | 'interrupted'): void {
+		turn.status = status;
+		this.notify(thread.id, 'turn/completed', { threadId: thread.id, turn: this.turnJson(turn, true) });
+	}
+
+	private notify(threadId: string, method: string, params: Json): void {
+		if (this.mute) return;
+		const text = JSON.stringify({ method, params });
+		for (const connection of this.connections) if (connection.threads.has(threadId)) connection.server.send(text);
+	}
+
+	private running(thread: RawThread): RawTurn | null {
+		return thread.turns.find((turn) => turn.status === 'inProgress') ?? null;
+	}
+
+	private need(threadId: string): RawThread {
+		const thread = this.threads.get(threadId);
+		if (!thread) throw new Error(`no thread ${threadId}`);
+		return thread;
+	}
+
+	private id(kind: string): string {
+		this.n += 1;
+		return `${kind}-${this.name}-${this.n}`;
+	}
+
+	private userItem(text: string, clientId: string | null): Json {
+		return {
+			type: 'userMessage',
+			id: this.id('user'),
+			clientId,
+			content: [{ type: 'text', text, text_elements: [] }],
+			startedAtMs: 1,
+			completedAtMs: 1,
+		};
+	}
+
+	private agentItem(text: string): Json {
+		return { type: 'agentMessage', id: this.id('msg'), text, phase: null, startedAtMs: 1, completedAtMs: 1 };
+	}
+
+	private turnJson(turn: RawTurn, withItems: boolean): Json {
+		return {
+			id: turn.id,
+			items: withItems ? turn.items : [],
+			itemsView: withItems ? 'full' : 'notLoaded',
+			status: turn.status === 'inProgress' ? 'inProgress' : turn.status,
+			error: null,
+		};
+	}
+
+	private threadJson(thread: RawThread, withTurns: boolean): Json {
+		const running = this.running(thread);
+		return {
+			id: thread.id,
+			ephemeral: thread.ephemeral,
+			name: null,
+			parentThreadId: null,
+			agentRole: null,
+			cwd: thread.cwd,
+			status: running ? { type: 'active', activeFlags: [] } : { type: 'idle' },
+			turns: withTurns ? thread.turns.map((turn) => this.turnJson(turn, true)) : [],
+		};
+	}
+
+	/** One page, newest first; the cursor is the index to go on from. */
+	private page(thread: RawThread, cursor: string | null, limit: number): Json {
+		const end = cursor === null ? thread.turns.length : Number(cursor);
+		const start = Math.max(0, end - limit);
+		return {
+			data: thread.turns.slice(start, end).reverse().map((turn) => this.turnJson(turn, true)),
+			nextCursor: start > 0 ? String(start) : null,
+			backwardsCursor: null,
+		};
+	}
+}
+
+function inputText(params: Json): string {
+	const input = params.input as { text?: unknown }[] | undefined;
+	const first = input?.[0]?.text;
+	return typeof first === 'string' ? first : '';
+}

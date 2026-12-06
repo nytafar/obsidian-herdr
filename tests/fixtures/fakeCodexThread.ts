@@ -114,7 +114,7 @@ export class FakeThreadServer {
 		return {
 			epoch,
 			server: { userAgent: `gjetr/${this.version} (Linux)`, serverVersion: this.version, codexHome: null, platformOs: 'linux' },
-			thread: { id: this.threadId, ephemeral: false, name: null, status: { ...this.status }, turns: [] },
+			thread: { id: this.threadId, ephemeral: false, name: null, status: { ...this.status }, turns: [], parentThreadId: null, agentRole: null },
 			page: this.page(null, this.pageSize),
 		};
 	}

@@ -87,7 +87,11 @@ describe('labels', () => {
 			socket: start.socket,
 			bin: '/usr/bin/codex',
 			version: '0.174.0',
+			startedAt: null,
 		});
+		expect(readCodexLabels(serverLabels({ ...start, startedAt: 1_765_000_000_123 }))?.startedAt).toBe(1_765_000_000_123);
+		expect(serverLabels({ ...start, startedAt: 5 })['gjetr.codex.started']).toBe('5');
+		expect(readCodexLabels({ ...serverLabels(start), 'gjetr.codex.started': 'soon' })?.startedAt).toBeNull();
 		const binding: ManagedBinding = {
 			session: { agent: 'codex', endpointId: 'e', scope: 'space:sp1', bindingId: ID, sessionId: 'th-1', generation: 2 },
 			socket: start.socket,

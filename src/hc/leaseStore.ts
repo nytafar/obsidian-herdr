@@ -1,0 +1,253 @@
+/**
+ * The input lease in Herdr Core (spec 0.12.0, §10.1, §21.2): the document
+ * `gjetr-codex` on the agent's core, `{ v: 1, leases: { [bindingId]: InputLease } }`,
+ * read with `doc.get` and written with `doc.set` at the version read, which
+ * the core takes only while the document is still at that version: the one
+ * thing that decides between two Gjetr clients (E1, measured as G5).
+ *
+ * - {@link hcLeaseDoc} is the versioned document as `../agentSession/leaseProtocol.ts`
+ *   wants it: a conflict is `conflict`, a missing document has version 0,
+ *   and any other failure throws (the write may or may not have landed; the
+ *   protocol reads again).
+ * - {@link HcLeaseStore} holds one connection's leases: one port per
+ *   binding for this client, the local copy kept fresh by the core's `doc`
+ *   events (which carry no value: the store reads the document again, one
+ *   read for every port), and the transitions the senders and the bootstrap
+ *   need besides the permit: take over (E6), yield to the terminal (E10), a
+ *   new generation, create and remove (`ManagedLeaseSeam`, §8.2, §8.3).
+ *
+ * The local copy is for drawing and for matching evidence only; nothing is
+ * ever sent on it (E1).
+ */
+
+import type { Requester } from '../actions';
+import {
+	advanceGeneration,
+	LEASE_DOC,
+	readLeaseDoc,
+	sameLease,
+	takeOver,
+	withLease,
+	yieldToTerminal,
+	type InputLease,
+	type InputOwner,
+	type LeaseClient,
+	type OutsideInput,
+} from '../agentSession/inputLease';
+import {
+	LEASE_WRITE_ATTEMPTS,
+	leasePort,
+	updateLease,
+	type LeasePort,
+	type LeaseWrite,
+	type VersionedDocPort,
+} from '../agentSession/leaseProtocol';
+import type { ManagedBinding } from '../codex/managed';
+import type { ManagedLease } from '../codex/managedAgent';
+import { HcError } from './connection';
+import type { ManagedLeaseSeam } from './managedCodex';
+
+/** The lease document over one connection's requester, as the lease protocol wants it. */
+export function hcLeaseDoc(send: () => Requester | null): VersionedDocPort {
+	const requester = (): Requester => {
+		const current = send();
+		if (!current) throw new Error('not connected to herdr-core');
+		return current;
+	};
+	return {
+		async get() {
+			const answer = await requester()<{ value?: unknown; version?: unknown } | null>('doc.get', { name: LEASE_DOC });
+			const version = typeof answer?.version === 'number' ? answer.version : 0;
+			return { value: answer?.value ?? null, version };
+		},
+		async set(value, version) {
+			try {
+				await requester()('doc.set', { name: LEASE_DOC, value, version });
+				return 'ok';
+			} catch (error) {
+				if (error instanceof HcError && error.kind === 'conflict') return 'conflict';
+				throw error;
+			}
+		},
+	};
+}
+
+/** One binding's lease for this client, as the senders and the agent use it. */
+export interface BindingLease extends ManagedLease {
+	/** Whether the document has been read since the connection came up: until then the owner is unknown. */
+	read(): boolean;
+	/** E6: this client's explicit switch, to `surface`; creates or repairs a missing entry (E8). */
+	take(surface: InputOwner, generation: number): Promise<LeaseWrite>;
+	/** E10: a user message from elsewhere moves the owner to the terminal. */
+	yieldTo(input: OutsideInput): Promise<LeaseWrite>;
+	/** A new server generation; the old `pending` goes only when the old server is confirmed ended. */
+	advance(generation: number, oldServerEnded: boolean): Promise<LeaseWrite>;
+}
+
+interface Held {
+	port: LeasePort & { observe(value: unknown): void; lease(): InputLease | null };
+	view: BindingLease;
+}
+
+export interface HcLeaseStoreOptions {
+	send(): Requester | null;
+	client: LeaseClient;
+	now?: () => number;
+}
+
+/** One connection's input leases (§10.1): ports per binding, kept fresh by doc events. */
+export class HcLeaseStore implements ManagedLeaseSeam {
+	readonly doc: VersionedDocPort;
+	private readonly held = new Map<string, Held>();
+	private readonly listeners = new Set<(bindingId: string) => void>();
+	private loaded = false;
+	/** The document as last read: what a port made later starts from. */
+	private lastValue: unknown = null;
+	private reading: Promise<void> | null = null;
+	private again = false;
+
+	constructor(private readonly options: HcLeaseStoreOptions) {
+		this.doc = hcLeaseDoc(() => options.send());
+	}
+
+	get client(): LeaseClient {
+		return this.options.client;
+	}
+
+	/** Hears a binding whose local copy changed. */
+	on(listener: (bindingId: string) => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	/** The binding's lease for this client; the same object for as long as the store lives. */
+	lease(bindingId: string): BindingLease {
+		const known = this.held.get(bindingId);
+		if (known) return known.view;
+		const port = leasePort(this.doc, bindingId, this.options.client, this.options.now);
+		const track = async <T,>(run: () => Promise<T>): Promise<T> => {
+			const before = port.lease();
+			try {
+				return await run();
+			} finally {
+				if (!sameLease(before, port.lease())) this.emit(bindingId);
+			}
+		};
+		const write = (step: (lease: InputLease | null) => InputLease | 'owner-unknown'): Promise<LeaseWrite> =>
+			track(async () => {
+				const result = await updateLease(this.doc, bindingId, step);
+				if (result.status !== 'rejected' && result.lease) port.observe(this.wrap(bindingId, result.lease));
+				return result;
+			});
+		const view: BindingLease = {
+			permit: (ask) => track(() => port.permit(ask)),
+			settle: (intentId) => track(() => port.settle(intentId)),
+			unconfirm: (intentId) => track(() => port.unconfirm(intentId)),
+			stop: (generation) => track(() => port.stop(generation)),
+			pending: () => port.pending(),
+			lease: () => port.lease(),
+			read: () => this.loaded,
+			take: (surface, generation) =>
+				write((lease) => takeOver(lease, { surface, clientId: this.options.client.clientId, generation })),
+			yieldTo: (input) => write((lease) => (lease ? yieldToTerminal(lease, input) : 'owner-unknown')),
+			advance: (generation, oldServerEnded) =>
+				write((lease) => (lease ? advanceGeneration(lease, generation, oldServerEnded) : 'owner-unknown')),
+		};
+		this.held.set(bindingId, { port, view });
+		// A port made after a read starts from it; doc events keep it fresh from here.
+		if (this.loaded) port.observe(this.lastValue);
+		return view;
+	}
+
+	/** A one-binding document, for a port's `observe`, which reads its own binding out of it. */
+	private wrap(bindingId: string, lease: InputLease): unknown {
+		return { v: 1, leases: { [bindingId]: lease } };
+	}
+
+	/**
+	 * Reads the document and gives every port its binding's lease: on a `doc`
+	 * event for it, and when the connection comes up. Reads that would
+	 * overlap are joined: one more read follows the one under way.
+	 */
+	refresh(): Promise<void> {
+		if (this.reading) {
+			this.again = true;
+			return this.reading;
+		}
+		const run = async (): Promise<void> => {
+			do {
+				this.again = false;
+				let value: unknown;
+				try {
+					value = (await this.doc.get()).value;
+				} catch {
+					return;
+				}
+				this.loaded = true;
+				this.lastValue = value;
+				for (const [bindingId, { port }] of this.held) {
+					const before = port.lease();
+					port.observe(value);
+					if (!sameLease(before, port.lease())) this.emit(bindingId);
+				}
+			} while (this.again);
+		};
+		this.reading = run().finally(() => {
+			this.reading = null;
+		});
+		return this.reading;
+	}
+
+	/** The connection went: until the next read, nobody knows the owner. */
+	disconnected(): void {
+		this.loaded = false;
+		for (const bindingId of this.held.keys()) this.emit(bindingId);
+	}
+
+	/** A `doc` event from the core: ours is read again. */
+	docChanged(name: string): void {
+		if (name === LEASE_DOC) void this.refresh();
+	}
+
+	/** §8.2: the lease of a new binding, the Native view as owner and this client as holder. */
+	async create(binding: ManagedBinding): Promise<void> {
+		const write = await this.lease(binding.session.bindingId).take('native', binding.session.generation);
+		if (write.status === 'rejected') throw new Error('the input lease could not be written');
+	}
+
+	/** §8.3: a restart's new generation; the old `pending` goes only when the old server is confirmed ended. */
+	async advance(binding: ManagedBinding, oldServerEnded: boolean): Promise<void> {
+		await this.lease(binding.session.bindingId).advance(binding.session.generation, oldServerEnded);
+	}
+
+	/** §8.3: "Terminate agent" drops the binding's lease from the document. */
+	async remove(binding: ManagedBinding): Promise<void> {
+		const bindingId = binding.session.bindingId;
+		for (let attempt = 0; attempt < LEASE_WRITE_ATTEMPTS; attempt++) {
+			const { value, version } = await this.doc.get();
+			const doc = readLeaseDoc(value);
+			if ('unreadable' in doc) return;
+			if (!(bindingId in doc.leases)) return;
+			try {
+				if ((await this.doc.set(withLease(doc, bindingId, null), version)) === 'ok') break;
+			} catch {
+				// A lost reply: the next read says whether it landed.
+			}
+		}
+		const held = this.held.get(bindingId);
+		if (held) {
+			held.port.observe(null);
+			this.emit(bindingId);
+		}
+	}
+
+	private emit(bindingId: string): void {
+		for (const listener of [...this.listeners]) {
+			try {
+				listener(bindingId);
+			} catch {
+				// One bad listener must not stop the others.
+			}
+		}
+	}
+}
