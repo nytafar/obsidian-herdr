@@ -63,7 +63,7 @@ import { TranscriptConversation, transcriptPathOf, type TranscriptPane } from '.
 import type { BlockKind, PaneSnapshot, SessionWatcher, Unsubscribe } from './sessionWatcher';
 import type { PendingRequest } from './pendingRequest';
 import type { SubagentTimers, SubagentTranscript } from './subagents';
-import { agentFormat, type AgentFormat } from '../agents/format';
+import { agentFormat, type AgentFormat, type AgentVocabulary } from '../agents/format';
 import { DEFAULT_AGENT_KIND } from '../agents/catalog';
 import { clearTimer, setTimer } from '../hostTimers';
 import type { AgentStatus } from '../herdr/types.gen';
@@ -97,11 +97,13 @@ export interface SessionChange {
 export interface SessionModelView {
 	readonly state: ConversationState;
 	/**
-	 * The format the session is read with: the pane's agent's (ADR-0010).
-	 * Null while the pane has none the model can read; optional so a fake need
-	 * not say it, and a view without one words what it shows for any agent.
+	 * The vocabulary the session is shown with: the pane's agent's format
+	 * (ADR-0010), or the thread's vocabulary while a managed agent's thread
+	 * is followed (spec 0.12.0, §6.1). Null while the pane has none the model
+	 * can read; optional so a fake need not say it, and a view without one
+	 * words what it shows for any agent.
 	 */
-	readonly format?: AgentFormat | null;
+	readonly format?: AgentVocabulary | null;
 	/**
 	 * What the session is running with (#110, #111): the format's reading of the
 	 * records, with the runtime's own word put over it per field. Model,
@@ -307,6 +309,8 @@ export class SessionModel implements SessionModelView {
 	 * no format (ADR-0010).
 	 */
 	private currentFormat: AgentFormat | null | undefined = undefined;
+	/** The vocabulary of the thread followed, while one is (spec 0.12.0, §6.1). */
+	private threadVocabulary: AgentVocabulary | null = null;
 	/**
 	 * What the runtime itself said of the session when the model last read the
 	 * pane (a follow or a status transition), put over the format's reading.
@@ -402,11 +406,13 @@ export class SessionModel implements SessionModelView {
 	}
 
 	/**
-	 * The format the session is read with: undefined while no pane has been
-	 * read (the agent is not known yet), null for an agent with no format.
+	 * The vocabulary the session is shown with: the thread's while a managed
+	 * agent's thread is followed (spec 0.12.0, §6.1), else the format its
+	 * transcript is read with. Undefined while no pane has been read (the
+	 * agent is not known yet), null for an agent with no format.
 	 */
-	get format(): AgentFormat | null | undefined {
-		return this.currentFormat;
+	get format(): AgentVocabulary | null | undefined {
+		return this.thread ? this.threadVocabulary : this.currentFormat;
 	}
 
 	/** What the records read so far say of the session, the runtime's own word put over it per field. */
@@ -818,6 +824,7 @@ export class SessionModel implements SessionModelView {
 		this.stopped = false;
 		this.threadKey = target.key;
 		this.threadSource = source;
+		this.threadVocabulary = target.vocabulary;
 		let opened: Conversation | null = null;
 		const conversation = source.open(
 			{ via: 'thread', key: target.key, vocabulary: target.vocabulary, session: target.session },
@@ -838,6 +845,7 @@ export class SessionModel implements SessionModelView {
 		this.thread = null;
 		this.threadKey = null;
 		this.threadSource = null;
+		this.threadVocabulary = null;
 		thread?.close();
 	}
 
