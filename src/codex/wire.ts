@@ -386,7 +386,27 @@ export type CodexEvent =
 	| { type: 'agentMessageDelta'; threadId: string; turnId: string; itemId: string; delta: string }
 	| { type: 'commandOutputDelta'; threadId: string; turnId: string; itemId: string; delta: string }
 	| { type: 'serverRequestResolved'; threadId: string; requestId: WireId }
+	/** The turn's plan, whole: each update replaces the last (§11.4). */
+	| { type: 'turnPlanUpdated'; threadId: string; turnId: string; explanation: string | null; plan: WirePlanStep[] }
+	/** The turn's aggregated diff, whole: each update replaces the last (§11.4). */
+	| { type: 'turnDiffUpdated'; threadId: string; turnId: string; diff: string }
 	| { type: 'error'; threadId: string; turnId: string; message: string; willRetry: boolean };
+
+export interface WirePlanStep {
+	step: string;
+	status: 'pending' | 'inProgress' | 'completed' | 'other';
+}
+
+function planStep(value: unknown): WirePlanStep | null {
+	const step = record(value);
+	const body = text(step?.step);
+	if (!step || body === null) return null;
+	const status = text(step.status);
+	return {
+		step: body,
+		status: status === 'pending' || status === 'inProgress' || status === 'completed' ? status : 'other',
+	};
+}
 
 /** The thread an event is about; `threadStarted` names its own thread. */
 export function eventThreadId(event: CodexEvent): string {
@@ -435,6 +455,25 @@ export function parseNotification(method: string, params: unknown): CodexEvent |
 		case CODEX_METHOD.serverRequestResolved: {
 			const requestId = p.requestId;
 			return threadId === null || !isWireId(requestId) ? null : { type: 'serverRequestResolved', threadId, requestId };
+		}
+		case CODEX_METHOD.turnPlanUpdated: {
+			const turnId = text(p.turnId);
+			if (threadId === null || turnId === null || !Array.isArray(p.plan)) return null;
+			return {
+				type: 'turnPlanUpdated',
+				threadId,
+				turnId,
+				explanation: text(p.explanation),
+				plan: list(p.plan)
+					.map(planStep)
+					.filter((step): step is WirePlanStep => step !== null),
+			};
+		}
+		case CODEX_METHOD.turnDiffUpdated: {
+			const turnId = text(p.turnId);
+			const diff = text(p.diff);
+			if (threadId === null || turnId === null || diff === null) return null;
+			return { type: 'turnDiffUpdated', threadId, turnId, diff };
 		}
 		case CODEX_METHOD.error: {
 			const turnId = text(p.turnId);

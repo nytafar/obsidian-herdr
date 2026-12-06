@@ -1,0 +1,464 @@
+/**
+ * A Codex thread folded into the neutral conversation model (spec 0.12.0,
+ * §9.1, §9.2, §21.5): a resume snapshot first, then the events of the same
+ * epoch, into a {@link ConversationState} built with {@link TurnDraft}.
+ *
+ * The protocol has no sequence numbers, so the fold promises no lossless
+ * stream. It promises that the snapshot and completed items are the truth,
+ * that deltas are a preview, and that nothing goes backwards (B22), wherever
+ * a message comes from:
+ *
+ * | Message | Rule |
+ * |---|---|
+ * | `turn/started` | A turn that exists is left alone; an unknown one goes last. |
+ * | `turn/completed` | Always applies: an outcome, never taken back. Its items are a summary (`itemsView: summary`, §21.5) and are never read as the item list. |
+ * | `item/started` | An item that exists is left alone, from the snapshot or an event. |
+ * | `item/completed` | Carries the whole item and replaces what is there, unless that has ended. |
+ * | deltas | Only for an item this epoch saw `item/started` for, absent from the snapshot, and not ended. Every other delta is dropped. |
+ * | an item running in the snapshot | Frozen with the snapshot's content; replaced whole by `item/completed`. |
+ * | anything of another epoch | Dropped. |
+ *
+ * A snapshot merges the same way: a turn it has gains its outcome and the
+ * items it lacked, an item that ended in it replaces one still running, and
+ * nothing it lacks is removed. So the order snapshot and events are folded in
+ * changes nothing at the end (the permutation test in
+ * `tests/codexThreadReducer.test.ts`).
+ *
+ * Codex to the model (§9.1): `userMessage` first in a turn is its prompt,
+ * later ones are steers; `agentMessage` is text with its phase; `reasoning` a
+ * thought; `commandExecution`, `fileChange`, `mcpToolCall` and `webSearch`
+ * are tool calls, named by their item type (`CODEX_VOCABULARY.toolKinds`);
+ * `contextCompaction` a compaction with no readable summary; any other item a
+ * generic tool call named by its type with its raw JSON as the result (PRD
+ * G5). The plan and the diff of a turn are kept for the later UI (§11.4).
+ *
+ * Pure: no link, no timers.
+ */
+
+import { CODEX_TOOL_NAMES } from '../agents/codex/vocabulary';
+import {
+	TurnDraft,
+	type CompactionEntry,
+	type ConversationState,
+	type ReduceResult,
+	type SteerEntry,
+	type TextEntry,
+	type ThinkingEntry,
+	type ToolEntry,
+	type ToolStatus,
+	type Turn,
+	type TurnEntry,
+	type TurnOutcome,
+} from '../native/conversation';
+import type { CodexEvent, WireItem, WireItemStatus, WirePlanStep, WireTurn, WireTurnStatus } from './wire';
+
+/** The most of a running command's output kept from its deltas (§9.2). */
+export const COMMAND_OUTPUT_TAIL = 64 * 1024;
+
+/** What the fold remembers of one item. */
+export interface ThreadItemRecord {
+	turnId: string;
+	/** The entry it is shown as; null for the userMessage that is its turn's prompt. */
+	entry: TurnEntry | null;
+	/** Whether it has ended: nothing but nothing changes it now. */
+	ended: boolean;
+	/** The epoch whose `item/started` added it: the only epoch whose deltas it takes. Null otherwise. */
+	liveEpoch: number | null;
+}
+
+/** A turn's plan as `turn/plan/updated` last said it (§11.4). */
+export interface ThreadPlan {
+	explanation: string | null;
+	steps: WirePlanStep[];
+}
+
+export interface ThreadState extends ConversationState {
+	/** The epoch whose snapshot was folded last; events of any other are dropped. */
+	epoch: number;
+	readonly items: Map<string, ThreadItemRecord>;
+	/** The userMessage item that is each turn's prompt, by turn id. */
+	readonly prompts: Map<string, string>;
+	readonly plans: Map<string, ThreadPlan>;
+	readonly diffs: Map<string, string>;
+	/** Turns whose failure message is in their entries already. */
+	readonly failures: Set<string>;
+	/**
+	 * Per turn, the item the epoch's events last started (its entry, or
+	 * `prompt`): an item the events bring that the state lacks goes right
+	 * after it. A replay after a snapshot then puts an item the snapshot left
+	 * out (a message still streaming) where it was, not after what followed.
+	 */
+	readonly cursors: Map<string, { epoch: number; after: TurnEntry | 'prompt' }>;
+}
+
+/** A user message the fold saw for the first time. */
+export interface SeenUserMessage {
+	itemId: string;
+	turnId: string;
+	/** The client message id it carries: Gjetr's `gjetr:…`, the TUI's own, or null. */
+	clientId: string | null;
+	/** From an event of the epoch, not a snapshot or an earlier page. */
+	live: boolean;
+}
+
+export interface ThreadReduceResult extends ReduceResult<ThreadState> {
+	/** User messages added by this fold. */
+	messages: SeenUserMessage[];
+	/** Items that ended in this fold (or were added already ended), by id. */
+	endedItems: string[];
+	/** Turns that got their outcome in this fold. */
+	endedTurns: string[];
+}
+
+export function emptyThread(): ThreadState {
+	return {
+		turns: [],
+		raw: {},
+		epoch: 0,
+		items: new Map(),
+		prompts: new Map(),
+		plans: new Map(),
+		diffs: new Map(),
+		failures: new Set(),
+		cursors: new Map(),
+	};
+}
+
+/** A turn's outcome, from its status; none while it runs (§9.1). */
+export function turnOutcome(status: WireTurnStatus): TurnOutcome | null {
+	if (status === 'completed') return 'completed';
+	if (status === 'interrupted') return 'aborted';
+	if (status === 'failed') return 'failed';
+	return null;
+}
+
+function toolStatus(status: WireItemStatus): ToolStatus {
+	if (status === 'inProgress') return 'running';
+	if (status === 'completed') return 'done';
+	if (status === 'failed') return 'error';
+	if (status === 'declined') return 'declined';
+	return 'unknown';
+}
+
+function promptText(item: Extract<WireItem, { type: 'userMessage' }>): string {
+	return item.content
+		.filter((input): input is { type: 'text'; text: string } => input.type === 'text')
+		.map((input) => input.text)
+		.join('\n');
+}
+
+/** Whether an item is over by its own word: a tool's final status, or a kind that never changes. */
+function endedByItself(item: WireItem): boolean {
+	switch (item.type) {
+		case 'commandExecution':
+		case 'fileChange':
+		case 'mcpToolCall':
+			return item.status !== 'inProgress';
+		case 'userMessage':
+		case 'contextCompaction':
+			return true;
+		default:
+			return false;
+	}
+}
+
+function tool(id: string, name: string, input: Record<string, unknown>, result: string | null, status: ToolStatus): ToolEntry {
+	return { kind: 'tool', id, name, input, result, status, notification: null, report: null };
+}
+
+/** The entry an item is shown as; `ended` for the kinds whose status the item does not carry. */
+function entryOf(item: Exclude<WireItem, { type: 'userMessage' }>, ended: boolean): TurnEntry {
+	switch (item.type) {
+		case 'agentMessage': {
+			const entry: TextEntry = { kind: 'text', messageId: item.id, text: item.text };
+			if (item.phase === 'final_answer') entry.phase = 'final';
+			else if (item.phase === 'commentary') entry.phase = 'commentary';
+			return entry;
+		}
+		case 'reasoning': {
+			const entry: ThinkingEntry = { kind: 'thinking', messageId: item.id, text: item.summary.join('\n\n') };
+			return entry;
+		}
+		case 'commandExecution': {
+			const input: Record<string, unknown> = { command: item.command };
+			if (item.cwd !== null) input.cwd = item.cwd;
+			if (item.exitCode !== null) input.exitCode = item.exitCode;
+			return tool(item.id, CODEX_TOOL_NAMES.command, input, item.aggregatedOutput, toolStatus(item.status));
+		}
+		case 'fileChange': {
+			const input: Record<string, unknown> = {
+				changes: item.changes.map((change) => ({ ...change })),
+			};
+			const first = item.changes[0]?.path;
+			if (first !== undefined) input.path = first;
+			const result = item.status === 'inProgress' ? null : item.changes.map((change) => change.diff).join('\n');
+			return tool(item.id, CODEX_TOOL_NAMES.fileChange, input, result, toolStatus(item.status));
+		}
+		case 'mcpToolCall':
+			return tool(item.id, CODEX_TOOL_NAMES.mcp, { server: item.server, tool: item.tool }, null, toolStatus(item.status));
+		case 'webSearch':
+			return tool(item.id, CODEX_TOOL_NAMES.webSearch, { query: item.query }, null, ended ? 'done' : 'running');
+		case 'contextCompaction': {
+			const entry: CompactionEntry = { kind: 'compaction', summary: '' };
+			return entry;
+		}
+		case 'other':
+			return tool(item.id, item.itemType || 'item', { type: item.itemType }, rawJson(item.raw), ended ? 'unknown' : 'running');
+	}
+}
+
+function rawJson(raw: unknown): string {
+	try {
+		return JSON.stringify(raw, null, 2) ?? '';
+	} catch {
+		return '';
+	}
+}
+
+/** One fold: the draft over the state's turns, and what it saw. */
+class Fold {
+	readonly draft: TurnDraft;
+	readonly messages: SeenUserMessage[] = [];
+	readonly endedItems: string[] = [];
+	readonly endedTurns: string[] = [];
+
+	constructor(readonly state: ThreadState) {
+		this.draft = new TurnDraft(state.turns);
+	}
+
+	finish(): ThreadReduceResult {
+		const { changedTurnIds, removedTurnIds } = this.draft.finish();
+		return {
+			state: this.state,
+			changedTurnIds,
+			removedTurnIds,
+			messages: this.messages,
+			endedItems: this.endedItems,
+			endedTurns: this.endedTurns,
+		};
+	}
+
+	/** The turn `id`, made where `place` says when it is not there. */
+	turn(id: string, place: { at: number } | 'last' = 'last'): Turn {
+		const found = this.draft.turn(id);
+		if (found) return found;
+		if (place === 'last') return this.draft.open(id, '');
+		const turn: Turn = { id, prompt: '', entries: [], headings: [] };
+		this.state.turns.splice(place.at, 0, turn);
+		this.draft.touch(id);
+		return turn;
+	}
+
+	/** Sets a turn's outcome, once; a failure says its message once, as a notice. */
+	outcome(turn: Turn, wire: WireTurn): void {
+		const outcome = turnOutcome(wire.status);
+		if (!outcome || turn.outcome) return;
+		turn.outcome = outcome;
+		this.draft.touch(turn.id);
+		this.endedTurns.push(turn.id);
+		if (outcome === 'failed' && wire.error && !this.state.failures.has(turn.id)) {
+			this.state.failures.add(turn.id);
+			turn.entries.push({ kind: 'notice', text: wire.error, at: '' });
+		}
+	}
+
+	/**
+	 * Adds an item the state does not hold yet, at `at` in its turn's entries
+	 * (the end by default). Returns its record.
+	 */
+	add(turn: Turn, item: WireItem, ended: boolean, liveEpoch: number | null, live: boolean, at?: number): ThreadItemRecord {
+		let entry: TurnEntry | null;
+		if (item.type === 'userMessage') {
+			if (!this.state.prompts.has(turn.id) && turn.prompt === '') {
+				this.state.prompts.set(turn.id, item.id);
+				turn.prompt = promptText(item);
+				entry = null;
+			} else {
+				const steer: SteerEntry = { kind: 'steer', text: promptText(item) };
+				entry = steer;
+			}
+			this.messages.push({ itemId: item.id, turnId: turn.id, clientId: item.clientId, live });
+		} else {
+			entry = entryOf(item, ended);
+		}
+		if (entry) {
+			const where = at === undefined ? turn.entries.length : Math.min(Math.max(at, 0), turn.entries.length);
+			turn.entries.splice(where, 0, entry);
+		}
+		const record: ThreadItemRecord = { turnId: turn.id, entry, ended, liveEpoch };
+		this.state.items.set(item.id, record);
+		if (ended) this.endedItems.push(item.id);
+		this.draft.touch(turn.id);
+		return record;
+	}
+
+	/** Replaces a held item, not ended, with its whole new content. */
+	replace(record: ThreadItemRecord, item: WireItem, ended: boolean): void {
+		const turn = this.draft.turn(record.turnId);
+		if (!turn) return;
+		if (item.type === 'userMessage') {
+			if (record.entry === null) turn.prompt = promptText(item);
+			else if (record.entry.kind === 'steer') record.entry.text = promptText(item);
+		} else {
+			const next = entryOf(item, ended);
+			const at = record.entry ? turn.entries.indexOf(record.entry) : -1;
+			if (at >= 0) turn.entries[at] = next;
+			else turn.entries.push(next);
+			record.entry = next;
+		}
+		if (ended && !record.ended) this.endedItems.push(item.id);
+		record.ended = record.ended || ended;
+		record.liveEpoch = null;
+		this.draft.touch(turn.id);
+	}
+
+	/** Adds an item an event brought, right after the item the epoch's events last started in its turn. */
+	addLive(turnId: string, item: WireItem, ended: boolean, liveEpoch: number | null, epoch: number): ThreadItemRecord {
+		const turn = this.turn(turnId);
+		const cursor = this.state.cursors.get(turnId);
+		let at: number | undefined;
+		if (cursor?.epoch === epoch) {
+			if (cursor.after === 'prompt') at = 0;
+			else {
+				const index = turn.entries.indexOf(cursor.after);
+				if (index >= 0) at = index + 1;
+			}
+		}
+		return this.add(turn, item, ended, liveEpoch, true, at);
+	}
+
+	/** The epoch's events have reached this item: what they add next in its turn goes after it. */
+	follow(record: ThreadItemRecord, epoch: number): void {
+		this.state.cursors.set(record.turnId, { epoch, after: record.entry ?? 'prompt' });
+	}
+
+	/** Merges one turn of a snapshot or a page: its outcome, and the items it has that the state lacks or holds unfinished. */
+	mergeTurn(wire: WireTurn, place: { at: number } | 'last'): void {
+		const turn = this.turn(wire.id, place);
+		const over = turnOutcome(wire.status) !== null;
+		let cursor = -1;
+		wire.items.forEach((item, index) => {
+			const ended = over || endedByItself(item);
+			const held = this.state.items.get(item.id);
+			if (held) {
+				if (!held.ended && ended) this.replace(held, item, true);
+				// Frozen: whatever runs on takes no delta from here on, only its item/completed.
+				else held.liveEpoch = null;
+				cursor = held.entry ? turn.entries.indexOf(held.entry) + 1 : Math.max(cursor, 0);
+				return;
+			}
+			let at = cursor;
+			if (at < 0) at = this.nextHeldIndex(turn, wire.items.slice(index + 1));
+			const record = this.add(turn, item, ended, null, false, at);
+			if (record.entry) cursor = turn.entries.indexOf(record.entry) + 1;
+		});
+		this.outcome(turn, wire);
+	}
+
+	/** Where the first of `items` the turn already shows stands; the end when none. */
+	private nextHeldIndex(turn: Turn, items: readonly WireItem[]): number {
+		for (const item of items) {
+			const entry = this.state.items.get(item.id)?.entry;
+			if (!entry) continue;
+			const at = turn.entries.indexOf(entry);
+			if (at >= 0) return at;
+		}
+		return turn.entries.length;
+	}
+}
+
+/**
+ * Where an unknown turn of a page goes among the held ones: right after the
+ * page's previous turn when that is held, else before the page's next held
+ * turn, else last (`newest`, a resume snapshot) or first (`earlier`, an
+ * older page).
+ */
+function placeOf(state: ThreadState, page: readonly WireTurn[], index: number, side: 'newest' | 'earlier'): { at: number } | 'last' {
+	const ids = state.turns.map((turn) => turn.id);
+	for (let i = index - 1; i >= 0; i--) {
+		const at = ids.indexOf(page[i]?.id ?? '');
+		if (at >= 0) return { at: at + 1 };
+	}
+	for (let i = index + 1; i < page.length; i++) {
+		const at = ids.indexOf(page[i]?.id ?? '');
+		if (at >= 0) return { at };
+	}
+	return side === 'newest' ? 'last' : { at: 0 };
+}
+
+function mergePage(state: ThreadState, turns: readonly WireTurn[], side: 'newest' | 'earlier'): ThreadReduceResult {
+	const fold = new Fold(state);
+	turns.forEach((wire, index) => {
+		const held = state.turns.some((turn) => turn.id === wire.id);
+		fold.mergeTurn(wire, held ? 'last' : placeOf(state, turns, index, side));
+	});
+	return fold.finish();
+}
+
+/**
+ * Folds a resume snapshot (the newest page, oldest turn first) and makes
+ * `epoch` the epoch events are taken from. Anything held and not in the
+ * snapshot stays.
+ */
+export function reduceSnapshot(state: ThreadState, epoch: number, turns: readonly WireTurn[]): ThreadReduceResult {
+	state.epoch = epoch;
+	return mergePage(state, turns, 'newest');
+}
+
+/** Folds an earlier page (oldest turn first): what it has that is not held goes before the held turns. */
+export function reduceEarlier(state: ThreadState, turns: readonly WireTurn[]): ThreadReduceResult {
+	return mergePage(state, turns, 'earlier');
+}
+
+/** Folds one event of `epoch`. An event of any other epoch changes nothing. */
+export function reduceEvent(state: ThreadState, epoch: number, event: CodexEvent): ThreadReduceResult {
+	const fold = new Fold(state);
+	if (epoch !== state.epoch) return fold.finish();
+	switch (event.type) {
+		case 'turnStarted':
+			fold.turn(event.turn.id);
+			break;
+		case 'turnCompleted':
+			fold.outcome(fold.turn(event.turn.id), event.turn);
+			break;
+		case 'itemStarted': {
+			const held = state.items.get(event.item.id);
+			if (held) {
+				fold.follow(held, epoch);
+				break;
+			}
+			const ended = endedByItself(event.item);
+			fold.follow(fold.addLive(event.turnId, event.item, ended, ended ? null : epoch, epoch), epoch);
+			break;
+		}
+		case 'itemCompleted': {
+			const held = state.items.get(event.item.id);
+			if (held?.ended) break;
+			if (held) fold.replace(held, event.item, true);
+			else fold.follow(fold.addLive(event.turnId, event.item, true, null, epoch), epoch);
+			break;
+		}
+		case 'agentMessageDelta':
+		case 'commandOutputDelta': {
+			const held = state.items.get(event.itemId);
+			if (!held || held.ended || held.liveEpoch !== epoch || !held.entry) break;
+			const entry = held.entry;
+			if (event.type === 'agentMessageDelta' && entry.kind === 'text') entry.text += event.delta;
+			else if (event.type === 'commandOutputDelta' && entry.kind === 'tool') {
+				const output = (entry.result ?? '') + event.delta;
+				entry.result = output.length > COMMAND_OUTPUT_TAIL ? output.slice(-COMMAND_OUTPUT_TAIL) : output;
+			} else break;
+			fold.draft.touch(held.turnId);
+			break;
+		}
+		case 'turnPlanUpdated':
+			state.plans.set(event.turnId, { explanation: event.explanation, steps: event.plan.map((step) => ({ ...step })) });
+			break;
+		case 'turnDiffUpdated':
+			state.diffs.set(event.turnId, event.diff);
+			break;
+		default:
+			break;
+	}
+	return fold.finish();
+}
