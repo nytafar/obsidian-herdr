@@ -1,7 +1,8 @@
 /**
  * The contract every conversation source keeps (spec 0.12.0, §6.1 and §15),
- * written once and run against each adapter: the transcript reader now
- * (`src/native/transcriptConversation.ts`), an agent's thread reader later.
+ * written once and run against each adapter: the transcript reader
+ * (`src/native/transcriptConversation.ts`) and the Codex thread reader
+ * (`src/codex/threadConversation.ts`).
  *
  * - `replaced` comes before the first `turns` of a new state;
  * - after `close()` nothing is said;
@@ -22,6 +23,10 @@ import { SessionModel, type PaneSnapshot, type SessionWatcher } from '../src/nat
 import { CLAUDE_FORMAT } from '../src/agents/claude/format';
 import type { ConversationState } from '../src/native/conversation';
 import type { TailOptions, TranscriptLines, TranscriptSource, TranscriptStream } from '../src/native/transcriptSource';
+import { CODEX_VOCABULARY } from '../src/agents/codex/vocabulary';
+import { threadConversations, threadKey, type ThreadConversation } from '../src/codex/threadConversation';
+import type { CodexEvent, WireItem } from '../src/codex/wire';
+import { FakeThreadServer, type FakeThreadLink } from './fixtures/fakeCodexThread';
 
 /** What the contract needs of one adapter. */
 interface ContractHarness {
@@ -256,6 +261,77 @@ function transcriptHarness(): ContractHarness {
 }
 
 conversationContract('transcript', transcriptHarness);
+
+// -------------------------------------------------------------------- thread ---
+
+function threadHarness(): ContractHarness {
+	const servers = new Map<string, FakeThreadServer>();
+	let server = new FakeThreadServer();
+	let conversation: ThreadConversation<FakeThreadLink> | null = null;
+	let n = 0;
+	let working = '';
+	const T = (): string => server.threadId;
+	const say = (event: CodexEvent): void => server.event(event);
+	const item = (turnId: string, value: WireItem): void => {
+		say({ type: 'itemStarted', threadId: T(), turnId, item: value });
+		say({ type: 'itemCompleted', threadId: T(), turnId, item: value });
+	};
+	const finishedTurn = (): string => {
+		const turnId = `turn-${++n}`;
+		say({ type: 'turnStarted', threadId: T(), turn: { id: turnId, status: 'inProgress', itemsView: 'full', items: [], error: null } });
+		item(turnId, { type: 'userMessage', id: `u-${n}`, clientId: null, content: [{ type: 'text', text: `Question ${n}` }] });
+		item(turnId, { type: 'agentMessage', id: `a-${n}`, text: `Answer ${n}.`, phase: 'final_answer' });
+		say({ type: 'turnCompleted', threadId: T(), turn: { id: turnId, status: 'completed', itemsView: 'summary', items: [], error: null } });
+		return turnId;
+	};
+	const command = (status: 'inProgress' | 'completed'): WireItem => ({
+		type: 'commandExecution',
+		id: `c-${working}`,
+		command: 'ls',
+		cwd: '/w',
+		status,
+		aggregatedOutput: status === 'completed' ? 'ok' : null,
+		exitCode: status === 'completed' ? 0 : null,
+	});
+	const source = threadConversations({ connect: (c, sink) => server.connect(c, sink), reconnectDelay: () => 60_000 });
+	const target = (name: string): ConversationTarget => ({
+		via: 'thread',
+		key: threadKey(`binding-${name}`, `thread-${name}`),
+		vocabulary: CODEX_VOCABULARY,
+		session: { agent: 'codex', endpointId: 'local', scope: 'vault', bindingId: `binding-${name}`, sessionId: `thread-${name}`, generation: 1 },
+	});
+	return {
+		target,
+		open(name, changed) {
+			server = servers.get(name) ?? new FakeThreadServer(`thread-${name}`);
+			servers.set(name, server);
+			server.hold = true;
+			// The session holds a finished turn before it is opened.
+			finishedTurn();
+			conversation = source.open(target(name), changed);
+			return conversation;
+		},
+		settle: () => server.snapshot(),
+		grow: () => void finishedTurn(),
+		startWork() {
+			working = `turn-${++n}`;
+			say({ type: 'turnStarted', threadId: T(), turn: { id: working, status: 'inProgress', itemsView: 'full', items: [], error: null } });
+			item(working, { type: 'userMessage', id: `u-${n}`, clientId: null, content: [{ type: 'text', text: `Run ${n}` }] });
+			say({ type: 'itemStarted', threadId: T(), turnId: working, item: command('inProgress') });
+		},
+		finishWork() {
+			say({ type: 'itemCompleted', threadId: T(), turnId: working, item: command('completed') });
+			say({ type: 'turnCompleted', threadId: T(), turn: { id: working, status: 'completed', itemsView: 'summary', items: [], error: null } });
+		},
+		resync() {
+			server.end();
+			conversation?.retry();
+			server.snapshot();
+		},
+	};
+}
+
+conversationContract('Codex thread', threadHarness);
 
 describe('SessionModel and the transcript key', () => {
 	it('does not open a session again while its key is the same', () => {
