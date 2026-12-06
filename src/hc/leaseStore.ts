@@ -37,6 +37,7 @@ import {
 import {
 	LEASE_WRITE_ATTEMPTS,
 	leasePort,
+	readLease,
 	updateLease,
 	type LeasePort,
 	type LeaseWrite,
@@ -76,8 +77,13 @@ export function hcLeaseDoc(send: () => Requester | null): VersionedDocPort {
 export interface BindingLease extends ManagedLease {
 	/** Whether the document has been read since the connection came up: until then the owner is unknown. */
 	read(): boolean;
-	/** E6: this client's explicit switch, to `surface`; creates or repairs a missing entry (E8). */
-	take(surface: InputOwner, generation: number): Promise<LeaseWrite>;
+	/**
+	 * E6: this client's explicit switch, to `surface`; creates or repairs a
+	 * missing entry (E8). A lease behind `generation` is brought to it, its
+	 * old `pending` dropped only when `oldServersEnded` says the older
+	 * generations' servers are confirmed ended (§21.2).
+	 */
+	take(surface: InputOwner, generation: number, oldServersEnded?: boolean): Promise<LeaseWrite>;
 	/** E10: a user message from elsewhere moves the owner to the terminal. */
 	yieldTo(input: OutsideInput): Promise<LeaseWrite>;
 	/** A new server generation; the old `pending` goes only when the old server is confirmed ended. */
@@ -147,8 +153,12 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 			pending: () => port.pending(),
 			lease: () => port.lease(),
 			read: () => this.loaded,
-			take: (surface, generation) =>
-				write((lease) => takeOver(lease, { surface, clientId: this.options.client.clientId, generation })),
+			// E6 at the binding's generation: a lease a restart could not move is moved with it (§21.2).
+			take: (surface, generation, oldServersEnded = false) =>
+				write((lease) => {
+					const taken = takeOver(lease, { surface, clientId: this.options.client.clientId, generation });
+					return taken.generation < generation ? advanceGeneration(taken, generation, oldServersEnded) : taken;
+				}),
 			yieldTo: (input) => write((lease) => (lease ? yieldToTerminal(lease, input) : 'owner-unknown')),
 			advance: (generation, oldServerEnded) =>
 				write((lease) => (lease ? advanceGeneration(lease, generation, oldServerEnded) : 'owner-unknown')),
@@ -215,9 +225,19 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 		if (write.status === 'rejected') throw new Error('the input lease could not be written');
 	}
 
-	/** §8.3: a restart's new generation; the old `pending` goes only when the old server is confirmed ended. */
+	/**
+	 * §8.3: a restart's new generation; the old `pending` goes only when the
+	 * old server is confirmed ended. Rejects when the binding has a lease the
+	 * core did not move, or the core could not say: the caller starts no TUI
+	 * of the new generation then (§21.2). A binding with no lease has nothing
+	 * to move; "Take over here" makes it at the new generation.
+	 */
 	async advance(binding: ManagedBinding, oldServerEnded: boolean): Promise<void> {
-		await this.lease(binding.session.bindingId).advance(binding.session.generation, oldServerEnded);
+		const bindingId = binding.session.bindingId;
+		const write = await this.lease(bindingId).advance(binding.session.generation, oldServerEnded);
+		if (write.status !== 'rejected') return;
+		if ((await readLease(this.doc, bindingId)) === null) return;
+		throw new Error('the input lease was not moved to the new App Server');
 	}
 
 	/** §8.3: "Terminate agent" drops the binding's lease from the document. */

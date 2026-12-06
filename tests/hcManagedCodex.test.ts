@@ -455,6 +455,17 @@ describe('bindings beside the scope filter (§7)', () => {
 		expect(refused.unverified.map((entry) => entry.reason)).toEqual(Array(4).fill(MANAGED_UNAVAILABLE));
 	});
 
+	it('takes the newest generation’s server while a restart’s ended one still stands beside it', () => {
+		const core = new FakeManagedCore();
+		const old = committed(core, ID_A, SPACE, 'th-1');
+		core.finish(old);
+		const fresh = committed(core, ID_A, SPACE, 'th-1', { 'gjetr.codex.gen': '2', 'gjetr.codex.sock': `${DIR}/${ID_A}.2.sock` });
+		const current = tui(core, ID_A, SPACE, 'th-1', '2');
+		const seen = collectManagedBindings(core.list(), SPACE, 'local');
+		expect(seen.bindings.map((entry) => [entry.server, entry.tui, entry.session.generation, entry.serverRunning])).toEqual([[fresh, current, 2, true]]);
+		expect(seen.unverified).toEqual([]);
+	});
+
 	it('refuses a TUI whose server is gone, doubled, or another scope’s, and leaves federated terminals out', () => {
 		const core = new FakeManagedCore();
 		const orphan = tui(core, ID_B, SPACE, 'th-b');

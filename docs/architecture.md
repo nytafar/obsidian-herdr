@@ -3109,8 +3109,13 @@ terminal, and one thread. The official TUI and Gjetr's native view are two
 clients of that one thread.
 
 - **The server.** `sh -c 'umask 077; mkdir -p "$1" && exec "$2" app-server
-  --listen "unix://$1/$3"'` in an hc terminal named `gjetr-codex-<id8>`. The
-  socket is `<binding>.<generation>.sock` under
+  --listen "unix://$1/$3"'` in an hc terminal named `gjetr-codex-<id8>`, or
+  `gjetr-codex-<id8>-g<gen>` from the second generation on: a restart runs
+  the new server before it removes the old, ended one, so a server that
+  does not start leaves the row and its Restart, and two restarts still
+  meet on `name_taken`. The newest generation's server is the binding's; the
+  lease moves to it before its TUI starts. The socket is
+  `<binding>.<generation>.sock` under
   `${XDG_RUNTIME_DIR:-$HOME/.cache}/gjetr/codex`, and answered after
   0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
   `ws://`.

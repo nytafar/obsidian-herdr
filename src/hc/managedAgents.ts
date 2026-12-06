@@ -317,10 +317,19 @@ export class HcManagedAgents implements ConversationSource {
 			return;
 		}
 		const agent = pane.agent;
-		const write = await this.options.leases.lease(agent.bindingId).take(surface, agent.binding.session.generation);
+		const generation = agent.binding.session.generation;
+		const write = await this.options.leases.lease(agent.bindingId).take(surface, generation, this.oldServersEnded(agent.bindingId, generation));
 		if (write.status === 'rejected') throw new Error(INPUT_UNKNOWN);
 		agent.clearInputNote();
 		this.changedBinding(agent.bindingId);
+	}
+
+	/** Whether no server of the binding older than `generation` still runs, as the core last reported (§21.2). */
+	private oldServersEnded(bindingId: string, generation: number): boolean {
+		return !this.options.scope.terminals().some((terminal) => {
+			const codex = readCodexLabels(terminal.labels);
+			return codex?.bindingId === bindingId && codex.role === 'server' && (codex.generation ?? 0) < generation && terminal.state !== 'finished';
+		});
 	}
 
 	/**

@@ -12,7 +12,7 @@ import { RESUME_FAILED_PREFIX, SERVER_STOPPED_TEXT, THREAD_SWITCHED } from '../s
 import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
 import { INPUT_TERMINAL } from '../src/hc/managedInput';
 import { SessionModel } from '../src/native/sessionModel';
-import { preflightOutput } from './fixtures/fakeManagedHc';
+import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
 import { ManagedRig, settle, type RigClient } from './fixtures/managedRig';
 
 function view(client: RigClient, address: string): SessionModel {
@@ -139,6 +139,49 @@ describe('the App Server stopped (§8.3)', () => {
 		expect(text(fresh)).toContain('ok after the restart');
 		model.dispose();
 		fresh.dispose();
+	});
+
+	it('a new App Server that does not start loses nothing: the row and its Restart stay, and Restart works next time', async () => {
+		const { rig, a, server, tuiAddress, binding, threadId } = await seeded();
+		rig.core.finish(server);
+		rig.server(binding.socket).stop();
+		rig.sync();
+		await settle();
+		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
+		expect(await a.agents.restart(tuiAddress)).toContain('the App Server did not start');
+		await settle();
+		const stopped = a.scope.list().find((row) => row.serverStopped);
+		expect(stopped).toBeDefined();
+		expect(a.agents.pane(stopped?.paneId ?? '')?.agent.bindingId).toBe(binding.session.bindingId);
+		expect(await a.agents.restart(stopped?.paneId ?? '')).toBeNull();
+		await settle(20);
+		const servers = [...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'server');
+		expect(servers.map((raw) => rig.labels(raw.address))).toEqual([expect.objectContaining({ generation: 2, thread: threadId })]);
+	});
+
+	it('a new generation the lease cannot take starts no TUI; Take over here then moves the lease to it, and the view sends', async () => {
+		const { rig, a, server, tuiAddress, binding } = await seeded();
+		const bindingId = binding.session.bindingId;
+		rig.core.finish(server);
+		rig.server(binding.socket).stop();
+		rig.sync();
+		await settle();
+		rig.core.failNext.set('doc.get', Array.from({ length: 12 }, () => hcError('doc.get', 'internal')));
+		const problem = await a.agents.restart(tuiAddress);
+		rig.core.failNext.delete('doc.get');
+		expect(problem).toContain('input');
+		await settle(20);
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live')).toEqual([]);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 1 });
+		const row = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'server' && raw.state === 'live')?.address ?? '';
+		const model = view(a, row);
+		await settle(10);
+		await a.agents.take(row, 'native');
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, generation: 2 });
+		await a.prompt.send(row, 'after the take');
+		await settle();
+		expect(text(model)).toContain('ok after the take');
+		model.dispose();
 	});
 
 	it("another client's restart is taken over: the new generation, on the new socket", async () => {
