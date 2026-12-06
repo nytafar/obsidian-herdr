@@ -837,6 +837,9 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			if (this.activeTurnId && this.activeTurnId !== latest) ids.add(this.activeTurnId);
 			// The turn whose to-do update was open and the one whose is now, when
 			// the newest list moved (#143): either may be a turn nothing else names.
+			// A source that changes its turns in place (a Codex thread) keeps the
+			// same turn object: what changed is read again, whatever it was.
+			for (const id of change.changedTurnIds) this.todos.forget(id);
 			const todo = this.todos.latest(turns, this.model?.format);
 			if (todo?.entryId !== this.latestTodo?.entryId) {
 				if (this.latestTodo) ids.add(this.latestTodo.turnId);

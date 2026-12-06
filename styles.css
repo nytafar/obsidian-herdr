@@ -2461,6 +2461,66 @@ button.herdr-native-session-context {
 }
 
 /*
+ * A row that opens to what the call printed (spec 0.12.0, §11.2): a Codex
+ * command over its output, an unknown item over its raw JSON. The line stays
+ * one line; the output wraps and scrolls inside a capped height.
+ */
+.herdr-native-tool-opens {
+	white-space: normal;
+}
+
+.herdr-native-tool-line {
+	cursor: pointer;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-native-tool-exit {
+	color: var(--text-faint);
+	margin-left: var(--size-4-2);
+}
+
+.herdr-native-tool.is-error .herdr-native-tool-exit {
+	color: var(--text-error);
+}
+
+.herdr-native-tool-output {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin: var(--size-2-1) 0 var(--size-4-1);
+	max-height: 20em;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
+/* A plan's explanation (spec 0.12.0, §11.4): one muted line over its list. */
+.herdr-native-todo-explanation {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin: var(--size-2-1) 0;
+}
+
+/* The turn's changes (§11.4): one folded block at the end of the turn. */
+.herdr-native-diff {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin: var(--size-4-2) 0;
+}
+
+.herdr-native-diff-summary {
+	cursor: pointer;
+}
+
+/* How the turn ended, where nothing else says it (§11.2): "Interrupted". */
+.herdr-native-outcome {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-style: italic;
+	margin: var(--size-4-2) 0;
+}
+
+/*
  * A compaction (#130): a slim rule across the turn with its label in the
  * middle, folded over the summary the agent continued from.
  */

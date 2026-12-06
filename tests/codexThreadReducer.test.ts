@@ -120,6 +120,7 @@ describe('§9.1: Codex items in the neutral model', () => {
 				status: 'done',
 				notification: null,
 				report: null,
+				row: { kind: 'command', exitCode: 0 },
 			},
 			{
 				kind: 'tool',
@@ -310,6 +311,60 @@ describe('§9.2: the merge rule (B22)', () => {
 		expect(state.diffs.get('t1')).toBe('d2');
 	});
 
+	it('§11.4: the plan is one to-do entry in its turn, replaced in place, and the diff is the turn\'s', () => {
+		const state = fold([turn('t1', 'inProgress', [user('u1', 'a'), agent('a1', 'first', 'commentary')])], []);
+		const planned = reduceEvent(state, 1, {
+			type: 'turnPlanUpdated',
+			threadId: T,
+			turnId: 't1',
+			explanation: null,
+			plan: [
+				{ step: 'one', status: 'inProgress' },
+				{ step: 'two', status: 'pending' },
+			],
+		});
+		expect(planned.changedTurnIds).toEqual(['t1']);
+		reduceEvent(state, 1, itemCompleted('t1', agent('a2', 'later', 'commentary')));
+		reduceEvent(state, 1, {
+			type: 'turnPlanUpdated',
+			threadId: T,
+			turnId: 't1',
+			explanation: 'because',
+			plan: [
+				{ step: 'one', status: 'completed' },
+				{ step: 'two', status: 'other' },
+			],
+		});
+		const t1 = state.turns[0] as Turn;
+		expect(t1.entries.map((entry) => entry.kind)).toEqual(['text', 'tool', 'text']);
+		expect(t1.entries[1]).toMatchObject({
+			id: 'plan:t1',
+			name: 'plan',
+			input: {
+				explanation: 'because',
+				todos: [
+					{ content: 'one', status: 'completed' },
+					{ content: 'two', status: 'pending' },
+				],
+			},
+		});
+		expect(toolKindOf('plan', CODEX_VOCABULARY)).toBe('todo');
+		const diffed = reduceEvent(state, 1, { type: 'turnDiffUpdated', threadId: T, turnId: 't1', diff: 'd1' });
+		expect(diffed.changedTurnIds).toEqual(['t1']);
+		reduceEvent(state, 1, { type: 'turnDiffUpdated', threadId: T, turnId: 't1', diff: 'd2' });
+		expect(t1.diff).toBe('d2');
+	});
+
+	it('§11.2: a command row carries its exit code, an unknown item opens to its raw JSON', () => {
+		const state = fold(
+			[turn('t1', 'completed', [user('u1', 'a'), command('c1', 'failed', 'boom'), { type: 'other', id: 'x1', itemType: 'imageView', raw: { a: 1 } }])],
+			[],
+		);
+		const t1 = state.turns[0] as Turn;
+		expect(t1.entries[0]).toMatchObject({ row: { kind: 'command', exitCode: null }, status: 'error', result: 'boom' });
+		expect(t1.entries[1]).toMatchObject({ name: 'imageView', row: { kind: 'item' }, result: '{\n  "a": 1\n}' });
+	});
+
 	it('says which user messages it saw first, with their client ids, and what ended', () => {
 		const state = emptyThread();
 		const snap = reduceSnapshot(state, 1, [turn('t1', 'inProgress', [user('u1', 'a', 'gjetr:c:i1'), command('c1', 'inProgress')])]);
@@ -370,11 +425,13 @@ function withoutStreaming(state: ThreadState, reference: ThreadState, completes:
 	const full = new Map<string, string>();
 	for (const turn of reference.turns) for (const e of turn.entries) if (e.kind === 'text') full.set(e.messageId, e.text);
 	const streaming = (e: Turn['entries'][number]): boolean => e.kind === 'text' && !completes.has(e.messageId) && state.items.get(e.messageId)?.liveEpoch !== null;
+	// The plan and the diff come only as events, never in a snapshot (§11.4): a resync misses what fell in its gap.
 	return {
 		raw: {},
-		turns: state.turns.map((turn) => ({
+		turns: state.turns.map(({ diff: _diff, ...turn }) => ({
 			...turn,
 			entries: turn.entries.filter((e) => {
+				if (e.kind === 'tool' && e.id.startsWith('plan:')) return false;
 				if (!streaming(e) || e.kind !== 'text') return true;
 				expect(full.get(e.messageId)?.startsWith(e.text), `${where}: ${e.messageId}`).toBe(true);
 				return false;
