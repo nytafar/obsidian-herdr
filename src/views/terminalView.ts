@@ -161,14 +161,26 @@ export interface OpenInTerminalSteps {
 	attach(address: string): Promise<void>;
 	/** Shows the terminal; `moveInput` false when the kind moved the input already. */
 	show(moveInput: boolean): Promise<void>;
+	/** Settles when a keystroke would reach the program: null, or why it would not. */
+	ready(): Promise<string | null>;
+	/** Shows again what the tab showed before, the input left where the kind put it. */
+	back(): Promise<void>;
 	focus(): void;
+}
+
+/** What "Open in terminal" says when the terminal cannot be typed in (spec 0.12.0, §10.1). */
+export function terminalRefusedText(reason: string): string {
+	return `The terminal cannot be typed in: ${reason}. The request stays here.`;
 }
 
 /**
  * "Open in terminal": the kind moves the input and starts the TUI, the tab
  * attaches to it and shows it without moving the input a second time (one
- * versioned write, E6). A pane with no input owner is only switched, as the
- * view switch does; a problem switches nothing.
+ * versioned write, E6). The switch is done only when the control attach has
+ * answered: then the focus goes to the terminal; refused, the tab says so and
+ * goes back to what it showed, the card with it (§10.1, step 2). A pane with
+ * no input owner is only switched, as the view switch does; a problem
+ * switches nothing.
  */
 export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<void> {
 	const opened = await steps.open();
@@ -182,6 +194,12 @@ export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<v
 	}
 	await steps.attach(opened.address);
 	await steps.show(false);
+	const refused = await steps.ready();
+	if (refused !== null) {
+		steps.problem(terminalRefusedText(refused));
+		await steps.back();
+		return;
+	}
 	steps.focus();
 }
 
@@ -1717,6 +1735,7 @@ export class TerminalView extends ItemView {
 	 */
 	private async openInTerminal(): Promise<void> {
 		const endpoint = this.context.endpoint();
+		const before = this.view();
 		await openInTerminalSteps({
 			open: () => {
 				const paneId = this.terminal.identity.paneId;
@@ -1732,6 +1751,8 @@ export class TerminalView extends ItemView {
 				await this.setIdentity({ ...identity, paneId: address, mode: 'control' });
 			},
 			show: (moveInput) => this.setPaneView('terminal', { moveInput }),
+			ready: () => this.terminal.whenWritable(),
+			back: () => this.setPaneView(before, { moveInput: false }),
 			focus: () => this.app.workspace.setActiveLeaf(this.leaf, { focus: true }),
 		});
 	}

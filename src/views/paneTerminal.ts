@@ -579,6 +579,17 @@ export interface PaneIdentityChange {
  * The bit of `TerminalSession` the lifecycle uses. Structural, so a test fakes
  * a bridge without spawning one; `TerminalSession` satisfies it as it stands.
  */
+/** How long "Open in terminal" waits for the attach to answer; herdr-core's own attach gives up at 15 s. */
+export const WRITABLE_WAIT_MS = 20_000;
+/** Why a keystroke would not reach the program: no answer in time. */
+export const WRITABLE_NO_ANSWER = 'the terminal did not answer in time';
+/** Why a keystroke would not reach the program: the terminal is hidden or closed. */
+export const WRITABLE_NOT_SHOWN = 'the terminal is not shown';
+/** Why a keystroke would not reach the program: the tab only observes. */
+export const WRITABLE_OBSERVING = 'the tab only observes this terminal';
+/** Why a keystroke would not reach the program: the session ended. */
+export const WRITABLE_ENDED = 'the terminal ended';
+
 export interface PaneSession {
 	readonly mode: TerminalSessionMode;
 	readonly size: { cols: number; rows: number };
@@ -626,6 +637,12 @@ export interface PaneSession {
 	 * a program that asked), so the renderer's own focus reports are dropped.
 	 */
 	focus?(gained: boolean): boolean;
+	/**
+	 * Whether the stream is attached now, for a session that says `attached`
+	 * when it becomes so (herdr-core). Absent for one whose input reaches the
+	 * program once it is spawned (herdr's bridge).
+	 */
+	readonly attached?: boolean;
 }
 
 /**
@@ -727,6 +744,8 @@ export class PaneTerminal {
 	 */
 	private rendererMounted = false;
 	private session: PaneSession | null = null;
+	/** Who waits for input to reach the program ({@link whenWritable}), told the reason or null. */
+	private readonly writableWaiters = new Set<(reason: string | null) => void>();
 	private closedReason: string | null = null;
 	/** Why the session is not attached yet though nothing failed (a `claude` agent's turn). */
 	private waitingReason: string | null = null;
@@ -872,6 +891,7 @@ export class PaneTerminal {
 	 */
 	async detach(): Promise<void> {
 		this.opened = false;
+		this.settleWritable();
 		// Invalidates anything still in flight: a start that resumes after this
 		// re-checks the generation and stops before it spawns.
 		this.generation++;
@@ -917,6 +937,50 @@ export class PaneTerminal {
 		if (!changed) return;
 		this.host.onIdentityChanged({ switchedPane });
 		if (this.opened) await this.start();
+	}
+
+	/**
+	 * Settles once a keystroke would reach the program, with null, or with
+	 * why it would not: the host refused the attach, the session closed or
+	 * ended before it attached, the terminal was hidden or closed, or no
+	 * answer came within `timeoutMs`. "Open in terminal" waits on it before
+	 * it takes the focus, and stays with the card when it is refused (spec
+	 * 0.12.0, §10.1). A session that does not say when it attaches is
+	 * writable once it is started.
+	 */
+	whenWritable(timeoutMs = WRITABLE_WAIT_MS): Promise<string | null> {
+		const now = this.writableNow();
+		if (now !== undefined) return Promise.resolve(now);
+		return new Promise((resolve) => {
+			let timer: number | null = null;
+			const done = (reason: string | null): void => {
+				if (!this.writableWaiters.delete(done)) return;
+				if (timer !== null) this.scheduler.clearTimeout(timer);
+				resolve(reason);
+			};
+			this.writableWaiters.add(done);
+			timer = this.scheduler.setTimeout(() => done(WRITABLE_NO_ANSWER), timeoutMs);
+		});
+	}
+
+	/** Null when input reaches the program, the reason when it cannot, undefined while that is not known yet. */
+	private writableNow(): string | null | undefined {
+		if (!this.opened || this.isSuspended) return WRITABLE_NOT_SHOWN;
+		if (this.paneIdentity.mode !== 'control') return WRITABLE_OBSERVING;
+		if (this.refused) return this.refused.text;
+		const session = this.session;
+		if (!session) return this.closedReason ?? (this.exited ? WRITABLE_ENDED : undefined);
+		if (session.attached === undefined || session.attached) return null;
+		if (this.closedReason !== null) return this.closedReason;
+		return this.exited ? WRITABLE_ENDED : undefined;
+	}
+
+	/** Tells whoever waits in {@link whenWritable} what holds now, when it is known. */
+	private settleWritable(): void {
+		if (this.writableWaiters.size === 0) return;
+		const now = this.writableNow();
+		if (now === undefined) return;
+		for (const waiter of [...this.writableWaiters]) waiter(now);
 	}
 
 	/** Header action: attach again after a close, a takeover or an exit. */
@@ -1127,6 +1191,7 @@ export class PaneTerminal {
 		// Set before the await, so a reveal arriving while the child goes down sees
 		// a suspended terminal and restarts it (which bumps the generation again).
 		this.isSuspended = true;
+		this.settleWritable();
 		this.cancelFlush();
 		this.frames.clear();
 		this.perf = null;
@@ -1202,7 +1267,10 @@ export class PaneTerminal {
 		// Nothing is attached where a keystroke would reach a protocol.
 		this.refused = this.host.attachRefusal?.(paneId) ?? null;
 		this.host.onStatus(this.status());
-		if (this.refused) return;
+		if (this.refused) {
+			this.settleWritable();
+			return;
+		}
 
 		const renderer = await this.ensureRenderer(hostEl);
 		if (!renderer || generation !== this.generation) return;
@@ -1245,6 +1313,7 @@ export class PaneTerminal {
 			this.closedReason = error instanceof Error ? error.message : String(error);
 			this.exited = true;
 			this.host.onStatus(this.status());
+			this.settleWritable();
 			return;
 		}
 		this.session = session;
@@ -1272,6 +1341,11 @@ export class PaneTerminal {
 			this.closedReason = reason;
 			this.waitingReason = null;
 			this.host.onStatus(this.status());
+			this.settleWritable();
+		});
+		session.on('attached', () => {
+			if (this.session !== session) return;
+			this.settleWritable();
 		});
 		session.on('waiting', (reason: string | null) => {
 			if (this.session !== session) return;
@@ -1290,6 +1364,7 @@ export class PaneTerminal {
 			if (this.session !== session) return;
 			this.exited = true;
 			this.host.onStatus(this.status());
+			this.settleWritable();
 		});
 		session.on('grid', (gridCols: number, gridRows: number) => {
 			if (this.session !== session) return;
@@ -1300,6 +1375,7 @@ export class PaneTerminal {
 			this.closedReason = null;
 			this.exited = false;
 			this.host.onStatus(this.status());
+			this.settleWritable();
 		});
 
 		session.start();

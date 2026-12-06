@@ -144,6 +144,13 @@ export interface TerminalSessionEventMap {
 	 * by herdr's bridge or herdr-core's attach.
 	 */
 	waiting: [reason: string | null];
+	/**
+	 * The session's stream attached: from now on input reaches the program.
+	 * Said on every attach, the first and any after a drop (herdr-core's
+	 * control and observe attach). Never emitted by herdr's bridge, whose
+	 * input reaches the program once its child is spawned.
+	 */
+	attached: [];
 }
 
 type Listener<K extends keyof TerminalSessionEventMap> = (
