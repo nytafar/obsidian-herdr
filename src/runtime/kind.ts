@@ -588,6 +588,12 @@ export interface RuntimeKindAdapter<
 	 */
 	managedCodexIssue?(runtime: Readonly<RuntimeConfig>): string | null;
 	/**
+	 * Why "Codex (managed)" is not offered on `runtime` now (§11.1): the
+	 * platform rule, then the preflight of its connection, which must have
+	 * passed (§8.1). The + menu and the settings read this one.
+	 */
+	managedCodexStartIssue?(runtime: Readonly<RuntimeConfig>): string | null;
+	/**
 	 * The native view's controls of a pane's agent on `endpoint`, over that
 	 * endpoint's connection's client, read per call and null while it is not
 	 * the published one (`../native/agentControls.ts`): the prompt

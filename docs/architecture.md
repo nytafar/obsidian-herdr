@@ -3227,7 +3227,8 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   fate no probe could tell is published nowhere, not even by the client
   that sent it, until a probe finds the turn. The TUI carries binding,
   role `tui`, scope, thread and generation.
-- **Preflight.** One `sh` script per start of a server or a TUI: Linux host,
+- **Preflight.** One `sh` script once per connection, as it comes up, and
+  again per start of a server or a TUI: Linux host,
   the program resolved to one absolute path (a mise or asdf shim resolved
   with `which`, never run), version at least 0.172.0, `app-server` takes
   `unix://`, `resume` takes `--remote`, an absolute socket folder under 100
@@ -3237,7 +3238,9 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   Linux core from a Linux desktop. Linux over SSH from Linux or a Mac waits
   for the main test there; the hidden `codexManagedRemotePreview` in
   `data.json` opens it for that test. Mac or Windows hosts, WSL and phones
-  are not offered.
+  are not offered. The + menu offers "Codex (managed)" only once the
+  connection's preflight passed too; until it answered, and when it failed,
+  only plain Codex is there.
 - **The lease** is the document `gjetr-codex` on the agent's core,
   `{ v: 1, leases: { [bindingId]: { owner, holder, term, generation,
   pending } } }`. Every send from the native view (prompt, steer, answer)

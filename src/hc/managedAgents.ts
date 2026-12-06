@@ -67,6 +67,9 @@ export const SERVER_STOPPED = 'App Server stopped';
 /** Why "Open in terminal" starts no TUI while the App Server is down (§8.3). */
 export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to open the terminal.";
 
+/** Why "Codex (managed)" is not offered before the connection's preflight answered (§8.1, §11.1). */
+export const PREFLIGHT_NOT_RUN = 'the check of Codex on the agent host has not run on this connection yet';
+
 /** How long an unfinished start whose first turn Codex could not tell about rests before it is asked again (§21.1). */
 const RECOVER_REST_MS = 30_000;
 
@@ -174,6 +177,35 @@ export class HcManagedAgents implements ConversationSource {
 	/** The platform rule's answer for this client now (§8.1). */
 	platformIssue(): string | null {
 		return this.options.platformIssue();
+	}
+
+	/**
+	 * The preflight of this connection (§8.1, §11.1): asked once it comes
+	 * up, from the vault's folder on the agents' host, and again by every
+	 * start of a server or a TUI. Nothing is asked where the platform rule
+	 * says no.
+	 */
+	async checkPreflight(cwd: string): Promise<void> {
+		if (this.disposed || this.platformIssue() !== null) return;
+		await this.options.bootstrap.preflight(cwd);
+	}
+
+	/** The connection went: what its check found is not the next one's. */
+	forgetPreflight(): void {
+		this.options.bootstrap.lastPreflight = null;
+	}
+
+	/**
+	 * Why "Codex (managed)" is not offered on this connection now (§11.1):
+	 * the platform rule, then the connection's preflight, which must have
+	 * passed; null when both hold.
+	 */
+	startIssue(): string | null {
+		const platform = this.platformIssue();
+		if (platform !== null) return platform;
+		const checked = this.options.bootstrap.lastPreflight;
+		if (checked === null) return PREFLIGHT_NOT_RUN;
+		return checked.ok ? null : checked.reason;
 	}
 
 	/** This client's scope key (§7 rule 1), or null: then no binding shows and nothing starts. */

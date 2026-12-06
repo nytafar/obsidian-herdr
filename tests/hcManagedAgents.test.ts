@@ -22,7 +22,7 @@ import { SessionModel } from '../src/native/sessionModel';
 import { codexProxyArgv } from '../src/runtime/herdrCoreKind';
 import { withPaneReason } from '../src/views/paneContext';
 import type { WireGuard } from '../src/native/agentControls';
-import { hcError } from './fixtures/fakeManagedHc';
+import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
 import { ManagedRig, SCOPE_KEY, settle, VAULT } from './fixtures/managedRig';
 
 const START = { cwd: `${VAULT}/notes`, scope: SCOPE_KEY, endpointId: 'local' };
@@ -496,6 +496,28 @@ describe('the first message is the start (§21.1)', () => {
 		// Its own start, still held, is never unfinished.
 		a.agents.sync();
 		expect(a.agents.bindings().unfinished).toEqual([]);
+	});
+});
+
+describe('the preflight of a connection (§8.1, §11.1)', () => {
+	it('offers the start only once the check of this connection passed, says why when it failed, and checks again on the next connection', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		expect(a.agents.startIssue()).not.toBeNull();
+		await a.agents.checkPreflight(VAULT);
+		expect(a.agents.startIssue()).toBeNull();
+		expect(rig.core.methods('a').filter((method) => method === 'machine.exec')).toHaveLength(1);
+		// Codex too old on the host: the next connection's check says so, and nothing is offered.
+		rig.core.preflight = preflightOutput({ ver: 'codex-cli 0.160.0' });
+		a.agents.forgetPreflight();
+		expect(a.agents.startIssue()).not.toBeNull();
+		await a.agents.checkPreflight(VAULT);
+		expect(a.agents.startIssue()).toContain('0.160.0');
+		// The platform rule first: nothing is asked of the host where it says no.
+		const b = rig.client('b', { platformIssue: () => MANAGED_UNAVAILABLE });
+		await b.agents.checkPreflight(VAULT);
+		expect(b.agents.startIssue()).toBe(MANAGED_UNAVAILABLE);
+		expect(rig.core.methods('b')).not.toContain('machine.exec');
 	});
 });
 

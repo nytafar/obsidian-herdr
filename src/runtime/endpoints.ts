@@ -193,9 +193,14 @@ export class EndpointResolver {
 		return this.native(endpointOf(runtime)) !== null;
 	}
 
-	/** Whether this client may start Codex managed on a runtime: its kind's platform rule (spec 0.12.0, §8.1). */
+	/**
+	 * Whether this client may start Codex managed on a runtime: its kind's
+	 * platform rule, and the preflight of the runtime's connection passed
+	 * (spec 0.12.0, §8.1, §11.1).
+	 */
 	managedCodex(runtime: Readonly<RuntimeConfig>): boolean {
-		return this.kindOf(runtime.kind).managedCodexIssue?.(runtime) === null;
+		const kind = this.kindOf(runtime.kind);
+		return (kind.managedCodexStartIssue ?? kind.managedCodexIssue)?.(runtime) === null;
 	}
 
 	/**

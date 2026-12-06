@@ -69,7 +69,7 @@ import { openWebSocket } from '../codex/wsClient';
 import { managedPlatform } from '../codex/managed';
 import { HcLeaseStore } from '../hc/leaseStore';
 import type { Requester } from '../actions';
-import { HcManagedAgents, managedAgentsOf, registerManagedAgents } from '../hc/managedAgents';
+import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents } from '../hc/managedAgents';
 import { managedSessionWatcher } from '../hc/managedWatcher';
 import { managedGuard, managedPromptSender, managedResponder } from '../hc/managedSenders';
 import { InputListeners, managedInputOwnership } from '../hc/managedInput';
@@ -448,6 +448,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				managedByEndpoint.get(endpoint.id)?.dispose();
 				managedByEndpoint.set(endpoint.id, codexAgents);
 				codexAgents.onChange((address) => inputListeners.emit(address));
+				// The preflight, once per connection (§8.1): "Codex (managed)" is offered only once it passed (§11.1).
+				const agentsRoot = (isRemoteTarget(runtime.target) ? runtimeVaultPath(runtime, host.vaultPath()) : undefined) || host.vaultPath();
+				client.on('connected', () => void codexAgents.checkPreflight(agentsRoot).catch(() => undefined));
+				client.on('disconnected', () => codexAgents.forgetPreflight());
 				managedByClient.set(client, codexAgents);
 				scope.onDoc((name) => leases.docChanged(name));
 				client.on('connected', () => void leases.refresh());
@@ -563,6 +567,9 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		// on a local runtime, one `machine.exec` over the connection on an SSH
 		// one, and hc's templates either way.
 		managedCodexIssue,
+		// The platform rule, then the published connection's preflight (§11.1).
+		managedCodexStartIssue: (runtime) =>
+			managedCodexIssue(runtime) ?? managedByEndpoint.get(runtime.id)?.startIssue() ?? PREFLIGHT_NOT_RUN,
 		probeAgents: async (connection, programs) => {
 			const client = connection.client;
 			const requester = { request: <T,>(method: string, params: unknown) => client.request<T>(method, params) };
