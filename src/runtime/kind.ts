@@ -536,6 +536,13 @@ export interface RuntimeKindAdapter<
 	 */
 	terminalPlaceholder?(endpoint: Endpoint, paneId: string): string | null;
 	/**
+	 * Why a terminal tab's keystrokes do not reach the pane now, for its
+	 * strip, or null when they do: herdr-core's managed Codex TUI while a
+	 * native view has its input (spec 0.12.0, E9). Read whenever the strip is
+	 * drawn; the strip offers "Open in terminal" to take the input.
+	 */
+	terminalInputClosed?(endpoint: Endpoint, paneId: string): string | null;
+	/**
 	 * A terminal tab closed whose runtime is no longer in the registry, so no
 	 * endpoint names it: the `claude` kind ends a shell that is still its own
 	 * process. Called for every kind that has it.
@@ -573,6 +580,13 @@ export interface RuntimeKindAdapter<
 	 * (the `claude` kind starts Claude only). Never expected to reject.
 	 */
 	probeAgents?(connection: Connection<C, S, T>, programs: readonly string[]): Promise<AgentProbe>;
+	/**
+	 * Why this client cannot start Codex managed on `runtime` (spec 0.12.0,
+	 * §8.1: the platform rule, one table), or null when it can. The + menu
+	 * and the settings offer "Codex (managed)" only on null. Absent for a kind
+	 * that has no managed agents.
+	 */
+	managedCodexIssue?(runtime: Readonly<RuntimeConfig>): string | null;
 	/**
 	 * The native view's controls of a pane's agent on `endpoint`, over that
 	 * endpoint's connection's client, read per call and null while it is not

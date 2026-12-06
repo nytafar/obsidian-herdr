@@ -152,6 +152,39 @@ export const CONTROLLED_SCREEN_STATUS: StatusLine = {
 	action: 'tui',
 };
 
+/** What "Open in terminal" does, as steps the view supplies (spec 0.12.0, §10.1). */
+export interface OpenInTerminalSteps {
+	/** Asks the kind: the address to attach to, why there is none, or null for a pane with no input owner. */
+	open(): Promise<{ address: string } | { problem: string } | null>;
+	problem(text: string): void;
+	/** Attaches the tab to the address in control mode. */
+	attach(address: string): Promise<void>;
+	/** Shows the terminal; `moveInput` false when the kind moved the input already. */
+	show(moveInput: boolean): Promise<void>;
+	focus(): void;
+}
+
+/**
+ * "Open in terminal": the kind moves the input and starts the TUI, the tab
+ * attaches to it and shows it without moving the input a second time (one
+ * versioned write, E6). A pane with no input owner is only switched, as the
+ * view switch does; a problem switches nothing.
+ */
+export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<void> {
+	const opened = await steps.open();
+	if (opened === null) {
+		await steps.show(true);
+		return;
+	}
+	if ('problem' in opened) {
+		steps.problem(opened.problem);
+		return;
+	}
+	await steps.attach(opened.address);
+	await steps.show(false);
+	steps.focus();
+}
+
 /**
  * The strip for a pane: {@link CONTROLLED_SCREEN_STATUS} on a controlled
  * agent's stream face, else none. The face is read off the terminal's record
@@ -169,6 +202,14 @@ export function controlledAttachRefusal(
 	const view = face === undefined ? controlled?.view : face;
 	return view === 'stream' ? CONTROLLED_SCREEN_STATUS : null;
 }
+
+/** The strip's button for each way out of its state. */
+const STATUS_ACTION_TEXT: Record<NonNullable<StatusLine['action']>, string> = {
+	control: 'Take control',
+	tui: 'Open as TUI',
+	input: 'Take over here',
+	reconnect: 'Reconnect',
+};
 
 export const TERMINAL_VIEW_TYPE = 'herdr-terminal';
 
@@ -785,6 +826,12 @@ export class TerminalView extends ItemView {
 				const scope = paneId ? this.endpointSession()?.scope : null;
 				return controlledAttachRefusal(scope?.controlledFace?.(paneId), this.controlled(paneId));
 			},
+			// A managed agent's TUI while a native view has its input (spec 0.12.0, E9): the strip says why, with the way out.
+			inputClosed: (paneId) => {
+				const endpoint = this.context.endpoint();
+				const text = endpoint ? (this.context.kind()?.terminalInputClosed?.(endpoint, paneId) ?? null) : null;
+				return text ? { text, warning: false, detail: null, action: 'input' } : null;
+			},
 		};
 	}
 
@@ -1248,6 +1295,11 @@ export class TerminalView extends ItemView {
 			if (paneId === this.paneId) this.detached('native availability', () => this.showSurface());
 		});
 		if (off) this.unbindScope.push(off);
+		// Who has a managed agent's input moved: the strip says whether this tab's keys reach it (spec 0.12.0, E9).
+		const offInput = this.host.endpoints.controls(this.terminal.identity.endpointId)?.input?.on((paneId) => {
+			if (paneId === this.paneId) this.terminal.refreshStatus();
+		});
+		if (offInput) this.unbindScope.push(offInput);
 		// A new connection is a new watcher, which knows nothing of this look yet.
 		this.updateLooking();
 		// A tab that started before this connection's scope could say whether its pane is a controlled agent's.
@@ -1636,7 +1688,7 @@ export class TerminalView extends ItemView {
 	 * it survives a restart. To or from native this is a surface swap; pinning
 	 * the view the tab was following anyway changes nothing on screen.
 	 */
-	async setPaneView(view: PaneView): Promise<void> {
+	async setPaneView(view: PaneView, options: { moveInput?: boolean } = {}): Promise<void> {
 		if (this.storedView === view) return;
 		const before = this.view();
 		this.storedView = view;
@@ -1648,7 +1700,9 @@ export class TerminalView extends ItemView {
 		// this tab has just stopped following it.
 		await this.showSurface();
 		// The kind may move the agent's process with the view (ADR-0007's D2):
-		// told after the swap, so a terminal has let go of the TUI first.
+		// told after the swap, so a terminal has let go of the TUI first. Not when
+		// the caller moved it already ("Open in terminal"): one write, not two.
+		if (options.moveInput === false) return;
 		const paneId = this.terminal.identity.paneId;
 		const endpoint = this.context.endpoint();
 		if (paneId && endpoint) this.context.kind()?.paneViewChosen?.(endpoint, paneId, this.view());
@@ -1662,25 +1716,24 @@ export class TerminalView extends ItemView {
 	 * shows the terminal and takes the focus. Any other pane only switches.
 	 */
 	private async openInTerminal(): Promise<void> {
-		const identity = this.terminal.identity;
 		const endpoint = this.context.endpoint();
-		const opening = identity.paneId && endpoint ? this.context.kind()?.openInTerminal?.(endpoint, identity.paneId) : undefined;
-		const opened = opening ? await opening : null;
-		if (opened === null) {
-			await this.setPaneView('terminal');
-			return;
-		}
-		if ('problem' in opened) {
-			new Notice(`Gjetr: ${opened.problem}`);
-			return;
-		}
-		if (opened.address !== identity.paneId || identity.mode !== 'control') {
-			this.updateToggleAction('control');
-			this.app.workspace.requestSaveLayout();
-			await this.setIdentity({ ...identity, paneId: opened.address, mode: 'control' });
-		}
-		await this.setPaneView('terminal');
-		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+		await openInTerminalSteps({
+			open: () => {
+				const paneId = this.terminal.identity.paneId;
+				const opening = paneId && endpoint ? this.context.kind()?.openInTerminal?.(endpoint, paneId) : undefined;
+				return opening ?? Promise.resolve(null);
+			},
+			problem: (text) => void new Notice(`Gjetr: ${text}`),
+			attach: async (address) => {
+				const identity = this.terminal.identity;
+				if (address === identity.paneId && identity.mode === 'control') return;
+				this.updateToggleAction('control');
+				this.app.workspace.requestSaveLayout();
+				await this.setIdentity({ ...identity, paneId: address, mode: 'control' });
+			},
+			show: (moveInput) => this.setPaneView('terminal', { moveInput }),
+			focus: () => this.app.workspace.setActiveLeaf(this.leaf, { focus: true }),
+		});
 	}
 
 	/**
@@ -1711,15 +1764,16 @@ export class TerminalView extends ItemView {
 		el.createSpan({ cls: 'herdr-terminal-status-text', text: line.text });
 		if (line.detail) el.createSpan({ cls: 'herdr-terminal-status-detail', text: line.detail });
 		const action = line.action;
-		// The header has the eye and Reconnect where the kind has them; the view switch is only here.
-		if (!action || (action !== 'tui' && this.attachButtons())) return;
+		// The header has the eye and Reconnect where the kind has them; the view switch and the input are only here.
+		if (!action || (action !== 'tui' && action !== 'input' && this.attachButtons())) return;
 		const button = el.createEl('button', {
 			cls: 'herdr-terminal-status-action',
-			text: action === 'control' ? 'Take control' : action === 'tui' ? 'Open as TUI' : 'Reconnect',
+			text: STATUS_ACTION_TEXT[action],
 		});
 		button.addEventListener('click', () => {
 			if (action === 'control') this.detached('mode toggle', () => this.toggleMode());
 			else if (action === 'tui') this.detached('controlled switch', () => this.switchControlled('tui'));
+			else if (action === 'input') this.detached('open in terminal', () => this.openInTerminal());
 			else this.detached('reconnect', () => this.terminal.reconnect());
 		});
 	}

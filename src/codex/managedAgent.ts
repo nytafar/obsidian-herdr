@@ -8,10 +8,15 @@
  *
  * - **Before the first message** the start is uncommitted (§21.1): the
  *   conversation is empty, and the first prompt sends the thread's start and
- *   its first turn on one link. Once the turn has started, the bootstrap
- *   commits (the thread label, the input lease, the TUI) and the agent reads
- *   its thread like any other. No confirmation for the new thread aborts the
- *   start: the App Server goes, the draft stays, and nothing is left behind.
+ *   its first turn on one link, once the core holds its permit (E2: the
+ *   lease with this client as the native holder, the intent pending). Once
+ *   the turn has started (its answer, a `turn/started`, or a resume that
+ *   finds it), the bootstrap commits (the thread label, the TUI) and the
+ *   agent reads its thread like any other; a label the core did not take is
+ *   said and written again. No permit, a refused turn, or a thread Codex
+ *   says has no turn aborts the start: the App Server goes, the draft stays,
+ *   and nothing is left behind. A turn whose fate nothing can tell is
+ *   unconfirmed, and the agent is kept.
  * - **The thread** is read by a {@link ThreadConversation} over one
  *   {@link CodexLink} per epoch, opened while a session model holds the agent
  *   and let go {@link LINGER_MS} after the last one did (§8.3).
@@ -33,13 +38,13 @@ import type { Conversation, ConversationChange, ConversationFacts } from '../nat
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { CodexControl, UNCONFIRMED_PROMPT } from './control';
 import { managedRequestCard } from './requestCard';
-import { CodexLink, LinkClosedError, type LinkDelivery } from './link';
+import { CodexLink, type LinkDelivery } from './link';
 import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding } from './managed';
 import { RpcCallError } from './rpc';
 import { isOverloaded } from './retry';
 import { emptyThread, type ThreadState } from './threadReducer';
 import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
-import type { WireTurn } from './wire';
+import { WireError, type WireTurn } from './wire';
 import { CODEX_METHOD } from './wireContract';
 import type { MessageChannel } from './wsClient';
 
@@ -55,8 +60,12 @@ export interface ManagedLease extends LeasePort {
 	lease(): InputLease | null;
 	/** This client in this Obsidian process: whose `pending` is whose (§21.2). */
 	readonly client?: LeaseClient;
-	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
-	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
+	/**
+	 * E10: a user message from elsewhere, received in server generation
+	 * `generation`, moves the owner to the terminal, by a versioned write
+	 * whose step checks that generation against the lease as read (§21.4).
+	 */
+	yieldTo?(input: OutsideInput, generation: number): Promise<LeaseWrite>;
 	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
 	take?(surface: 'native' | 'terminal', generation: number): Promise<LeaseWrite>;
 }
@@ -75,6 +84,21 @@ export const TYPED_IN_TERMINAL = 'Something was typed in the terminal. The termi
 
 /** What the strip says of a user message whose origin Codex did not say (§21.4): the owner stays. */
 export const UNKNOWN_ORIGIN = 'A message arrived that Gjetr cannot place. Input stays where it was.';
+
+/** How many times a lost first answer's resume probe is tried before its outcome is unknown (§21.1). */
+export const FIRST_PROBE_TRIES = 3;
+const FIRST_PROBE_DELAY_MS = 1_000;
+
+/** Said once the core gave no permit for the first message (E2, §16): nothing reached Codex. */
+export const FIRST_NOT_PERMITTED =
+	'Gjetr could not record in herdr-core that this window has input, so the first message was not sent. Nothing was started.';
+
+/** Said for a first message whose fate no probe could tell: the agent is kept, and the box keeps the text. */
+export const FIRST_UNCONFIRMED = 'Not confirmed as sent. Check the conversation before sending again.';
+
+/** Said while the first turn ran but its thread is not recorded in herdr-core yet (§21.1). */
+export const NOT_RECORDED =
+	'Your first message was sent, but this agent is not recorded in herdr-core yet: other windows do not see it, and it is lost if Obsidian closes. Gjetr tries again when herdr-core answers';
 
 /** The bootstrap's steps around the first message (§21.1), which the host runs over hc. */
 export interface ManagedFirstTurn {
@@ -162,6 +186,9 @@ export class ManagedAgent {
 	private resumeRefused: string | null = null;
 	/** The TUI moved to another thread (B25): the view is paused on the binding's own. */
 	private switchedAway = false;
+	/** The first turn started, and its thread label is still to be written (§21.1). */
+	private commitOwed = false;
+	private committing = false;
 	private readonly offLedger: () => void;
 	/** The last epoch any of this agent's conversations opened: one counter, so a reopened tab never reuses a number the ledger holds. */
 	private epochs = 0;
@@ -447,7 +474,7 @@ export class ManagedAgent {
 			return;
 		}
 		const current = evidence.generation === this.binding.session.generation && lease.generation === evidence.generation;
-		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term });
+		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term }, evidence.generation);
 		void moved
 			?.then((write) => {
 				if (write.status === 'written' && write.lease.owner === 'terminal') this.setNote(TYPED_IN_TERMINAL);
@@ -571,7 +598,7 @@ export class ManagedAgent {
 
 	// ------------------------------------------------------------ the first message (§21.1) ---
 
-	private async first(text: string): Promise<IntentReceipt> {
+	private async first(text: string): Promise<IntentReceipt & { intentId?: string }> {
 		const firstTurn = this.host.firstTurn;
 		const cwd = this.host.cwd;
 		if (!firstTurn || cwd === undefined) return rejected('This agent was started elsewhere and has no thread yet.', 'not-connected');
@@ -579,11 +606,13 @@ export class ManagedAgent {
 		const intentId = newIntentId();
 		const messageId = gjetrMessageId(this.host.clientId, intentId);
 		const generation = this.binding.session.generation;
-		const started = new Set<string>();
+		// No byte without a permit (E2, §16): the core takes the lease and the first intent's permit, or nothing starts.
+		if (!(await this.firstPermit(intentId, generation))) return this.abort(undefined, FIRST_NOT_PERMITTED);
+		const started = new Map<string, WireTurn>();
 		const waiters = new Map<string, () => void>();
 		const sink = (delivery: LinkDelivery): void => {
 			if (delivery.type !== 'event' || delivery.event.type !== 'turnStarted') return;
-			started.add(delivery.event.turn.id);
+			started.set(delivery.event.turn.id, delivery.event.turn);
 			waiters.get(delivery.event.turn.id)?.();
 		};
 		let link: CodexLink;
@@ -596,6 +625,7 @@ export class ManagedAgent {
 		}
 		this.ledger.record({ type: 'prompt', intentId, text }, generation, 0);
 		let turn: WireTurn | null = null;
+		let known = true;
 		try {
 			if (link.isOver) {
 				// It broke between the thread's answer and the first turn: a new link sends it, on the thread we got.
@@ -604,21 +634,23 @@ export class ManagedAgent {
 			}
 			turn = await link.startTurn(text, messageId);
 		} catch (error) {
-			if (error instanceof RpcCallError && !isOverloaded(error)) {
-				link.close();
+			link.close();
+			if (error instanceof RpcCallError) {
+				// Codex answered, so no turn started: refused, or too busy to take it.
 				await firstTurn.abort(this.binding).catch(() => undefined);
 				this.setPhase('aborted', NOT_CONFIRMED);
-				const receipt: IntentReceipt = rejected(`Codex refused the first message: ${rpcWords(error)}`);
+				const receipt: IntentReceipt = rejected(isOverloaded(error) ? NOT_CONFIRMED : `Codex refused the first message: ${rpcWords(error)}`);
 				this.ledger.receipt(intentId, receipt);
 				return receipt;
 			}
-			if (!(error instanceof LinkClosedError)) {
-				link.close();
-				return this.abort(intentId);
+			// A `turn/started` already seen is proof, and so is an answer in a shape we did not read.
+			turn = started.values().next().value ?? null;
+			if (turn === null && !(error instanceof WireError)) {
+				// The answer was lost and nothing was heard: only the thread can say, once it has a turn.
+				const probed = await this.threadHasTurn(threadId);
+				if (probed === 'no') return this.abort(intentId);
+				known = probed === 'yes';
 			}
-			// The answer was lost: whether the turn started, only the thread can say. A resume works only once it has.
-			link.close();
-			if (!(await this.threadHasTurn(threadId))) return this.abort(intentId);
 		}
 		if (turn && !started.has(turn.id)) {
 			const id = turn.id;
@@ -631,34 +663,108 @@ export class ManagedAgent {
 			});
 		}
 		link.close();
-		const problem = await firstTurn.committed(this.binding, threadId).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+		// The permit's outcome, as a compare-and-set on its id (E3, E4): settled once the turn is known, else unconfirmed.
+		if (known) await this.host.lease.settle(intentId).catch(() => undefined);
+		else await this.host.lease.unconfirm(intentId).catch(() => undefined);
 		this.binding.session.sessionId = threadId;
-		const receipt: IntentReceipt = { status: 'accepted', ...(turn ? { turnId: turn.id } : {}) };
+		const receipt: IntentReceipt = known
+			? { status: 'accepted', ...(turn ? { turnId: turn.id } : {}) }
+			: { status: 'unconfirmed', message: FIRST_UNCONFIRMED };
 		this.ledger.receipt(intentId, receipt);
-		this.setPhase('thread', problem);
+		this.setPhase('thread', null);
+		await this.commit();
 		if (this.handles.size > 0) this.ensureThread();
-		return receipt;
+		return { ...receipt, intentId };
 	}
 
-	/** Whether the thread can be resumed, which it can only once its first turn started (finding `codex-app-server`). */
-	private async threadHasTurn(threadId: string): Promise<boolean> {
+	/**
+	 * E2 for the first message (§10.1, §16): the binding's lease written with
+	 * the native view as owner and this client as holder (E6, which makes the
+	 * entry), then the first intent's permit. False when the core took either
+	 * not: then no byte of the message is sent.
+	 */
+	private async firstPermit(intentId: string, generation: number): Promise<boolean> {
+		const lease = this.host.lease;
+		if (!lease.take) return false;
 		try {
-			const probe = new CodexLink(
-				{ channel: await this.host.channel(this.binding), epoch: 0, target: { resume: threadId }, clientVersion: this.host.clientVersion },
-				() => undefined,
-			);
-			const snapshot = await probe.ready;
-			probe.close();
-			return snapshot.thread.id === threadId;
+			const made = await lease.take('native', generation);
+			if (made.status === 'rejected') return false;
+			return (await lease.permit({ intentId, type: 'prompt', generation })).granted;
 		} catch {
 			return false;
 		}
 	}
 
-	private async abort(intentId?: string): Promise<IntentReceipt> {
+	/**
+	 * The commit point (§21.1), once the first turn is known to have started:
+	 * the thread label, then the TUI. A label the core did not take is said in
+	 * the view, never left silent, and written by {@link retryCommit} once
+	 * herdr-core takes it: without it no other window, and no reopened
+	 * Obsidian, finds this agent.
+	 */
+	private async commit(): Promise<void> {
+		const firstTurn = this.host.firstTurn;
+		const threadId = this.binding.session.sessionId;
+		if (!firstTurn || !threadId || this.committing) return;
+		this.committing = true;
+		let problem: string | null;
+		try {
+			problem = await firstTurn.committed(this.binding, threadId);
+		} catch (error) {
+			problem = error instanceof Error ? error.message : String(error);
+		} finally {
+			this.committing = false;
+		}
+		this.commitOwed = problem !== null;
+		this.problemText = problem === null ? null : `${NOT_RECORDED} (${problem}).`;
+		this.say({ type: 'facts' });
+		this.host.changed?.();
+	}
+
+	/** Whether the first turn started and its thread label is still to be written (§21.1). */
+	get owesCommit(): boolean {
+		return this.commitOwed;
+	}
+
+	/** Writes the commit point again, for a first turn that started while herdr-core did not take its label. */
+	retryCommit(): Promise<void> {
+		if (!this.commitOwed || this.committing || this.disposed) return Promise.resolve();
+		return this.commit();
+	}
+
+	/**
+	 * Whether the thread has a turn, which it has once its first turn started
+	 * (finding `codex-app-server`): a resume Codex refuses says no, one it
+	 * answers says yes. A probe that gets no answer at all is tried again, up
+	 * to {@link FIRST_PROBE_TRIES} times; then the outcome is unknown.
+	 */
+	private async threadHasTurn(threadId: string): Promise<'yes' | 'no' | 'unknown'> {
+		for (let attempt = 0; attempt < FIRST_PROBE_TRIES; attempt++) {
+			if (attempt > 0) {
+				const delay = this.host.reconnectDelay?.(attempt) ?? FIRST_PROBE_DELAY_MS;
+				await new Promise<void>((resolve) => setTimer(resolve, delay));
+			}
+			if (this.disposed) return 'unknown';
+			let probe: CodexLink | null = null;
+			try {
+				probe = new CodexLink(
+					{ channel: await this.host.channel(this.binding), epoch: 0, target: { resume: threadId }, clientVersion: this.host.clientVersion },
+					() => undefined,
+				);
+				if ((await probe.ready).thread.id === threadId) return 'yes';
+			} catch (error) {
+				if (error instanceof RpcCallError && error.method === CODEX_METHOD.threadResume && !isOverloaded(error)) return 'no';
+			} finally {
+				probe?.close();
+			}
+		}
+		return 'unknown';
+	}
+
+	private async abort(intentId?: string, problem: string = NOT_CONFIRMED): Promise<IntentReceipt> {
 		await this.host.firstTurn?.abort(this.binding).catch(() => undefined);
-		this.setPhase('aborted', NOT_CONFIRMED);
-		const receipt = rejected(NOT_CONFIRMED, 'not-connected');
+		this.setPhase('aborted', problem);
+		const receipt = rejected(problem, 'not-connected');
 		if (intentId) this.ledger.receipt(intentId, receipt);
 		return receipt;
 	}

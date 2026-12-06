@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { TYPED_IN_TERMINAL, UNKNOWN_ORIGIN } from '../src/codex/managedAgent';
 import { TERMINAL_OPENS_LATER } from '../src/codex/managed';
+import { LEASE_DOC } from '../src/agentSession/inputLease';
 import {
 	INPUT_OTHER_WINDOW,
 	INPUT_PENDING,
@@ -351,7 +352,8 @@ describe('E9: the terminal tab', () => {
 	it('types into the TUI only while the terminal has input, and never into the App Server', async () => {
 		const { a, seeded, tui } = await twoClients();
 		expect(a.agents.terminalInputOpen(tui)).toBe(false);
-		expect(a.agents.terminalInputOpen(seeded.server)).toBe(true);
+		// The App Server is no row while its TUI runs, and still takes no keystrokes: its labels say what it is.
+		expect(a.agents.terminalInputOpen(seeded.server)).toBe(false);
 		await a.agents.take(tui, 'terminal');
 		await settle();
 		expect(a.agents.terminalInputOpen(tui)).toBe(true);
@@ -397,6 +399,22 @@ describe('E10: typed in the terminal', () => {
 		app.typedInTerminal(seeded.threadId, 'another window', 'gjetr:client-b:intent-1');
 		await settle();
 		expect(rig.leaseDoc()?.leases[seeded.binding.session.bindingId]).toMatchObject({ owner: 'native', term: 1 });
+		close();
+	});
+
+	it('a message from an older generation moves nothing, even while this window still holds the older lease (§21.4)', async () => {
+		const { rig, a, seeded, tui, socket } = await twoClients();
+		const close = view(a, tui);
+		await settle();
+		const bindingId = seeded.binding.session.bindingId;
+		// A restart elsewhere moved the lease to generation 2 (term unchanged); this window has not heard yet.
+		a.deaf = true;
+		const doc = rig.leaseDoc();
+		const lease = { ...doc?.leases[bindingId], generation: 2 };
+		rig.core.docs.set(LEASE_DOC, { value: { v: 1, leases: { ...doc?.leases, [bindingId]: lease } }, version: (rig.core.docs.get(LEASE_DOC)?.version ?? 0) + 1 });
+		rig.server(socket).typedInTerminal(seeded.threadId, 'typed into the old server', '6b1c2b6e-tui-own-id');
+		await settle();
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, generation: 2, term: 1 });
 		close();
 	});
 

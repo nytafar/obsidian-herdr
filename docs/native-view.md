@@ -498,9 +498,13 @@ mode; start it as Codex (managed) for the native view".
 **The first message is the start.** The tab opens in the native view with an
 empty conversation. Nothing exists in Codex yet, and the terminal says "The
 terminal opens when the first message is sent". When you send the first
-message, the thread is made, the message runs, and the terminal opens. If
-Codex does not confirm the thread, you read "Codex did not confirm the new
-thread. Nothing was started." and your draft stays.
+message, Gjetr first records in Herdr Core that this window has input, then
+the thread is made, the message runs, and the terminal opens. If Herdr Core
+cannot record that, nothing is sent and nothing is started. If Codex refuses
+the thread or says it has no turn, you read "Codex did not confirm the new
+thread. Nothing was started." and your draft stays. If the answer was lost
+and Codex cannot be asked, the agent is kept and the message is "Not
+confirmed as sent", as below.
 
 **One input owner.** Either the native view or the terminal has input, for
 the agent, not for the tab. The strip above the prompt box says who:
@@ -514,7 +518,11 @@ the agent, not for the tab. The strip above the prompt box says who:
   Herdr Core.
 - "An earlier message is not confirmed." See below.
 
-**Take over here** moves input to this view. A message Codex cannot place
+**Take over here** moves input to this view. In a terminal tab, while a
+native view has input, keys do not reach the agent and the strip under the
+terminal says so, with **Take over here** for the terminal. That holds on a
+device where managed Codex is not offered too: the terminal there follows
+the same owner. A message Codex cannot place
 adds a note and leaves input where it was. Between two Obsidians the rule is
 strict: only one sends. The terminal reads its own copy of the owner, so for
 the moment it takes Herdr Core to tell it (about 10–35 ms over SSH) a key
@@ -558,7 +566,8 @@ again. Other requests are shown and answered in the terminal.
   and a new terminal; Gjetr never restarts it without you. Answers and
   sends from before the restart are ended, not resent.
 - **Codex updated** under a running server: the terminal does not open until
-  you restart the App Server.
+  you restart the App Server; from then on the row's menu offers **Restart**
+  while the old server still runs.
 - "Codex could not reopen this thread": Gjetr never starts a new thread in
   its place.
 - "The terminal moved to another thread. This view shows the thread the

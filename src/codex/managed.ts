@@ -202,9 +202,16 @@ export function validBindingId(id: string): boolean {
 	return /^[0-9a-f][0-9a-f-]{7,63}$/.test(id);
 }
 
-/** The server terminal's name, `gjetr-codex-<id8>`: hc's `name_taken` keeps two restarts apart (§7 rule 4). */
-export function serverTerminalName(bindingId: string): string {
-	return `gjetr-codex-${bindingId.slice(0, 8)}`;
+/**
+ * The server terminal's name (§7 rule 4): `gjetr-codex-<id8>` for the first
+ * generation, `gjetr-codex-<id8>-g<gen>` for a restart's. hc's `name_taken`
+ * keeps two restarts apart, since both ask for the same next generation's
+ * name, and the old server can stand until the new one runs, so a restart
+ * that fails loses no row.
+ */
+export function serverTerminalName(bindingId: string, generation = 1): string {
+	const base = `gjetr-codex-${bindingId.slice(0, 8)}`;
+	return generation > 1 ? `${base}-g${generation}` : base;
 }
 
 /** The TUI terminal's name, `gjetr-codex-<id8>-t`: `name_taken` keeps two clients from starting two (§21.1). */

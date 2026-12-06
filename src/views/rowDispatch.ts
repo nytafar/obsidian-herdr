@@ -67,7 +67,7 @@ export interface RowTarget {
 
 /** What the dispatcher needs of a pane: enough to name it and to rename it. */
 export type RowPane = Pick<PaneState, 'paneId' | 'name' | 'title'> &
-	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled' | 'serverStopped'>;
+	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled' | 'serverStopped' | 'canRestart'>;
 
 /** The bit of a mouse event read here. Structural, so a test needs no DOM. */
 export interface RowPointerEvent {
@@ -227,6 +227,7 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 			started: pane.started === true,
 			...(pane.controlled ? { controlled: pane.controlled.view } : {}),
 			...(pane.serverStopped ? { serverStopped: true } : {}),
+			...(pane.canRestart ? { canRestart: true } : {}),
 		};
 		this.host.showRowMenu(event, rowMenuItems(row, this.can()), (item) => {
 			void this.runMenuItem(item, row, target);

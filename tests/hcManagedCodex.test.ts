@@ -23,6 +23,10 @@ import { HcScope } from '../src/hc/scope';
 import { MANAGED_UNAVAILABLE, serverLabels, UNFINISHED_GRACE_MS, type ManagedBinding } from '../src/codex/managed';
 import type { PaneView } from '../src/native/renderMode';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
+import { AgentCatalogs } from '../src/agents/catalogs';
+import { endpointOf } from '../src/connection';
+import { createHerdrCoreKind } from '../src/runtime/herdrCoreKind';
+import { startMenuItems } from '../src/views/startMenu';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import { FakeManagedCore, hcError, preflightOutput } from './fixtures/fakeManagedHc';
 
@@ -451,6 +455,17 @@ describe('bindings beside the scope filter (§7)', () => {
 		expect(refused.unverified.map((entry) => entry.reason)).toEqual(Array(4).fill(MANAGED_UNAVAILABLE));
 	});
 
+	it('takes the newest generation’s server while a restart’s ended one still stands beside it', () => {
+		const core = new FakeManagedCore();
+		const old = committed(core, ID_A, SPACE, 'th-1');
+		core.finish(old);
+		const fresh = committed(core, ID_A, SPACE, 'th-1', { 'gjetr.codex.gen': '2', 'gjetr.codex.sock': `${DIR}/${ID_A}.2.sock` });
+		const current = tui(core, ID_A, SPACE, 'th-1', '2');
+		const seen = collectManagedBindings(core.list(), SPACE, 'local');
+		expect(seen.bindings.map((entry) => [entry.server, entry.tui, entry.session.generation, entry.serverRunning])).toEqual([[fresh, current, 2, true]]);
+		expect(seen.unverified).toEqual([]);
+	});
+
 	it('refuses a TUI whose server is gone, doubled, or another scope’s, and leaves federated terminals out', () => {
 		const core = new FakeManagedCore();
 		const orphan = tui(core, ID_B, SPACE, 'th-b');
@@ -553,6 +568,46 @@ describe('Start agent here with managed', () => {
 		expect(result).toEqual({ paneId: 't1', name: 'gjetr-codex-aaaaaaaa', kind: 'codex', bindingId: ID_A });
 		expect(opened).toEqual([{ paneId: 't1', cwd: '/home/lasse/hvelv/notes', view: 'native' }]);
 		expect(notices).toEqual(['Gjetr: started Codex (managed) in notes']);
+		expect(core.methods()).toEqual(['machine.exec', 'terminal.run']);
+	});
+
+	it('the + menu offers Codex (managed) right after Codex where the platform rule allows it, and its item starts the managed agent', async () => {
+		const settings = { ...DEFAULT_SETTINGS, agentProfiles: [], hiddenAgents: [], defaultAgents: {} };
+		const menuOn = (platform: NodeJS.Platform, runtime: RuntimeConfig = LOCAL_HC) => {
+			const kind = createHerdrCoreKind({
+				extraPath: () => '',
+				spawnEnv: () => ({}),
+				vaultPath: () => '/home/lasse/hvelv',
+				vaultName: () => 'hvelv',
+				onMismatch: () => undefined,
+				currentScope: () => null,
+				platform,
+			});
+			const catalogs = new AgentCatalogs({
+				connection: () => null,
+				endpoint: () => endpointOf(runtime),
+				settings: () => settings,
+				probe: () => null,
+				managedCodex: (asked) => kind.managedCodexIssue?.(asked) === null,
+			});
+			// What the + menu draws, from the catalog as the agent list asks for it.
+			return startMenuItems(catalogs.cachedCatalog());
+		};
+		const linux = menuOn('linux');
+		const titles = linux.map((item) => item.title);
+		expect(titles.slice(titles.indexOf('Codex'), titles.indexOf('Codex') + 2)).toEqual(['Codex', 'Codex (managed)']);
+		const item = linux.find((entry) => entry.title === 'Codex (managed)');
+		expect(item?.launch).toEqual({ kind: 'codex', managed: true, label: 'Codex (managed)' });
+		// Not on a Mac or over SSH, where the rule says no yet (§8.1): plain Codex only.
+		expect(menuOn('darwin').map((item) => item.title)).not.toContain('Codex (managed)');
+		const ssh = { ...newRuntime('herdr-core', 'ssh', [], () => 0.5), host: 'lasse@xl' };
+		expect(menuOn('linux', ssh).map((item) => item.title)).not.toContain('Codex (managed)');
+		// The item, as the menu hands it to the start: the managed start, not plain Codex.
+		const core = new FakeManagedCore();
+		const { host, opened } = actionHost(core);
+		const result = await new HcActions(host, SCOPE, () => null, () => managed(core)).startAgentHere('/home/lasse/hvelv/notes', item?.launch ?? undefined);
+		expect(result).toEqual({ paneId: 't1', name: 'gjetr-codex-aaaaaaaa', kind: 'codex', bindingId: ID_A });
+		expect(opened).toEqual([{ paneId: 't1', cwd: '/home/lasse/hvelv/notes', view: 'native' }]);
 		expect(core.methods()).toEqual(['machine.exec', 'terminal.run']);
 	});
 

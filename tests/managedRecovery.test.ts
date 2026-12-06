@@ -7,13 +7,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CODEX_UPDATED } from '../src/codex/managed';
+import { CODEX_UPDATED, commitLabels, serverLabels, serverTerminalName, tuiLabels, tuiTerminalName } from '../src/codex/managed';
 import { RESUME_FAILED_PREFIX, SERVER_STOPPED_TEXT, THREAD_SWITCHED } from '../src/codex/managedAgent';
 import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
 import { INPUT_TERMINAL } from '../src/hc/managedInput';
+import { rowMenuItems } from '../src/views/rowMenu';
 import { SessionModel } from '../src/native/sessionModel';
-import { preflightOutput } from './fixtures/fakeManagedHc';
-import { ManagedRig, settle, type RigClient } from './fixtures/managedRig';
+import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
+import { ManagedRig, SCOPE_KEY, settle, type RigClient } from './fixtures/managedRig';
 
 function view(client: RigClient, address: string): SessionModel {
 	const model = new SessionModel({ endpointId: 'local', paneId: address, watcher: () => client.watcher, source: () => null, threads: () => client.agents });
@@ -94,6 +95,8 @@ describe('the App Server stopped (§8.3)', () => {
 		rig.core.finish(tuiAddress);
 		rig.sync();
 		expect(await a.agents.openTerminal(server)).toEqual({ problem: SERVER_STOPPED_PROBLEM });
+		// Its terminal surface says the same rather than show the ended App Server's screen (§7 rule 2).
+		expect(a.agents.terminalPlaceholder(server)).toBe(SERVER_STOPPED_PROBLEM);
 		expect(rig.core.methods('a').filter((method) => method === 'terminal.run')).toEqual([]);
 		model.dispose();
 	});
@@ -141,6 +144,49 @@ describe('the App Server stopped (§8.3)', () => {
 		fresh.dispose();
 	});
 
+	it('a new App Server that does not start loses nothing: the row and its Restart stay, and Restart works next time', async () => {
+		const { rig, a, server, tuiAddress, binding, threadId } = await seeded();
+		rig.core.finish(server);
+		rig.server(binding.socket).stop();
+		rig.sync();
+		await settle();
+		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
+		expect(await a.agents.restart(tuiAddress)).toContain('the App Server did not start');
+		await settle();
+		const stopped = a.scope.list().find((row) => row.serverStopped);
+		expect(stopped).toBeDefined();
+		expect(a.agents.pane(stopped?.paneId ?? '')?.agent.bindingId).toBe(binding.session.bindingId);
+		expect(await a.agents.restart(stopped?.paneId ?? '')).toBeNull();
+		await settle(20);
+		const servers = [...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'server');
+		expect(servers.map((raw) => rig.labels(raw.address))).toEqual([expect.objectContaining({ generation: 2, thread: threadId })]);
+	});
+
+	it('a new generation the lease cannot take starts no TUI; Take over here then moves the lease to it, and the view sends', async () => {
+		const { rig, a, server, tuiAddress, binding } = await seeded();
+		const bindingId = binding.session.bindingId;
+		rig.core.finish(server);
+		rig.server(binding.socket).stop();
+		rig.sync();
+		await settle();
+		rig.core.failNext.set('doc.get', Array.from({ length: 12 }, () => hcError('doc.get', 'internal')));
+		const problem = await a.agents.restart(tuiAddress);
+		rig.core.failNext.delete('doc.get');
+		expect(problem).toContain('input');
+		await settle(20);
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live')).toEqual([]);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 1 });
+		const row = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'server' && raw.state === 'live')?.address ?? '';
+		const model = view(a, row);
+		await settle(10);
+		await a.agents.take(row, 'native');
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, generation: 2 });
+		await a.prompt.send(row, 'after the take');
+		await settle();
+		expect(text(model)).toContain('ok after the take');
+		model.dispose();
+	});
+
 	it("another client's restart is taken over: the new generation, on the new socket", async () => {
 		const { rig, a, server, tuiAddress, binding } = await seeded();
 		const b = rig.client('b');
@@ -159,6 +205,47 @@ describe('the App Server stopped (§8.3)', () => {
 		expect(mine.binding.session.generation).toBe(2);
 		expect(mine.serverStopped).toBe(false);
 		expect(methods(rig, mine.binding.socket)).toContain('thread/resume');
+		model.dispose();
+	});
+});
+
+describe('a restart seen from another window (§7 rule 8)', () => {
+	it('follows the binding across an inventory without it: tabs and queue move from the old address to the new one', async () => {
+		const { rig, a, server, tuiAddress, binding, threadId } = await seeded();
+		const moved: [string, string][] = [];
+		a.agents.onMoved((from, to) => moved.push([from, to]));
+		const model = view(a, tuiAddress);
+		await settle();
+		const bindingId = binding.session.bindingId;
+		// Another window restarts it the way that empties the inventory for a moment: both old terminals go first.
+		for (const address of [tuiAddress, server]) {
+			rig.core.finish(address);
+			rig.core.terminals.delete(address);
+			rig.sync();
+			await settle();
+		}
+		expect(a.agents.bindings().bindings).toEqual([]);
+		const socket = `/run/user/1000/gjetr/codex/${bindingId}.2.sock`;
+		rig.server(socket);
+		rig.core.listening.add(socket);
+		const fresh = rig.core.add({
+			name: serverTerminalName(bindingId, 2),
+			labels: { ...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 2, socket, codex: binding.codex }), ...commitLabels(threadId) },
+		});
+		rig.sync();
+		await settle();
+		const tui = rig.core.add({
+			name: tuiTerminalName(bindingId),
+			labels: { 'obsidian-herdr.agent': 'codex', ...tuiLabels({ ...binding, socket, session: { ...binding.session, generation: 2 } }) },
+		});
+		rig.sync();
+		await settle();
+		// One chain, from where the tabs were to where the agent is.
+		let at = tuiAddress;
+		for (const [from, to] of moved) if (from === at) at = to;
+		expect(at).toBe(tui.address);
+		expect(moved[0]?.[0]).toBe(tuiAddress);
+		expect(fresh.address).not.toBe(server);
 		model.dispose();
 	});
 });
@@ -196,6 +283,10 @@ describe('Codex updated under a running server (§8.3)', () => {
 		rig.core.preflight = preflightOutput({ ver: 'codex-cli 0.175.0' });
 		expect(await a.agents.openTerminal(server)).toEqual({ problem: CODEX_UPDATED });
 		expect(rig.core.methods('a').filter((method) => method === 'terminal.run')).toEqual([]);
+		// What the problem asks for is on the row while the App Server still runs.
+		const row = a.scope.list().find((pane) => pane.paneId === server);
+		expect(row?.canRestart).toBe(true);
+		expect(rowMenuItems({ paneId: server, displayName: 'codex', pinned: false, canRestart: true }).map((item) => item.action)).toContain('restart');
 		expect(await a.agents.restart(server)).toBeNull();
 		await settle();
 		const restarted = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'server');

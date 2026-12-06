@@ -193,6 +193,11 @@ export class EndpointResolver {
 		return this.native(endpointOf(runtime)) !== null;
 	}
 
+	/** Whether this client may start Codex managed on a runtime: its kind's platform rule (spec 0.12.0, §8.1). */
+	managedCodex(runtime: Readonly<RuntimeConfig>): boolean {
+		return this.kindOf(runtime.kind).managedCodexIssue?.(runtime) === null;
+	}
+
 	/**
 	 * The native view's session watcher for panes on this runtime (ADR-0006),
 	 * or null while that runtime is not the published one or cannot back a

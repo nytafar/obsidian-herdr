@@ -55,6 +55,12 @@ export class FakeAppServer {
 	readonly lose = new Set<string>();
 	/** Methods done as asked whose answers are never sent (a lost reply). */
 	readonly swallow = new Set<string>();
+	/** Methods after whose request the server goes mute: the request is done, and nothing reaches any client from then on. */
+	readonly muteAfter = new Set<string>();
+	/** How many of the next channels fail to open though the server listens (a connection refused once). */
+	refuseChannels = 0;
+	/** Called as each request arrives, before it is done. */
+	onRequest: ((method: string, params: Json) => void) | null = null;
 	/** Requests the server waits on, by id: replayed to a client that resumes their thread. */
 	readonly asking = new Map<number, { threadId: string; method: string; params: Json }>();
 	/** Every answer a client sent to a server request, in order. */
@@ -74,6 +80,10 @@ export class FakeAppServer {
 	/** A client's channel to this server; rejects while it does not listen. */
 	channel(): Promise<MessageChannel> {
 		if (!this.listening) return Promise.reject(new Error(`ENOENT: ${this.name} is not listening`));
+		if (this.refuseChannels > 0) {
+			this.refuseChannels -= 1;
+			return Promise.reject(new Error(`ECONNREFUSED: ${this.name} refused the connection`));
+		}
 		const { channel, server } = memoryChannelPair();
 		const connection: Connection = { server, threads: new Set() };
 		this.connections.push(connection);
@@ -90,7 +100,9 @@ export class FakeAppServer {
 			const method = message.method;
 			const params = message.params ?? {};
 			this.requests.push({ method, params });
+			this.onRequest?.(method, params);
 			if (this.lose.has(method)) return;
+			if (this.muteAfter.has(method)) this.mute = true;
 			void Promise.resolve().then(() => this.answer(connection, id, method, params));
 		};
 		return Promise.resolve(channel);

@@ -163,6 +163,14 @@ export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly s
 }
 
 export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
+	/** The platform rule for this desktop (§8.1): one answer for the + menu, the settings and every connection. */
+	const managedCodexIssue = (runtime: Readonly<RuntimeConfig>): string | null =>
+		managedPlatform({
+			target: runtime.target,
+			device: 'desktop',
+			clientOs: host.platform ?? process.platform,
+			preview: host.codexRemotePreview?.() === true,
+		});
 	/** The local `hc` each runtime's last discovery found, by runtime id. */
 	const discovered = new Map<string, string>();
 	const localTranscripts = new LocalTranscriptSource();
@@ -424,13 +432,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					leases,
 					endpointId: endpoint.id,
 					clientVersion: host.clientVersion?.() ?? '0.0.0',
-					platformIssue: () =>
-						managedPlatform({
-							target: runtime.target,
-							device: 'desktop',
-							clientOs: host.platform ?? process.platform,
-							preview: host.codexRemotePreview?.() === true,
-						}),
+					platformIssue: () => managedCodexIssue(runtime),
 					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
 					bootstrap: new HcManagedCodex({
 						send,
@@ -560,6 +562,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		// The agent catalog's probe (issue #125): this machine's binary search
 		// on a local runtime, one `machine.exec` over the connection on an SSH
 		// one, and hc's templates either way.
+		managedCodexIssue,
 		probeAgents: async (connection, programs) => {
 			const client = connection.client;
 			const requester = { request: <T,>(method: string, params: unknown) => client.request<T>(method, params) };
@@ -625,6 +628,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		openInTerminal: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.openTerminal(paneId) ?? Promise.resolve(null),
 		// The App Server alone is no terminal to show (§7 rule 2).
 		terminalPlaceholder: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalPlaceholder(paneId) ?? null,
+		// Why the terminal tab's keys do not reach a managed TUI now (E9).
+		terminalInputClosed: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalInputClosed(paneId) ?? null,
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		dictationHost: ({ endpoint, client }, localVaultPath) => ({
 			id: endpoint.id,

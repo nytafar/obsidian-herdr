@@ -18,6 +18,7 @@ import {
 	TERMINAL_VIEW_TYPE,
 	lookingAt,
 	NativeLook,
+	openInTerminalSteps,
 	type TitleContext,
 } from '../src/views/terminalView';
 import type { SessionWatcher } from '../src/native/sessionWatcher';
@@ -995,5 +996,36 @@ describe('controlled agents in a terminal tab (#216)', () => {
 			{ type: TERMINAL_VIEW_TYPE, state: { paneId: 't21', endpointId: 'hc', mode: 'control', engine: 'xterm.js', view: 'native' } },
 		]);
 		expect(other.set).toEqual([]);
+	});
+});
+
+describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
+	function steps(opened: { address: string } | { problem: string } | null) {
+		const calls: string[] = [];
+		return {
+			calls,
+			steps: {
+				open: () => Promise.resolve(opened),
+				problem: (text: string) => void calls.push(`problem:${text}`),
+				attach: (address: string) => (calls.push(`attach:${address}`), Promise.resolve()),
+				show: (moveInput: boolean) => (calls.push(`show:${moveInput ? 'moves input' : 'view only'}`), Promise.resolve()),
+				focus: () => void calls.push('focus'),
+			},
+		};
+	}
+
+	it('moves the input once: the kind took it, so the switch to the terminal writes nothing again (E6)', async () => {
+		const run = steps({ address: 't21' });
+		await openInTerminalSteps(run.steps);
+		expect(run.calls).toEqual(['attach:t21', 'show:view only', 'focus']);
+	});
+
+	it('a pane with no input owner is only switched, as the switch does; a problem switches nothing', async () => {
+		const plain = steps(null);
+		await openInTerminalSteps(plain.steps);
+		expect(plain.calls).toEqual(['show:moves input']);
+		const refused = steps({ problem: 'The terminal opens when the first message is sent' });
+		await openInTerminalSteps(refused.steps);
+		expect(refused.calls).toEqual(['problem:The terminal opens when the first message is sent']);
 	});
 });

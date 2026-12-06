@@ -72,6 +72,7 @@ export class HerdrSettingTab extends PluginSettingTab {
 			probe: (runtimeId) => plugin.agentCatalogs.cachedProbeFor(runtimeId),
 			refresh: (runtimeId, again) => plugin.agentCatalogs.refresh(runtimeId, again),
 			nativeReachable: (runtime) => plugin.endpoints.nativeReachable(runtime),
+			managedCodex: (runtime) => plugin.endpoints.managedCodex(runtime),
 			newMachineProbes: () => plugin.newMachineProbes(),
 			write: (key, value) => this.setControlValue(key, value),
 			saved: async () => {
@@ -167,6 +168,7 @@ export class HerdrSettingTab extends PluginSettingTab {
 			save: () => plugin.saveSettings(),
 			refreshAgentList: () => plugin.refreshAgentList(),
 			nativeReachable: (runtime) => plugin.endpoints.nativeReachable(runtime),
+			managedCodex: (runtime) => plugin.endpoints.managedCodex(runtime),
 			agents: {
 				probe: (runtimeId) => plugin.agentCatalogs.cachedProbeFor(runtimeId),
 			},

@@ -27,6 +27,7 @@ import {
 	readCodexLabels,
 	TERMINAL_OPENS_LATER,
 	tuiTerminalName,
+	type CodexLabels,
 	type ManagedBinding,
 } from '../codex/managed';
 import { ManagedAgent, MANAGED_VOCABULARY, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
@@ -38,6 +39,7 @@ import type { HcLeaseStore } from './leaseStore';
 import {
 	collectManagedBindings,
 	hcScopeKey,
+	CODEX_UPDATED,
 	type CollectedBinding,
 	type CollectedBindings,
 	type HcManagedCodex,
@@ -63,6 +65,12 @@ export const SERVER_STOPPED = 'App Server stopped';
 /** Why "Open in terminal" starts no TUI while the App Server is down (§8.3). */
 export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to open the terminal.";
 
+/** The terminal strip while this window's native view has a managed agent's input (E9). */
+export const TERMINAL_INPUT_NATIVE = "The native view in this window has input, so typing here does nothing. Take over here to type in the terminal.";
+
+/** The terminal strip while another window's native view has a managed agent's input (E9). */
+export const TERMINAL_INPUT_ELSEWHERE = "Another window's native view has input, so typing here does nothing. Take over here to type in the terminal.";
+
 /** Said for a Codex terminal that is no managed agent (§6.1, §11.1). */
 export const PLAIN_CODEX_REASON =
 	'this pane runs Codex outside managed mode; start it as Codex (managed) for the native view';
@@ -72,6 +80,8 @@ export interface ManagedScopeSource extends ManagedScopeView {
 	terminals(): HcTerminal[];
 	terminal(address: string): HcTerminal | undefined;
 	onIngested(listener: IngestListener): () => void;
+	/** Lays the managed rows anew after a flag held here moved ({@link HcManagedAgents.rows}). */
+	managedRowsChanged?(): void;
 }
 
 export interface HcManagedAgentsOptions {
@@ -117,6 +127,8 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly offLeases: () => void;
 	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
 	private readonly restarting = new Set<string>();
+	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
+	private readonly updated = new Set<string>();
 	private disposed = false;
 
 	constructor(private readonly options: HcManagedAgentsOptions) {
@@ -179,7 +191,12 @@ export class HcManagedAgents implements ConversationSource {
 			if (!binding.serverRunning) {
 				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true });
 			} else if (!binding.tui) {
-				rows.push({ address: binding.server, title: TERMINAL_CLOSED, agentStatus: 'idle' });
+				rows.push({
+					address: binding.server,
+					title: TERMINAL_CLOSED,
+					agentStatus: 'idle',
+					...(this.updated.has(binding.session.bindingId) ? { canRestart: true } : {}),
+				});
 			}
 		}
 		return rows;
@@ -218,12 +235,16 @@ export class HcManagedAgents implements ConversationSource {
 
 	/**
 	 * What the terminal view shows for this pane in place of a terminal, or
-	 * null for one it attaches to: a row that is the App Server alone while it
-	 * runs (§7 rule 2), whose output is no conversation.
+	 * null for one it attaches to. A row that is an App Server is never
+	 * attached (§7 rule 2), whose output is no conversation: before the first
+	 * message it says when the terminal opens (§21.1), alone while it runs
+	 * that the terminal closed, and once it ended that Restart comes first.
 	 */
 	terminalPlaceholder(address: string): string | null {
 		const pane = this.pane(address);
-		return pane?.role === 'server' && pane.collected?.serverRunning ? TERMINAL_CLOSED_PLACEHOLDER : null;
+		if (pane?.role === 'start') return TERMINAL_OPENS_LATER;
+		if (pane?.role !== 'server') return null;
+		return pane.collected?.serverRunning === false ? SERVER_STOPPED_PROBLEM : TERMINAL_CLOSED_PLACEHOLDER;
 	}
 
 	/**
@@ -292,16 +313,34 @@ export class HcManagedAgents implements ConversationSource {
 	}
 
 	/**
-	 * E9: whether a Gjetr terminal tab's keystrokes reach `address`. Any
-	 * other terminal's always do; an App Server's never (nothing is typed
-	 * into it, §7 rule 2).
+	 * E9: whether a Gjetr terminal tab's keystrokes reach `address`. A
+	 * managed TUI's follow its binding's lease, read by its labels where the
+	 * binding does not verify here, as where the platform rule hides it: the
+	 * terminal surface respects the lease there too (§8.1). An App Server's
+	 * never do (nothing is typed into it, §7 rule 2); any other terminal's
+	 * always do.
 	 */
 	terminalInputOpen(address: string): boolean {
 		const pane = this.pane(address);
-		if (!pane) return true;
-		if (pane.role !== 'tui') return false;
-		const lease = this.options.leases.lease(pane.agent.bindingId);
+		const labelled = pane ? null : this.labelled(address);
+		if (!pane && !labelled) return true;
+		if ((pane?.role ?? labelled?.role) !== 'tui') return false;
+		const lease = this.options.leases.lease(pane?.agent.bindingId ?? labelled?.bindingId ?? '');
 		return terminalInputOpen(lease.lease(), lease.read());
+	}
+
+	/** What the terminal strip says while {@link terminalInputOpen} keeps a managed TUI's keystrokes (E9), or null. */
+	terminalInputClosed(address: string): string | null {
+		if (this.terminalInputOpen(address)) return null;
+		const bindingId = this.pane(address)?.agent.bindingId ?? this.labelled(address)?.bindingId;
+		if (!bindingId || (this.pane(address)?.role ?? this.labelled(address)?.role) !== 'tui') return null;
+		const lease = this.options.leases.lease(bindingId).lease();
+		return lease?.holder === this.options.leases.client.clientId ? TERMINAL_INPUT_NATIVE : TERMINAL_INPUT_ELSEWHERE;
+	}
+
+	/** A terminal's managed labels, whether or not its binding verifies here. */
+	private labelled(address: string): CodexLabels | null {
+		return readCodexLabels(this.options.scope.terminal(address)?.labels);
 	}
 
 	/**
@@ -317,10 +356,19 @@ export class HcManagedAgents implements ConversationSource {
 			return;
 		}
 		const agent = pane.agent;
-		const write = await this.options.leases.lease(agent.bindingId).take(surface, agent.binding.session.generation);
+		const generation = agent.binding.session.generation;
+		const write = await this.options.leases.lease(agent.bindingId).take(surface, generation, this.oldServersEnded(agent.bindingId, generation));
 		if (write.status === 'rejected') throw new Error(INPUT_UNKNOWN);
 		agent.clearInputNote();
 		this.changedBinding(agent.bindingId);
+	}
+
+	/** Whether no server of the binding older than `generation` still runs, as the core last reported (§21.2). */
+	private oldServersEnded(bindingId: string, generation: number): boolean {
+		return !this.options.scope.terminals().some((terminal) => {
+			const codex = readCodexLabels(terminal.labels);
+			return codex?.bindingId === bindingId && codex.role === 'server' && (codex.generation ?? 0) < generation && terminal.state !== 'finished';
+		});
 	}
 
 	/**
@@ -331,7 +379,17 @@ export class HcManagedAgents implements ConversationSource {
 	 */
 	async openTerminal(address: string): Promise<{ address: string } | { problem: string } | null> {
 		const pane = this.pane(address);
-		if (!pane) return null;
+		if (!pane) {
+			// A managed TUI this client cannot show as one (§8.1): the input to the terminal is still one versioned write (E6).
+			const labelled = this.labelled(address);
+			if (labelled?.role !== 'tui') return null;
+			await this.options.leases
+				.lease(labelled.bindingId)
+				.take('terminal', labelled.generation ?? 1)
+				.catch(() => undefined);
+			this.changedBinding(labelled.bindingId);
+			return { address };
+		}
 		if (pane.role === 'start') return { problem: TERMINAL_OPENS_LATER };
 		// Step 1: an unreachable core still switches the tab; E8 holds then.
 		await this.take(address, 'terminal').catch(() => undefined);
@@ -340,6 +398,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
 		this.sync();
+		if (!started.ok && started.reason === CODEX_UPDATED) this.markUpdated(binding.session.bindingId, true);
 		return started.ok ? { address: started.address } : { problem: started.reason };
 	}
 
@@ -360,6 +419,7 @@ export class HcManagedAgents implements ConversationSource {
 		const before = agent.binding.session.generation;
 		const placement = this.placementOf(agent.binding);
 		this.restarting.add(bindingId);
+		this.markUpdated(bindingId, false);
 		let result;
 		try {
 			result = await this.options.bootstrap.restart(agent.binding, placement);
@@ -370,6 +430,15 @@ export class HcManagedAgents implements ConversationSource {
 		this.sync();
 		if (!result.ok) return result.reason;
 		return result.tui.ok ? null : result.tui.reason;
+	}
+
+	/** Sets or clears a binding's "Codex updated" flag, and lays the rows anew when it moved. */
+	private markUpdated(bindingId: string, updated: boolean): void {
+		if (this.updated.has(bindingId) === updated) return;
+		if (updated) this.updated.add(bindingId);
+		else this.updated.delete(bindingId);
+		this.options.scope.managedRowsChanged?.();
+		this.changedBinding(bindingId);
 	}
 
 	/** {@link restart}, as the actions ask it. */
@@ -400,6 +469,8 @@ export class HcManagedAgents implements ConversationSource {
 		}
 		agent.dispose();
 		this.agents.delete(bindingId);
+		this.rowAt.delete(bindingId);
+		this.updated.delete(bindingId);
 		this.sync();
 		return true;
 	}
@@ -477,6 +548,8 @@ export class HcManagedAgents implements ConversationSource {
 		const rows = new Map<string, string>();
 		for (const flight of this.inFlight.values()) {
 			if (flight.binding.server) rows.set(flight.binding.session.bindingId, flight.binding.server);
+			// A first turn that ran while herdr-core did not take its thread label: written now, if it takes it (§21.1).
+			void this.agents.get(flight.binding.session.bindingId)?.retryCommit();
 		}
 		for (const binding of this.collected.bindings) {
 			const bindingId = binding.session.bindingId;
@@ -500,7 +573,9 @@ export class HcManagedAgents implements ConversationSource {
 			}
 			this.rowAt.set(bindingId, to);
 		}
-		for (const bindingId of [...this.rowAt.keys()]) if (!rows.has(bindingId)) this.rowAt.delete(bindingId);
+		// A binding missing from this read keeps its last address, with no time window (rule 8): a restart from
+		// another window can empty the inventory for a moment, and the row it comes back at is a move from there.
+		// Only a binding ended here, or the connection's end, forgets it.
 		for (const bindingId of changed) this.changedBinding(bindingId);
 	}
 
@@ -530,6 +605,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (from.session.generation > before) {
 			into.session.generation = from.session.generation;
 			agent.generationChanged(before);
+			this.markUpdated(agent.bindingId, false);
 			moved = true;
 		}
 		return moved;
@@ -542,6 +618,10 @@ export class HcManagedAgents implements ConversationSource {
 		const binding = this.agents.get(bindingId)?.binding;
 		if (binding?.server) addresses.add(binding.server);
 		if (binding?.tui) addresses.add(binding.tui);
+		// Its terminals by their labels too: a TUI whose binding does not verify here still has its gate (E9).
+		for (const terminal of this.options.scope.terminals()) {
+			if (readCodexLabels(terminal.labels)?.bindingId === bindingId) addresses.add(terminal.address);
+		}
 		for (const address of addresses) for (const listener of [...this.changeListeners]) listener(address);
 	}
 

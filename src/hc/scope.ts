@@ -68,6 +68,8 @@ export interface ManagedRow {
 	agentStatus: PaneState['agentStatus'];
 	/** The App Server stopped: the row offers "Restart" (§8.3). */
 	serverStopped?: boolean;
+	/** Codex was updated under a running App Server: the row offers "Restart" for the new version (§8.3). */
+	canRestart?: boolean;
 }
 
 export class HcScope implements ConnectionScope {
@@ -283,6 +285,11 @@ export class HcScope implements ConnectionScope {
 		this.emitIngested(paneId, 'removed');
 	}
 
+	/** The managed rows moved without a terminal event (a flag the registry holds): lays them anew. */
+	managedRowsChanged(): void {
+		this.reconcile();
+	}
+
 	/** herdr-core announces every change, so there is nothing to poll. */
 	refresh(): Promise<void> {
 		return Promise.resolve();
@@ -356,7 +363,9 @@ export class HcScope implements ConnectionScope {
 				relevantDiff(old, row).length > 0 ||
 				old.pinned !== row.pinned ||
 				old.controlled?.sessionId !== row.controlled?.sessionId ||
-				old.controlled?.view !== row.controlled?.view
+				old.controlled?.view !== row.controlled?.view ||
+				old.serverStopped !== row.serverStopped ||
+				old.canRestart !== row.canRestart
 			) {
 				this.emit('changed', paneId, old, row);
 			}
@@ -392,6 +401,7 @@ export class HcScope implements ConnectionScope {
 			};
 			row.title = managedRow.title;
 			if (managedRow.serverStopped) row.serverStopped = true;
+			if (managedRow.canRestart) row.canRestart = true;
 			if (!next.has(row.paneId) && old && old.agentStatus !== row.agentStatus) row.statusChangedSeq = ++this.statusSeq;
 			next.set(row.paneId, row);
 		}
