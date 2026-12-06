@@ -1,0 +1,2892 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 13,
+   "caveat": null,
+   "floor": 0,
+   "last": "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T15:03:24.690Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12001,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      1717
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0ca59851a0765f2a","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8ffb4b4c41d065df","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ce57d4692a493bf4","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e8f9549dee342f60","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3209a28f29615899","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ff0f02a6e5333ab0","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"27e2c27aef130785","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["57ad87a6-8036-4e8a-a145-99d1ac523a15"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fa7286531d709bfc","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","57ad87a6-8036-4e8a-a145-99d1ac523a15"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"removedTurnIds":["57ad87a6-8036-4e8a-a145-99d1ac523a15"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e0e7845b619208e7","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 13,
+   "caveat": null,
+   "floor": 0,
+   "last": "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T15:03:24.690Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12001,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      1717
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4d424ad57bb503ff","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"59d2e9dffb4fc96d","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 13,
+   "caveat": null,
+   "floor": 0,
+   "last": "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T15:03:24.690Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12001,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      1717
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmnK3FC2vmEP2JUjNtC3","609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"19d964f35737d845","status":"working","turns":["msg_011CgmnK3FC2vmEP2JUjNtC3","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"19d964f35737d845","status":"working","turns":["msg_011CgmnK3FC2vmEP2JUjNtC3","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8202aee1a63b0ef6","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# load earlier, pass 1
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8202aee1a63b0ef6","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2111ab9529d7ffee","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 13,
+   "caveat": null,
+   "floor": 0,
+   "last": "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T15:03:24.690Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 12001,
+   "turns": 4,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      1717
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dbc25a9aa7713cec","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b1256d3a761aeff7","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"180bf0ff6890e6bb","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6a93bdcb27aa3971","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"removedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5e326517325ddeaf","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8202aee1a63b0ef6","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8202aee1a63b0ef6","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2111ab9529d7ffee","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 13,
+   "caveat": null,
+   "floor": 0,
+   "last": "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T15:03:24.690Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 12001,
+   "turns": 4,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      1717
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4d424ad57bb503ff","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4d424ad57bb503ff","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fa49be0ffc09d165","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"65e43c691b78c6d1","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"220f7b99b2df40c9","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ff0f02a6e5333ab0","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9ec291263f6fe7a4","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bd6d96aa3315a811","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"27e2c27aef130785","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8b4d9b9b948893b6","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["57ad87a6-8036-4e8a-a145-99d1ac523a15"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e6673ce31dbdf3b9","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","57ad87a6-8036-4e8a-a145-99d1ac523a15"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fa7286531d709bfc","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","57ad87a6-8036-4e8a-a145-99d1ac523a15"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"removedTurnIds":["57ad87a6-8036-4e8a-a145-99d1ac523a15"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9820a053eb30054f","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b11eb260414034d7","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"635bef8f7c458e8d","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 13,
+   "caveat": null,
+   "floor": 0,
+   "last": "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T15:03:24.690Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12001,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      1717
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"7924e50b916a3e6e","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522e5a77023a2f02","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+{"change":{"changedTurnIds":["609f3e46-3c2b-4895-9501-79ec254e0a2c"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f0413ee0184b72df","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907","609f3e46-3c2b-4895-9501-79ec254e0a2c"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 15,
+   "caveat": null,
+   "floor": 0,
+   "last": "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+    "turnId": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 15,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "4d843242-e222-47b9-8094-22cda185561d",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "50336c5d-8a24-4946-89b2-6530dd538174",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "57ad87a6-8036-4e8a-a145-99d1ac523a15",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 14,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "5bdb428e-bac4-4f63-a88a-7955f741eaed",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "5c8d4e55-96ec-4a35-88ae-9418cd5dbbfb",
+       {
+        "answers": 11,
+        "turn": "57ad87a6-8036-4e8a-a145-99d1ac523a15"
+       }
+      ],
+      [
+       "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+       {
+        "answers": 11,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "6f4f0b16-083d-4983-a6d2-3ae6b741c72b",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "82c3b48f-ac80-4f28-ae98-4cf8fce10cf4",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "a5964038-2f83-4348-a1ef-f1b375aa98d1",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ab676cd7-c379-4371-93be-4f38145322ac",
+       {
+        "answers": 10,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "be73a6ec-76d9-4abf-8e2b-ba8dc2443cb1",
+       {
+        "answers": 9,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "c2dd1930-2174-4a58-be2c-e6bc2eafb3c7",
+       {
+        "answers": 8,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ca248616-c305-4bde-b9d4-4529bf4724c6",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d488256b-0c70-496d-bf8c-4835fc97e2b3",
+       {
+        "answers": 11,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "d8fa069a-2afe-487c-921f-44312b4f2f45",
+       {
+        "answers": 12,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "dd0784a1-a0b6-41c0-a6d1-7eb94fc18455",
+       {
+        "answers": 13,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ],
+      [
+       "e02ff9a0-79c9-45db-9f15-20b12b349310",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 15,
+        "turn": "609f3e46-3c2b-4895-9501-79ec254e0a2c"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 2,
+   "last-prompt": 2,
+   "system": 5
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmiNdScoYX5CgmKcnYWH"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:22.839Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01Mbk1tW9jqS2irZJorgQGXr",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnK3FC2vmEP2JUjNtC3",
+      "text": "Fixed."
+     },
+     {
+      "id": "toolu_01GEhVb8W5iQNNpwV3myaR1k",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnKQX7Hw1A45dNFbKeB",
+      "text": "All the issues now exist."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   },
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmsszPHrFuw3MNH1KWdQ",
+      "text": ""
+     },
+     {
+      "id": "toolu_01AN4gN1MqbZAZkgi7Q1EgDg",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+    "prompt": "ok, get started on the native view work",
+    "ts": "2026-11-06T15:03:14.029Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 13411,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      8481
+     ],
+     [
+      "609f3e46-3c2b-4895-9501-79ec254e0a2c",
+      3127
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}

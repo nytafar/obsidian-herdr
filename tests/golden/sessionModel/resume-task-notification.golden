@@ -1,0 +1,1509 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn53E3rmQSAmD3Vcix25"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 9541,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      9541
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"972ec78fb48c4ef7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8c6498e91b718ec6","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"035dd3f0a8446e0b","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6ed7ccefc8b2e2fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn53E3rmQSAmD3Vcix25"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 9541,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      9541
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dee59d550e517c88","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f718fdff5390bdf6","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn53E3rmQSAmD3Vcix25"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 9541,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      9541
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011Cgn52vdcKwqUcc4vCEfTN"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d07ae184cdc6a4bf","status":"working","turns":["msg_011Cgn52vdcKwqUcc4vCEfTN"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d07ae184cdc6a4bf","status":"working","turns":["msg_011Cgn52vdcKwqUcc4vCEfTN"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0f247c0d4a376c23","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn53E3rmQSAmD3Vcix25"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 9541,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      9541
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"78cf0cbbd8b76f86","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"24c746e34987cb5e","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0f247c0d4a376c23","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn53E3rmQSAmD3Vcix25"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 9541,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      9541
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dee59d550e517c88","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# stopped
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3029e46108482063","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"aeedb28ce008b69e","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"035dd3f0a8446e0b","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"580f95d38e377f2b","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fbbc4c7959535f81","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6ed7ccefc8b2e2fb","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn53E3rmQSAmD3Vcix25"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 9541,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      9541
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"26ec2b5e6beaa1ab","status":"working","turns":[]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5462ac1a6ab2c747","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74","8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "contextUsed": 19865,
+  "cwd": "/home/user/project",
+  "effort": "medium",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "Haiku 5.5"
+  },
+  "permissionMode": "default",
+  "usage": {
+   "cached": 19498,
+   "input": 19865,
+   "output": 4
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "6992caa6-b691-4349-a97f-a5947d5bd975",
+    "turnId": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "04e73ec1-3c01-4c3b-8373-5661884d31c0",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "16fe9c14-1398-44d9-8f1e-dac2ce83e747",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "25643cdc-ab8f-4f4e-805c-00815f3151c6",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "2c671817-a679-4c96-bc19-132f20d07488",
+       {
+        "answers": 2,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "60008d46-3a93-4899-a194-220b4abf043a",
+       {
+        "answers": 1,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9b222c97-65e7-4e6b-89a9-19d4f8ce7b8a",
+       {
+        "answers": 3,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ],
+      [
+       "9e5d6446-5263-4f51-8b79-b3831566fc3d",
+       {
+        "answers": 0,
+        "turn": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "contextUsed": 19865,
+   "cwd": "/home/user/project",
+   "effort": "medium",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "Haiku 5.5"
+   },
+   "permissionMode": "default",
+   "usage": {
+    "cached": 19498,
+    "input": 19865,
+    "output": 4
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "queue-operation": 6,
+   "system": 2,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {
+    "claude-haiku-5-5": "Haiku 5.5"
+   },
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T17:29:31.090Z",
+    "entries": [
+     {
+      "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
+      "input": {
+       "command": "sleep 4 && echo finished",
+       "description": "Sleep 4 seconds then echo finished",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": {
+       "at": "2026-11-06T17:29:34.468Z",
+       "kind": "command",
+       "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
+       "taskId": "blggxrwkh"
+      },
+      "report": null,
+      "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn52vdcKwqUcc4vCEfTN",
+      "text": "started"
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T17:29:35.431Z",
+      "id": "73ba262e-cbc4-4a0c-9acc-f5415c611ba5",
+      "kind": "resume",
+      "text": "Background command \"Sleep 4 seconds then echo finished\" completed (exit code 0)",
+      "ts": "2026-11-06T17:29:34.468Z"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn53E3rmQSAmD3Vcix25",
+      "text": "finished"
+     }
+    ],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+    "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "ts": "2026-11-06T17:29:29.304Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 10692,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
+      10692
+     ]
+    ]
+   }
+  }
+ }
+}

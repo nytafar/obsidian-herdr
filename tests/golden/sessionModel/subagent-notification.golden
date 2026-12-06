@@ -1,0 +1,2298 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:19:44.232Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      12331
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"143a2bf1256d262a","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f7c9173445cb3d59","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b1681ea66f43e4eb","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"13f08f3c60e39882","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"056b9f2c2b54a63e","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"11f2a804ae7da639","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f55801b089b7854a","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7c3b67b0a5fe39cd","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:19:44.232Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      12331
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e26b98bc6b78ecdf","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b1681ea66f43e4eb","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:19:44.232Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      12331
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmapkmgWhcpRbJiSyr7d"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3a3564c855867030","status":"working","turns":["msg_011CgmapkmgWhcpRbJiSyr7d"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3a3564c855867030","status":"working","turns":["msg_011CgmapkmgWhcpRbJiSyr7d"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8d41400cc36edd1a","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:19:44.232Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 12331,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      12331
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"80d3c68c502ab5f4","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9d8b7114fd5473d7","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bafa9ce8ecc96872","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5913f479c1b19f41","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8d41400cc36edd1a","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:19:44.232Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 12331,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      12331
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e26b98bc6b78ecdf","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e26b98bc6b78ecdf","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"181bf112a883d9c4","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4c7be6ee0098fde6","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"00ca3452086db75f","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"342d12b83fa5e092","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"11f2a804ae7da639","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8214ccb1d045f1f6","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"66233da162c5fb6c","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0f5e912eb1cac13c","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0862583e43503963","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9232578fcf7c84cd","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7c3b67b0a5fe39cd","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"idle","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:19:44.232Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      12331
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"6b0ddfe8136d1487","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eaab18a77db4f925","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+{"change":{"changedTurnIds":["msg_011CgmaD45yGgueveeTbdurn"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"629549e05ad20561","status":"working","turns":["msg_011CgmaD45yGgueveeTbdurn"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 14,
+   "caveat": null,
+   "floor": 0,
+   "last": "b285629f-a580-43d9-8863-f4d9a173caa7",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1b66acbe-dbcb-4092-ac54-fb2d135e0f6c",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "20d5a42d-eb42-404b-b09c-424f47802e13",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "2839b3d4-5fa0-408e-9ab1-df1b4aa804b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "367e12ad-c299-45d7-8942-70857b764fb5",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "56a2b975-8100-46c4-b635-188c807e79ab",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5cbac7ae-7c82-45b5-b6fb-76cb06758abe",
+       {
+        "answers": 3,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "5ef21eab-e1d1-4e65-8a39-4e4ae2a7d8c3",
+       {
+        "answers": 13,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6951b5aa-acf6-40d3-8e22-77f35aa6dc2a",
+       {
+        "answers": 4,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "6a58b33d-7d38-4917-aaf2-59c9f53cddb9",
+       {
+        "answers": 12,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "734c56a7-5cc9-4a83-92fa-52dea2e45f4d",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "7e100921-417e-4bb1-ab72-d3159e840e2d",
+       {
+        "answers": 10,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "861ae4be-e4e8-473b-8cbb-65ed82de29c0",
+       {
+        "answers": 11,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "9e804209-7aa1-4aca-b382-9d20802fad02",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ac98d851-979b-491b-9fa0-9edeee7a4a60",
+       {
+        "answers": 9,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "b285629f-a580-43d9-8863-f4d9a173caa7",
+       {
+        "answers": 14,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+       {
+        "answers": 5,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "c709b5e0-46eb-488e-aac0-eae91b7b880b",
+       {
+        "answers": 6,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "e20421cf-8cdc-45c6-abd9-16715da38072",
+       {
+        "answers": 7,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ],
+      [
+       "f9e680b9-7614-4190-a65e-0d308c3ad1b0",
+       {
+        "answers": 8,
+        "turn": "msg_011CgmaD45yGgueveeTbdurn"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 1,
+   "last-prompt": 2,
+   "queue-operation": 4,
+   "system": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T11:11:47.302Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmaD45yGgueveeTbdurn",
+      "text": ""
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": {
+       "at": "2026-11-06T11:19:34.430Z",
+       "kind": "agent",
+       "outputFile": "/tmp/claude-1000/-home-user-project/37e10948-0442-445d-95a7-e75a92c44992/tasks/a615da8d9e3c64686.output",
+       "taskId": "a615da8d9e3c64686"
+      },
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmaE1sZCzgFphFTivbGb",
+      "text": "The search runs in the background."
+     },
+     {
+      "cause": "other",
+      "endTs": "2026-11-06T11:18:55.798Z",
+      "id": "ba19fff9-ec68-4f36-b052-9cc8d8d91709",
+      "kind": "resume",
+      "text": "",
+      "ts": "2026-11-06T11:18:55.309Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmakzHRbpSq88dMcMVL8",
+      "text": "Both answers are in."
+     },
+     {
+      "cause": "notification",
+      "endTs": "2026-11-06T11:11:42.782Z",
+      "id": "e20421cf-8cdc-45c6-abd9-16715da38072",
+      "kind": "resume",
+      "text": "Message from another session",
+      "ts": "2026-11-06T11:19:34.320Z"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmapkmgWhcpRbJiSyr7d",
+      "text": ""
+     },
+     {
+      "id": "toolu_018bY4hkgeGZErV7cBJ5ghTY",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgmaq2efUTjfHbT7viRRH",
+      "text": "The diff looks right."
+     },
+     {
+      "id": "toolu_019NBzEnBWA19KTj8A7HvVm8",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_015dmny5S9fW7gz3wk9eweTn",
+      "input": {
+       "description": "scrubbed",
+       "prompt": "scrubbed",
+       "subagent_type": "implementer"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmaD45yGgueveeTbdurn",
+    "prompt": "",
+    "ts": "2026-11-06T11:11:34.378Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 13982,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "msg_011CgmaD45yGgueveeTbdurn",
+      13982
+     ]
+    ]
+   }
+  }
+ }
+}

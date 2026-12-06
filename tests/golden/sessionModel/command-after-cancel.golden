@@ -1,0 +1,1258 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "7e050388-1206-4a4d-aa91-131d6ba4f868",
+    "turnId": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 4,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1757,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      801
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["cade618e-248a-48e8-91ab-6ec92279e06f"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"18391e8c40e0f8ef","status":"working","turns":["cade618e-248a-48e8-91ab-6ec92279e06f"]}
+{"change":{"changedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"removedTurnIds":["cade618e-248a-48e8-91ab-6ec92279e06f"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"64d0be0e7e6399b9","status":"working","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"removedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0e637ec957366370","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "7e050388-1206-4a4d-aa91-131d6ba4f868",
+    "turnId": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 4,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1757,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      801
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a3e81e5ccc510df3","status":"working","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a1f74ce23c52cd67","status":"working","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"removedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "7e050388-1206-4a4d-aa91-131d6ba4f868",
+    "turnId": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 4,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1757,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      801
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f2be173c37d7b1fa","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f2be173c37d7b1fa","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49317a783bf77f2b","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "7e050388-1206-4a4d-aa91-131d6ba4f868",
+    "turnId": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 4,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1757,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      801
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3b21dee72cafa642","status":"working","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"removedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49317a783bf77f2b","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "7e050388-1206-4a4d-aa91-131d6ba4f868",
+    "turnId": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 4,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1757,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      801
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a3e81e5ccc510df3","status":"working","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a3e81e5ccc510df3","status":"idle","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"64d0be0e7e6399b9","status":"idle","turns":["a9da4a97-d54a-479e-8506-ba222565e706"]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc"],"removedTurnIds":["a9da4a97-d54a-479e-8506-ba222565e706"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"65b8051ca9b9da80","status":"idle","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dc119b565e17445c","status":"idle","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc"]}
+{"change":{"changedTurnIds":["3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0e637ec957366370","status":"idle","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"idle","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "7e050388-1206-4a4d-aa91-131d6ba4f868",
+    "turnId": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 4,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1757,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      801
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["cade618e-248a-48e8-91ab-6ec92279e06f"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"8518a12d8a541a7a","status":"working","turns":["cade618e-248a-48e8-91ab-6ec92279e06f"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5d8ad568e229cc44","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"]}
+{"change":{"changedTurnIds":["cade618e-248a-48e8-91ab-6ec92279e06f"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4fb9b871666d5500","status":"working","turns":["df73abd1-ac8e-4ea4-ab11-34a85ab949cc","3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353","cade618e-248a-48e8-91ab-6ec92279e06f"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.281",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "",
+   "label": "Opus 5.5 (1M context)"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": {
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "uuid": "b0ee899c-ba31-4a8e-be12-5bb2554b673c"
+   },
+   "floor": 0,
+   "last": "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "f93d60ca-0790-410f-9871-808dcf5b49e2",
+    "turnId": "cade618e-248a-48e8-91ab-6ec92279e06f"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "5ee93df9-0d7f-4412-b845-a8c06884523f",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "5f1b20bf-161d-40ce-aa96-c587f07579c6",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "7e050388-1206-4a4d-aa91-131d6ba4f868",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "89421e48-9c50-4acc-a66d-691bd1a82b1d",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ],
+      [
+       "a9da4a97-d54a-479e-8506-ba222565e706",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "b0ee899c-ba31-4a8e-be12-5bb2554b673c",
+       {
+        "answers": 0,
+        "turn": "a9da4a97-d54a-479e-8506-ba222565e706"
+       }
+      ],
+      [
+       "cade618e-248a-48e8-91ab-6ec92279e06f",
+       {
+        "answers": 0,
+        "turn": "cade618e-248a-48e8-91ab-6ec92279e06f"
+       }
+      ],
+      [
+       "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+       {
+        "answers": 0,
+        "turn": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc"
+       }
+      ],
+      [
+       "f93d60ca-0790-410f-9871-808dcf5b49e2",
+       {
+        "answers": 0,
+        "turn": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.281",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "",
+    "label": "Opus 5.5 (1M context)"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 6,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [],
+    "headings": [],
+    "id": "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+    "prompt": "/model",
+    "ts": "2026-09-26T06:25:15.309Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+    "prompt": "next",
+    "ts": "2026-09-26T06:25:20.707Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "cade618e-248a-48e8-91ab-6ec92279e06f",
+    "prompt": "first draft",
+    "ts": "2026-09-26T06:19:04.574Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 2885,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3fc4e61e-a4f2-4ea1-bf16-92f4ec8b0353",
+      1121
+     ],
+     [
+      "cade618e-248a-48e8-91ab-6ec92279e06f",
+      808
+     ],
+     [
+      "df73abd1-ac8e-4ea4-ab11-34a85ab949cc",
+      956
+     ]
+    ]
+   }
+  }
+ }
+}
