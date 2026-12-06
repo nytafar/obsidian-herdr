@@ -76,7 +76,15 @@ export class ManagedRig {
 	}
 
 	/** A Gjetr client on this core: one vault on one device. */
-	client(name: string, options: { agentOptions?: HcManagedAgentsOptions['agentOptions']; platformIssue?: () => string | null } = {}): RigClient {
+	client(
+		name: string,
+		options: {
+			agentOptions?: HcManagedAgentsOptions['agentOptions'];
+			platformIssue?: () => string | null;
+			/** A cold start: the terminals' snapshot comes before the `herdr-app` document is read; the test sets the spaces. */
+			spacesLater?: boolean;
+		} = {},
+	): RigClient {
 		const base = this.core.requester(name);
 		let connected = true;
 		const requester: Requester = async <T,>(method: string, params: unknown): Promise<T> => {
@@ -87,7 +95,7 @@ export class ManagedRig {
 			return result;
 		};
 		const scope = new HcScope({ space: '', vaultPath: VAULT, vaultName: 'hvelv' });
-		scope.setSpaces([]);
+		if (!options.spacesLater) scope.setSpaces([]);
 		scope.reset(this.seq++, [...this.core.terminals.values()]);
 		const clientId = `client-${name}`;
 		const leases = new HcLeaseStore({ send: () => (connected ? requester : null), client: { clientId, session: `session-${name}` }, now: () => this.now });
@@ -95,7 +103,11 @@ export class ManagedRig {
 			send: () => (connected ? requester : null),
 			terminals: () => scope.terminals(),
 			probe: (socket) => (this.core.listening.has(socket) ? Promise.resolve() : Promise.reject(new Error('ENOENT'))),
-			sleep: () => flush(),
+			// The bootstrap's waits pass the rig's clock too: a wait with a deadline ends.
+			sleep: (ms) => {
+				this.now += ms;
+				return flush();
+			},
 			now: () => this.now,
 			lease: leases,
 			newBindingId: () => this.bindingId(),

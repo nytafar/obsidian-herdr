@@ -23,6 +23,7 @@
 
 import type { InputLease } from '../agentSession/inputLease';
 import {
+	MANAGED_AGENT,
 	MANAGED_UNAVAILABLE,
 	readCodexLabels,
 	TERMINAL_OPENS_LATER,
@@ -30,7 +31,7 @@ import {
 	type CodexLabels,
 	type ManagedBinding,
 } from '../codex/managed';
-import { ManagedAgent, MANAGED_VOCABULARY, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
+import { ManagedAgent, MANAGED_VOCABULARY, probeFirstTurn, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
 import { threadKey } from '../codex/threadConversation';
 import type { MessageChannel } from '../codex/wsClient';
 import type { Conversation, ConversationChange, ConversationSource, ConversationTarget } from '../native/conversationSource';
@@ -47,6 +48,7 @@ import {
 	type ManagedStart,
 	type ManagedStartRequest,
 	type TuiPlacement,
+	type UnfinishedStart,
 } from './managedCodex';
 import { agentKindOf, type HcTerminal } from './model';
 import type { IngestListener, ManagedRow } from './scope';
@@ -65,6 +67,15 @@ export const SERVER_STOPPED = 'App Server stopped';
 /** Why "Open in terminal" starts no TUI while the App Server is down (§8.3). */
 export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to open the terminal.";
 
+/** Why "Codex (managed)" is not offered before the connection's preflight answered (§8.1, §11.1). */
+export const PREFLIGHT_NOT_RUN = 'the check of Codex on the agent host has not run on this connection yet';
+
+/** How long an unfinished start whose first turn Codex could not tell about rests before it is asked again (§21.1). */
+const RECOVER_REST_MS = 30_000;
+
+/** Why "Open in terminal" starts no TUI while the input could not be recorded in herdr-core (§10.1, §21.2). */
+export const TUI_NEEDS_INPUT = 'Gjetr could not record in herdr-core that the terminal has input, so the terminal was not started. Try again.';
+
 /** The terminal strip while this window's native view has a managed agent's input (E9). */
 export const TERMINAL_INPUT_NATIVE = "The native view in this window has input, so typing here does nothing. Take over here to type in the terminal.";
 
@@ -80,6 +91,8 @@ export interface ManagedScopeSource extends ManagedScopeView {
 	terminals(): HcTerminal[];
 	terminal(address: string): HcTerminal | undefined;
 	onIngested(listener: IngestListener): () => void;
+	/** Calls back once the scope's resolution moved, which moves this client's scope key (`HcScope.onResolved`). */
+	onResolved?(listener: () => void): () => void;
 	/** Lays the managed rows anew after a flag held here moved ({@link HcManagedAgents.rows}). */
 	managedRowsChanged?(): void;
 }
@@ -124,16 +137,28 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly changeListeners = new Set<(address: string) => void>();
 	private readonly moveListeners = new Set<(from: string, to: string) => void>();
 	private readonly offScope: () => void;
+	private readonly offResolved: () => void;
 	private readonly offLeases: () => void;
 	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
 	private readonly restarting = new Set<string>();
+	/** Bindings whose older generation's `pending` is being dropped (§21.2). */
+	private readonly dropping = new Set<string>();
+	/** Unfinished starts with a first message this client asked Codex about (§21.1): asking, found empty, or resting until then. */
+	private readonly recovering = new Map<string, { state: 'asking' | 'empty' } | { state: 'rest'; until: number }>();
 	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
 	private readonly updated = new Set<string>();
 	private disposed = false;
 
 	constructor(private readonly options: HcManagedAgentsOptions) {
 		this.offScope = options.scope.onIngested(() => this.sync());
-		this.offLeases = options.leases.on((bindingId) => this.changedBinding(bindingId));
+		// A cold start reads the terminals before the scope (§7 rule 1): the bindings are read again once it moves.
+		this.offResolved = options.scope.onResolved?.(() => this.sync()) ?? (() => undefined);
+		this.offLeases = options.leases.on((bindingId) => {
+			this.changedBinding(bindingId);
+			// A lease that reached a new generation with an older `pending`, after its old server ended (§21.2).
+			const binding = this.collected.bindings.find((each) => each.session.bindingId === bindingId);
+			if (binding) this.dropOlderPending(binding);
+		});
 		this.sync();
 	}
 
@@ -152,6 +177,35 @@ export class HcManagedAgents implements ConversationSource {
 	/** The platform rule's answer for this client now (§8.1). */
 	platformIssue(): string | null {
 		return this.options.platformIssue();
+	}
+
+	/**
+	 * The preflight of this connection (§8.1, §11.1): asked once it comes
+	 * up, from the vault's folder on the agents' host, and again by every
+	 * start of a server or a TUI. Nothing is asked where the platform rule
+	 * says no.
+	 */
+	async checkPreflight(cwd: string): Promise<void> {
+		if (this.disposed || this.platformIssue() !== null) return;
+		await this.options.bootstrap.preflight(cwd);
+	}
+
+	/** The connection went: what its check found is not the next one's. */
+	forgetPreflight(): void {
+		this.options.bootstrap.lastPreflight = null;
+	}
+
+	/**
+	 * Why "Codex (managed)" is not offered on this connection now (§11.1):
+	 * the platform rule, then the connection's preflight, which must have
+	 * passed; null when both hold.
+	 */
+	startIssue(): string | null {
+		const platform = this.platformIssue();
+		if (platform !== null) return platform;
+		const checked = this.options.bootstrap.lastPreflight;
+		if (checked === null) return PREFLIGHT_NOT_RUN;
+		return checked.ok ? null : checked.reason;
 	}
 
 	/** This client's scope key (§7 rule 1), or null: then no binding shows and nothing starts. */
@@ -391,10 +445,15 @@ export class HcManagedAgents implements ConversationSource {
 			return { address };
 		}
 		if (pane.role === 'start') return { problem: TERMINAL_OPENS_LATER };
-		// Step 1: an unreachable core still switches the tab; E8 holds then.
-		await this.take(address, 'terminal').catch(() => undefined);
+		// Step 1: an unreachable core still switches the tab to a TUI there is; E8 holds then.
+		const taken = await this.take(address, 'terminal').then(
+			() => true,
+			() => false,
+		);
 		const binding = pane.agent.binding;
 		if (binding.tui && this.options.scope.terminal(binding.tui)?.state !== 'finished') return { address: binding.tui };
+		// No TUI is started past a lease the core did not move: it would run a generation the lease is not at (§21.2).
+		if (!taken) return { problem: TUI_NEEDS_INPUT };
 		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
 		this.sync();
@@ -419,14 +478,17 @@ export class HcManagedAgents implements ConversationSource {
 		const before = agent.binding.session.generation;
 		const placement = this.placementOf(agent.binding);
 		this.restarting.add(bindingId);
-		this.markUpdated(bindingId, false);
 		let result;
 		try {
 			result = await this.options.bootstrap.restart(agent.binding, placement);
 		} finally {
 			this.restarting.delete(bindingId);
 		}
-		if (agent.binding.session.generation !== before) agent.generationChanged(before);
+		// "Codex updated" is over once a new generation runs; a restart refused before it began leaves it on the row.
+		if (agent.binding.session.generation !== before) {
+			this.markUpdated(bindingId, false);
+			agent.generationChanged(before);
+		}
 		this.sync();
 		if (!result.ok) return result.reason;
 		return result.tui.ok ? null : result.tui.reason;
@@ -463,7 +525,7 @@ export class HcManagedAgents implements ConversationSource {
 		const bindingId = agent.bindingId;
 		if (pane.role === 'start') {
 			this.inFlight.delete(bindingId);
-			await this.options.bootstrap.abort(agent.binding);
+			await this.options.bootstrap.abort(agent.binding, agent.firstIntentId);
 		} else {
 			await this.options.bootstrap.terminate(agent.binding, agent.runningTurnId() ? async () => void (await agent.interrupt()) : undefined);
 		}
@@ -510,11 +572,12 @@ export class HcManagedAgents implements ConversationSource {
 								this.sync();
 								return result.commit.ok ? null : (result.commit.reason ?? null);
 							},
-							abort: async (aborting) => {
+							abort: async (aborting, intentId) => {
 								this.inFlight.delete(bindingId);
-								await this.options.bootstrap.abort(aborting);
+								await this.options.bootstrap.abort(aborting, intentId);
 								this.sync();
 							},
+							marked: (marking, threadId) => this.options.bootstrap.mark(marking, threadId),
 						},
 					}
 				: {}),
@@ -539,12 +602,17 @@ export class HcManagedAgents implements ConversationSource {
 	/** Reads the bindings again, updates each agent's addresses, and says what moved. */
 	sync(): void {
 		if (this.disposed) return;
+		const before = new Set(this.collected.bindings.map((binding) => binding.session.bindingId));
 		this.collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
 			platformIssue: this.platformIssue(),
 			inFlight: new Set(this.inFlight.keys()),
 			now: this.options.now?.() ?? Date.now(),
 		});
 		const changed = new Set<string>();
+		// A binding that came or went with this read is news to whoever reads its panes, with or without an agent.
+		const after = new Set(this.collected.bindings.map((binding) => binding.session.bindingId));
+		for (const bindingId of before) if (!after.has(bindingId)) changed.add(bindingId);
+		for (const bindingId of after) if (!before.has(bindingId)) changed.add(bindingId);
 		const rows = new Map<string, string>();
 		for (const flight of this.inFlight.values()) {
 			if (flight.binding.server) rows.set(flight.binding.session.bindingId, flight.binding.server);
@@ -577,6 +645,79 @@ export class HcManagedAgents implements ConversationSource {
 		// another window can empty the inventory for a moment, and the row it comes back at is a move from there.
 		// Only a binding ended here, or the connection's end, forgets it.
 		for (const bindingId of changed) this.changedBinding(bindingId);
+		for (const start of this.collected.unfinished) this.recover(start);
+		for (const binding of this.collected.bindings) this.dropOlderPending(binding);
+	}
+
+	/**
+	 * §21.2: a `pending` of an older generation goes once that generation's
+	 * servers are confirmed ended in hc (finished, or removed), however the
+	 * lease reached the new one: a restart whose old server was not yet
+	 * confirmed ended, or a take-over on the new generation while it ran.
+	 */
+	private dropOlderPending(binding: CollectedBinding): void {
+		const bindingId = binding.session.bindingId;
+		const generation = binding.session.generation;
+		const lease = this.options.leases.lease(bindingId).lease();
+		if (!lease?.pending || lease.generation !== generation || lease.pending.generation >= generation) return;
+		if (this.dropping.has(bindingId) || this.restarting.has(bindingId) || !this.oldServersEnded(bindingId, generation)) return;
+		this.dropping.add(bindingId);
+		void this.options.leases
+			.lease(bindingId)
+			.dropOlderPending(generation)
+			.catch(() => undefined)
+			.finally(() => this.dropping.delete(bindingId));
+	}
+
+	/**
+	 * An unfinished start whose first message went (§21.1): its thread is on
+	 * its server (`gjetr.codex.first`), and the client that started it is
+	 * gone with the commit it owed, or never learnt whether its turn started.
+	 * Codex's word that the thread has a turn commits it here, as that client
+	 * would have: the thread label, the lease where there is none, and the
+	 * TUI. A thread with no turn is left for Remove; no answer is asked again
+	 * after a rest. Nothing is ever started anew.
+	 */
+	private recover(start: UnfinishedStart): void {
+		const threadId = start.first;
+		const bindingId = start.bindingId;
+		if (!threadId || this.inFlight.has(bindingId)) return;
+		const known = this.recovering.get(bindingId);
+		if (known && (known.state !== 'rest' || known.until > this.now())) return;
+		const terminal = this.options.scope.terminal(start.address);
+		const codex = readCodexLabels(terminal?.labels);
+		if (!terminal || terminal.state === 'finished' || !codex?.scope || !codex.socket || !codex.bin || !codex.version || codex.generation === null) return;
+		const binding: ManagedBinding = {
+			session: { agent: MANAGED_AGENT, endpointId: this.options.endpointId, scope: codex.scope, bindingId, sessionId: '', generation: codex.generation },
+			socket: codex.socket,
+			codex: { path: codex.bin, version: codex.version },
+			server: start.address,
+			tui: null,
+		};
+		this.recovering.set(bindingId, { state: 'asking' });
+		const rest = (): void => void this.recovering.set(bindingId, { state: 'rest', until: this.now() + RECOVER_REST_MS });
+		const delay = this.options.agentOptions?.reconnectDelay;
+		void probeFirstTurn({
+			channel: () => this.options.channel(binding),
+			threadId,
+			clientVersion: this.options.clientVersion,
+			...(delay ? { delay } : {}),
+			over: () => this.disposed,
+		})
+			.then(async (probed) => {
+				if (this.disposed) return;
+				if (probed === 'no') return void this.recovering.set(bindingId, { state: 'empty' });
+				if (probed === 'unknown') return rest();
+				const result = await this.options.bootstrap.afterFirstTurn(binding, threadId, this.placementOf(binding));
+				if (result.commit.ok) this.recovering.delete(bindingId);
+				else rest();
+				this.sync();
+			})
+			.catch(rest);
+	}
+
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
 	}
 
 	/**
@@ -635,6 +776,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (this.disposed) return;
 		this.disposed = true;
 		this.offScope();
+		this.offResolved();
 		this.offLeases();
 		for (const agent of this.agents.values()) agent.dispose();
 		this.agents.clear();

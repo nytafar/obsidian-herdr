@@ -88,6 +88,8 @@ export const UNKNOWN_ORIGIN = 'A message arrived that Gjetr cannot place. Input 
 /** How many times a lost first answer's resume probe is tried before its outcome is unknown (§21.1). */
 export const FIRST_PROBE_TRIES = 3;
 const FIRST_PROBE_DELAY_MS = 1_000;
+/** How long an unknown first turn rests before the next read of the core probes it again (§21.1). */
+const FIRST_PROBE_REST_MS = 15_000;
 
 /** Said once the core gave no permit for the first message (E2, §16): nothing reached Codex. */
 export const FIRST_NOT_PERMITTED =
@@ -107,8 +109,14 @@ export interface ManagedFirstTurn {
 	 * and the TUI. Resolves with why the commit failed, or null.
 	 */
 	committed(binding: ManagedBinding, threadId: string): Promise<string | null>;
-	/** No confirmation for the new thread: the App Server goes (§21.1). */
-	abort(binding: ManagedBinding): Promise<void>;
+	/**
+	 * No confirmation for the new thread: the App Server goes (§21.1), and
+	 * the lease the first permit made, while it is still the start's own:
+	 * this generation, this holder, and `intentId`'s permit or none.
+	 */
+	abort(binding: ManagedBinding, intentId: string | null): Promise<void>;
+	/** The thread the first message goes to, written beside its first `turn/start` (`gjetr.codex.first`): never the commit point. */
+	marked?(binding: ManagedBinding, threadId: string): Promise<void>;
 }
 
 export interface ManagedAgentHost {
@@ -139,6 +147,8 @@ export type ManagedPhase =
 	| 'uncommitted'
 	/** The first message is on its way. */
 	| 'starting'
+	/** The first message went, and no probe could tell whether its turn started: nothing is published until Codex says (§21.1). */
+	| 'unconfirmed'
 	/** The start was given up: nothing was started. */
 	| 'aborted'
 	/** The thread is read and answered. */
@@ -189,6 +199,13 @@ export class ManagedAgent {
 	/** The first turn started, and its thread label is still to be written (§21.1). */
 	private commitOwed = false;
 	private committing = false;
+	/** The first message's intent, once its permit was asked for. */
+	private firstIntent: string | null = null;
+	/** The first message's thread and intent while no probe could tell whether its turn started (§21.1). */
+	private firstUnknown: { threadId: string; intentId: string } | null = null;
+	private probing = false;
+	/** Set while an unknown first turn rests between probes. */
+	private probeRest: HostTimer | null = null;
 	private readonly offLedger: () => void;
 	/** The last epoch any of this agent's conversations opened: one counter, so a reopened tab never reuses a number the ledger holds. */
 	private epochs = 0;
@@ -513,6 +530,7 @@ export class ManagedAgent {
 		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
 		if (this.phaseNow === 'uncommitted') return this.first(text);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
+		if (this.phaseNow === 'unconfirmed') return rejected(FIRST_UNCONFIRMED, 'send-pending');
 		if (this.phaseNow === 'aborted') return rejected(NOT_CONFIRMED, 'not-connected');
 		if (this.switchedAway) return rejected(THREAD_SWITCHED);
 		if (this.stopped) return rejected(SERVER_STOPPED_TEXT, 'not-connected');
@@ -604,10 +622,11 @@ export class ManagedAgent {
 		if (!firstTurn || cwd === undefined) return rejected('This agent was started elsewhere and has no thread yet.', 'not-connected');
 		this.setPhase('starting');
 		const intentId = newIntentId();
+		this.firstIntent = intentId;
 		const messageId = gjetrMessageId(this.host.clientId, intentId);
 		const generation = this.binding.session.generation;
 		// No byte without a permit (E2, §16): the core takes the lease and the first intent's permit, or nothing starts.
-		if (!(await this.firstPermit(intentId, generation))) return this.abort(undefined, FIRST_NOT_PERMITTED);
+		if (!(await this.firstPermit(intentId, generation))) return this.abort(intentId, FIRST_NOT_PERMITTED);
 		const started = new Map<string, WireTurn>();
 		const waiters = new Map<string, () => void>();
 		const sink = (delivery: LinkDelivery): void => {
@@ -621,8 +640,10 @@ export class ManagedAgent {
 			link = new CodexLink({ channel: await this.host.channel(this.binding), epoch: 0, target: { start: { cwd } }, clientVersion: this.host.clientVersion }, sink);
 			threadId = (await link.ready).thread.id;
 		} catch {
-			return this.abort();
+			return this.abort(intentId);
 		}
+		// The thread in herdr-core beside its first turn, never the commit point: what a later read tries the commit again from (§21.1).
+		void firstTurn.marked?.(this.binding, threadId).catch(() => undefined);
 		this.ledger.record({ type: 'prompt', intentId, text }, generation, 0);
 		let turn: WireTurn | null = null;
 		let known = true;
@@ -637,7 +658,7 @@ export class ManagedAgent {
 			link.close();
 			if (error instanceof RpcCallError) {
 				// Codex answered, so no turn started: refused, or too busy to take it.
-				await firstTurn.abort(this.binding).catch(() => undefined);
+				await firstTurn.abort(this.binding, intentId).catch(() => undefined);
 				this.setPhase('aborted', NOT_CONFIRMED);
 				const receipt: IntentReceipt = rejected(isOverloaded(error) ? NOT_CONFIRMED : `Codex refused the first message: ${rpcWords(error)}`);
 				this.ledger.receipt(intentId, receipt);
@@ -663,18 +684,29 @@ export class ManagedAgent {
 			});
 		}
 		link.close();
-		// The permit's outcome, as a compare-and-set on its id (E3, E4): settled once the turn is known, else unconfirmed.
-		if (known) await this.host.lease.settle(intentId).catch(() => undefined);
-		else await this.host.lease.unconfirm(intentId).catch(() => undefined);
-		this.binding.session.sessionId = threadId;
-		const receipt: IntentReceipt = known
-			? { status: 'accepted', ...(turn ? { turnId: turn.id } : {}) }
-			: { status: 'unconfirmed', message: FIRST_UNCONFIRMED };
+		if (!known) {
+			// No probe could tell (§21.1): kept and blocking, and published nowhere until Codex says the thread has its turn.
+			await this.host.lease.unconfirm(intentId).catch(() => undefined);
+			const receipt: IntentReceipt = { status: 'unconfirmed', message: FIRST_UNCONFIRMED };
+			this.ledger.receipt(intentId, receipt);
+			this.firstUnknown = { threadId, intentId };
+			this.setPhase('unconfirmed', FIRST_UNCONFIRMED);
+			return { ...receipt, intentId };
+		}
+		// The permit's outcome, as a compare-and-set on its id (E3): settled, the turn is known.
+		await this.host.lease.settle(intentId).catch(() => undefined);
+		const receipt: IntentReceipt = { status: 'accepted', ...(turn ? { turnId: turn.id } : {}) };
 		this.ledger.receipt(intentId, receipt);
+		await this.confirmed(threadId);
+		return { ...receipt, intentId };
+	}
+
+	/** The first turn is known to have started on `threadId`: the thread is the agent's, the commit point is written, and the view reads it. */
+	private async confirmed(threadId: string): Promise<void> {
+		this.binding.session.sessionId = threadId;
 		this.setPhase('thread', null);
 		await this.commit();
 		if (this.handles.size > 0) this.ensureThread();
-		return { ...receipt, intentId };
 	}
 
 	/**
@@ -726,43 +758,64 @@ export class ManagedAgent {
 		return this.commitOwed;
 	}
 
-	/** Writes the commit point again, for a first turn that started while herdr-core did not take its label. */
-	retryCommit(): Promise<void> {
-		if (!this.commitOwed || this.committing || this.disposed) return Promise.resolve();
-		return this.commit();
+	/** The first message's intent, once the start asked for its permit: what an abort may drop the lease of (§21.1). */
+	get firstIntentId(): string | null {
+		return this.firstIntent;
 	}
 
 	/**
-	 * Whether the thread has a turn, which it has once its first turn started
-	 * (finding `codex-app-server`): a resume Codex refuses says no, one it
-	 * answers says yes. A probe that gets no answer at all is tried again, up
-	 * to {@link FIRST_PROBE_TRIES} times; then the outcome is unknown.
+	 * What the host calls on every read of the core while the start is
+	 * uncommitted: the commit point written again, for a first turn that
+	 * started while herdr-core did not take its label; or, for a first turn
+	 * no probe could tell, the thread asked again, resting a while between
+	 * probes. Codex's word that it has a turn commits it, that it has none
+	 * ends the start: nothing was started.
 	 */
-	private async threadHasTurn(threadId: string): Promise<'yes' | 'no' | 'unknown'> {
-		for (let attempt = 0; attempt < FIRST_PROBE_TRIES; attempt++) {
-			if (attempt > 0) {
-				const delay = this.host.reconnectDelay?.(attempt) ?? FIRST_PROBE_DELAY_MS;
-				await new Promise<void>((resolve) => setTimer(resolve, delay));
-			}
-			if (this.disposed) return 'unknown';
-			let probe: CodexLink | null = null;
-			try {
-				probe = new CodexLink(
-					{ channel: await this.host.channel(this.binding), epoch: 0, target: { resume: threadId }, clientVersion: this.host.clientVersion },
-					() => undefined,
-				);
-				if ((await probe.ready).thread.id === threadId) return 'yes';
-			} catch (error) {
-				if (error instanceof RpcCallError && error.method === CODEX_METHOD.threadResume && !isOverloaded(error)) return 'no';
-			} finally {
-				probe?.close();
-			}
-		}
-		return 'unknown';
+	retryCommit(): Promise<void> {
+		if (this.disposed) return Promise.resolve();
+		if (this.firstUnknown) return this.probeFirst(this.firstUnknown);
+		if (!this.commitOwed || this.committing) return Promise.resolve();
+		return this.commit();
 	}
 
-	private async abort(intentId?: string, problem: string = NOT_CONFIRMED): Promise<IntentReceipt> {
-		await this.host.firstTurn?.abort(this.binding).catch(() => undefined);
+	private async probeFirst(first: { threadId: string; intentId: string }): Promise<void> {
+		if (this.probing || this.probeRest !== null) return;
+		this.probing = true;
+		let probed: 'yes' | 'no' | 'unknown';
+		try {
+			probed = await this.threadHasTurn(first.threadId);
+		} finally {
+			this.probing = false;
+		}
+		if (this.disposed || this.firstUnknown !== first) return;
+		if (probed === 'unknown') {
+			this.probeRest = setTimer(() => {
+				this.probeRest = null;
+			}, this.host.reconnectDelay?.(FIRST_PROBE_TRIES) ?? FIRST_PROBE_REST_MS);
+			return;
+		}
+		this.firstUnknown = null;
+		if (probed === 'no') {
+			await this.abort(first.intentId);
+			return;
+		}
+		await this.host.lease.settle(first.intentId).catch(() => undefined);
+		await this.confirmed(first.threadId);
+	}
+
+	/** Whether the thread has a turn, on Codex's word ({@link probeFirstTurn}). */
+	private threadHasTurn(threadId: string): Promise<'yes' | 'no' | 'unknown'> {
+		return probeFirstTurn({
+			channel: () => this.host.channel(this.binding),
+			threadId,
+			clientVersion: this.host.clientVersion,
+			...(this.host.reconnectDelay ? { delay: this.host.reconnectDelay } : {}),
+			over: () => this.disposed,
+		});
+	}
+
+	private async abort(intentId: string | null = null, problem: string = NOT_CONFIRMED): Promise<IntentReceipt> {
+		await this.host.firstTurn?.abort(this.binding, intentId).catch(() => undefined);
 		this.setPhase('aborted', problem);
 		const receipt = rejected(problem, 'not-connected');
 		if (intentId) this.ledger.receipt(intentId, receipt);
@@ -783,6 +836,8 @@ export class ManagedAgent {
 		this.offLedger();
 		clearTimer(this.lingerTimer);
 		this.lingerTimer = null;
+		clearTimer(this.probeRest);
+		this.probeRest = null;
 		this.closeThread();
 		this.handles.clear();
 	}
@@ -791,6 +846,64 @@ export class ManagedAgent {
 /** What Codex said, without the method the error names first. */
 function rpcWords(error: RpcCallError): string {
 	return error.message.startsWith(`${error.method}: `) ? error.message.slice(error.method.length + 2) : error.message;
+}
+
+/**
+ * Codex's refusal of `thread/resume` for a thread with no turn, as measured
+ * (finding `codex-app-server`, 0.172.0 and 0.174.0): `-32600`, "no rollout
+ * found for thread id …". The only answer that says the first turn never
+ * started; any other refusal says nothing of it.
+ */
+export function isNoRollout(error: unknown): boolean {
+	return (
+		error instanceof RpcCallError &&
+		error.method === CODEX_METHOD.threadResume &&
+		error.code === CODEX_NO_ROLLOUT_CODE &&
+		/no rollout found/i.test(error.message)
+	);
+}
+
+const CODEX_NO_ROLLOUT_CODE = -32600;
+
+/**
+ * Whether a thread has a turn, which it has once its first turn started
+ * (§21.1, finding `codex-app-server`): a resume Codex answers says yes, one
+ * it refuses with {@link isNoRollout} says no. Any other refusal, and no
+ * answer at all, is tried again, up to {@link FIRST_PROBE_TRIES} times;
+ * then the outcome is unknown.
+ */
+export async function probeFirstTurn(options: {
+	channel(): Promise<MessageChannel>;
+	threadId: string;
+	clientVersion: string;
+	delay?(attempt: number): number;
+	/** True once the asker is gone: no further try. */
+	over?(): boolean;
+}): Promise<'yes' | 'no' | 'unknown'> {
+	for (let attempt = 0; attempt < FIRST_PROBE_TRIES; attempt++) {
+		if (attempt > 0) {
+			const delay = options.delay?.(attempt) ?? FIRST_PROBE_DELAY_MS;
+			await new Promise<void>((resolve) => setTimer(resolve, delay));
+		}
+		if (options.over?.()) return 'unknown';
+		let probe: CodexLink | null = null;
+		let refusal: unknown = null;
+		try {
+			probe = new CodexLink(
+				{ channel: await options.channel(), epoch: 0, target: { resume: options.threadId }, clientVersion: options.clientVersion },
+				(delivery) => {
+					// The link's `ready` says only that it ended; what Codex answered comes here.
+					if (delivery.type === 'ended') refusal = delivery.error ?? null;
+				},
+			);
+			if ((await probe.ready).thread.id === options.threadId) return 'yes';
+		} catch (error) {
+			if (isNoRollout(refusal) || isNoRollout(error)) return 'no';
+		} finally {
+			probe?.close();
+		}
+	}
+	return 'unknown';
 }
 
 /** One holder's view of a {@link ManagedAgent}'s conversation. */

@@ -3113,8 +3113,17 @@ clients of that one thread.
   `gjetr-codex-<id8>-g<gen>` from the second generation on: a restart runs
   the new server before it removes the old, ended one, so a server that
   does not start leaves the row and its Restart, and two restarts still
-  meet on `name_taken`. The newest generation's server is the binding's; the
-  lease moves to it before its TUI starts. The socket is
+  meet on `name_taken`. A restart ends only its own generation and older
+  ones: one that finds a newer generation once its preflight answered
+  stops nothing and follows it. The newest generation's server is the
+  binding's; the lease moves to it before its TUI starts, and its old
+  `pending` goes only once the old servers are confirmed ended (removed,
+  or reported finished by hc: herdr-core can answer `terminal.kill` after
+  its timeout with the process still running). Whoever sees that later
+  clears it then, also when the lease already reached the new generation.
+  No TUI of another generation is ever taken for this one, and "Open in
+  terminal" starts none while the core did not take its switch of the
+  input. The socket is
   `<binding>.<generation>.sock` under
   `${XDG_RUNTIME_DIR:-$HOME/.cache}/gjetr/codex`, and answered after
   0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
@@ -3212,8 +3221,17 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   on it after `turn/started` of the first message: the commit point. Before
   that only the starting client knows the start; another client lists a
   server without a thread as an unfinished start only after two minutes.
-  The TUI carries binding, role `tui`, scope, thread and generation.
-- **Preflight.** One `sh` script per start of a server or a TUI: Linux host,
+  Beside the first `turn/start`, `gjetr.codex.first` names the thread it
+  went to. It is not the commit point: it is what a later read commits from
+  once the starting client is gone with the commit it owed (Obsidian closed
+  before the label landed). Any client that lists the start as unfinished
+  asks Codex with `thread/resume` and commits only when it answers; a
+  thread with no rollout stays unfinished for Remove. A first turn whose
+  fate no probe could tell is published nowhere, not even by the client
+  that sent it, until a probe finds the turn. The TUI carries binding,
+  role `tui`, scope, thread and generation.
+- **Preflight.** One `sh` script once per connection, as it comes up, and
+  again per start of a server or a TUI: Linux host,
   the program resolved to one absolute path (a mise or asdf shim resolved
   with `which`, never run), version at least 0.172.0, `app-server` takes
   `unix://`, `resume` takes `--remote`, an absolute socket folder under 100
@@ -3223,7 +3241,9 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   Linux core from a Linux desktop. Linux over SSH from Linux or a Mac waits
   for the main test there; the hidden `codexManagedRemotePreview` in
   `data.json` opens it for that test. Mac or Windows hosts, WSL and phones
-  are not offered.
+  are not offered. The + menu offers "Codex (managed)" only once the
+  connection's preflight passed too; until it answered, and when it failed,
+  only plain Codex is there.
 - **The lease** is the document `gjetr-codex` on the agent's core,
   `{ v: 1, leases: { [bindingId]: { owner, holder, term, generation,
   pending } } }`. Every send from the native view (prompt, steer, answer)
@@ -3231,7 +3251,12 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   message too: the entry (this client the native holder) and its `pending`
   are written before `thread/start`, and a lost `turn/start` answer counts
   a `turn/started` already seen, then a resume that finds the turn, as
-  proof; a resume Codex refuses is the only "no turn". Stop needs
+  proof; a resume Codex refuses with `-32600 no rollout found` is the only
+  "no turn", and any other refusal is unknown. A commit written again only
+  makes the entry where there is none, so it never takes input back from a
+  window that took it, and an aborted start drops the entry only while it
+  is still the start's own (its generation, this holder, its first
+  intent's `pending` or none). Stop needs
   no empty `pending`. The local copy is for drawing only. A permit that goes
   nowhere gives back the `pending` it replaced, unless evidence of that
   one's outcome is known by then, or came while the write waited (it is

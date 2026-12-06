@@ -297,6 +297,30 @@ describe('the native adapter', () => {
 	});
 });
 
+describe('Codex (managed) on offer (spec 0.12.0, §8.1, §11.1)', () => {
+	it('is not offered on a runtime whose connection has not passed the preflight, whatever the platform rule says', () => {
+		const coreKind = createHerdrCoreKind({
+			extraPath: () => '',
+			spawnEnv: () => ({}),
+			vaultPath: () => '/vault',
+			vaultName: () => 'vault',
+			onMismatch: () => undefined,
+			currentScope: () => null,
+			platform: 'linux',
+		});
+		const resolver = new EndpointResolver({
+			kinds: { 'herdr-core': coreKind } as unknown as Record<RuntimeKind, RuntimeKindAdapter>,
+			current: () => null,
+			settings: () => DEFAULT_SETTINGS,
+			save: () => Promise.resolve(),
+			listActions: () => ({ endpointId: 'local', actions: {} as never }),
+		});
+		// The platform rule holds for a local core from a Linux desktop; with no connection, nothing has been checked.
+		expect(coreKind.managedCodexIssue?.(CORE_A)).toBeNull();
+		expect(resolver.managedCodex(CORE_A)).toBe(false);
+	});
+});
+
 describe('pins', () => {
 	it('keeps a herdr runtime’s pins in the settings and saves them', async () => {
 		const { resolver, settings, saves } = harness(defaultLocalRuntime());

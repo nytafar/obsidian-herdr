@@ -39,6 +39,7 @@
 import type { Requester } from '../actions';
 import {
 	commitLabels,
+	firstLabels,
 	MANAGED_AGENT,
 	NOT_CONFIRMED,
 	CODEX_UPDATED,
@@ -119,6 +120,8 @@ export interface UnverifiedTerminal {
 export interface UnfinishedStart {
 	address: string;
 	bindingId: string;
+	/** The thread its first message went to (`gjetr.codex.first`), when the start got that far. */
+	first?: string;
 }
 
 export interface CollectedBindings {
@@ -194,7 +197,9 @@ export function collectManagedBindings(
 		if (!thread) {
 			const startedAt = server.codex.startedAt;
 			const young = options.now !== undefined && startedAt !== null && options.now - startedAt < UNFINISHED_GRACE_MS;
-			if (!options.inFlight?.has(bindingId) && !young) out.unfinished.push({ address: server.terminal.address, bindingId });
+			if (!options.inFlight?.has(bindingId) && !young) {
+				out.unfinished.push({ address: server.terminal.address, bindingId, ...(server.codex.first ? { first: server.codex.first } : {}) });
+			}
 			refuse('its App Server has no thread yet');
 			continue;
 		}
@@ -254,8 +259,10 @@ function newestServers(servers: readonly Labelled[]): Labelled[] {
  * start goes on (§8.2).
  */
 export interface ManagedLeaseSeam {
+	/** Makes the binding's entry where it has none; an entry there is left as it is. */
 	create(binding: ManagedBinding): Promise<void>;
-	remove(binding: ManagedBinding): Promise<void>;
+	/** Drops the binding's entry; with `only`, while it is still an uncommitted start's own (§21.1). */
+	remove(binding: ManagedBinding, only?: { intentId: string | null }): Promise<void>;
 	/**
 	 * A restart's new generation (§8.3): the old `pending` goes once the old
 	 * server is confirmed ended. Rejects when the binding has a lease that did
@@ -263,6 +270,12 @@ export interface ManagedLeaseSeam {
 	 */
 	advance?(binding: ManagedBinding, oldServerEnded: boolean): Promise<void>;
 }
+
+/** Why no TUI starts while an earlier generation's TUI holds the name (§21.2). */
+export const EARLIER_TUI_OPEN = "The terminal of this agent's earlier App Server is still open. Close it, then open the terminal again.";
+
+/** Why a restart started nothing: another window restarted the agent first (§8.2). */
+export const RESTARTED_ELSEWHERE = 'another window restarted this agent';
 
 /** What "Restart" did (§8.3). */
 export type ManagedRestart =
@@ -522,11 +535,14 @@ export class HcManagedCodex {
 		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
 		const bindingId = binding.session.bindingId;
 		const name = tuiTerminalName(bindingId);
-		const running = this.liveTui(bindingId, name);
+		const generation = binding.session.generation;
+		const running = this.liveTui(bindingId, name, (gen) => gen === generation);
 		if (running) {
 			binding.tui = running;
 			return { ok: true, address: running, started: false };
 		}
+		// The name is one for every generation: an earlier App Server's TUI is never this one's (§21.2).
+		if (this.liveTui(bindingId, name, (gen) => gen !== generation)) return { ok: false, reason: EARLIER_TUI_OPEN };
 		const checked = await this.preflight(placement.cwd, binding.codex.path);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
 		if (checked.codex !== binding.codex.path || checked.version !== binding.codex.version) {
@@ -559,7 +575,7 @@ export class HcManagedCodex {
 			return { ok: true, address, started: true };
 		} catch (error) {
 			if (error instanceof HcError && error.kind === 'name_taken') {
-				const other = await this.findLiveTui(send, bindingId, name);
+				const other = await this.findLiveTui(send, bindingId, name, generation);
 				if (other) {
 					binding.tui = other;
 					return { ok: true, address: other, started: false };
@@ -590,12 +606,23 @@ export class HcManagedCodex {
 	 * or the App Server died before the first turn. The server terminal goes;
 	 * the draft stays with the caller, which tells the user {@link NOT_CONFIRMED}.
 	 */
-	async abort(binding: ManagedBinding): Promise<void> {
+	async abort(binding: ManagedBinding, intentId: string | null = null): Promise<void> {
 		this.pending.delete(binding.session.bindingId);
 		const send = this.options.send();
 		if (send && binding.server) await this.killAndRemove(send, binding.server).catch(() => undefined);
-		// The first message's permit, written before any byte went (E2): nothing it permitted ran.
-		await this.options.lease?.remove(binding).catch(() => undefined);
+		// The first message's permit, written before any byte went (E2): nothing it permitted ran. Only while the entry is still the start's.
+		await this.options.lease?.remove(binding, { intentId }).catch(() => undefined);
+	}
+
+	/**
+	 * The thread the first message goes to, on the server, beside its first turn
+	 * (`gjetr.codex.first`, §21.1): not the commit point, only
+	 * what a later read of the core commits from on Codex's word that the
+	 * thread has a turn, once this client is gone.
+	 */
+	async mark(binding: ManagedBinding, threadId: string): Promise<void> {
+		if (!binding.server) return;
+		await this.requester()('terminal.label', { terminal: binding.server, labels: firstLabels(threadId) });
 	}
 
 	/**
@@ -612,39 +639,48 @@ export class HcManagedCodex {
 	}
 
 	/**
-	 * "Restart" (§8.3): the old generation's TUI goes and its server is
-	 * ended (confirmed, so its `pending` can go); a new server starts with
-	 * `gen+1` on a new socket under the next generation's name, labelled with
-	 * the same thread from the start (it is no new start: nothing is
-	 * uncommitted); only once it runs is the old server removed, so a new
-	 * server that does not start leaves the row and its Restart as they were.
-	 * Then the lease moves to the new generation, and only once it has, a new
-	 * TUI on the same thread: the lease, the server and the TUI share one
-	 * generation (§21.2). `binding` is updated in place. The thread is never
-	 * made anew: reopening it is the conversation's resume.
+	 * "Restart" (§8.3) from the generation `binding` has when it is asked:
+	 * only that generation and older ones are this restart's to end. Another
+	 * window's newer generation, seen once the preflight answered, makes it
+	 * start nothing and stop nothing: the caller follows that one (§8.2).
+	 * The old generation's TUI goes and its server is ended; a new server
+	 * starts with `gen+1` on a new socket under the next generation's name,
+	 * labelled with the same thread from the start (it is no new start:
+	 * nothing is uncommitted); only once it runs is the old server removed,
+	 * so a new server that does not start leaves the row and its Restart as
+	 * they were. Then the lease moves to the new generation, its old
+	 * `pending` dropped only when every old server is confirmed ended
+	 * (removed, since herdr-core may answer a kill before the process is
+	 * gone); and only once the lease moved, a new TUI on the same thread: the
+	 * lease, the server and the TUI share one generation (§21.2). `binding`
+	 * is updated in place. The thread is never made anew: reopening it is the
+	 * conversation's resume.
 	 */
 	async restart(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedRestart> {
 		const thread = binding.session.sessionId;
 		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
 		const bindingId = binding.session.bindingId;
+		const from = binding.session.generation;
+		const ours = (gen: number): boolean => gen <= from;
 		const checked = await this.preflight(placement.cwd, binding.codex.path);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
+		if (this.newestGeneration(bindingId) > from) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		let send: Requester;
 		try {
 			send = this.requester();
 		} catch (error) {
 			return { ok: false, reason: describeHcError(error) };
 		}
-		const generation = binding.session.generation + 1;
+		const generation = from + 1;
 		const socket = socketPath(checked.dir, bindingId, generation);
 		const issue = socketPathIssue(socket);
 		if (issue) return { ok: false, reason: issue };
-		// The old generation ended, confirmed: its TUI's name is free, and its `pending` can go. Its server stands for the row.
-		const old = this.serversOf(bindingId);
+		// This restart's own old generation: its TUI's name is freed, and its server is ended. Its server stands for the row.
+		const old = this.serversOf(bindingId, ours);
 		try {
 			const tuis = new Set<string>();
-			if (binding.tui) tuis.add(binding.tui);
-			const live = this.liveTui(bindingId, tuiTerminalName(bindingId));
+			if (binding.tui && this.generationOf(binding.tui) <= from) tuis.add(binding.tui);
+			const live = this.liveTui(bindingId, tuiTerminalName(bindingId), ours);
 			if (live) tuis.add(live);
 			for (const address of tuis) await this.killAndRemove(send, address);
 			binding.tui = null;
@@ -668,18 +704,26 @@ export class HcManagedCodex {
 			if (!address) throw new Error('herdr-core answered without a terminal address');
 		} catch (error) {
 			// Another client is restarting it: start nothing, and follow its generation (§8.2).
-			if (error instanceof HcError && error.kind === 'name_taken') return { ok: false, reason: 'another window is restarting this agent' };
+			if (error instanceof HcError && error.kind === 'name_taken') return { ok: false, reason: RESTARTED_ELSEWHERE };
 			return { ok: false, reason: `the App Server did not start: ${describeHcError(error)}` };
 		}
 		binding.server = address;
 		binding.socket = socket;
 		binding.codex = codex;
 		binding.session.generation = generation;
-		for (const ended of old) await this.killAndRemove(send, ended).catch(() => undefined);
+		// Confirmed ended only once removed: a kill herdr-core answered after its timeout may have left the process running.
+		let oldEnded = true;
+		for (const ended of old) {
+			try {
+				await this.killAndRemove(send, ended);
+			} catch {
+				oldEnded = false;
+			}
+		}
 		const failure = await this.waitForServer(address, socket, codex.path);
 		if (failure !== null) return { ok: false, reason: failure };
 		try {
-			await this.options.lease?.advance?.(binding, true);
+			await this.options.lease?.advance?.(binding, oldEnded);
 		} catch (error) {
 			return {
 				ok: false,
@@ -689,15 +733,31 @@ export class HcManagedCodex {
 		return { ok: true, tui: await this.startTui(binding, placement) };
 	}
 
-	/** Every server terminal of a binding the core last reported, of any generation. */
-	private serversOf(bindingId: string): string[] {
+	/** A terminal's binding generation, as the core last reported it; 0 when it has none. */
+	private generationOf(address: string): number {
+		const record = this.options.terminals().find((terminal) => terminal.address === address);
+		return readCodexLabels(record?.labels)?.generation ?? 0;
+	}
+
+	/** Every server terminal of a binding the core last reported, of any generation, or of those `generation` accepts. */
+	private serversOf(bindingId: string, generation: (gen: number) => boolean = () => true): string[] {
 		return this.options
 			.terminals()
 			.filter((terminal) => {
 				const codex = readCodexLabels(terminal.labels);
-				return codex?.bindingId === bindingId && codex.role === 'server';
+				return codex?.bindingId === bindingId && codex.role === 'server' && generation(codex.generation ?? 0);
 			})
 			.map((terminal) => terminal.address);
+	}
+
+	/** The newest generation of a binding's servers the core last reported; 0 for none. */
+	private newestGeneration(bindingId: string): number {
+		let newest = 0;
+		for (const terminal of this.options.terminals()) {
+			const codex = readCodexLabels(terminal.labels);
+			if (codex?.bindingId === bindingId && codex.role === 'server') newest = Math.max(newest, codex.generation ?? 0);
+		}
+		return newest;
 	}
 
 	/**
@@ -711,7 +771,7 @@ export class HcManagedCodex {
 		this.pending.delete(binding.session.bindingId);
 		const tuis = new Set<string>();
 		if (binding.tui) tuis.add(binding.tui);
-		const live = this.liveTui(binding.session.bindingId, tuiTerminalName(binding.session.bindingId));
+		const live = this.liveTui(binding.session.bindingId, tuiTerminalName(binding.session.bindingId), () => true);
 		if (live) tuis.add(live);
 		for (const address of tuis) await this.killAndRemove(send, address);
 		binding.tui = null;
@@ -722,26 +782,23 @@ export class HcManagedCodex {
 		await this.options.lease?.remove(binding).catch(() => undefined);
 	}
 
-	/** The binding's live TUI by its name and label, as the core last reported it. */
-	private liveTui(bindingId: string, name: string): string | null {
-		const found = this.options
-			.terminals()
-			.find(
-				(terminal) =>
-					terminal.name === name &&
-					terminal.state !== 'finished' &&
-					readCodexLabels(terminal.labels)?.bindingId === bindingId,
-			);
+	/** The binding's live TUI by its name and label, of a generation `generation` accepts, as the core last reported it. */
+	private liveTui(bindingId: string, name: string, generation: (gen: number) => boolean): string | null {
+		const found = this.options.terminals().find((terminal) => {
+			const codex = readCodexLabels(terminal.labels);
+			return terminal.name === name && terminal.state !== 'finished' && codex?.bindingId === bindingId && generation(codex.generation ?? 0);
+		});
 		return found?.address ?? null;
 	}
 
-	/** Asks the core for the terminal that holds the name, for when the scope has not heard of it yet. */
-	private async findLiveTui(send: Requester, bindingId: string, name: string): Promise<string | null> {
-		const known = this.liveTui(bindingId, name);
+	/** Asks the core for the terminal that holds the name, of `generation`, for when the scope has not heard of it yet. */
+	private async findLiveTui(send: Requester, bindingId: string, name: string, generation: number): Promise<string | null> {
+		const known = this.liveTui(bindingId, name, (gen) => gen === generation);
 		if (known) return known;
 		try {
 			const record = parseTerminal(await send<unknown>('terminal.get', { terminal: name }));
-			if (record && record.state !== 'finished' && readCodexLabels(record.labels)?.bindingId === bindingId) return record.address;
+			const codex = readCodexLabels(record?.labels);
+			if (record && record.state !== 'finished' && codex?.bindingId === bindingId && codex.generation === generation) return record.address;
 		} catch {
 			// Not there, or not readable: the caller says so.
 		}

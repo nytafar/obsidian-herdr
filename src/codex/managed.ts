@@ -46,6 +46,13 @@ export const LABEL_CODEX_BIN = 'gjetr.codex.bin';
 export const LABEL_CODEX_VER = 'gjetr.codex.ver';
 /** When the start began, in epoch ms, on the server: how long another client waits before calling it unfinished. */
 export const LABEL_CODEX_STARTED = 'gjetr.codex.started';
+/**
+ * The thread the first message went to, on the server, written beside the
+ * first `turn/start`: not the commit point (§21.1), only what a later read
+ * of the core tries the commit again from once the client that started it
+ * is gone, and only on Codex's word that the thread has a turn.
+ */
+export const LABEL_CODEX_FIRST = 'gjetr.codex.first';
 
 /**
  * How long a server without a thread may be another Obsidian's start in
@@ -112,6 +119,8 @@ export interface CodexLabels {
 	version: string | null;
 	/** When the start began (epoch ms); null when the label is missing or not a number. */
 	startedAt: number | null;
+	/** The thread an uncommitted start's first message went to ({@link LABEL_CODEX_FIRST}); null without one. */
+	first: string | null;
 }
 
 function label(labels: Readonly<Record<string, string>>, key: string): string | null {
@@ -136,6 +145,7 @@ export function readCodexLabels(labels: Readonly<Record<string, string>> | undef
 		bin: label(labels, LABEL_CODEX_BIN),
 		version: label(labels, LABEL_CODEX_VER),
 		startedAt: startedAtOf(label(labels, LABEL_CODEX_STARTED)),
+		first: label(labels, LABEL_CODEX_FIRST),
 	};
 }
 
@@ -171,6 +181,11 @@ export function serverLabels(start: ServerStart): Record<string, string> {
 		[LABEL_CODEX_VER]: start.codex.version,
 		...(start.startedAt !== undefined ? { [LABEL_CODEX_STARTED]: String(Math.floor(start.startedAt)) } : {}),
 	};
+}
+
+/** The label the first message's thread is written under before its turn is known ({@link LABEL_CODEX_FIRST}). */
+export function firstLabels(threadId: string): Record<string, string> {
+	return { [LABEL_CODEX_FIRST]: threadId };
 }
 
 /** The one label the commit point writes on the server terminal. */

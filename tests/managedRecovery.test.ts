@@ -9,7 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import { CODEX_UPDATED, commitLabels, serverLabels, serverTerminalName, tuiLabels, tuiTerminalName } from '../src/codex/managed';
 import { RESUME_FAILED_PREFIX, SERVER_STOPPED_TEXT, THREAD_SWITCHED } from '../src/codex/managedAgent';
-import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
+import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER, TUI_NEEDS_INPUT } from '../src/hc/managedAgents';
+import { EARLIER_TUI_OPEN } from '../src/hc/managedCodex';
 import { INPUT_TERMINAL } from '../src/hc/managedInput';
 import { rowMenuItems } from '../src/views/rowMenu';
 import { SessionModel } from '../src/native/sessionModel';
@@ -35,6 +36,29 @@ async function seeded(options: Parameters<ManagedRig['seedBinding']>[0] = {}) {
 	await settle();
 	return { rig, a, ...seed, tuiAddress: seed.tui ?? '' };
 }
+
+describe('a cold start: the terminals before the herdr-app scope (§7 rule 1, R4)', () => {
+	it('reads the bindings again once the scope is read, and a view opened in the gap finds its thread', async () => {
+		const rig = new ManagedRig();
+		const { tui } = rig.seedBinding();
+		const a = rig.client('a', { spacesLater: true });
+		await settle();
+		// No scope read yet: no binding shows (§7 rule 1).
+		expect(a.agents.pane(tui ?? '')).toBeNull();
+		const early = view(a, tui ?? '');
+		await settle();
+		// The herdr-app document is read, and nothing else happens on a quiet core.
+		a.scope.setSpaces([]);
+		await settle();
+		expect(a.agents.pane(tui ?? '')?.role).toBe('tui');
+		expect(text(early)).toContain('hi there');
+		const late = view(a, tui ?? '');
+		await settle();
+		expect(text(late)).toContain('hi there');
+		early.dispose();
+		late.dispose();
+	});
+});
 
 describe('the TUI closed (§8.3, §7 rule 2)', () => {
 	it('the row moves to the App Server as "Terminal closed", the view goes on, and Open in terminal brings the TUI back', async () => {
@@ -206,6 +230,141 @@ describe('the App Server stopped (§8.3)', () => {
 		expect(mine.serverStopped).toBe(false);
 		expect(methods(rig, mine.binding.socket)).toContain('thread/resume');
 		model.dispose();
+	});
+});
+
+describe('restarts that meet (§8.3, §21.2)', () => {
+	const live = (rig: ManagedRig): string[] =>
+		[...rig.core.terminals.values()]
+			.filter((raw) => raw.state === 'live')
+			.map((raw) => raw.address)
+			.sort();
+
+	it('a restart that lost the race stops nothing of the winner: its App Server and TUI run on', async () => {
+		const { rig, a, server, tuiAddress, binding } = await seeded();
+		const b = rig.client('b');
+		await settle();
+		rig.core.finish(server);
+		rig.server(binding.socket).stop();
+		rig.sync();
+		await settle();
+		// A's preflight waits; meanwhile B restarts the agent all the way.
+		let release = (): void => undefined;
+		rig.core.holdNext.set('machine.exec', [new Promise<void>((resolve) => (release = resolve))]);
+		const late = a.agents.restart(tuiAddress);
+		await settle();
+		expect(await b.agents.restart(tuiAddress)).toBeNull();
+		await settle(20);
+		const winner = live(rig);
+		expect(winner).toHaveLength(2);
+		release();
+		expect(await late).not.toBeNull();
+		await settle(20);
+		expect(live(rig)).toEqual(winner);
+		expect(rig.leaseDoc()?.leases[binding.session.bindingId]).toMatchObject({ generation: 2 });
+		expect(a.agents.bindings().bindings[0]?.session.generation).toBe(2);
+	});
+
+	it('an old App Server not confirmed ended keeps its pending; the confirmation, when it comes, clears it', async () => {
+		const { rig, a, server, tuiAddress, binding } = await seeded();
+		const bindingId = binding.session.bindingId;
+		const doc = rig.leaseDoc();
+		const pending = { intentId: 'lost', type: 'prompt', by: 'client-a', session: 'session-a', generation: 1, at: 0, state: 'unconfirmed' };
+		rig.core.docs.set('gjetr-codex', { value: { v: 1, leases: { [bindingId]: { ...doc?.leases[bindingId], pending } } }, version: 40 });
+		rig.docChanged();
+		await settle();
+		// Codex was updated under the running server; herdr-core answers the kill, and the process goes on.
+		rig.core.stubborn.add(server);
+		rig.core.preflight = preflightOutput({ ver: 'codex-cli 0.175.0' });
+		await a.agents.restart(tuiAddress);
+		await settle(20);
+		expect(rig.core.terminals.get(server)?.state).toBe('live');
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 2, pending: { intentId: 'lost' } });
+		// The old server ends after all: herdr-core says so, and the old generation's pending goes.
+		rig.core.finish(server);
+		rig.sync();
+		await settle(20);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 2, pending: null });
+	});
+
+	it('a pending the lease kept into the new generation is cleared once the old App Server is confirmed ended', async () => {
+		const { rig, a, server, binding } = await seeded();
+		const bindingId = binding.session.bindingId;
+		// Another window took over on generation 2 while generation 1 still ran: the lease moved, its pending did not go.
+		const doc = rig.leaseDoc();
+		const pending = { intentId: 'lost', type: 'prompt', by: 'client-a', session: 'session-a', generation: 1, at: 0, state: 'unconfirmed' };
+		rig.core.docs.set('gjetr-codex', { value: { v: 1, leases: { [bindingId]: { ...doc?.leases[bindingId], generation: 2, pending } } }, version: 40 });
+		rig.core.add({
+			name: `${serverTerminalName(bindingId)}-g2`,
+			cwd: '/home/lasse/hvelv/notes',
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 2, socket: `/run/user/1000/gjetr/codex/${bindingId}.2.sock`, codex: binding.codex }),
+				...commitLabels(binding.session.sessionId),
+			},
+		});
+		rig.sync();
+		rig.docChanged();
+		await settle(20);
+		expect(a.agents.bindings().bindings[0]?.session.generation).toBe(2);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ pending: { intentId: 'lost' } });
+		rig.core.finish(server);
+		rig.sync();
+		await settle(20);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 2, pending: null });
+	});
+
+	it('Open in terminal starts no TUI while the input could not be recorded: the lease, the server and the TUI share one generation', async () => {
+		const { rig, a, server, binding } = await seeded();
+		const bindingId = binding.session.bindingId;
+		rig.core.finish(server);
+		rig.server(binding.socket).stop();
+		rig.sync();
+		await settle();
+		rig.core.failNext.set('doc.get', Array.from({ length: 12 }, () => hcError('doc.get', 'internal')));
+		expect(await a.agents.restart(binding.tui ?? '')).toContain('input');
+		await settle(20);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 1 });
+		const row = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'server' && raw.state === 'live')?.address ?? '';
+		rig.core.failNext.set('doc.get', Array.from({ length: 12 }, () => hcError('doc.get', 'internal')));
+		const opened = await a.agents.openTerminal(row);
+		rig.core.failNext.delete('doc.get');
+		expect(opened).toEqual({ problem: TUI_NEEDS_INPUT });
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live')).toEqual([]);
+	});
+
+	it('Open in terminal never takes a TUI of an earlier App Server for the new one', async () => {
+		const { rig, a, server, tuiAddress, binding } = await seeded();
+		const bindingId = binding.session.bindingId;
+		// Generation 2 runs; generation 1's TUI is still open on the old, ended server.
+		rig.core.finish(server);
+		const g2 = rig.core.add({
+			name: `${serverTerminalName(bindingId)}-g2`,
+			cwd: '/home/lasse/hvelv/notes',
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 2, socket: `/run/user/1000/gjetr/codex/${bindingId}.2.sock`, codex: binding.codex }),
+				...commitLabels(binding.session.sessionId),
+			},
+		});
+		rig.sync();
+		await settle(10);
+		expect(a.agents.pane(g2.address)?.role).toBe('server');
+		const opened = await a.agents.openTerminal(g2.address);
+		expect(opened).not.toEqual({ address: tuiAddress });
+		expect(opened).toEqual({ problem: EARLIER_TUI_OPEN });
+	});
+
+	it('a Restart refused before it began keeps the row’s Restart while the old App Server runs', async () => {
+		const { rig, a, server, tuiAddress } = await seeded();
+		rig.core.finish(tuiAddress);
+		rig.sync();
+		rig.core.preflight = preflightOutput({ ver: 'codex-cli 0.175.0' });
+		expect(await a.agents.openTerminal(server)).toEqual({ problem: CODEX_UPDATED });
+		expect(a.scope.list().find((pane) => pane.paneId === server)?.canRestart).toBe(true);
+		rig.core.failNext.set('machine.exec', [hcError('machine.exec', 'internal')]);
+		expect(await a.agents.restart(server)).not.toBeNull();
+		await settle();
+		expect(rig.core.terminals.get(server)?.state).toBe('live');
+		expect(a.scope.list().find((pane) => pane.paneId === server)?.canRestart).toBe(true);
 	});
 });
 
