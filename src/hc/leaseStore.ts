@@ -84,8 +84,8 @@ export interface BindingLease extends ManagedLease {
 	 * generations' servers are confirmed ended (§21.2).
 	 */
 	take(surface: InputOwner, generation: number, oldServersEnded?: boolean): Promise<LeaseWrite>;
-	/** E10: a user message from elsewhere moves the owner to the terminal. */
-	yieldTo(input: OutsideInput): Promise<LeaseWrite>;
+	/** E10: a user message from elsewhere, received in server generation `generation`, moves the owner to the terminal. */
+	yieldTo(input: OutsideInput, generation: number): Promise<LeaseWrite>;
 	/** A new server generation; the old `pending` goes only when the old server is confirmed ended. */
 	advance(generation: number, oldServerEnded: boolean): Promise<LeaseWrite>;
 }
@@ -159,7 +159,10 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 					const taken = takeOver(lease, { surface, clientId: this.options.client.clientId, generation });
 					return taken.generation < generation ? advanceGeneration(taken, generation, oldServersEnded) : taken;
 				}),
-			yieldTo: (input) => write((lease) => (lease ? yieldToTerminal(lease, input) : 'owner-unknown')),
+			// The message's generation against the lease as the core holds it, in the step the write is made from:
+			// a restart moves the generation without the term, so the term alone does not tell (§21.4).
+			yieldTo: (input, generation) =>
+				write((lease) => (!lease ? 'owner-unknown' : lease.generation === generation ? yieldToTerminal(lease, input) : lease)),
 			advance: (generation, oldServerEnded) =>
 				write((lease) => (lease ? advanceGeneration(lease, generation, oldServerEnded) : 'owner-unknown')),
 		};

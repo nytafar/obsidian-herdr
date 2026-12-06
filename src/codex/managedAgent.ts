@@ -58,8 +58,12 @@ export const FIRST_TURN_WAIT_MS = 5_000;
 export interface ManagedLease extends LeasePort {
 	/** The local copy, for drawing and matching evidence only (E1); null when unread or missing. */
 	lease(): InputLease | null;
-	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
-	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
+	/**
+	 * E10: a user message from elsewhere, received in server generation
+	 * `generation`, moves the owner to the terminal, by a versioned write
+	 * whose step checks that generation against the lease as read (§21.4).
+	 */
+	yieldTo?(input: OutsideInput, generation: number): Promise<LeaseWrite>;
 	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
 	take?(surface: 'native' | 'terminal', generation: number): Promise<LeaseWrite>;
 }
@@ -463,7 +467,7 @@ export class ManagedAgent {
 			return;
 		}
 		const current = evidence.generation === this.binding.session.generation && lease.generation === evidence.generation;
-		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term });
+		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term }, evidence.generation);
 		void moved
 			?.then((write) => {
 				if (write.status === 'written' && write.lease.owner === 'terminal') this.setNote(TYPED_IN_TERMINAL);
