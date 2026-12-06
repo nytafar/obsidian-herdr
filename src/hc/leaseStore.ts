@@ -90,6 +90,12 @@ export interface BindingLease extends ManagedLease {
 	advance(generation: number, oldServerEnded: boolean): Promise<LeaseWrite>;
 	/** §8.2: the entry with the Native view as owner and this client as holder, where there is none; an entry there is left. */
 	create(generation: number): Promise<LeaseWrite>;
+	/**
+	 * §21.2: a `pending` of a generation older than the lease's, once every
+	 * older server of the binding is confirmed ended (the caller's word),
+	 * goes; also when the lease reached `generation` before that was known.
+	 */
+	dropOlderPending(generation: number): Promise<LeaseWrite>;
 }
 
 interface Held {
@@ -171,6 +177,12 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 			advance: (generation, oldServerEnded) =>
 				write((lease) => (lease ? advanceGeneration(lease, generation, oldServerEnded) : 'owner-unknown')),
 			create: (generation) => write((lease) => lease ?? takeOver(null, { surface: 'native', clientId: this.options.client.clientId, generation })),
+			dropOlderPending: (generation) =>
+				write((lease) => {
+					if (!lease) return 'owner-unknown';
+					const stale = lease.pending !== null && lease.pending.generation < lease.generation && lease.generation === generation;
+					return stale ? { ...lease, pending: null } : lease;
+				}),
 		};
 		this.held.set(bindingId, { port, view });
 		// A port made after a read starts from it; doc events keep it fresh from here.

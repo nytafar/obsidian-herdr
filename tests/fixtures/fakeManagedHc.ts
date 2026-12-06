@@ -66,6 +66,8 @@ export class FakeManagedCore {
 	readonly loseAnswer = new Map<string, number>();
 	/** Gates the next calls of a method wait on, in order, before they are done: to interleave two clients. */
 	readonly holdNext = new Map<string, Promise<void>[]>();
+	/** Terminals whose process `terminal.kill` answers for, but which go on running (herdr-core answers a kill after its timeout). */
+	readonly stubborn = new Set<string>();
 	private next = 1;
 
 	requester(client = 'a'): Requester {
@@ -163,7 +165,7 @@ export class FakeManagedCore {
 				const raw = this.find(params.terminal);
 				if (!raw) throw hcError(method, 'not_found');
 				if (raw.state === 'finished') throw hcError(method, 'finished');
-				this.finish(raw.address);
+				if (!this.stubborn.has(raw.address)) this.finish(raw.address);
 				return { ...raw };
 			}
 			case 'terminal.rm': {

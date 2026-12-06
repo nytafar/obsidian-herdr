@@ -103,7 +103,11 @@ export class ManagedRig {
 			send: () => (connected ? requester : null),
 			terminals: () => scope.terminals(),
 			probe: (socket) => (this.core.listening.has(socket) ? Promise.resolve() : Promise.reject(new Error('ENOENT'))),
-			sleep: () => flush(),
+			// The bootstrap's waits pass the rig's clock too: a wait with a deadline ends.
+			sleep: (ms) => {
+				this.now += ms;
+				return flush();
+			},
 			now: () => this.now,
 			lease: leases,
 			newBindingId: () => this.bindingId(),

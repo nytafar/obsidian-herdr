@@ -70,6 +70,9 @@ export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to
 /** How long an unfinished start whose first turn Codex could not tell about rests before it is asked again (§21.1). */
 const RECOVER_REST_MS = 30_000;
 
+/** Why "Open in terminal" starts no TUI while the input could not be recorded in herdr-core (§10.1, §21.2). */
+export const TUI_NEEDS_INPUT = 'Gjetr could not record in herdr-core that the terminal has input, so the terminal was not started. Try again.';
+
 /** The terminal strip while this window's native view has a managed agent's input (E9). */
 export const TERMINAL_INPUT_NATIVE = "The native view in this window has input, so typing here does nothing. Take over here to type in the terminal.";
 
@@ -135,6 +138,8 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly offLeases: () => void;
 	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
 	private readonly restarting = new Set<string>();
+	/** Bindings whose older generation's `pending` is being dropped (§21.2). */
+	private readonly dropping = new Set<string>();
 	/** Unfinished starts with a first message this client asked Codex about (§21.1): asking, found empty, or resting until then. */
 	private readonly recovering = new Map<string, { state: 'asking' | 'empty' } | { state: 'rest'; until: number }>();
 	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
@@ -145,7 +150,12 @@ export class HcManagedAgents implements ConversationSource {
 		this.offScope = options.scope.onIngested(() => this.sync());
 		// A cold start reads the terminals before the scope (§7 rule 1): the bindings are read again once it moves.
 		this.offResolved = options.scope.onResolved?.(() => this.sync()) ?? (() => undefined);
-		this.offLeases = options.leases.on((bindingId) => this.changedBinding(bindingId));
+		this.offLeases = options.leases.on((bindingId) => {
+			this.changedBinding(bindingId);
+			// A lease that reached a new generation with an older `pending`, after its old server ended (§21.2).
+			const binding = this.collected.bindings.find((each) => each.session.bindingId === bindingId);
+			if (binding) this.dropOlderPending(binding);
+		});
 		this.sync();
 	}
 
@@ -403,10 +413,15 @@ export class HcManagedAgents implements ConversationSource {
 			return { address };
 		}
 		if (pane.role === 'start') return { problem: TERMINAL_OPENS_LATER };
-		// Step 1: an unreachable core still switches the tab; E8 holds then.
-		await this.take(address, 'terminal').catch(() => undefined);
+		// Step 1: an unreachable core still switches the tab to a TUI there is; E8 holds then.
+		const taken = await this.take(address, 'terminal').then(
+			() => true,
+			() => false,
+		);
 		const binding = pane.agent.binding;
 		if (binding.tui && this.options.scope.terminal(binding.tui)?.state !== 'finished') return { address: binding.tui };
+		// No TUI is started past a lease the core did not move: it would run a generation the lease is not at (§21.2).
+		if (!taken) return { problem: TUI_NEEDS_INPUT };
 		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
 		this.sync();
@@ -431,14 +446,17 @@ export class HcManagedAgents implements ConversationSource {
 		const before = agent.binding.session.generation;
 		const placement = this.placementOf(agent.binding);
 		this.restarting.add(bindingId);
-		this.markUpdated(bindingId, false);
 		let result;
 		try {
 			result = await this.options.bootstrap.restart(agent.binding, placement);
 		} finally {
 			this.restarting.delete(bindingId);
 		}
-		if (agent.binding.session.generation !== before) agent.generationChanged(before);
+		// "Codex updated" is over once a new generation runs; a restart refused before it began leaves it on the row.
+		if (agent.binding.session.generation !== before) {
+			this.markUpdated(bindingId, false);
+			agent.generationChanged(before);
+		}
 		this.sync();
 		if (!result.ok) return result.reason;
 		return result.tui.ok ? null : result.tui.reason;
@@ -596,6 +614,27 @@ export class HcManagedAgents implements ConversationSource {
 		// Only a binding ended here, or the connection's end, forgets it.
 		for (const bindingId of changed) this.changedBinding(bindingId);
 		for (const start of this.collected.unfinished) this.recover(start);
+		for (const binding of this.collected.bindings) this.dropOlderPending(binding);
+	}
+
+	/**
+	 * §21.2: a `pending` of an older generation goes once that generation's
+	 * servers are confirmed ended in hc (finished, or removed), however the
+	 * lease reached the new one: a restart whose old server was not yet
+	 * confirmed ended, or a take-over on the new generation while it ran.
+	 */
+	private dropOlderPending(binding: CollectedBinding): void {
+		const bindingId = binding.session.bindingId;
+		const generation = binding.session.generation;
+		const lease = this.options.leases.lease(bindingId).lease();
+		if (!lease?.pending || lease.generation !== generation || lease.pending.generation >= generation) return;
+		if (this.dropping.has(bindingId) || this.restarting.has(bindingId) || !this.oldServersEnded(bindingId, generation)) return;
+		this.dropping.add(bindingId);
+		void this.options.leases
+			.lease(bindingId)
+			.dropOlderPending(generation)
+			.catch(() => undefined)
+			.finally(() => this.dropping.delete(bindingId));
 	}
 
 	/**

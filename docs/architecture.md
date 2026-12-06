@@ -3113,8 +3113,17 @@ clients of that one thread.
   `gjetr-codex-<id8>-g<gen>` from the second generation on: a restart runs
   the new server before it removes the old, ended one, so a server that
   does not start leaves the row and its Restart, and two restarts still
-  meet on `name_taken`. The newest generation's server is the binding's; the
-  lease moves to it before its TUI starts. The socket is
+  meet on `name_taken`. A restart ends only its own generation and older
+  ones: one that finds a newer generation once its preflight answered
+  stops nothing and follows it. The newest generation's server is the
+  binding's; the lease moves to it before its TUI starts, and its old
+  `pending` goes only once the old servers are confirmed ended (removed,
+  or reported finished by hc: herdr-core can answer `terminal.kill` after
+  its timeout with the process still running). Whoever sees that later
+  clears it then, also when the lease already reached the new generation.
+  No TUI of another generation is ever taken for this one, and "Open in
+  terminal" starts none while the core did not take its switch of the
+  input. The socket is
   `<binding>.<generation>.sock` under
   `${XDG_RUNTIME_DIR:-$HOME/.cache}/gjetr/codex`, and answered after
   0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
