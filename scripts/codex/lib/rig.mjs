@@ -2,7 +2,9 @@
 // stub, an isolated herdr-core whose terminals inherit that environment, the
 // App Server in one hc terminal and the official TUI in another, as the spec's
 // managed bootstrap (§8.2) runs them. Meant to run inside its own network
-// namespace (scripts/codex/run-isolated.sh): loopback only.
+// namespace (scripts/codex/run-isolated.sh): loopback only. Where there is
+// none (macOS), the isolation is the hc session, scratch paths and the
+// scratch Codex home with the stub as its only provider; the run log says so.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, appendFileSync } from 'node:fs';
 import { HC, IsolatedCore, scratch } from './hcIsolated.mjs';
@@ -77,13 +79,17 @@ export class Rig {
 		return s;
 	}
 
-	/** The spec's server command line (§8.2), in its own hc terminal. */
+	/**
+	 * The spec's server command line (§8.2), in its own hc terminal, in the
+	 * agent's folder as the plugin starts it. Never hc's default folder: on
+	 * macOS that is the real home, whose .codex is the user's own.
+	 */
 	startServer(bindingId, generation) {
 		const sock = `${bindingId}.${generation}.sock`;
 		const name = `gjetr-codex-${bindingId.slice(0, 8)}`;
 		const labels = { 'gjetr.codex': bindingId, 'gjetr.codex.role': 'server', 'gjetr.codex.gen': String(generation), 'gjetr.codex.sock': `${this.sockDir}/${sock}` };
 		const r = this.hc([
-			'run', '--bg', '--no-parent', '--no-notify', '--name', name,
+			'run', '--bg', '--no-parent', '--no-notify', '--name', name, '--cwd', this.work,
 			...Object.entries(labels).flatMap(([k, v]) => ['--label', `${k}=${v}`]),
 			'--', 'sh', '-c', 'umask 077; mkdir -p "$1" && exec "$2" app-server --listen "unix://$1/$3"', 'sh', this.sockDir, this.codex, sock,
 		]);
