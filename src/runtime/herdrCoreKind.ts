@@ -568,8 +568,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		// one, and hc's templates either way.
 		managedCodexIssue,
 		// The platform rule, then the published connection's preflight (§11.1).
-		managedCodexStartIssue: (runtime) =>
-			managedCodexIssue(runtime) ?? managedByEndpoint.get(runtime.id)?.startIssue() ?? PREFLIGHT_NOT_RUN,
+		managedCodexStartIssue: (runtime) => managedStartIssue(managedCodexIssue(runtime), managedByEndpoint.get(runtime.id)),
 		probeAgents: async (connection, programs) => {
 			const client = connection.client;
 			const requester = { request: <T,>(method: string, params: unknown) => client.request<T>(method, params) };
@@ -654,6 +653,16 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
  * socket on the agent's host as plain bytes over ssh's pipes, no shell here
  * and no PTY (spec 0.12.0, §6.3; S3 measured it from a Mac).
  */
+/**
+ * Why "Codex (managed)" is not on offer for a runtime (§11.1): the platform
+ * rule first, then the connection's preflight. A passed preflight is null and
+ * must stay null, not fall through to "not run".
+ */
+export function managedStartIssue(platform: string | null, agents: { startIssue(): string | null } | undefined): string | null {
+	if (platform !== null) return platform;
+	return agents ? agents.startIssue() : PREFLIGHT_NOT_RUN;
+}
+
 export function codexProxyArgv(host: string, codex: string, socket: string): string[] {
 	return ['ssh', '-T', ...HC_SSH_OPTIONS, sshHost(host), `exec ${shellQuote(codex)} app-server proxy --sock ${shellQuote(socket)}`];
 }
