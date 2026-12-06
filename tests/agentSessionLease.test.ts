@@ -21,6 +21,7 @@ import {
 	withLease,
 	yieldToTerminal,
 	type InputLease,
+	type PendingSend,
 	type PermitAsk,
 } from '../src/agentSession/inputLease';
 import { leasePort, readLease, requestPermit, updateLease } from '../src/agentSession/leaseProtocol';
@@ -481,5 +482,142 @@ describe('the lease port a sender uses', () => {
 		expect(port.pending()).toMatchObject({ intentId: 'x', by: B.clientId });
 		port.observe({ v: 9 });
 		expect(port.lease()).toBeNull();
+	});
+});
+
+describe('the lease port keeps its writes in order (review round 3)', () => {
+	/** A held write: the core takes it only when the test lets it through. */
+	const hold = (store: MemoryDoc): (() => void) => {
+		let release = (): void => {};
+		store.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+		return () => release();
+	};
+	const settled = async (): Promise<void> => {
+		for (let i = 0; i < 10; i++) await Promise.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	};
+	/** X: an unconfirmed prompt of this client, then "Send anyway" on it as Y. */
+	const sendAnyway = async (store: MemoryDoc, port: ReturnType<typeof leasePort>): Promise<PendingSend | null> => {
+		store.put(markUnconfirmed(granted(permit(nativeLease(), ask('x'))), 'x'));
+		const result = await port.permit({ intentId: 'y', type: 'prompt', generation: 1, sendAnyway: 'x' });
+		if (!result.granted) throw new Error(`no permit: ${result.code}`);
+		expect(result.replaced?.intentId).toBe('x');
+		return result.replaced;
+	};
+
+	it('a withdrawal never brings back a pending whose evidence came while it waited on the core', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		const replaced = await sendAnyway(store, port);
+		const release = hold(store);
+		const withdrawing = port.withdraw('y', replaced);
+		await settled();
+		// Evidence for X: its settle finds Y in the core, and has nothing to change.
+		await port.settle('x');
+		expect(store.lease()?.pending?.intentId).toBe('y');
+		release();
+		await withdrawing;
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('evidence for a request keeps a withdrawal from bringing back an earlier answer to it', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(markUnconfirmed(granted(permit(nativeLease(), ask('a1', { type: 'answer', request: 'b:1:n:8' }))), 'a1'));
+		const result = await port.permit({ intentId: 'a2', type: 'answer', generation: 1, request: 'b:1:n:8' });
+		if (!result.granted) throw new Error(`no permit: ${result.code}`);
+		const release = hold(store);
+		const withdrawing = port.withdraw('a2', result.replaced);
+		await settled();
+		port.outcome({ request: 'b:1:n:8' });
+		release();
+		await withdrawing;
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('a withdrawal owed after a lost permit reply does not bring back a pending settled meanwhile', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(markUnconfirmed(granted(permit(nativeLease(), ask('x'))), 'x'));
+		store.lose = 'landed';
+		store.beforeSet = () => {
+			store.failGet = true;
+		};
+		const result = await port.permit({ intentId: 'y', type: 'prompt', generation: 1, sendAnyway: 'x' });
+		expect(result).toMatchObject({ granted: false, maybeWritten: { replaced: { intentId: 'x' } } });
+		store.failGet = false;
+		await port.settle('x');
+		expect(store.lease()?.pending?.intentId).toBe('y');
+		port.observe(store.value);
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('an older write\'s ok never drops a newer debt for the same intent', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(granted(permit(nativeLease(), ask('x'))));
+		const release = hold(store);
+		const unconfirming = port.unconfirm('x');
+		await settled();
+		// The settle comes after it, and the core cannot be asked: it is owed.
+		store.failGet = true;
+		await port.settle('x');
+		store.failGet = false;
+		release();
+		await unconfirming;
+		port.observe(store.value);
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('... by the order of the calls alone: a withdrawal owed after an unconfirm is still paid when the unconfirm lands', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(granted(permit(nativeLease(), ask('x'))));
+		const release = hold(store);
+		const unconfirming = port.unconfirm('x');
+		await settled();
+		store.failGet = true;
+		await port.withdraw('x', null);
+		store.failGet = false;
+		release();
+		await unconfirming;
+		expect(store.lease()?.pending?.state).toBe('unconfirmed');
+		port.observe(store.value);
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('an older write that fails never replaces a newer debt for the same intent', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(granted(permit(nativeLease(), ask('x'))));
+		const release = hold(store);
+		const unconfirming = port.unconfirm('x');
+		await settled();
+		store.failGet = true;
+		await port.settle('x');
+		// The unconfirm's reply is lost too, and the reads after it fail.
+		store.lose = 'dropped';
+		release();
+		await unconfirming;
+		store.failGet = false;
+		port.observe(store.value);
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('an intent whose outcome is known is never marked unconfirmed after it', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(granted(permit(nativeLease(), ask('x'))));
+		store.failGet = true;
+		await port.settle('x');
+		store.failGet = false;
+		await port.unconfirm('x');
+		expect(store.lease()?.pending).toBeNull();
 	});
 });

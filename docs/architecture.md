@@ -3179,7 +3179,10 @@ clients of that one thread.
   `turn/steer` answers `{turnId}`; after the turn ended it is `-32600 no
   active turn to steer`. `turn/interrupt` answers `{}`, then
   `turn/completed` with `interrupted`; a second interrupt is `-32600 no
-  active turn to interrupt`.
+  active turn to interrupt`. `thread/status/changed` to `active` comes
+  before `turn/started`, and to `idle` before `turn/completed`
+  (`tests/fixtures/codex-app-server/0.174.0/messages.jsonl`), so neither the
+  status nor the newest turn alone says whether a turn runs.
 - **A thread switch in the TUI.** `/new` gives our client a `thread/started`
   for a new thread with `ephemeral: false` and no `parentThreadId` or
   `agentRole`; the server keeps both threads loaded. `/resume` and sub-agents
@@ -3229,7 +3232,13 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   are written before `thread/start`, and a lost `turn/start` answer counts
   a `turn/started` already seen, then a resume that finds the turn, as
   proof; a resume Codex refuses is the only "no turn". Stop needs
-  no empty `pending`. The local copy is for drawing only.
+  no empty `pending`. The local copy is for drawing only. A permit that goes
+  nowhere gives back the `pending` it replaced, unless evidence of that
+  one's outcome is known by then, or came while the write waited (it is
+  settled next). A write the core could not take is owed and written again;
+  an older call's answer never drops a newer call's debt for the same
+  intent. A queued prompt is held back while the status is `active` or the
+  newest turn has no outcome.
 - **Message ids** are `gjetr:<client>:<intent>`. A `userMessage` in the
   current generation and epoch whose `clientId` is neither `null` nor
   `gjetr:` moves input to the terminal; `null` only adds a note.

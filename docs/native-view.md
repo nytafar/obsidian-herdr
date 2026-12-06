@@ -541,7 +541,7 @@ blocks new sends. **Send anyway** sends what is in the box again and says
 "This may send the message twice." It stays offered for as long as the
 message is unconfirmed, also in a view opened again or after Obsidian
 restarts. If the send anyway goes nowhere, the first message blocks as
-before. Discard clears the draft, not the block. A steer is confirmed
+before, unless Codex has shown it in the thread by then. Discard clears the draft, not the block. A steer is confirmed
 only while the connection that sent it is open: after a reconnect it stays
 unconfirmed.
 

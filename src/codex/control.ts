@@ -54,7 +54,7 @@ import type { WaitingAnswer } from '../native/pendingRequest';
 import { TESTED_CODEX_VERSIONS } from './managed';
 import { RpcCallError } from './rpc';
 import type { ThreadEvidence } from './threadConversation';
-import { WireError, type CodexServerRequest, type CommandApprovalRequest, type CommandDecision, type WireTurn } from './wire';
+import { WireError, type CodexServerRequest, type CommandApprovalRequest, type CommandDecision, type WireThreadStatus, type WireTurn } from './wire';
 
 /** The tested Codex versions, whose command approvals were measured to take `decline` unannounced (§21.5). One list, kept in `managed.ts`. */
 export { TESTED_CODEX_VERSIONS };
@@ -97,6 +97,8 @@ export interface ControlThread {
 	ended(scope: { turnId: string | null; itemId: string | null }): boolean;
 	/** The turn running now, as far as the conversation knows. */
 	runningTurnId(): string | null;
+	/** The thread's status as last heard; `active` comes before `turn/started` (§21.5). */
+	threadStatus(): WireThreadStatus | null;
 	codexVersion(): string | null;
 	onEvidence(listener: (evidence: ThreadEvidence) => void): () => void;
 }
@@ -245,7 +247,9 @@ export class CodexControl {
 		}
 		const before = thread.runningTurnId();
 		// The queue's last status check (§21.5) comes here, after E2: a turn the TUI started meanwhile holds the row back.
-		if (sendOptions.held && intent.type === 'prompt' && before !== null) {
+		// The thread goes `active` before `turn/started` names the turn, and `idle` before `turn/completed` ends it
+		// (0.174.0 recording): either one saying a turn runs holds the row.
+		if (sendOptions.held && intent.type === 'prompt' && (before !== null || thread.threadStatus()?.type === 'active')) {
 			await lease.withdraw(intent.intentId, this.restoreOf(replaced));
 			return rejected('turn-running');
 		}
@@ -423,6 +427,8 @@ export class CodexControl {
 				const ours = parseGjetrMessageId(evidence.clientId);
 				if (!ours) return;
 				ledger.delivered(ours.intentId, evidence.turnId);
+				// Known to the lease port first, so that no withdrawal waiting on the core brings it back (§21.2).
+				lease.outcome({ intentId: ours.intentId });
 				// Evidence settles a pending with this intent id, whoever set it (E3).
 				const known = ledger.get(ours.intentId);
 				if (known || lease.pending()?.intentId === ours.intentId) void lease.settle(ours.intentId);
@@ -430,6 +436,7 @@ export class CodexControl {
 			}
 			case 'requestGone': {
 				if (evidence.reason !== 'resolved' && evidence.reason !== 'item') return;
+				lease.outcome({ request: requestKeyId(evidence.key) });
 				for (const entry of ledger.resolved(evidence.key)) void lease.settle(entry.intent.intentId);
 				const pending = lease.pending();
 				if (pending?.type === 'answer' && pending.request === requestKeyId(evidence.key)) void lease.settle(pending.intentId);
