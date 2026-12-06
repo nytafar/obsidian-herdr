@@ -22,7 +22,8 @@ import {
 	type InputLease,
 	type PermitAsk,
 } from '../src/agentSession/inputLease';
-import { readLease, requestPermit, updateLease, type VersionedDocPort } from '../src/agentSession/leaseProtocol';
+import { leasePort, readLease, requestPermit, updateLease } from '../src/agentSession/leaseProtocol';
+import { MemoryDoc } from './fixtures/versionedDoc';
 
 const A = { clientId: 'client-a', session: 'proc-a1' };
 const B = { clientId: 'client-b', session: 'proc-b1' };
@@ -253,56 +254,7 @@ describe('the lease document', () => {
 // ---------------------------------------------------------------------------
 // The protocol over a versioned store
 
-/** A versioned document, as Herdr Core keeps one: a write lands only at the version read. */
-class Store implements VersionedDocPort {
-	value: unknown = null;
-	version = 0;
-	gets = 0;
-	sets = 0;
-	/** Runs before the next write is judged: another writer slips in. */
-	beforeSet: (() => void) | null = null;
-	/** The next write's answer is lost: `landed` writes it first, `dropped` does not. */
-	lose: 'landed' | 'dropped' | null = null;
-	failGet = false;
-
-	async get(): Promise<{ value: unknown; version: number }> {
-		this.gets++;
-		if (this.failGet) throw new Error('core unreachable');
-		return { value: JSON.parse(JSON.stringify(this.value)) as unknown, version: this.version };
-	}
-
-	async set(value: unknown, version: number): Promise<'ok' | 'conflict'> {
-		this.sets++;
-		const hook = this.beforeSet;
-		this.beforeSet = null;
-		hook?.();
-		const lose = this.lose;
-		this.lose = null;
-		if (lose === 'dropped') throw new Error('reply lost');
-		if (version !== this.version) {
-			if (lose) throw new Error('reply lost');
-			return 'conflict';
-		}
-		this.write(value);
-		if (lose === 'landed') throw new Error('reply lost');
-		return 'ok';
-	}
-
-	write(value: unknown): void {
-		this.value = JSON.parse(JSON.stringify(value)) as unknown;
-		this.version++;
-	}
-
-	lease(binding = 'b'): InputLease | null {
-		return leaseOf(readLeaseDoc(this.value), binding);
-	}
-
-	put(lease: InputLease | null, binding = 'b'): void {
-		const doc = readLeaseDoc(this.value);
-		if ('unreadable' in doc) throw new Error('unreadable');
-		this.write(withLease(doc, binding, lease));
-	}
-}
+const Store = MemoryDoc;
 
 describe('E2 over the store', () => {
 	it('one read and one write at its version give the permit', async () => {
@@ -468,5 +420,49 @@ describe('other writes over the store', () => {
 		expect(result).toMatchObject({ status: 'written' });
 		expect(store.lease()).toEqual({ owner: 'native', holder: A.clientId, term: 1, generation: 2, pending: null });
 		expect(await readLease(store, 'b')).toEqual(store.lease());
+	});
+});
+
+describe('the lease port a sender uses', () => {
+	it('permits, settles and marks unconfirmed against the core, by intent id', async () => {
+		const store = new Store();
+		store.put(nativeLease());
+		const port = leasePort(store, 'b', A, () => 7);
+		expect(await port.permit({ intentId: 'i1', type: 'prompt', generation: 1 })).toMatchObject({ granted: true });
+		expect(store.lease()?.pending).toMatchObject({ intentId: 'i1', by: A.clientId, session: A.session, at: 7, state: 'sent' });
+		expect(port.pending()).toMatchObject({ intentId: 'i1' });
+		await port.unconfirm('other');
+		expect(store.lease()?.pending?.state).toBe('sent');
+		await port.unconfirm('i1');
+		expect(store.lease()?.pending?.state).toBe('unconfirmed');
+		await port.settle('other');
+		expect(store.lease()?.pending).not.toBeNull();
+		await port.settle('i1');
+		expect(store.lease()?.pending).toBeNull();
+		expect(port.pending()).toBeNull();
+	});
+
+	it('settling with no entry writes nothing; stop reads the core, not the local copy', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		await port.settle('i1');
+		expect(store.sets).toBe(0);
+		expect(await port.stop(1)).toBe('owner-unknown');
+		store.put(nativeLease());
+		expect(await port.stop(1)).toBeNull();
+		expect(await port.stop(2)).toBe('stale-generation');
+		store.failGet = true;
+		expect(await port.stop(1)).toBe('owner-unknown');
+	});
+
+	it('observe takes the document from a doc event as the local copy', () => {
+		const store = new Store();
+		store.put(granted(permit(nativeLease(B.clientId), ask('x', {}, B))));
+		const port = leasePort(store, 'b', A);
+		expect(port.lease()).toBeNull();
+		port.observe(store.value);
+		expect(port.pending()).toMatchObject({ intentId: 'x', by: B.clientId });
+		port.observe({ v: 9 });
+		expect(port.lease()).toBeNull();
 	});
 });

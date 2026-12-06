@@ -165,11 +165,11 @@ export class IntentLedger {
 	 * The connection of `epoch` broke: every intent still `sent` on it is
 	 * `unconfirmed`. Returns the ones that changed.
 	 */
-	broken(epoch: number, message: string): LedgerEntry[] {
+	broken(epoch: number, message: string | ((entry: LedgerEntry) => string)): LedgerEntry[] {
 		const changed: LedgerEntry[] = [];
 		for (const entry of this.entries.values()) {
 			if (entry.state !== 'sent' || entry.epoch !== epoch) continue;
-			this.set(entry, { status: 'unconfirmed', message });
+			this.set(entry, { status: 'unconfirmed', message: typeof message === 'string' ? message : message(entry) });
 			changed.push(entry);
 		}
 		return changed;

@@ -30,12 +30,17 @@ import {
 	holdsPermit,
 	isRejected,
 	leaseOf,
+	markUnconfirmed,
 	permit,
 	readLeaseDoc,
 	sameLease,
+	settle,
+	stopCheck,
 	withLease,
 	type InputLease,
+	type LeaseClient,
 	type LeaseDoc,
+	type PendingSend,
 	type PermitAsk,
 } from './inputLease';
 
@@ -145,4 +150,60 @@ export async function updateLease(
 		}
 	}
 	return { status: 'rejected', code: 'owner-unknown' };
+}
+
+/**
+ * What a sender needs of one binding's lease, for one client in one process:
+ * the permit (E2), settling and marking unconfirmed (E3, E4) by intent id,
+ * and the stop check (E5), each against the core; and the local copy, which
+ * is only ever for drawing and for matching evidence, never for sending
+ * (E1).
+ */
+export interface LeasePort {
+	permit(ask: Omit<PermitAsk, 'clientId' | 'session' | 'at'>): Promise<PermitResult>;
+	/** E3: clears `pending` if it is still this intent. */
+	settle(intentId: string): Promise<void>;
+	/** E4: marks `pending` unconfirmed if it is still this intent. */
+	unconfirm(intentId: string): Promise<void>;
+	/** E5, read from the core now: null when this client may send Stop. */
+	stop(generation: number): Promise<RejectCode | null>;
+	/** The local copy's `pending`. */
+	pending(): PendingSend | null;
+}
+
+/** A {@link LeasePort} over a versioned document; `observe` takes the document's value from a doc event. */
+export function leasePort(
+	doc: VersionedDocPort,
+	bindingId: string,
+	client: LeaseClient,
+	now: () => number = () => Date.now(),
+): LeasePort & { observe(value: unknown): void; lease(): InputLease | null } {
+	let local: InputLease | null = null;
+	const keep = (write: LeaseWrite): void => {
+		if (write.status !== 'rejected') local = write.lease;
+	};
+	return {
+		async permit(ask) {
+			const result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
+			if (result.granted) local = result.lease;
+			return result;
+		},
+		async settle(intentId) {
+			keep(await updateLease(doc, bindingId, (lease) => (lease ? settle(lease, intentId) : 'owner-unknown')));
+		},
+		async unconfirm(intentId) {
+			keep(await updateLease(doc, bindingId, (lease) => (lease ? markUnconfirmed(lease, intentId) : 'owner-unknown')));
+		},
+		async stop(generation) {
+			const lease = await readLease(doc, bindingId);
+			if (lease === 'unreachable') return 'owner-unknown';
+			local = lease;
+			return stopCheck(lease, client.clientId, generation);
+		},
+		pending: () => local?.pending ?? null,
+		observe(value) {
+			local = leaseOf(readLeaseDoc(value), bindingId);
+		},
+		lease: () => local,
+	};
 }
