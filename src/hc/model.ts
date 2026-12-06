@@ -20,6 +20,7 @@ import { isUnder, stripTitleSpinner, type ControlledSession, type PaneState, typ
 import type { AgentStatus } from '../herdr/types.gen';
 import { WRAPPER_RECORD_APP, WRAPPER_RECORD_ID } from '../claude/streamWrapper';
 import type { HcEvent } from './streams';
+import { isManagedServer } from '../codex/managed';
 
 /** Labels herdr clients share (herdr-app `docs/labels.md`). */
 export const LABEL_SPACE = 'herdr.space';
@@ -496,6 +497,8 @@ export function toHcPaneState(
 	statusChangedSeq = 0,
 ): PaneState | null {
 	if (terminal.state === 'finished') return null;
+	// A managed Codex agent's App Server is no agent of its own (spec 0.12.0, §7 rule 3).
+	if (isManagedServer(terminal.labels)) return null;
 	const controlled = controlledOf(terminal);
 	const agent = controlled?.view === 'stream' ? 'claude' : agentKindOf(terminal);
 	if (!agent) return null;

@@ -417,6 +417,13 @@ export interface StartAgentOptions {
 	 * with the session. `command` is the `claude` program, `args` are not used.
 	 */
 	controlled?: boolean;
+	/**
+	 * Start Codex managed (herdr-core only, spec 0.12.0, §8): a private App
+	 * Server in a hidden terminal, the native view as its first client, the
+	 * TUI once the first message has started a turn. `command` is the `codex`
+	 * program; `args` are not used.
+	 */
+	managed?: boolean;
 	/** What the notice calls the agent; the kind when absent. */
 	label?: string;
 	/**

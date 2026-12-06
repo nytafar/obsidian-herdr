@@ -62,6 +62,9 @@ import { hcSessionWatcher } from '../hc/sessionWatcher';
 import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
 import { controlledSessionWatcher } from '../hc/controlledWatcher';
 import { controlledGuard, controlledPromptSender } from '../hc/controlledSenders';
+import { HcManagedCodex } from '../hc/managedCodex';
+import { appServerAnswers } from '../codex/probe';
+import { unixSocketDuplex } from '../codex/duplex';
 import {
 	protocolContextUsage,
 	protocolPromptSender,
@@ -155,6 +158,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	 * when the connection is retired or the plugin unloads.
 	 */
 	const controlled = new WeakMap<object, HcControlledAgents>();
+	/** The managed Codex agents of each connection (spec 0.12.0, §8), by its scope. */
+	const managed = new WeakMap<object, HcManagedCodex>();
 	const liveControlled = new Set<HcControlledAgents>();
 	const controlledOf = (client: PromptClient | null): HcControlledAgents | null =>
 		client ? (controlled.get(client) ?? null) : null;
@@ -370,6 +375,21 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
 				if (runtime.target === 'ssh') sshScopes.add(scope);
+				// Managed Codex reaches its App Server's socket on this machine only (§8.1).
+				const local = runtime.target === 'local';
+				managed.set(
+					scope,
+					new HcManagedCodex({
+						send: () => (method, params) => client.request(method, params),
+						terminals: () => scope.terminals(),
+						probe: (socket) =>
+							local
+								? appServerAnswers(() => unixSocketDuplex(socket))
+								: Promise.reject(new Error('the App Server is on another machine')),
+						sleep: (ms) => new Promise((resolve) => setTimer(resolve, ms)),
+						now: () => Date.now(),
+					}),
+				);
 				const agents = controlled.get(client);
 				if (agents) {
 					agents.setTerminals(
@@ -469,6 +489,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				() => {
 					const scope = host.currentScope();
 					return scope ? (controlled.get(scope)?.access() ?? null) : null;
+				},
+				() => {
+					const scope = host.currentScope();
+					return scope ? (managed.get(scope) ?? null) : null;
 				},
 			),
 		// The agent catalog's probe (issue #125): this machine's binary search
