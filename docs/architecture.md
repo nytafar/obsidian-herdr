@@ -3228,7 +3228,8 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   later read commits from once the starting client is gone with the commit
   it owed (Obsidian closed before the label landed). Any client that lists
   the start as unfinished asks Codex with `thread/resume` and commits only
-  when it answers. A thread with no rollout is asked again 30 s later (the
+  when it answers; a client the platform rule refuses lists none, and so
+  never publishes a binding or starts a TUI. A thread with no rollout is asked again 30 s later (the
   first ask may have come between the mark and the turn), and stays
   unfinished for Remove after the second. A first turn whose fate no probe
   could tell is published nowhere, not even by the client that sent it,
@@ -3238,9 +3239,15 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   generation's `pending` are read again on a timer, since a quiet core
   sends nothing then. Remove reads the server's labels from the core right
   before it kills it. The TUI carries binding, role `tui`, scope, thread
-  and generation.
+  and generation. Every call the bootstrap and the lease store make waits
+  15 s for its answer (the preflight's `machine.exec` its own 40 s on top),
+  then counts as a lost answer: a mark the core never answers ends the start
+  with "could not record the new thread", and a server whose cleanup failed
+  is listed as unfinished once its grace is over.
 - **Preflight.** One `sh` script once per connection, as it comes up, and
-  again per start of a server or a TUI: Linux host,
+  again per start of a server or a TUI (only the connection's, from the
+  vault's folder, decides whether "Codex (managed)" is offered; a start's
+  own check, in its own folder, refuses that start alone): Linux host,
   the program resolved to one absolute path (a mise or asdf shim resolved
   with `which`, never run), version at least 0.172.0, `app-server` takes
   `unix://`, `resume` takes `--remote`, an absolute socket folder under 100

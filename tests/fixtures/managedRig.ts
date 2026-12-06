@@ -87,6 +87,8 @@ export class ManagedRig {
 			spacesLater?: boolean;
 			/** The real wait for a read of the core due on the rig's clock (`HcManagedAgentsOptions.wakeDelay`). */
 			wakeDelay?: HcManagedAgentsOptions['wakeDelay'];
+			/** How long a call to the core is waited for, by the bootstrap and the leases. */
+			callDeadlineMs?: number;
 		} = {},
 	): RigClient {
 		const base = this.core.requester(name);
@@ -104,7 +106,10 @@ export class ManagedRig {
 		const clientId = `client-${name}`;
 		// The client object is made below; its switch is read through this holder.
 		const refused = { codexRefused: false };
-		const leases = new HcLeaseStore({ send: () => (connected ? requester : null), client: { clientId, session: `session-${name}` }, now: () => this.now });
+		const leases = new HcLeaseStore({ send: () => (connected ? requester : null), client: { clientId, session: `session-${name}` },
+			now: () => this.now,
+			...(options.callDeadlineMs !== undefined ? { callDeadlineMs: options.callDeadlineMs } : {}),
+		});
 		const bootstrap = new HcManagedCodex({
 			send: () => (connected ? requester : null),
 			terminals: () => scope.terminals(),
@@ -117,6 +122,7 @@ export class ManagedRig {
 			now: () => this.now,
 			lease: leases,
 			newBindingId: () => this.bindingId(),
+			...(options.callDeadlineMs !== undefined ? { callDeadlineMs: options.callDeadlineMs } : {}),
 		});
 		const agents = new HcManagedAgents({
 			scope,

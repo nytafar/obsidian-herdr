@@ -547,6 +547,21 @@ describe('the first message is the start (§21.1)', () => {
 		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
 	});
 
+	it('once a probe confirms the first message, the agent holds nothing for Send anyway, also where the TUI did not start', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const { server, agent } = await unconfirmedFirst(rig, a);
+		expect(a.prompt.unconfirmed?.(server)).toMatchObject({ intentId: agent.firstIntentId });
+		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
+		a.codexRefused = false;
+		await wait(80);
+		await settle();
+		expect(agent.phase).toBe('thread');
+		// The tab stays on the server's address; nothing there offers to send the delivered message again.
+		expect(a.agents.pane(server)?.role).toBe('server');
+		expect(a.prompt.unconfirmed?.(server)).toBeNull();
+	});
+
 	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
 		const rig = new ManagedRig();
 		// A rest between probes far longer than the test: only Try again can ask.
@@ -657,6 +672,90 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.map((request) => request.method)).not.toContain('turn/start');
 		expect(rig.core.terminals.size).toBe(0);
 		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
+	});
+
+	it('a mark herdr-core never answers ends the start with FIRST_NOT_RECORDED, and a server a failed cleanup left is unfinished later', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		const never = new Promise<void>(() => undefined);
+		// The core goes on with its heartbeats but answers neither the mark nor the cleanup's kill.
+		app.onRequest = (method) => {
+			if (method === 'thread/start') {
+				rig.core.holdNext.set('terminal.label', [never]);
+				rig.core.holdNext.set('terminal.kill', [never]);
+			}
+		};
+		const sending = a.prompt.send(server, 'first words').then(
+			() => 'sent',
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		const outcome = await Promise.race([sending, wait(1_000).then(() => 'still starting')]);
+		expect(outcome).toBe(FIRST_NOT_RECORDED);
+		expect(a.agents.agent(started.binding).phase).toBe('aborted');
+		expect(app.requests.map((request) => request.method)).not.toContain('turn/start');
+		// The server stayed: it is no row anywhere, and once its grace is over every window lists it for Remove.
+		expect(rig.core.terminals.get(server)?.state).toBe('live');
+		const b = rig.client('b');
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await settle();
+		expect(a.agents.bindings().unfinished.map((start) => start.address)).toEqual([server]);
+		expect(b.agents.bindings().unfinished.map((start) => start.address)).toEqual([server]);
+	});
+
+	it('a permit write herdr-core never answers counts as a lost answer: read again, written again, and the first message goes once', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const app = rig.server(started.binding.socket);
+		rig.core.holdNext.set('doc.set', [new Promise<void>(() => undefined)]);
+		const sending = a.prompt.send(started.binding.server ?? '', 'first words').then(
+			() => 'sent',
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		expect(await Promise.race([sending, wait(1_000).then(() => 'still starting')])).toBe('sent');
+		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
+	});
+
+	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it', async () => {
+		const rig = new ManagedRig();
+		const bindingId = rig.bindingId();
+		const threadId = 'thread-left';
+		const socket = socketPath(SOCKET_DIR, bindingId, 1);
+		const app = rig.server(socket);
+		// A start whose window marked its thread and sent its first turn, then went before the commit.
+		app.seed(threadId, [['first words', 'ok first words']], `${VAULT}/notes`);
+		rig.core.listening.add(socket);
+		const server = rig.core.add({
+			name: serverTerminalName(bindingId),
+			cwd: `${VAULT}/notes`,
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 1, socket, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: rig.now }),
+				...firstLabels(threadId),
+			},
+		}).address;
+		const woken: number[] = [];
+		const mac = rig.client('mac', {
+			platformIssue: () => MANAGED_UNAVAILABLE,
+			wakeDelay: (ms) => (woken.push(ms), Math.min(ms, 5)),
+		});
+		await settle();
+		// Inside the grace: no read of the core is set up for when it ends.
+		expect(woken).toEqual([]);
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await wait(40);
+		await settle(20);
+		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(0);
+		expect(rig.labels(server)?.thread).toBeNull();
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(0);
+		expect(mac.agents.bindings().unfinished).toEqual([]);
+		expect(woken).toEqual([]);
 	});
 
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {

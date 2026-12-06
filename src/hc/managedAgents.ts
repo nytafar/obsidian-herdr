@@ -485,7 +485,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (taken !== binding.session.generation) return { problem: TUI_NEEDS_INPUT };
 		const collected = this.collected.bindings.find((each) => each.session.bindingId === pane.agent.bindingId);
 		if (collected && !collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
-		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
+		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding), taken);
 		this.sync();
 		if (!started.ok && started.reason === CODEX_UPDATED) this.markUpdated(binding.session.bindingId, true);
 		return started.ok ? { address: started.address } : { problem: started.reason };
@@ -748,7 +748,8 @@ export class HcManagedAgents implements ConversationSource {
 	private recover(start: UnfinishedStart): void {
 		const threadId = start.first;
 		const bindingId = start.bindingId;
-		if (!threadId || this.inFlight.has(bindingId)) return;
+		// Where the platform rule says no, nothing is published and no TUI started from here (§8.1).
+		if (!threadId || this.inFlight.has(bindingId) || this.platformIssue() !== null) return;
 		const known = this.recovering.get(bindingId);
 		if (known?.state === 'rest' && known.until > this.now()) {
 			this.wakeBy(known.until);
@@ -782,6 +783,8 @@ export class HcManagedAgents implements ConversationSource {
 		})
 			.then(async (probed) => {
 				if (this.disposed) return;
+				// The rule moved while Codex was asked: this client publishes nothing (§8.1).
+				if (this.platformIssue() !== null) return void this.recovering.delete(bindingId);
 				if (probed === 'no') return saidNoTurn ? void this.recovering.set(bindingId, { state: 'empty' }) : rest(true);
 				if (probed === 'unknown') return rest();
 				const result = await this.options.bootstrap.afterFirstTurn(binding, threadId, this.placementOf(binding));

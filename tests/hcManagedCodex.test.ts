@@ -15,6 +15,7 @@ import {
 	hcScopeKey,
 	HcManagedCodex,
 	NOT_CONFIRMED,
+	RESTARTED_ELSEWHERE,
 	SERVER_WAIT_MS,
 	type ManagedLeaseSeam,
 } from '../src/hc/managedCodex';
@@ -147,6 +148,18 @@ describe('start (§21.1): the App Server only, uncommitted', () => {
 		const result = await managed(core).start(REQUEST);
 		expect(result).toEqual({ ok: false, reason: 'Codex 0.170.0 is older than 0.172.0, the first that managed mode runs' });
 		expect(core.methods()).toEqual(['machine.exec']);
+	});
+
+	it('a start whose own check fails refuses that start only: the connection’s check still decides the menu (§8.1)', async () => {
+		const core = new FakeManagedCore();
+		const manager = managed(core);
+		const passed = await manager.preflight('/home/lasse/hvelv');
+		expect(passed.ok).toBe(true);
+		// In a subfolder mise picks an older Codex.
+		core.preflight = preflightOutput({ ver: 'codex-cli 0.170.0' });
+		const result = await manager.start(REQUEST);
+		expect(result).toEqual({ ok: false, reason: 'Codex 0.170.0 is older than 0.172.0, the first that managed mode runs' });
+		expect(manager.lastPreflight).toBe(passed);
 	});
 
 	it('starts nothing without a scope key', async () => {
@@ -363,6 +376,29 @@ describe('the commit point and the TUI', () => {
 		expect(core.terminals.has('t2')).toBe(false);
 	});
 
+	it('a restart taken in while the ended TUI is removed starts no TUI: the permit was for the generation before', async () => {
+		const core = new FakeManagedCore();
+		const manager = managed(core);
+		const binding = await started(manager);
+		await manager.afterFirstTurn(binding, 'th-1', PLACEMENT);
+		core.finish('t2');
+		let release = (): void => undefined;
+		core.holdNext.set('terminal.rm', [new Promise<void>((resolve) => (release = resolve))]);
+		const opening = manager.startTui(binding, PLACEMENT);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(core.methods().at(-1)).not.toBe('terminal.run');
+		// Another window's restart, taken in here meanwhile: generation 2 on its own socket.
+		binding.session.generation = 2;
+		binding.socket = `${DIR}/${ID_A}.2.sock`;
+		release();
+		expect(await opening).toEqual({ ok: false, reason: RESTARTED_ELSEWHERE });
+		expect(core.methods().filter((method) => method === 'terminal.run')).toHaveLength(2);
+		// Asked with the generation its input was taken at, a binding already past it asks nothing.
+		const asked = core.calls.length;
+		expect(await manager.startTui(binding, PLACEMENT, 1)).toEqual({ ok: false, reason: RESTARTED_ELSEWHERE });
+		expect(core.calls.length).toBe(asked);
+	});
+
 	it('does not start a TUI of another version than the server (§8.3)', async () => {
 		const core = new FakeManagedCore();
 		const manager = managed(core);
@@ -465,6 +501,19 @@ describe('bindings beside the scope filter (§7)', () => {
 		const refused = collectManagedBindings(core.list(), SPACE, 'local', { platformIssue: MANAGED_UNAVAILABLE });
 		expect(refused.bindings).toEqual([]);
 		expect(refused.unverified.map((entry) => entry.reason)).toEqual(Array(4).fill(MANAGED_UNAVAILABLE));
+	});
+
+	it('collects no unfinished start, and no grace to wake for, where the platform rule says no', () => {
+		const core = new FakeManagedCore();
+		const old = core.add({ labels: serverLabels({ bindingId: ID_A, scope: SPACE, generation: 1, socket: `${DIR}/${ID_A}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: 0 }) });
+		core.add({ labels: serverLabels({ bindingId: ID_B, scope: SPACE, generation: 1, socket: `${DIR}/${ID_B}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: UNFINISHED_GRACE_MS }) });
+		const now = UNFINISHED_GRACE_MS + 1;
+		const allowed = collectManagedBindings(core.list(), SPACE, 'local', { now });
+		expect(allowed.unfinished.map((entry) => entry.address)).toEqual([old.address]);
+		expect(allowed.graceEnds).toBe(2 * UNFINISHED_GRACE_MS);
+		const refused = collectManagedBindings(core.list(), SPACE, 'local', { now, platformIssue: MANAGED_UNAVAILABLE });
+		expect(refused.unfinished).toEqual([]);
+		expect(refused.graceEnds).toBeUndefined();
 	});
 
 	it('takes the newest generation’s server while a restart’s ended one still stands beside it', () => {

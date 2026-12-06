@@ -1047,6 +1047,11 @@ export class PromptBox {
 		// A picture may go alone (#144); nothing at all is no prompt.
 		const images = this.images;
 		if (text.trim() === '' && !images.length) return;
+		// "Send anyway" only for a prompt the sender still holds unconfirmed: one found delivered since is not sent again.
+		if (anyway && this.options.sender.unconfirmed && this.options.sender.unconfirmed(this.options.paneId())?.intentId !== anyway.sendAnyway) {
+			this.render();
+			return;
+		}
 		const queue = this.options.queue?.() ?? null;
 		// "Send anyway" is the user's own act on an unconfirmed prompt (§21.2): it
 		// goes now, past the queue and past the bar the unconfirmed one put up.
@@ -1100,8 +1105,11 @@ export class PromptBox {
 		} catch (error) {
 			pending?.failed();
 			// Not known to have arrived (§10.3): the text stays, and only the user sends it again.
-			if (error instanceof PromptUnconfirmed) this.showReceipt({ text: error.message, anyway: error.intentId });
-			else this.notify(sendFailureMessage(error));
+			if (error instanceof PromptUnconfirmed) {
+				this.showReceipt({ text: error.message, anyway: error.intentId });
+				// Where the sender keeps the record (§21.2), the line follows it: proof of delivery later takes Send anyway away.
+				this.receiptFromSender = this.options.sender.unconfirmed !== undefined;
+			} else this.notify(sendFailureMessage(error));
 		} finally {
 			this.sending = false;
 			this.render();
@@ -1164,8 +1172,9 @@ export class PromptBox {
 	/**
 	 * Keeps "Send anyway" in step with the sender's record of an unconfirmed
 	 * prompt (spec 0.12.0, §21.2): a box mounted after the loss shows it, and
-	 * a line the record put up goes once the record has none. A line a send
-	 * of this box put up stays until the next send, as it always did.
+	 * a line the record put up, or a send of this box to a sender that keeps
+	 * one, goes once the record has none. A sender with no record leaves a
+	 * send's line until the next send, as it always did.
 	 */
 	private syncUnconfirmed(): void {
 		const sender = this.options.sender;

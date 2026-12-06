@@ -62,6 +62,7 @@ import {
 	type PreflightResult,
 } from '../codex/managed';
 import { base64Bytes, utf8Text } from '../bytes';
+import { MANAGED_CALL_MS, withDeadline } from './callDeadline';
 import { HcError } from './connection';
 import { isFederated, LABEL_AGENT, LABEL_SEEN, LABEL_SPACE, parseTerminal, type HcTerminal } from './model';
 import { describeHcError } from './wire';
@@ -195,6 +196,11 @@ export function collectManagedBindings(
 			refuse('its App Server was started for another vault');
 			continue;
 		}
+		// The platform rule before anything else of the binding: a client it refuses recovers no start and wakes for no grace (§8.1).
+		if (options.platformIssue) {
+			refuse(options.platformIssue);
+			continue;
+		}
 		const thread = server.codex.thread;
 		if (!thread) {
 			const startedAt = server.codex.startedAt;
@@ -212,10 +218,6 @@ export function collectManagedBindings(
 		const { generation, socket, bin, version } = server.codex;
 		if (generation === null || !socket || !bin || !version) {
 			refuse('its App Server is missing its labels');
-			continue;
-		}
-		if (options.platformIssue) {
-			refuse(options.platformIssue);
 			continue;
 		}
 		let tui: string | null = null;
@@ -304,6 +306,8 @@ export interface HcManagedCodexOptions {
 	/** A fresh binding id; `newBindingId` when left out. */
 	newBindingId?: () => string;
 	serverWaitMs?: number;
+	/** How long each call to the core is waited for ({@link MANAGED_CALL_MS}); the preflight's gets its own timeout on top. */
+	callDeadlineMs?: number;
 }
 
 export interface ManagedStartRequest {
@@ -376,15 +380,19 @@ export class HcManagedCodex {
 		});
 	}
 
+	/** The connection's requester, every call with its deadline: an answer that never comes ends the step, not the start's wait (§21.1). */
 	private requester(): Requester {
 		const send = this.options.send();
 		if (!send) throw new Error('not connected to herdr-core');
-		return send;
+		const ms = this.options.callDeadlineMs ?? MANAGED_CALL_MS;
+		return withDeadline(send, (method) => (method === 'machine.exec' ? PREFLIGHT_TIMEOUT_S * 1000 + ms : ms));
 	}
 
 	/**
-	 * The connection's preflight (§8.1), as the connection and a new start
-	 * ask it: its answer is {@link lastPreflight}.
+	 * The connection's preflight (§8.1), asked once it comes up from the
+	 * vault's folder: its answer is {@link lastPreflight}, the only one that
+	 * decides the menu. A start's own check, in its own folder, refuses that
+	 * start alone.
 	 */
 	async preflight(cwd: string, program = MANAGED_AGENT): Promise<PreflightResult> {
 		const result = await this.check(cwd, program);
@@ -417,7 +425,7 @@ export class HcManagedCodex {
 	async start(request: ManagedStartRequest): Promise<ManagedStart> {
 		if (!request.scope) return { ok: false, reason: 'this vault has no scope on herdr-core yet' };
 		const program = request.program?.trim() || MANAGED_AGENT;
-		const checked = await this.preflight(request.cwd, program);
+		const checked = await this.check(request.cwd, program);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
 		let send: Requester;
 		try {
@@ -547,14 +555,17 @@ export class HcManagedCodex {
 	 * server started with, or nothing (§8.3). A live TUI of the binding
 	 * already there is taken as it is; a finished one under the name is
 	 * removed first. `name_taken` means another client started it between
-	 * our look and the call.
+	 * our look and the call. `permitted` is the generation the terminal's
+	 * input was taken at (the binding's now when left out): a binding that
+	 * is past it by the run starts no TUI (§21.2).
 	 */
-	async startTui(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedTui> {
+	async startTui(binding: ManagedBinding, placement: TuiPlacement, permitted?: number): Promise<ManagedTui> {
 		const thread = binding.session.sessionId;
 		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
 		const bindingId = binding.session.bindingId;
 		const name = tuiTerminalName(bindingId);
-		const generation = binding.session.generation;
+		const generation = permitted ?? binding.session.generation;
+		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		const running = this.liveTui(bindingId, name, (gen) => gen === generation);
 		if (running) {
 			binding.tui = running;
@@ -577,6 +588,8 @@ export class HcManagedCodex {
 		}
 		const stale = this.options.terminals().find((terminal) => terminal.name === name && terminal.state === 'finished');
 		if (stale) await send('terminal.rm', { terminal: stale.address }).catch(() => undefined);
+		// Checked again right before the run: a restart taken in while the ended TUI went would give this TUI its socket and labels.
+		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		const labels: Record<string, string> = {
 			[LABEL_SEEN]: '0',
 			[LABEL_AGENT]: MANAGED_AGENT,
@@ -629,8 +642,7 @@ export class HcManagedCodex {
 	 */
 	async abort(binding: ManagedBinding, intentId: string | null = null): Promise<void> {
 		this.pending.delete(binding.session.bindingId);
-		const send = this.options.send();
-		if (send && binding.server) await this.killAndRemove(send, binding.server).catch(() => undefined);
+		if (binding.server && this.options.send()) await this.killAndRemove(this.requester(), binding.server).catch(() => undefined);
 		// The first message's permit, written before any byte went (E2): nothing it permitted ran. Only while the entry is still the start's.
 		await this.options.lease?.remove(binding, { intentId }).catch(() => undefined);
 	}
