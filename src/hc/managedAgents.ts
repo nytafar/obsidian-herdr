@@ -130,9 +130,32 @@ export interface HcManagedAgentsOptions {
 	 * wait itself when left out; tests whose clock jumps shorten it.
 	 */
 	wakeDelay?(ms: number): number;
+	/**
+	 * Where the connection's preflight runs from (the vault's folder on the
+	 * agents' host) when a read finds it not run while the connection is up
+	 * ({@link HcManagedAgents.offer}). Without it only the connection's
+	 * `connected` edge asks.
+	 */
+	preflightCwd?: string;
+	/** Whether the connection is up now, so a preflight can be asked. */
+	live?(): boolean;
+	/** The connection's preflight answered: what offers "Codex (managed)" or says why not draws again. */
+	offerChanged?(): void;
 	/** Overrides for the agents, in tests. */
 	agentOptions?: Partial<Pick<ManagedAgentHost, 'lingerMs' | 'firstTurnWaitMs' | 'reconnectDelay' | 'checkingMs' | 'answerConfirmMs'>>;
 }
+
+/**
+ * Whether "Codex (managed)" is on offer on a connection (§8.1, §11.1), and
+ * why not: the platform rule refused it, the connection's preflight has not
+ * run or is running, it failed, or it passed with the Codex a start runs.
+ */
+export type ManagedOffer =
+	| { state: 'refused'; reason: string }
+	| { state: 'unchecked' }
+	| { state: 'checking' }
+	| { state: 'failed'; reason: string }
+	| { state: 'offered'; codex: string; version: string; note: string | null };
 
 /** What a pane is, managed-wise. */
 export interface ManagedPane {
@@ -176,6 +199,10 @@ export class HcManagedAgents implements ConversationSource {
 	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
 	private readonly updated = new Set<string>();
 	private disposed = false;
+	/** The connection's preflight while it runs; dropped with the connection ({@link forgetPreflight}). */
+	private preflighting: Promise<void> | null = null;
+	/** Moves when the connection goes, so a preflight asked on it is not kept for the next one. */
+	private preflightGeneration = 0;
 
 	constructor(private readonly options: HcManagedAgentsOptions) {
 		this.offScope = options.scope.onIngested(() => this.sync());
@@ -215,12 +242,50 @@ export class HcManagedAgents implements ConversationSource {
 	 */
 	async checkPreflight(cwd: string): Promise<void> {
 		if (this.disposed || this.platformIssue() !== null) return;
-		await this.options.bootstrap.preflight(cwd);
+		if (this.preflighting) return this.preflighting;
+		const generation = this.preflightGeneration;
+		const current = (): boolean => !this.disposed && generation === this.preflightGeneration;
+		const run = this.options.bootstrap.preflight(cwd, undefined, current).then(
+			() => {
+				if (current()) this.options.offerChanged?.();
+			},
+			() => undefined,
+		);
+		this.preflighting = run;
+		void run.finally(() => {
+			if (this.preflighting === run) this.preflighting = null;
+		});
+		return run;
 	}
 
-	/** The connection went: what its check found is not the next one's. */
+	/** The connection went: what its check found, or is still finding, is not the next one's. */
 	forgetPreflight(): void {
+		this.preflightGeneration++;
+		this.preflighting = null;
 		this.options.bootstrap.lastPreflight = null;
+	}
+
+	/**
+	 * Whether "Codex (managed)" is on offer on this connection now (§8.1,
+	 * §11.1). A read that finds the preflight not run while the connection
+	 * is up asks it: the platform rule may have said no when the connection
+	 * came up and yes since, as when the hidden preview is turned on in
+	 * `data.json` while Obsidian runs. One check per connection; its answer
+	 * calls `offerChanged`.
+	 */
+	offer(): ManagedOffer {
+		const platform = this.platformIssue();
+		if (platform !== null) return { state: 'refused', reason: platform };
+		const checked = this.options.bootstrap.lastPreflight;
+		if (checked) {
+			return checked.ok
+				? { state: 'offered', codex: checked.codex, version: checked.version, note: checked.note }
+				: { state: 'failed', reason: checked.reason };
+		}
+		if (!this.preflighting && this.options.preflightCwd !== undefined && this.options.live?.() === true) {
+			void this.checkPreflight(this.options.preflightCwd);
+		}
+		return this.preflighting ? { state: 'checking' } : { state: 'unchecked' };
 	}
 
 	/**
@@ -229,11 +294,16 @@ export class HcManagedAgents implements ConversationSource {
 	 * passed; null when both hold.
 	 */
 	startIssue(): string | null {
-		const platform = this.platformIssue();
-		if (platform !== null) return platform;
-		const checked = this.options.bootstrap.lastPreflight;
-		if (checked === null) return PREFLIGHT_NOT_RUN;
-		return checked.ok ? null : checked.reason;
+		const offer = this.offer();
+		switch (offer.state) {
+			case 'offered':
+				return null;
+			case 'refused':
+			case 'failed':
+				return offer.reason;
+			default:
+				return PREFLIGHT_NOT_RUN;
+		}
 	}
 
 	/** This client's scope key (§7 rule 1), or null: then no binding shows and nothing starts. */
