@@ -381,8 +381,9 @@ export class ManagedAgent {
 
 	/**
 	 * @internal "Try again": after a refused resume too, which is never
-	 * retried by itself (B24); and for a first message no probe could tell,
-	 * Codex is asked now rather than after the rest (§21.1).
+	 * retried by itself (B24); for a first message no probe could tell,
+	 * Codex is asked now rather than after the rest; and an owed thread label
+	 * is written now rather than on the next wake (§21.1).
 	 */
 	retry(): void {
 		const first = this.firstUnknown;
@@ -392,6 +393,7 @@ export class ManagedAgent {
 			void this.probeFirst(first);
 			return;
 		}
+		if (this.commitOwed && !this.committing && !this.disposed) void this.commit();
 		if (this.resumeRefused !== null) {
 			this.resumeRefused = null;
 			this.say({ type: 'facts' });
@@ -590,6 +592,18 @@ export class ManagedAgent {
 				? pendingUnconfirmed(pending, client)
 				: pending.state === 'unconfirmed';
 		return unconfirmed ? { message: UNCONFIRMED_PROMPT, intentId: pending.intentId } : null;
+	}
+
+	/**
+	 * A prompt of this client's known to be delivered (§10.3), with its words,
+	 * for the box to say so and clear an unchanged draft: one that was
+	 * unconfirmed and that evidence or Codex's word has accepted since. Null
+	 * for any other.
+	 */
+	deliveredPrompt(intentId: string): { text: string } | null {
+		const entry = this.ledger.get(intentId);
+		if (!entry || entry.intent.type !== 'prompt' || entry.state !== 'accepted') return null;
+		return { text: entry.intent.text };
 	}
 
 	/** Stop: the running turn, behind the stop check (E5). */
@@ -829,6 +843,8 @@ export class ManagedAgent {
 			await this.abort(first.intentId);
 			return;
 		}
+		// Codex's word that the thread has its turn is the first message's delivery (§10.3).
+		this.ledger.delivered(first.intentId);
 		await this.host.lease.settle(first.intentId).catch(() => undefined);
 		await this.confirmed(first.threadId);
 	}
@@ -859,6 +875,7 @@ export class ManagedAgent {
 		this.firstUnknown = null;
 		clearTimer(this.probeRest);
 		this.probeRest = null;
+		this.ledger.delivered(first.intentId);
 		void this.host.lease.settle(first.intentId).catch(() => undefined);
 		this.binding.session.sessionId = threadId;
 		this.setPhase('thread', null);

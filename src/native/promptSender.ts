@@ -132,6 +132,12 @@ export interface PromptSender {
 	 * after the loss offers it too.
 	 */
 	unconfirmed?(paneId: string): { message: string; intentId: string } | null;
+	/**
+	 * A prompt of this client's that was unconfirmed and is now known to be
+	 * delivered (spec 0.12.0, §10.3), with the words it went with, so the box
+	 * says so and clears a draft still the same; null otherwise.
+	 */
+	delivered?(paneId: string, intentId: string): { text: string } | null;
 }
 
 /**

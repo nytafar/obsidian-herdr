@@ -359,7 +359,8 @@ describe('E2 over the store', () => {
 		const dropped = new Store();
 		dropped.put(nativeLease());
 		dropped.lose = 'dropped';
-		expect(await requestPermit(dropped, 'b', ask('i1'))).toEqual({ granted: false, code: 'owner-unknown' });
+		// The read after it still shows the version written at: the write may yet land, and is to be withdrawn.
+		expect(await requestPermit(dropped, 'b', ask('i1'))).toEqual({ granted: false, code: 'owner-unknown', maybeWritten: { replaced: null } });
 		expect(dropped.lease()?.pending).toBeNull();
 		expect(dropped.sets).toBe(1);
 
@@ -553,6 +554,38 @@ describe('the lease port keeps its writes in order (review round 3)', () => {
 		port.observe(store.value);
 		await settled();
 		expect(store.lease()?.pending).toBeNull();
+	});
+
+	it('a timed-out permit write that lands after the read again saw the old version is withdrawn when it is seen', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(nativeLease());
+		store.lose = 'late';
+		expect(await port.permit({ intentId: 'i1', type: 'prompt', generation: 1 })).toMatchObject({ granted: false, maybeWritten: { replaced: null } });
+		// The core answers again before the write lands: the withdrawal finds nothing yet.
+		port.observe(store.value);
+		await settled();
+		expect(store.landLate()).toBe(true);
+		expect(store.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'sent' });
+		// The doc event for the late write: nothing was sent for it, so it goes.
+		port.observe(store.value);
+		await settled();
+		expect(store.lease()?.pending).toBeNull();
+		expect(await port.permit({ intentId: 'i2', type: 'prompt', generation: 1 })).toMatchObject({ granted: true });
+	});
+
+	it('... and the next permit is not turned down by it when the late write lands before any doc event', async () => {
+		const store = new Store();
+		const port = leasePort(store, 'b', A);
+		store.put(nativeLease());
+		store.lose = 'late';
+		expect(await port.permit({ intentId: 'i1', type: 'prompt', generation: 1 })).toMatchObject({ granted: false });
+		port.observe(store.value);
+		await settled();
+		store.landLate();
+		const next = await port.permit({ intentId: 'i2', type: 'prompt', generation: 1 });
+		expect(next).toMatchObject({ granted: true });
+		expect(store.lease()?.pending?.intentId).toBe('i2');
 	});
 
 	it('an older write\'s ok never drops a newer debt for the same intent', async () => {

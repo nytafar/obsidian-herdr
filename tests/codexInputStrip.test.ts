@@ -15,7 +15,7 @@ import {
 	inputStripLine,
 	takeOverLabel,
 } from '../src/native/inputStrip';
-import { PromptBox, SEND_TWICE_WARNING } from '../src/native/promptBox';
+import { PromptBox, PROMPT_DELIVERED, SEND_TWICE_WARNING } from '../src/native/promptBox';
 import { PaneQueue, type QueueTimers } from '../src/native/promptQueue';
 import { QueueRows } from '../src/native/queueRows';
 import { PromptUnconfirmed, type PromptSendOptions, type PromptSender, type PromptSent } from '../src/native/promptSender';
@@ -226,6 +226,68 @@ describe('§10.3, §21.2, §21.5: what the prompt box says of a send', () => {
 		expect(el.findAll('herdr-native-prompt-send-anyway')).toHaveLength(0);
 		box.refresh();
 		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
+	});
+
+	it('a prompt found delivered after it was unconfirmed says so, and an unchanged draft is cleared, so Enter cannot send it again (§10.3)', async () => {
+		const message = 'Not confirmed as sent. Check the conversation before sending again.';
+		let unconfirmed: { message: string; intentId: string } | null = null;
+		let delivered: string | null = null;
+		const sent: string[] = [];
+		const sender: PromptSender = {
+			send: async (_paneId, text) => {
+				sent.push(text);
+				if (sent.length > 1) return;
+				unconfirmed = { message, intentId: 'intent-1' };
+				throw new PromptUnconfirmed(message, 'intent-1');
+			},
+			unconfirmed: () => unconfirmed,
+			delivered: (_paneId, intentId) => (intentId === 'intent-1' && delivered !== null ? { text: delivered } : null),
+		};
+		const { el, host } = hostEl();
+		const box = new PromptBox({ paneId: () => 'p1', sender, notify: () => {} });
+		box.mount(host);
+		box.setStatus('idle');
+		const input = el.find('herdr-native-prompt-input');
+		input.value = 'first words';
+		await box.send();
+		expect(input.value).toBe('first words');
+		// A probe found it delivered: the record is gone, and Enter comes before any redraw.
+		unconfirmed = null;
+		delivered = 'first words';
+		await box.send();
+		expect(sent).toEqual(['first words']);
+		expect(input.value).toBe('');
+		const receipt = el.find('herdr-native-prompt-receipt');
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(false);
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(PROMPT_DELIVERED);
+		expect(el.findAll('herdr-native-prompt-send-anyway')).toHaveLength(0);
+		box.refresh();
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(PROMPT_DELIVERED);
+	});
+
+	it('a draft changed since the unconfirmed send is the user\'s next message: the note shows, and the text stays', async () => {
+		const message = 'Not confirmed as sent. Check the conversation before sending again.';
+		let unconfirmed: { message: string; intentId: string } | null = null;
+		const sender: PromptSender = {
+			send: async () => {
+				unconfirmed = { message, intentId: 'intent-1' };
+				throw new PromptUnconfirmed(message, 'intent-1');
+			},
+			unconfirmed: () => unconfirmed,
+			delivered: () => ({ text: 'first words' }),
+		};
+		const { el, host } = hostEl();
+		const box = new PromptBox({ paneId: () => 'p1', sender, notify: () => {} });
+		box.mount(host);
+		box.setStatus('idle');
+		const input = el.find('herdr-native-prompt-input');
+		input.value = 'first words';
+		await box.send();
+		input.value = 'first words, and more';
+		unconfirmed = null;
+		box.refresh();
+		expect(input.value).toBe('first words, and more');
+		expect(el.find('herdr-native-prompt-receipt-text').textContent).toBe(PROMPT_DELIVERED);
 	});
 
 	it('says a prompt folded into the running turn went there, and nothing more', async () => {

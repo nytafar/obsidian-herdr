@@ -413,6 +413,9 @@ export function sendButtonLabel(
 /** What "Send anyway" says it may do (spec 0.12.0, §21.2). */
 export const SEND_TWICE_WARNING = 'This may send the message twice.';
 
+/** What the line says once a prompt that was not confirmed turns out delivered (spec 0.12.0, §10.3). */
+export const PROMPT_DELIVERED = 'This message was delivered.';
+
 /** What a failed send says, with herdr's own message in the tail. */
 export function sendFailureMessage(error: unknown): string {
 	const reason = error instanceof Error ? error.message : String(error);
@@ -1043,6 +1046,8 @@ export class PromptBox {
 		// Send while a take runs: transcribe it, then send with its words (#195).
 		if (!anyway && this.voiceInput?.stopAndSend()) return;
 		if (!promptBoxState(this.status).enabled) return;
+		// A prompt found delivered since the last draw clears its unchanged draft first: Enter never sends it again (§10.3).
+		if (!anyway) this.syncUnconfirmed();
 		const text = inputEl.value;
 		// A picture may go alone (#144); nothing at all is no prompt.
 		const images = this.images;
@@ -1173,8 +1178,10 @@ export class PromptBox {
 	 * Keeps "Send anyway" in step with the sender's record of an unconfirmed
 	 * prompt (spec 0.12.0, §21.2): a box mounted after the loss shows it, and
 	 * a line the record put up, or a send of this box to a sender that keeps
-	 * one, goes once the record has none. A sender with no record leaves a
-	 * send's line until the next send, as it always did.
+	 * one, goes once the record has none. Where the sender says that prompt
+	 * was delivered after all (§10.3), the line says so instead, and a draft
+	 * still the same as the prompt is cleared. A sender with no record leaves
+	 * a send's line until the next send, as it always did.
 	 */
 	private syncUnconfirmed(): void {
 		const sender = this.options.sender;
@@ -1185,7 +1192,19 @@ export class PromptBox {
 			this.showReceipt({ text: now.message, anyway: now.intentId });
 			this.receiptFromSender = true;
 		} else if (this.receiptFromSender) {
-			this.showReceipt(null);
+			const intentId = this.receiptAnyway;
+			const delivered = intentId !== null ? (sender.delivered?.(this.options.paneId(), intentId) ?? null) : null;
+			if (!delivered) {
+				this.showReceipt(null);
+				return;
+			}
+			const inputEl = this.inputEl;
+			if (inputEl && inputEl.value.trim() === delivered.text.trim()) {
+				inputEl.value = '';
+				this.dropManualHeight();
+				this.markEmpty();
+			}
+			this.showReceipt({ text: PROMPT_DELIVERED });
 		}
 	}
 

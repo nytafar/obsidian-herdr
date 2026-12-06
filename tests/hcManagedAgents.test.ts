@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { HC_SSH_OPTIONS } from '../src/hc/client';
 import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
-import { PLAIN_CODEX_REASON, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
+import { COMMIT_RETRY_MS, PLAIN_CODEX_REASON, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
 import {
@@ -516,6 +516,54 @@ describe('the first message is the start (§21.1)', () => {
 		expect(b.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([started.binding.session.bindingId]);
 	});
 
+	it('a thread label write herdr-core never answers is tried again on the wake timer, with no news from the core', async () => {
+		const rig = new ManagedRig();
+		const woken: number[] = [];
+		const a = rig.client('a', { callDeadlineMs: 30, wakeDelay: (ms) => (woken.push(ms), Math.min(ms, 5)) });
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		// The core goes on with its heartbeats but never answers the commit's label (the mark before it is taken).
+		rig.server(started.binding.socket).onRequest = (method) => {
+			if (method === 'turn/start') rig.core.holdNext.set('terminal.label', [new Promise<void>(() => undefined)]);
+		};
+		await a.prompt.send(server, 'first words');
+		await wait(80);
+		await settle();
+		const agent = a.agents.agent(started.binding);
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(agent.owesCommit).toBe(false);
+		expect(agent.problem).toBeNull();
+		expect(woken).toContain(COMMIT_RETRY_MS);
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(1);
+	});
+
+	it('Try again writes an owed thread label now, without waiting for the wake timer', async () => {
+		const rig = new ManagedRig();
+		// A wake far longer than the test: only Try again can write it.
+		const a = rig.client('a', { callDeadlineMs: 30, wakeDelay: (ms) => ms * 1_000 });
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		rig.server(started.binding.socket).onRequest = (method) => {
+			if (method === 'turn/start') rig.core.holdNext.set('terminal.label', [new Promise<void>(() => undefined)]);
+		};
+		await a.prompt.send(server, 'first words');
+		await wait(80);
+		await settle();
+		const agent = a.agents.agent(started.binding);
+		expect(agent.owesCommit).toBe(true);
+		const conversation = agent.open(() => undefined);
+		expect(conversation.facts().problem).toContain(NOT_RECORDED);
+		conversation.retry();
+		await settle();
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(agent.owesCommit).toBe(false);
+		expect(conversation.facts().problem).toBeNull();
+		conversation.close();
+		a.agents.dispose();
+	});
+
 	it('another client never sees an uncommitted start as an agent, and lists it as unfinished only after the grace', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
@@ -552,6 +600,8 @@ describe('the first message is the start (§21.1)', () => {
 		const a = rig.client('a');
 		const { server, agent } = await unconfirmedFirst(rig, a);
 		expect(a.prompt.unconfirmed?.(server)).toMatchObject({ intentId: agent.firstIntentId });
+		const intentId = agent.firstIntentId ?? '';
+		expect(a.prompt.delivered?.(server, intentId)).toBeNull();
 		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
 		a.codexRefused = false;
 		await wait(80);
@@ -560,6 +610,8 @@ describe('the first message is the start (§21.1)', () => {
 		// The tab stays on the server's address; nothing there offers to send the delivered message again.
 		expect(a.agents.pane(server)?.role).toBe('server');
 		expect(a.prompt.unconfirmed?.(server)).toBeNull();
+		// The box learns it was delivered, with its words, to clear an unchanged draft (§10.3).
+		expect(a.prompt.delivered?.(server, intentId)).toEqual({ text: 'first words' });
 	});
 
 	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
@@ -722,7 +774,7 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
 	});
 
-	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it', async () => {
+	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it; it lists it for Remove', async () => {
 		const rig = new ManagedRig();
 		const bindingId = rig.bindingId();
 		const threadId = 'thread-left';
@@ -754,8 +806,11 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(0);
 		expect(rig.labels(server)?.thread).toBeNull();
 		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(0);
-		expect(mac.agents.bindings().unfinished).toEqual([]);
+		expect(mac.agents.bindings().unfinished).toEqual([{ address: server, bindingId }]);
 		expect(woken).toEqual([]);
+		// Remove works from here: the server goes, and nothing was published.
+		expect(await mac.bootstrap.removeUnfinished(server)).toBe(true);
+		expect(rig.core.terminals.has(server)).toBe(false);
 	});
 
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {
@@ -868,6 +923,32 @@ describe('senders for managed panes (§10.2)', () => {
 });
 
 describe('the input lease in hc (§10.1)', () => {
+	it('a permit write answered past its deadline that lands after the read again blocks nothing: nothing went, and the next message goes', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const seeded = rig.seedBinding();
+		await settle();
+		const tui = seeded.tui ?? '';
+		const bindingId = seeded.binding.session.bindingId;
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle();
+		let land = (): void => undefined;
+		rig.core.holdNext.set('doc.set', [new Promise<void>((resolve) => (land = resolve))]);
+		await expect(a.prompt.send(tui, 'second')).rejects.toThrow();
+		expect(seeded.app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(0);
+		// The write reaches the core now, at the version it was made at.
+		land();
+		await wait(10);
+		await settle();
+		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
+		await a.prompt.send(tui, 'third');
+		await settle();
+		expect(textOf(model)).toContain('ok third');
+		expect(seeded.app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
+		model.dispose();
+	});
+
 	it('maps a stale write to conflict, a missing document to version 0, and throws any other failure', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');

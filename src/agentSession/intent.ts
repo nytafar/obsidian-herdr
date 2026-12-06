@@ -179,15 +179,17 @@ export class IntentLedger {
 
 	/**
 	 * Evidence for a prompt or a steer (§10.3, §21.2): a user message whose
-	 * client id names the intent, in `turnId`. Accepts it whether it was
-	 * `sent` or `unconfirmed`. Returns the entry when it changed.
+	 * client id names the intent, in `turnId`, or Codex's word that the
+	 * thread of a first message has its turn (§21.1), with no turn id.
+	 * Accepts it whether it was `sent` or `unconfirmed`. Returns the entry
+	 * when it changed.
 	 */
-	delivered(intentId: string, turnId: string): LedgerEntry | null {
+	delivered(intentId: string, turnId?: string): LedgerEntry | null {
 		const entry = this.entries.get(intentId);
 		if (!entry || FINAL.includes(entry.state)) return null;
 		if (entry.intent.type !== 'prompt' && entry.intent.type !== 'steer') return null;
-		entry.turnId = turnId;
-		this.set(entry, { status: 'accepted', turnId });
+		if (turnId !== undefined) entry.turnId = turnId;
+		this.set(entry, { status: 'accepted', ...(turnId !== undefined ? { turnId } : {}) });
 		return entry;
 	}
 

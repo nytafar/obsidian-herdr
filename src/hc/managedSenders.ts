@@ -89,6 +89,11 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			const agent = agentAt(paneId);
 			return agent ? agent.unconfirmedPrompt() : (plain.unconfirmed?.(paneId) ?? null);
 		},
+		// Delivered after all (§10.3), from the agent's ledger: the box says so and clears an unchanged draft.
+		delivered: (paneId, intentId) => {
+			const agent = agentAt(paneId);
+			return agent ? agent.deliveredPrompt(intentId) : (plain.delivered?.(paneId, intentId) ?? null);
+		},
 	};
 }
 

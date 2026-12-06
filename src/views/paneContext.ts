@@ -300,6 +300,11 @@ export class PaneContext {
 				// The pane gate (review of #169): nothing typed into a picker the
 				// session bar opened, nor one that may still be open.
 				blocked: (paneId) => prompts().blocked?.(paneId) ?? null,
+				// The kind's record of an unconfirmed prompt, for "Send anyway", and of one
+				// delivered since, so the box never sends it again (spec 0.12.0, §10.3, §21.2).
+				// Only managed Codex keeps one; for any other kind there is none.
+				unconfirmed: (paneId) => prompts().unconfirmed?.(paneId) ?? null,
+				delivered: (paneId, intentId) => prompts().delivered?.(paneId, intentId) ?? null,
 				// Stop, for a kind with a real interrupt (ADR-0007).
 				...(prompts().interrupt
 					? {
