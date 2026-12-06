@@ -3209,7 +3209,15 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   on it after `turn/started` of the first message: the commit point. Before
   that only the starting client knows the start; another client lists a
   server without a thread as an unfinished start only after two minutes.
-  The TUI carries binding, role `tui`, scope, thread and generation.
+  Beside the first `turn/start`, `gjetr.codex.first` names the thread it
+  went to. It is not the commit point: it is what a later read commits from
+  once the starting client is gone with the commit it owed (Obsidian closed
+  before the label landed). Any client that lists the start as unfinished
+  asks Codex with `thread/resume` and commits only when it answers; a
+  thread with no rollout stays unfinished for Remove. A first turn whose
+  fate no probe could tell is published nowhere, not even by the client
+  that sent it, until a probe finds the turn. The TUI carries binding,
+  role `tui`, scope, thread and generation.
 - **Preflight.** One `sh` script per start of a server or a TUI: Linux host,
   the program resolved to one absolute path (a mise or asdf shim resolved
   with `which`, never run), version at least 0.172.0, `app-server` takes
@@ -3228,7 +3236,12 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   message too: the entry (this client the native holder) and its `pending`
   are written before `thread/start`, and a lost `turn/start` answer counts
   a `turn/started` already seen, then a resume that finds the turn, as
-  proof; a resume Codex refuses is the only "no turn". Stop needs
+  proof; a resume Codex refuses with `-32600 no rollout found` is the only
+  "no turn", and any other refusal is unknown. A commit written again only
+  makes the entry where there is none, so it never takes input back from a
+  window that took it, and an aborted start drops the entry only while it
+  is still the start's own (its generation, this holder, its first
+  intent's `pending` or none). Stop needs
   no empty `pending`. The local copy is for drawing only.
 - **Message ids** are `gjetr:<client>:<intent>`. A `userMessage` in the
   current generation and epoch whose `clientId` is neither `null` nor

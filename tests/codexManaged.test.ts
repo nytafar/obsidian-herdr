@@ -88,6 +88,7 @@ describe('labels', () => {
 			bin: '/usr/bin/codex',
 			version: '0.174.0',
 			startedAt: null,
+			first: null,
 		});
 		expect(readCodexLabels(serverLabels({ ...start, startedAt: 1_765_000_000_123 }))?.startedAt).toBe(1_765_000_000_123);
 		expect(serverLabels({ ...start, startedAt: 5 })['gjetr.codex.started']).toBe('5');

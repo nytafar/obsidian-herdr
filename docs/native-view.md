@@ -504,7 +504,11 @@ cannot record that, nothing is sent and nothing is started. If Codex refuses
 the thread or says it has no turn, you read "Codex did not confirm the new
 thread. Nothing was started." and your draft stays. If the answer was lost
 and Codex cannot be asked, the agent is kept and the message is "Not
-confirmed as sent", as below.
+confirmed as sent", as below. Until Codex says the thread has the message,
+no other window sees the agent and the terminal does not open; Gjetr asks
+Codex again as Herdr Core reports changes. If Obsidian closes before Herdr
+Core recorded the new agent, the next Gjetr that lists it as an unfinished
+start asks Codex, and records it once Codex shows the turn.
 
 **One input owner.** Either the native view or the terminal has input, for
 the agent, not for the tab. The strip above the prompt box says who:

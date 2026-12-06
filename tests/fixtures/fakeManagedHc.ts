@@ -62,21 +62,37 @@ export class FakeManagedCore {
 	preflight = preflightOutput();
 	/** Errors to throw on the next call of a method, in order. */
 	readonly failNext = new Map<string, HcError[]>();
+	/** How many of the next calls of a method are done as asked and then lose their answer (the caller sees a dropped line). */
+	readonly loseAnswer = new Map<string, number>();
+	/** Gates the next calls of a method wait on, in order, before they are done: to interleave two clients. */
+	readonly holdNext = new Map<string, Promise<void>[]>();
 	private next = 1;
 
 	requester(client = 'a'): Requester {
 		return <T,>(method: string, params: unknown): Promise<T> => {
 			const record = (params ?? {}) as Record<string, unknown>;
-			this.calls.push({ client, method, params: record });
-			const queued = this.failNext.get(method);
-			const failure = queued?.shift();
-			if (failure) return Promise.reject(failure);
-			try {
-				return Promise.resolve(this.answer(method, record) as T);
-			} catch (error) {
-				return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-			}
+			const gate = this.holdNext.get(method)?.shift();
+			if (gate) return gate.then(() => this.call<T>(client, method, record));
+			return this.call<T>(client, method, record);
 		};
+	}
+
+	private call<T>(client: string, method: string, record: Record<string, unknown>): Promise<T> {
+		this.calls.push({ client, method, params: record });
+		const queued = this.failNext.get(method);
+		const failure = queued?.shift();
+		if (failure) return Promise.reject(failure);
+		try {
+			const answer = this.answer(method, record) as T;
+			const lose = this.loseAnswer.get(method) ?? 0;
+			if (lose > 0) {
+				this.loseAnswer.set(method, lose - 1);
+				return Promise.reject(new Error(`the answer to ${method} was lost`));
+			}
+			return Promise.resolve(answer);
+		} catch (error) {
+			return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+		}
 	}
 
 	/** Every terminal as the client's scope would hold it. */

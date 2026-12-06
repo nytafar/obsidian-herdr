@@ -39,6 +39,7 @@
 import type { Requester } from '../actions';
 import {
 	commitLabels,
+	firstLabels,
 	MANAGED_AGENT,
 	NOT_CONFIRMED,
 	CODEX_UPDATED,
@@ -119,6 +120,8 @@ export interface UnverifiedTerminal {
 export interface UnfinishedStart {
 	address: string;
 	bindingId: string;
+	/** The thread its first message went to (`gjetr.codex.first`), when the start got that far. */
+	first?: string;
 }
 
 export interface CollectedBindings {
@@ -194,7 +197,9 @@ export function collectManagedBindings(
 		if (!thread) {
 			const startedAt = server.codex.startedAt;
 			const young = options.now !== undefined && startedAt !== null && options.now - startedAt < UNFINISHED_GRACE_MS;
-			if (!options.inFlight?.has(bindingId) && !young) out.unfinished.push({ address: server.terminal.address, bindingId });
+			if (!options.inFlight?.has(bindingId) && !young) {
+				out.unfinished.push({ address: server.terminal.address, bindingId, ...(server.codex.first ? { first: server.codex.first } : {}) });
+			}
 			refuse('its App Server has no thread yet');
 			continue;
 		}
@@ -254,8 +259,10 @@ function newestServers(servers: readonly Labelled[]): Labelled[] {
  * start goes on (§8.2).
  */
 export interface ManagedLeaseSeam {
+	/** Makes the binding's entry where it has none; an entry there is left as it is. */
 	create(binding: ManagedBinding): Promise<void>;
-	remove(binding: ManagedBinding): Promise<void>;
+	/** Drops the binding's entry; with `only`, while it is still an uncommitted start's own (§21.1). */
+	remove(binding: ManagedBinding, only?: { intentId: string | null }): Promise<void>;
 	/**
 	 * A restart's new generation (§8.3): the old `pending` goes once the old
 	 * server is confirmed ended. Rejects when the binding has a lease that did
@@ -590,12 +597,23 @@ export class HcManagedCodex {
 	 * or the App Server died before the first turn. The server terminal goes;
 	 * the draft stays with the caller, which tells the user {@link NOT_CONFIRMED}.
 	 */
-	async abort(binding: ManagedBinding): Promise<void> {
+	async abort(binding: ManagedBinding, intentId: string | null = null): Promise<void> {
 		this.pending.delete(binding.session.bindingId);
 		const send = this.options.send();
 		if (send && binding.server) await this.killAndRemove(send, binding.server).catch(() => undefined);
-		// The first message's permit, written before any byte went (E2): nothing it permitted ran.
-		await this.options.lease?.remove(binding).catch(() => undefined);
+		// The first message's permit, written before any byte went (E2): nothing it permitted ran. Only while the entry is still the start's.
+		await this.options.lease?.remove(binding, { intentId }).catch(() => undefined);
+	}
+
+	/**
+	 * The thread the first message goes to, on the server, beside its first turn
+	 * (`gjetr.codex.first`, §21.1): not the commit point, only
+	 * what a later read of the core commits from on Codex's word that the
+	 * thread has a turn, once this client is gone.
+	 */
+	async mark(binding: ManagedBinding, threadId: string): Promise<void> {
+		if (!binding.server) return;
+		await this.requester()('terminal.label', { terminal: binding.server, labels: firstLabels(threadId) });
 	}
 
 	/**

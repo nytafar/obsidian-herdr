@@ -23,6 +23,7 @@
 
 import type { InputLease } from '../agentSession/inputLease';
 import {
+	MANAGED_AGENT,
 	MANAGED_UNAVAILABLE,
 	readCodexLabels,
 	TERMINAL_OPENS_LATER,
@@ -30,7 +31,7 @@ import {
 	type CodexLabels,
 	type ManagedBinding,
 } from '../codex/managed';
-import { ManagedAgent, MANAGED_VOCABULARY, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
+import { ManagedAgent, MANAGED_VOCABULARY, probeFirstTurn, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
 import { threadKey } from '../codex/threadConversation';
 import type { MessageChannel } from '../codex/wsClient';
 import type { Conversation, ConversationChange, ConversationSource, ConversationTarget } from '../native/conversationSource';
@@ -47,6 +48,7 @@ import {
 	type ManagedStart,
 	type ManagedStartRequest,
 	type TuiPlacement,
+	type UnfinishedStart,
 } from './managedCodex';
 import { agentKindOf, type HcTerminal } from './model';
 import type { IngestListener, ManagedRow } from './scope';
@@ -64,6 +66,9 @@ export const SERVER_STOPPED = 'App Server stopped';
 
 /** Why "Open in terminal" starts no TUI while the App Server is down (§8.3). */
 export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to open the terminal.";
+
+/** How long an unfinished start whose first turn Codex could not tell about rests before it is asked again (§21.1). */
+const RECOVER_REST_MS = 30_000;
 
 /** The terminal strip while this window's native view has a managed agent's input (E9). */
 export const TERMINAL_INPUT_NATIVE = "The native view in this window has input, so typing here does nothing. Take over here to type in the terminal.";
@@ -130,6 +135,8 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly offLeases: () => void;
 	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
 	private readonly restarting = new Set<string>();
+	/** Unfinished starts with a first message this client asked Codex about (§21.1): asking, found empty, or resting until then. */
+	private readonly recovering = new Map<string, { state: 'asking' | 'empty' } | { state: 'rest'; until: number }>();
 	/** Bindings whose TUI was refused for a Codex update (§8.3): their row offers Restart while the server runs. */
 	private readonly updated = new Set<string>();
 	private disposed = false;
@@ -468,7 +475,7 @@ export class HcManagedAgents implements ConversationSource {
 		const bindingId = agent.bindingId;
 		if (pane.role === 'start') {
 			this.inFlight.delete(bindingId);
-			await this.options.bootstrap.abort(agent.binding);
+			await this.options.bootstrap.abort(agent.binding, agent.firstIntentId);
 		} else {
 			await this.options.bootstrap.terminate(agent.binding, agent.runningTurnId() ? async () => void (await agent.interrupt()) : undefined);
 		}
@@ -515,11 +522,12 @@ export class HcManagedAgents implements ConversationSource {
 								this.sync();
 								return result.commit.ok ? null : (result.commit.reason ?? null);
 							},
-							abort: async (aborting) => {
+							abort: async (aborting, intentId) => {
 								this.inFlight.delete(bindingId);
-								await this.options.bootstrap.abort(aborting);
+								await this.options.bootstrap.abort(aborting, intentId);
 								this.sync();
 							},
+							marked: (marking, threadId) => this.options.bootstrap.mark(marking, threadId),
 						},
 					}
 				: {}),
@@ -587,6 +595,58 @@ export class HcManagedAgents implements ConversationSource {
 		// another window can empty the inventory for a moment, and the row it comes back at is a move from there.
 		// Only a binding ended here, or the connection's end, forgets it.
 		for (const bindingId of changed) this.changedBinding(bindingId);
+		for (const start of this.collected.unfinished) this.recover(start);
+	}
+
+	/**
+	 * An unfinished start whose first message went (§21.1): its thread is on
+	 * its server (`gjetr.codex.first`), and the client that started it is
+	 * gone with the commit it owed, or never learnt whether its turn started.
+	 * Codex's word that the thread has a turn commits it here, as that client
+	 * would have: the thread label, the lease where there is none, and the
+	 * TUI. A thread with no turn is left for Remove; no answer is asked again
+	 * after a rest. Nothing is ever started anew.
+	 */
+	private recover(start: UnfinishedStart): void {
+		const threadId = start.first;
+		const bindingId = start.bindingId;
+		if (!threadId || this.inFlight.has(bindingId)) return;
+		const known = this.recovering.get(bindingId);
+		if (known && (known.state !== 'rest' || known.until > this.now())) return;
+		const terminal = this.options.scope.terminal(start.address);
+		const codex = readCodexLabels(terminal?.labels);
+		if (!terminal || terminal.state === 'finished' || !codex?.scope || !codex.socket || !codex.bin || !codex.version || codex.generation === null) return;
+		const binding: ManagedBinding = {
+			session: { agent: MANAGED_AGENT, endpointId: this.options.endpointId, scope: codex.scope, bindingId, sessionId: '', generation: codex.generation },
+			socket: codex.socket,
+			codex: { path: codex.bin, version: codex.version },
+			server: start.address,
+			tui: null,
+		};
+		this.recovering.set(bindingId, { state: 'asking' });
+		const rest = (): void => void this.recovering.set(bindingId, { state: 'rest', until: this.now() + RECOVER_REST_MS });
+		const delay = this.options.agentOptions?.reconnectDelay;
+		void probeFirstTurn({
+			channel: () => this.options.channel(binding),
+			threadId,
+			clientVersion: this.options.clientVersion,
+			...(delay ? { delay } : {}),
+			over: () => this.disposed,
+		})
+			.then(async (probed) => {
+				if (this.disposed) return;
+				if (probed === 'no') return void this.recovering.set(bindingId, { state: 'empty' });
+				if (probed === 'unknown') return rest();
+				const result = await this.options.bootstrap.afterFirstTurn(binding, threadId, this.placementOf(binding));
+				if (result.commit.ok) this.recovering.delete(bindingId);
+				else rest();
+				this.sync();
+			})
+			.catch(rest);
+	}
+
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
 	}
 
 	/**

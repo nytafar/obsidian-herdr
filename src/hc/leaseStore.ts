@@ -24,6 +24,7 @@ import type { Requester } from '../actions';
 import {
 	advanceGeneration,
 	LEASE_DOC,
+	leaseOf,
 	readLeaseDoc,
 	sameLease,
 	takeOver,
@@ -87,6 +88,8 @@ export interface BindingLease extends ManagedLease {
 	yieldTo(input: OutsideInput, generation: number): Promise<LeaseWrite>;
 	/** A new server generation; the old `pending` goes only when the old server is confirmed ended. */
 	advance(generation: number, oldServerEnded: boolean): Promise<LeaseWrite>;
+	/** §8.2: the entry with the Native view as owner and this client as holder, where there is none; an entry there is left. */
+	create(generation: number): Promise<LeaseWrite>;
 }
 
 interface Held {
@@ -167,6 +170,7 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 				write((lease) => (!lease ? 'owner-unknown' : lease.generation === generation ? yieldToTerminal(lease, input) : lease)),
 			advance: (generation, oldServerEnded) =>
 				write((lease) => (lease ? advanceGeneration(lease, generation, oldServerEnded) : 'owner-unknown')),
+			create: (generation) => write((lease) => lease ?? takeOver(null, { surface: 'native', clientId: this.options.client.clientId, generation })),
 		};
 		this.held.set(bindingId, { port, view });
 		// A port made after a read starts from it; doc events keep it fresh from here.
@@ -224,9 +228,15 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 		if (name === LEASE_DOC) void this.refresh();
 	}
 
-	/** §8.2: the lease of a new binding, the Native view as owner and this client as holder. */
+	/**
+	 * §8.2: the lease of a new binding, the Native view as owner and this
+	 * client as holder, made only where the binding has none. An entry there
+	 * already stays as it is: the first message's permit made it (E2), and
+	 * since the commit another window may have taken the input (E6), which a
+	 * commit written again must never take back.
+	 */
 	async create(binding: ManagedBinding): Promise<void> {
-		const write = await this.lease(binding.session.bindingId).take('native', binding.session.generation);
+		const write = await this.lease(binding.session.bindingId).create(binding.session.generation);
 		if (write.status === 'rejected') throw new Error('the input lease could not be written');
 	}
 
@@ -245,14 +255,21 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 		throw new Error('the input lease was not moved to the new App Server');
 	}
 
-	/** §8.3: "Terminate agent" drops the binding's lease from the document. */
-	async remove(binding: ManagedBinding): Promise<void> {
+	/**
+	 * §8.3: "Terminate agent" drops the binding's lease from the document.
+	 * With `only`, an uncommitted start's abort (§21.1): dropped only while
+	 * the entry is still the start's own, at the binding's generation, with
+	 * this client as holder, and with no `pending` but the first message's
+	 * (`only.intentId`). Any other entry is left as it is.
+	 */
+	async remove(binding: ManagedBinding, only?: { intentId: string | null }): Promise<void> {
 		const bindingId = binding.session.bindingId;
 		for (let attempt = 0; attempt < LEASE_WRITE_ATTEMPTS; attempt++) {
 			const { value, version } = await this.doc.get();
 			const doc = readLeaseDoc(value);
 			if ('unreadable' in doc) return;
 			if (!(bindingId in doc.leases)) return;
+			if (only && !this.startsOwn(leaseOf(doc, bindingId), binding.session.generation, only.intentId)) return;
 			try {
 				if ((await this.doc.set(withLease(doc, bindingId, null), version)) === 'ok') break;
 			} catch {
@@ -264,6 +281,12 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 			held.port.observe(null);
 			this.emit(bindingId);
 		}
+	}
+
+	/** Whether an entry is still what an uncommitted start's first permit made of it (§21.1). */
+	private startsOwn(lease: InputLease | null, generation: number, intentId: string | null): boolean {
+		if (!lease || lease.generation !== generation || lease.holder !== this.options.client.clientId) return false;
+		return lease.pending === null || (intentId !== null && lease.pending.intentId === intentId);
 	}
 
 	private emit(bindingId: string): void {
