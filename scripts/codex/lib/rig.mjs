@@ -133,16 +133,18 @@ export class Rig {
 		return r.address;
 	}
 
+	/** The terminal's screen; throws when hc cannot read it (never a failed read passed off as text). */
 	screen(t) {
-		try {
-			return this.hc(['read', t], { json: false });
-		} catch (e) {
-			return `<<read failed: ${e.message}>>`;
-		}
+		return this.hc(['read', t], { json: false });
 	}
 
 	saveScreen(t, label) {
-		const text = this.screen(t);
+		let text;
+		try {
+			text = this.screen(t);
+		} catch (e) {
+			text = `<<read failed: ${e.message}>>`;
+		}
 		writeFileSync(`${this.out}/screen-${label}.txt`, text);
 		return text;
 	}
@@ -151,7 +153,12 @@ export class Rig {
 		const until = Date.now() + timeoutMs;
 		let text = '';
 		while (Date.now() < until) {
-			text = this.screen(t);
+			try {
+				text = this.screen(t);
+			} catch {
+				await sleep(150);
+				continue;
+			}
 			if (pred(text)) return text;
 			await sleep(150);
 		}
@@ -211,4 +218,4 @@ export class Rig {
 
 export const DIALOG = 'Would you like to run';
 export const PATCH_DIALOG = 'make the following edits';
-export const tuiReady = (s) => s.includes('›') && !s.includes('<<read failed');
+export const tuiReady = (s) => s.includes('›');

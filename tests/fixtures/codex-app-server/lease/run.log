@@ -1,18 +1,18 @@
-core 0.1.23 pid 592928 id df110257826e50d645c944e245e87a67 scratch /rig
+core 0.1.23 pid 953605 id f5408b640c4bdea5deab660aeeeb36d6 scratch /rig
 hc binary /usr/bin/hc (hc 0.1.23)
-gjetr commit a18b9c1f233a2c4356260bcc5598cdb4b72f1fab
-command node scripts/codex/s5-lease.mjs --rounds 1000 --ssh-via mac oma --max-seconds 850
-[local] doc.set round trip, sequential: n=200 p50=0.05ms p95=0.1ms max=0.3ms
-[local] raw race: 1000 rounds, exactly one winner in 1000 (A won 528, B won 472), anomalies 0
-[local] doc.set round trip (winner): n=1000 p50=0.05ms p95=0.08ms max=0.19ms
-[local] doc event at the other client after the winner's reply: n=1000 p50=0.01ms p95=0.04ms max=0.08ms
-[local] lease race: 1000 rounds (E2 vs E6, E2 vs E2 same client, E2 vs non-holder): double permits 0, permit without holder 0, pending lost 0, takeovers failed 0, permits A 816 B 184; E2 vs E6 orders {"permitFirst":150,"takeoverFirst":184}; same-client winner {"first":167,"second":166}; rounds with no permit where one was due 0
-[ssh mac oma] doc.set round trip, sequential: n=50 p50=25.28ms p95=110.85ms max=114.18ms
-[ssh mac oma] local side delayed by uniform 0–25.28 ms per race
-[ssh mac oma] raw race: 200 rounds, exactly one winner in 200 (A won 103, B won 97), anomalies 0
-[ssh mac oma] doc.set round trip (winner): n=200 p50=0.26ms p95=28.71ms max=115.85ms
-[ssh mac oma] doc event at the other client after the winner's reply: n=200 p50=10.79ms p95=35.38ms max=102.31ms
-[ssh mac oma] lease race: local side delayed by uniform 0–50.57 ms
-[ssh mac oma] lease race: 200 rounds (E2 vs E6, E2 vs E2 same client, E2 vs non-holder): double permits 0, permit without holder 0, pending lost 0, takeovers failed 0, permits A 182 B 18; E2 vs E6 orders {"permitFirst":49,"takeoverFirst":18}; same-client winner {"first":57,"second":10}; rounds with no permit where one was due 0
+gjetr commit 79922ce384ceebc86116ea5e2669dade5d7624da
+command node scripts/codex/s5-lease.mjs --rounds 1000 --ssh-via mac oma
+[local] doc.set round trip, sequential: n=200 p50=0.05ms p95=0.07ms max=0.21ms
+[local] raw race: 1000 rounds, exactly one winner in 1000 (A won 502, B won 498), anomalies 0
+[local] doc.set round trip (winner): n=1000 p50=0.05ms p95=0.07ms max=0.23ms
+[local] doc event at the other client after the winner's reply: n=1000 p50=0.01ms p95=0.03ms max=0.11ms
+[local] lease race: 1000 rounds (E2 vs E6, E2 vs E2 same client, E2 vs non-holder): double permits 0, permit without holder 0, pending lost 0, takeovers failed 0, permits A 821 B 179; E2 vs E6 orders {"permitFirst":155,"takeoverFirst":179}; same-client winner {"first":163,"second":170}; rounds with no permit where one was due 0
+[ssh mac oma] doc.set round trip, sequential: n=50 p50=24.83ms p95=110.03ms max=110.76ms
+[ssh mac oma] local side delayed by uniform 0–24.83 ms per race
+[ssh mac oma] raw race: 200 rounds, exactly one winner in 200 (A won 100, B won 100), anomalies 0
+[ssh mac oma] doc.set round trip (winner): n=200 p50=21.59ms p95=27.5ms max=113.36ms
+[ssh mac oma] doc event at the other client after the winner's reply: n=200 p50=10.49ms p95=68.57ms max=97.19ms
+[ssh mac oma] lease race: local side delayed by uniform 0–49.67 ms
+[ssh mac oma] lease race: 200 rounds (E2 vs E6, E2 vs E2 same client, E2 vs non-holder): double permits 0, permit without holder 0, pending lost 0, takeovers failed 0, permits A 184 B 16; E2 vs E6 orders {"permitFirst":51,"takeoverFirst":16}; same-client winner {"first":53,"second":14}; rounds with no permit where one was due 0
 core stopped: true
 G5 PASS

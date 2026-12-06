@@ -73,11 +73,13 @@ function finish(code) {
 async function scenario(name, fn) {
 	if (ONLY && !ONLY.has(name)) return;
 	rig.log(`===== ${name} =====`);
-	const r = { ok: false };
+	// A scenario that never sets ok has passed; one that sets it must set exactly true.
+	const r = {};
 	results.scenarios[name] = r;
 	try {
 		Object.assign(r, (await fn(r)) ?? {});
-		if (r.ok === false && !r.why) r.ok = true;
+		// Never assigned: passed. Assigned anything but true (undefined from a short-circuit included): failed.
+		r.ok = 'ok' in r ? r.ok === true : true;
 	} catch (e) {
 		r.ok = false;
 		r.error = e.message;
@@ -180,6 +182,40 @@ await scenario('g1-reserve2-tui-first', async (r) => {
 	if (!r.ok) r.why = `loaded ${ids.length}, adopt ${JSON.stringify(r.adopt)}, TUI live ${r.tuiAfterTurn?.live}`;
 	c.close();
 	cleanup(t, s.address);
+});
+
+// Before the first message: the link that made the thread is gone. Can a new
+// link find the same thread and send the first prompt (review r1 P0)?
+await scenario('pre-first-turn-new-link', async (r) => {
+	const { s, c } = await freshServer('pf');
+	const st = await c.call('thread/start', { cwd: rig.work });
+	const tid = st.thread.id;
+	c.close();
+	await sleep(300);
+	const c2 = await rig.connect(s.socket, 'native-pf2');
+	r.loaded = (await c2.call('thread/loaded/list', {})).data;
+	r.stillLoaded = r.loaded.includes(tid);
+	const read = await c2.request('thread/read', { threadId: tid });
+	r.read = read.error ? { error: read.error } : { ok: true, turns: read.result.thread?.turns?.length ?? null };
+	const resume = await c2.request('thread/resume', { threadId: tid, excludeTurns: true });
+	r.resume = resume.error ? { error: resume.error } : { ok: true };
+	const ts = await c2.request('turn/start', { threadId: tid, input: [{ type: 'text', text: 'hello pf', text_elements: [] }], clientUserMessageId: 'gjetr:test:pf' });
+	r.turnStart = ts.error ? { error: ts.error } : { ok: true, turnId: ts.result.turn?.id };
+	if (!ts.error) {
+		const tid2 = ts.result.turn.id;
+		r.eventsWithoutResume = await c2.waitFor(isNote('turn/started', (p) => p.turn?.id === tid2), 5000).then(() => true, () => false);
+		await sleep(1500);
+		const again = await c2.request('thread/resume', { threadId: tid, excludeTurns: true });
+		r.resumeAfterFirstTurn = again.error ? { error: again.error } : { ok: true };
+		const t = rig.startTui('gs-pf', s.socket, tid);
+		r.tui = await tuiSurvives(t, 'pf-tui', 3000);
+		cleanup(t);
+	}
+	r.oneThread = (await c2.call('thread/loaded/list', {})).data.filter((x) => !ephemeral.has(x)).length;
+	r.ok = r.stillLoaded && !ts.error && r.tui?.live === true;
+	if (!r.ok) r.why = `a new link could not send the first prompt: ${JSON.stringify(r.turnStart)}`;
+	c2.close();
+	cleanup(s.address);
 });
 
 // Reserve 1: Gjetr starts the thread, sends the first message, and starts the

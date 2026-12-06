@@ -299,13 +299,10 @@ try {
 	await Promise.all([a.close(), b.close()]);
 	note(`core stopped: ${core.stop()}`);
 }
-const pass =
-	!results.error &&
-	results.local.oneWinner === results.local.rounds &&
-	results.leaseLocal.doublePermits === 0 &&
-	results.leaseLocal.permitWithoutHolder === 0 &&
-	results.leaseLocal.pendingLost === 0 &&
-	(!results.ssh || (results.ssh.oneWinner === results.ssh.rounds && results.leaseSsh.doublePermits === 0 && results.leaseSsh.permitWithoutHolder === 0));
+// Every counter that would show a broken lease is a check, on both transports.
+const rawOk = (r) => r.oneWinner === r.rounds && r.bad.length === 0 && r.wins.A > 0 && r.wins.B > 0;
+const leaseOk = (l) => l.doublePermits === 0 && l.permitWithoutHolder === 0 && l.pendingLost === 0 && l.takeoversFailed === 0 && l.noPermitAtAll === 0;
+const pass = !results.error && rawOk(results.local) && leaseOk(results.leaseLocal) && (!results.ssh || (rawOk(results.ssh) && leaseOk(results.leaseSsh)));
 results.G5 = pass ? 'PASS' : 'FAIL';
 note(`G5 ${results.G5}`);
 writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 2));
