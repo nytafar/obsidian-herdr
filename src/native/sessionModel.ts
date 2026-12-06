@@ -57,10 +57,10 @@ import {
 	type ImageEntry,
 	type SessionInfo,
 } from './conversation';
-import type { ConversationChange, ConversationSource } from './conversationSource';
+import type { Conversation, ConversationChange, ConversationSource } from './conversationSource';
 import type { TranscriptSource } from './transcriptSource';
 import { TranscriptConversation, transcriptPathOf, type TranscriptPane } from './transcriptConversation';
-import type { BlockKind, SessionWatcher, Unsubscribe } from './sessionWatcher';
+import type { BlockKind, PaneSnapshot, SessionWatcher, Unsubscribe } from './sessionWatcher';
 import type { PendingRequest } from './pendingRequest';
 import type { SubagentTimers, SubagentTranscript } from './subagents';
 import { agentFormat, type AgentFormat } from '../agents/format';
@@ -280,7 +280,9 @@ export interface SessionModelOptions {
 	page?: TurnPage;
 	/**
 	 * The source for managed threads on this runtime (spec 0.12.0, §6.1), or
-	 * null where there is none. Not read yet: every session is a transcript.
+	 * null where there is none, re-read on every follow. A pane whose snapshot
+	 * names a thread (`PaneSnapshot.thread`) is read from it; every other pane
+	 * from its transcript, as before.
 	 */
 	threads?: () => ConversationSource | null;
 }
@@ -310,6 +312,16 @@ export class SessionModel implements SessionModelView {
 	 * until a pane has been read, when the state is {@link initial}.
 	 */
 	private conversation: TranscriptConversation | null = null;
+	/**
+	 * A managed agent's thread, read from the runtime's thread source (spec
+	 * 0.12.0, §6.1), while the pane names one; null otherwise. At most one of
+	 * this and {@link conversation} is open.
+	 */
+	private thread: Conversation | null = null;
+	/** The open thread's target key: what "the same conversation" compares (§6.1). */
+	private threadKey: string | null = null;
+	/** The thread source the open thread came from. */
+	private threadSource: ConversationSource | null = null;
 	/** The state before any pane has been read. */
 	private readonly initial: ConversationState = emptyConversation();
 	private readonly listeners = new Set<(change: SessionChange) => void>();
@@ -380,7 +392,7 @@ export class SessionModel implements SessionModelView {
 	 * change is emitted rather than keeping it.
 	 */
 	get state(): ConversationState {
-		return this.conversation?.state ?? this.initial;
+		return this.thread?.state ?? this.conversation?.state ?? this.initial;
 	}
 
 	/**
@@ -393,7 +405,8 @@ export class SessionModel implements SessionModelView {
 
 	/** What the records read so far say of the session, the runtime's own word put over it per field. */
 	get sessionInfo(): SessionInfo {
-		return mergeSessionInfo(this.conversation?.sessionInfo ?? {}, this.infoOverlay);
+		const read = this.thread ? this.thread.facts().sessionInfo : (this.conversation?.sessionInfo ?? {});
+		return mergeSessionInfo(read, this.infoOverlay);
 	}
 
 	/** The file being shown, or null while the pane has no session yet. */
@@ -407,10 +420,12 @@ export class SessionModel implements SessionModelView {
 	 * first lines land.
 	 */
 	get loaded(): boolean {
+		if (this.thread) return this.thread.facts().loaded;
 		return this.conversation?.loaded ?? false;
 	}
 
 	get readProblem(): string | null {
+		if (this.thread) return this.thread.facts().problem;
 		return this.conversation?.problem ?? null;
 	}
 
@@ -428,8 +443,22 @@ export class SessionModel implements SessionModelView {
 		return this.block;
 	}
 
+	/** The runtime's request, else the first the thread source holds (spec 0.12.0, §6.1). */
 	get request(): PendingRequest | null {
-		return this.pending;
+		return this.pending ?? this.thread?.facts().requests[0] ?? null;
+	}
+
+	/**
+	 * The requests the thread source holds, and whether it says the agent
+	 * waits on the user without one it knows (spec 0.12.0, §9.3); empty and
+	 * null for a transcript.
+	 */
+	get sourceRequests(): readonly PendingRequest[] {
+		return this.thread?.facts().requests ?? [];
+	}
+
+	get sourceWaiting(): 'approval' | 'input' | null {
+		return this.thread?.facts().waiting ?? null;
 	}
 
 	get answeredByProtocol(): boolean {
@@ -492,12 +521,14 @@ export class SessionModel implements SessionModelView {
 	}
 
 	get loadingEarlier(): boolean {
+		if (this.thread) return this.thread.facts().earlier === 'loading';
 		return this.conversation?.loadingEarlier ?? false;
 	}
 
 	/** Holds one more page of the session (#152); see `TranscriptConversation.loadEarlier`. */
 	loadEarlier(): void {
-		this.conversation?.loadEarlier();
+		if (this.thread) this.thread.loadEarlier();
+		else this.conversation?.loadEarlier();
 	}
 
 	/** Subscribes to state changes. Safe to call twice; unsubscribe is idempotent. */
@@ -516,6 +547,11 @@ export class SessionModel implements SessionModelView {
 		// Not connected: nothing would reopen it, and a local tail that still
 		// follows would be lost for nothing.
 		if (!this.watcher) return;
+		if (this.thread) {
+			// The thread source retries on its own; this cuts its wait short.
+			this.thread.retry();
+			return;
+		}
 		const hadProblem = this.readProblem !== null;
 		this.conversation?.closeStream();
 		this.rebind();
@@ -534,6 +570,7 @@ export class SessionModel implements SessionModelView {
 		if (live === this.live) return;
 		this.live = live;
 		this.conversation?.setLive(live);
+		this.thread?.setLive(live);
 	}
 
 	/** Somebody looks again: the tail reads once now, unless it is paused (resuming reads anyway). */
@@ -544,6 +581,7 @@ export class SessionModel implements SessionModelView {
 	/** Closes the tail and drops every subscriber, here and in the runtime. */
 	dispose(): void {
 		this.unbind();
+		this.closeThread();
 		this.conversation?.close();
 		this.clearSubagentGrace();
 		this.listeners.clear();
@@ -595,6 +633,8 @@ export class SessionModel implements SessionModelView {
 	private disconnected(): void {
 		const conversation = this.conversation;
 		if (conversation?.streaming && conversation.streamSource !== this.source) conversation.closeStream();
+		// A thread read through a connection that is gone has nothing to read through.
+		if (this.thread && this.threadSource !== (this.options.threads?.() ?? null)) this.closeThread();
 		this.status = 'unknown';
 		this.block = null;
 		this.pending = null;
@@ -677,6 +717,18 @@ export class SessionModel implements SessionModelView {
 		this.status = status;
 		this.block = block;
 		if (status !== 'blocked') this.blockClaim = null;
+		// A managed agent's pane reads its thread, by key (spec 0.12.0, §6.1).
+		const threads = pane?.thread ? (this.options.threads?.() ?? null) : null;
+		if (pane?.thread && threads) {
+			this.followThread(pane.thread, threads, statusMoved);
+			return;
+		}
+		if (this.thread) {
+			// The pane names no thread any more: what follows reads it as any pane.
+			this.closeThread();
+			this.currentFormat = undefined;
+			this.emit({ changedTurnIds: [], reset: true });
+		}
 		// Before the file changes too: a plan wanted for this file is read now,
 		// and one that no longer is goes with the status that ended it.
 		this.conversation?.paneChanged(this.paneFacts());
@@ -737,9 +789,59 @@ export class SessionModel implements SessionModelView {
 		conversation.start();
 	}
 
+	/**
+	 * Follows the pane's thread: the same key from the same source is left
+	 * alone; another one closes what was read and opens the thread (spec
+	 * 0.12.0, §6.1). A pane's transcript, if it had one, goes with it.
+	 */
+	private followThread(
+		target: NonNullable<PaneSnapshot['thread']>,
+		source: ConversationSource,
+		statusMoved: boolean,
+	): void {
+		if (this.thread && this.threadKey === target.key && this.threadSource === source) {
+			if (statusMoved) this.emit({ changedTurnIds: [], reset: false });
+			return;
+		}
+		this.closeThread();
+		this.conversation?.close();
+		this.conversation = null;
+		this.currentPath = null;
+		this.currentFormat = null;
+		this.blockClaim = null;
+		this.stopped = false;
+		this.threadKey = target.key;
+		this.threadSource = source;
+		let opened: Conversation | null = null;
+		const conversation = source.open(
+			{ via: 'thread', key: target.key, vocabulary: target.vocabulary, session: target.session },
+			(change) => {
+				// A source may speak while it opens: `opened` is still null then, and that is this thread.
+				if (opened === null || opened === this.thread) this.onConversationChange(change);
+			},
+		);
+		opened = conversation;
+		this.thread = conversation;
+		conversation.setLive(this.live);
+		// Says the state is new at once, as a transcript's start does.
+		this.emit({ changedTurnIds: [], reset: true });
+	}
+
+	private closeThread(): void {
+		const thread = this.thread;
+		this.thread = null;
+		this.threadKey = null;
+		this.threadSource = null;
+		thread?.close();
+	}
+
 	/** What the session's content says, told to the views as a {@link SessionChange}. */
 	private onConversation(conversation: TranscriptConversation, change: ConversationChange): void {
 		if (conversation !== this.conversation) return;
+		this.onConversationChange(change);
+	}
+
+	private onConversationChange(change: ConversationChange): void {
 		switch (change.type) {
 			case 'replaced':
 				if (change.earlier) {
@@ -829,6 +931,8 @@ export interface SessionModelRegistryOptions {
 	subagentTimers?: SubagentTimers;
 	/** See {@link SessionModelOptions.page}. */
 	page?: TurnPage;
+	/** The thread source of the runtime `endpointId` names, or null (spec 0.12.0, §6.1). */
+	threads?(endpointId: string): ConversationSource | null;
 	/**
 	 * How long a model nobody holds is kept, tail and all, before it is
 	 * disposed: a tab switched to the terminal and back, or closed and opened
@@ -904,6 +1008,7 @@ export class SessionModelRegistry implements SessionModels {
 					subagentGraceMs: this.options.subagentGraceMs,
 					subagentTimers: this.options.subagentTimers,
 					...(this.options.page ? { page: this.options.page } : {}),
+					...(this.options.threads ? { threads: () => this.options.threads?.(endpointId) ?? null } : {}),
 				}),
 				holders: 0,
 				paused: 0,

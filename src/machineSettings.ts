@@ -148,3 +148,18 @@ export function readMachineValues(
 export function saveMachineValues(store: MachineStore, values: MachineValues): void {
 	store.saveLocalStorage(MACHINE_STORAGE_KEY, JSON.stringify(values));
 }
+
+/** Where this device keeps its Gjetr client id (spec 0.12.0, §10.1): beside the machine values, never in `data.json`. */
+export const CLIENT_ID_KEY = 'gjetr-client-id';
+
+/**
+ * This vault's Gjetr client id on this device: minted once, kept in local
+ * storage, so a synced `data.json` never makes two devices one client.
+ */
+export function deviceClientId(store: MachineStore, mint: () => string = () => crypto.randomUUID()): string {
+	const stored = store.loadLocalStorage(CLIENT_ID_KEY);
+	if (typeof stored === 'string' && stored !== '') return stored;
+	const id = mint();
+	store.saveLocalStorage(CLIENT_ID_KEY, id);
+	return id;
+}

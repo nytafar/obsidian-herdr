@@ -71,7 +71,13 @@ export type LinkTarget =
 	/** An existing thread: resume it, with its newest turns. */
 	| { resume: string; initialTurnsPage?: TurnsPageRequest | null }
 	/** A new thread in `cwd`: start it. It has no turns, and cannot be resumed until it has one. */
-	| { start: { cwd: string } };
+	| { start: { cwd: string } }
+	/**
+	 * A thread this client started whose first turn has not been sent: it
+	 * cannot be resumed yet (finding `codex-app-server`), so the link only
+	 * initializes and takes calls on it, and hears none of its events (§21.1).
+	 */
+	| { bare: string };
 
 export interface CodexLinkOptions {
 	/** A WebSocket to the App Server, already upgraded. The link owns it from here. */
@@ -136,7 +142,7 @@ export class CodexLink {
 	constructor(options: CodexLinkOptions, sink: (delivery: LinkDelivery) => void) {
 		this.epoch = options.epoch;
 		this.sink = sink;
-		this.threadId = 'resume' in options.target ? options.target.resume : null;
+		this.threadId = 'resume' in options.target ? options.target.resume : 'bare' in options.target ? options.target.bare : null;
 		this.ready = new Promise<LinkSnapshot>((resolve, reject) => {
 			this.settleReady = { resolve, reject };
 		});
@@ -189,6 +195,16 @@ export class CodexLink {
 				);
 				thread = result.thread;
 				page = result.page;
+			} else if ('bare' in options.target) {
+				thread = {
+					id: options.target.bare,
+					ephemeral: false,
+					name: null,
+					status: { type: 'idle', waitingOnApproval: false, waitingOnUserInput: false },
+					turns: [],
+					parentThreadId: null,
+					agentRole: null,
+				};
 			} else {
 				thread = parseThreadResult(
 					await this.peer.request(CODEX_METHOD.threadStart, threadStartParams(options.target.start.cwd)),

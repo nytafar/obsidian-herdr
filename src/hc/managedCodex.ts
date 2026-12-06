@@ -54,6 +54,7 @@ import {
 	tuiArgv,
 	tuiLabels,
 	tuiTerminalName,
+	UNFINISHED_GRACE_MS,
 	type CodexLabels,
 	type ManagedBinding,
 	type PreflightResult,
@@ -130,6 +131,12 @@ export interface CollectOptions {
 	platformIssue?: string | null;
 	/** Starts this client holds and has not committed: not unfinished, only not visible yet. */
 	inFlight?: ReadonlySet<string>;
+	/**
+	 * The time now (epoch ms): a server without a thread that started less
+	 * than {@link UNFINISHED_GRACE_MS} ago may be another Obsidian's start in
+	 * progress, and is not listed as unfinished yet. Without it, every one is.
+	 */
+	now?: number;
 }
 
 interface Labelled {
@@ -183,7 +190,9 @@ export function collectManagedBindings(
 		}
 		const thread = server.codex.thread;
 		if (!thread) {
-			if (!options.inFlight?.has(bindingId)) out.unfinished.push({ address: server.terminal.address, bindingId });
+			const startedAt = server.codex.startedAt;
+			const young = options.now !== undefined && startedAt !== null && options.now - startedAt < UNFINISHED_GRACE_MS;
+			if (!options.inFlight?.has(bindingId) && !young) out.unfinished.push({ address: server.terminal.address, bindingId });
 			refuse('its App Server has no thread yet');
 			continue;
 		}
@@ -244,8 +253,8 @@ export interface HcManagedCodexOptions {
 	send(): Requester | null;
 	/** Every terminal on the core as last reported (`HcScope.terminals`). */
 	terminals(): readonly HcTerminal[];
-	/** Resolves once the App Server answers on `socket`; rejects while it does not. */
-	probe(socket: string): Promise<void>;
+	/** Resolves once the App Server answers on `socket` (run by `codex`); rejects while it does not. */
+	probe(socket: string, codex: string): Promise<void>;
 	sleep(ms: number): Promise<void>;
 	now(): number;
 	lease?: ManagedLeaseSeam;
@@ -313,7 +322,11 @@ export class HcManagedCodex {
 
 	/** This scope's bindings as the core has them now (§7). */
 	bindings(scope: string | null, endpointId: string, platformIssue: string | null = null): CollectedBindings {
-		return collectManagedBindings(this.options.terminals(), scope, endpointId, { platformIssue, inFlight: this.inFlight() });
+		return collectManagedBindings(this.options.terminals(), scope, endpointId, {
+			platformIssue,
+			inFlight: this.inFlight(),
+			now: this.options.now(),
+		});
 	}
 
 	private requester(): Requester {
@@ -370,7 +383,7 @@ export class HcManagedCodex {
 					argv: serverArgv(checked.dir, codex.path, bindingId, generation),
 					cwd: request.cwd,
 					name: serverTerminalName(bindingId),
-					labels: serverLabels({ bindingId, scope: request.scope, generation, socket, codex }),
+					labels: serverLabels({ bindingId, scope: request.scope, generation, socket, codex, startedAt: this.options.now() }),
 				});
 				address = parseTerminal(result)?.address ?? '';
 				if (!address) throw new Error('herdr-core answered without a terminal address');
@@ -387,7 +400,7 @@ export class HcManagedCodex {
 				tui: null,
 			};
 			this.pending.set(bindingId, binding);
-			const failure = await this.waitForServer(address, socket);
+			const failure = await this.waitForServer(address, socket, codex.path);
 			if (failure !== null) {
 				this.pending.delete(bindingId);
 				await this.killAndRemove(send, address).catch(() => undefined);
@@ -403,13 +416,13 @@ export class HcManagedCodex {
 	 * says why it did not listen. A server terminal that has finished is not
 	 * waited for.
 	 */
-	private async waitForServer(address: string, socket: string): Promise<string | null> {
+	private async waitForServer(address: string, socket: string, codex: string): Promise<string | null> {
 		const waitMs = this.options.serverWaitMs ?? SERVER_WAIT_MS;
 		const deadline = this.options.now() + waitMs;
 		let ended = false;
 		for (;;) {
 			try {
-				await this.options.probe(socket);
+				await this.options.probe(socket, codex);
 				return null;
 			} catch {
 				// Not listening yet.
@@ -647,5 +660,12 @@ export class HcManagedCodex {
 	}
 }
 
-/** What the actions need of a connection's managed agents. */
-export type ManagedCodexAccess = Pick<HcManagedCodex, 'start'>;
+/**
+ * What the actions need of a connection's managed agents: the start, with
+ * where its TUI goes once the first message is sent, and the platform rule's
+ * answer for this connection where it knows better than the table alone.
+ */
+export interface ManagedCodexAccess {
+	start(request: ManagedStartRequest, placement: TuiPlacement): Promise<ManagedStart>;
+	platformIssue?(): string | null;
+}

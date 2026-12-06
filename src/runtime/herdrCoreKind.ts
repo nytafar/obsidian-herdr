@@ -64,7 +64,16 @@ import { controlledSessionWatcher } from '../hc/controlledWatcher';
 import { controlledGuard, controlledPromptSender } from '../hc/controlledSenders';
 import { HcManagedCodex } from '../hc/managedCodex';
 import { appServerAnswers } from '../codex/probe';
-import { unixSocketDuplex } from '../codex/duplex';
+import { processDuplex, unixSocketDuplex, type ByteDuplex } from '../codex/duplex';
+import { openWebSocket } from '../codex/wsClient';
+import { managedPlatform } from '../codex/managed';
+import { HcLeaseStore } from '../hc/leaseStore';
+import type { Requester } from '../actions';
+import { HcManagedAgents, managedAgentsOf, registerManagedAgents } from '../hc/managedAgents';
+import { managedSessionWatcher } from '../hc/managedWatcher';
+import { managedGuard, managedPromptSender, managedResponder } from '../hc/managedSenders';
+import { shellQuote, sshHost } from '../remoteLaunch';
+import { HC_SSH_OPTIONS } from '../hc/client';
 import {
 	protocolContextUsage,
 	protocolPromptSender,
@@ -128,6 +137,12 @@ export interface HerdrCoreKindHost {
 	/** This machine's OS and whether a path exists, for the WSL target; the real ones otherwise. */
 	platform?: HostOs;
 	exists?: (path: string) => boolean;
+	/** This Gjetr client's id, the input lease's holder (spec 0.12.0, §10.1); empty where there is none. */
+	clientId?(): string;
+	/** The plugin's version, for what Codex's App Server is told it is. */
+	clientVersion?(): string;
+	/** The hidden `codexManagedRemotePreview` setting (§8.1): managed Codex over SSH before it is offered. */
+	codexRemotePreview?(): boolean;
 }
 
 export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunnel>;
@@ -158,8 +173,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	 * when the connection is retired or the plugin unloads.
 	 */
 	const controlled = new WeakMap<object, HcControlledAgents>();
-	/** The managed Codex agents of each connection (spec 0.12.0, §8), by its scope. */
-	const managed = new WeakMap<object, HcManagedCodex>();
+	/** This Obsidian process, for the input lease's `pending` (spec 0.12.0, §21.2). */
+	const processSession = crypto.randomUUID();
+	/** The managed Codex agents of the published connection, by the client a sender is given. */
+	const managedOfClient = (client: () => PromptClient | null) => (): HcManagedAgents | null => {
+		const current = client();
+		return current ? (managedByClient.get(current) ?? null) : null;
+	};
+	const managedByClient = new WeakMap<object, HcManagedAgents>();
 	const liveControlled = new Set<HcControlledAgents>();
 	const controlledOf = (client: PromptClient | null): HcControlledAgents | null =>
 		client ? (controlled.get(client) ?? null) : null;
@@ -247,13 +268,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 							client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 					});
 					const agents = controlled.get(scope);
-					return agents
+					const laid = agents
 						? controlledSessionWatcher(watcher, scope, agents, {
 								// This machine's home holds the transcripts of a local runtime only.
 								localTranscripts: !isRemoteTarget(endpoint.runtime.target),
 							})
 						: watcher;
+					// Managed Codex panes read their thread (spec 0.12.0, §6.4).
+					const codex = managedAgentsOf(scope);
+					return codex ? managedSessionWatcher(laid, scope, codex) : laid;
 				}),
+			threads: ({ scope }) => managedAgentsOf(scope),
 			// A local runtime's files stay readable while another runtime is
 			// active; a remote one's only through its own live connection.
 			transcripts: (endpoint, connection) => {
@@ -352,6 +377,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						// Its controlled agents run on; this connection lets go of them.
 						agents.dispose();
 						liveControlled.delete(agents);
+						// Its managed Codex agents too: links closed, nothing on the core stopped.
+						managedByClient.get(client)?.dispose();
 						releaseLink?.();
 						releaseLink = null;
 					},
@@ -375,21 +402,44 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
 				if (runtime.target === 'ssh') sshScopes.add(scope);
-				// Managed Codex reaches its App Server's socket on this machine only (§8.1).
-				const local = runtime.target === 'local';
-				managed.set(
+				// Managed Codex (spec 0.12.0, §8): its App Server's socket on this
+				// machine, or through `codex app-server proxy` over SSH where the
+				// hidden preview opens that path (§8.1, S3).
+				const transport = (socket: string, codex: string): ByteDuplex => {
+					if (runtime.target === 'local') return unixSocketDuplex(socket);
+					if (runtime.target === 'ssh') return processDuplex(codexProxyArgv(runtime.host, codex, socket), host.spawnEnv());
+					throw new Error('the App Server is on another machine');
+				};
+				const send = (): Requester => <T,>(method: string, params: unknown) => client.request<T>(method, params);
+				const leases = new HcLeaseStore({ send, client: { clientId: host.clientId?.() ?? '', session: processSession } });
+				const codexAgents = new HcManagedAgents({
 					scope,
-					new HcManagedCodex({
-						send: () => (method, params) => client.request(method, params),
+					leases,
+					endpointId: endpoint.id,
+					clientVersion: host.clientVersion?.() ?? '0.0.0',
+					platformIssue: () =>
+						managedPlatform({
+							target: runtime.target,
+							device: 'desktop',
+							clientOs: host.platform ?? process.platform,
+							preview: host.codexRemotePreview?.() === true,
+						}),
+					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
+					bootstrap: new HcManagedCodex({
+						send,
 						terminals: () => scope.terminals(),
-						probe: (socket) =>
-							local
-								? appServerAnswers(() => unixSocketDuplex(socket))
-								: Promise.reject(new Error('the App Server is on another machine')),
+						probe: (socket, codex) => appServerAnswers(() => transport(socket, codex)),
 						sleep: (ms) => new Promise((resolve) => setTimer(resolve, ms)),
 						now: () => Date.now(),
+						lease: leases,
 					}),
-				);
+				});
+				registerManagedAgents(scope, codexAgents);
+				scope.managedRows = () => codexAgents.rows();
+				managedByClient.set(client, codexAgents);
+				scope.onDoc((name) => leases.docChanged(name));
+				client.on('connected', () => void leases.refresh());
+				client.on('disconnected', () => leases.disconnected());
 				const agents = controlled.get(client);
 				if (agents) {
 					agents.setTerminals(
@@ -492,7 +542,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				},
 				() => {
 					const scope = host.currentScope();
-					return scope ? (managed.get(scope) ?? null) : null;
+					return scope ? managedAgentsOf(scope) : null;
 				},
 			),
 		// The agent catalog's probe (issue #125): this machine's binary search
@@ -532,15 +582,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		controls: (_endpoint, client) => {
 			const routing = routingOf(client);
 			const viaProtocol = controlledClientOf(client);
+			const codex = managedOfClient(client);
 			const base = multiplexerControls(HC_WIRE, client, {
-				guard: controlledGuard(routing),
+				guard: managedGuard(controlledGuard(routing), codex),
 				startDefaults: (format) => (format.agent === 'claude' ? hcStartDefaults(client) : undefined),
 			});
 			return {
 				...base,
-				prompt: controlledPromptSender(base.prompt, protocolPromptSender(viaProtocol), routing),
+				// A managed Codex pane's prompts, Stop and answers are intents (spec 0.12.0, §10.2).
+				prompt: managedPromptSender(controlledPromptSender(base.prompt, protocolPromptSender(viaProtocol), routing), codex),
 				// A controlled agent's cards come with its requests (`PaneSnapshot.request`).
-				responder: protocolResponder(viaProtocol),
+				responder: managedResponder(protocolResponder(viaProtocol), codex),
 				// The breakdown by `get_context_usage` for a controlled agent; every
 				// other pane is sent the format's `/context`.
 				contextUsage: (paneId) => (isControlled(client, paneId) ? protocolContextUsage(viaProtocol) : null),
@@ -561,6 +613,15 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		statusLines: (connection, context) =>
 			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
 	};
+}
+
+/**
+ * `ssh -T <host> <codex> app-server proxy --sock <socket>`: an App Server's
+ * socket on the agent's host as plain bytes over ssh's pipes, no shell here
+ * and no PTY (spec 0.12.0, §6.3; S3 measured it from a Mac).
+ */
+export function codexProxyArgv(host: string, codex: string, socket: string): string[] {
+	return ['ssh', '-T', ...HC_SSH_OPTIONS, sshHost(host), `exec ${shellQuote(codex)} app-server proxy --sock ${shellQuote(socket)}`];
 }
 
 /** Claude's start values from its user settings on the core's machine, over the connection. */

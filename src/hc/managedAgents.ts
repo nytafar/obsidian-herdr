@@ -1,0 +1,397 @@
+/**
+ * The managed Codex agents of one herdr-core connection (spec 0.12.0, §6.4,
+ * §7, §8): which pane is which binding, one {@link ManagedAgent} per binding,
+ * the thread source the session models read, and where a binding's row
+ * moved.
+ *
+ * - **Bindings** are read off the core's terminals for this client's scope
+ *   key (`collectManagedBindings`, §7 rules 1, 2, 7), again after every
+ *   record the scope takes in. A binding's row is its TUI when it has one,
+ *   else its App Server alone (rule 2). A start this client made and has not
+ *   committed is known here only: its pane is its App Server (§21.1).
+ * - **One agent per binding**, not per pane: a session model that opens the
+ *   binding at a new address gets the same conversation, cards and ledger.
+ *   Agents are made when a model follows a pane and kept for the
+ *   connection's life; their links are let go 30 s after the last view.
+ * - **Moves** (§7 rule 8): when a binding's row address changes, by its
+ *   binding id and with no time window, {@link HcManagedAgents.onMoved}
+ *   says so once, and the plugin points the tabs and the prompt queue there.
+ *
+ * No Node and no Obsidian: the channel to an App Server, the clock and the
+ * scope are given.
+ */
+
+import type { InputLease } from '../agentSession/inputLease';
+import {
+	MANAGED_UNAVAILABLE,
+	readCodexLabels,
+	tuiTerminalName,
+	type ManagedBinding,
+} from '../codex/managed';
+import { ManagedAgent, MANAGED_VOCABULARY, type ManagedAgentHost } from '../codex/managedAgent';
+import { threadKey } from '../codex/threadConversation';
+import type { MessageChannel } from '../codex/wsClient';
+import type { Conversation, ConversationChange, ConversationSource, ConversationTarget } from '../native/conversationSource';
+import type { PaneSnapshot } from '../native/sessionWatcher';
+import type { HcLeaseStore } from './leaseStore';
+import {
+	collectManagedBindings,
+	hcScopeKey,
+	type CollectedBinding,
+	type CollectedBindings,
+	type HcManagedCodex,
+	type ManagedScopeView,
+	type ManagedStart,
+	type ManagedStartRequest,
+	type TuiPlacement,
+} from './managedCodex';
+import { agentKindOf, type HcTerminal } from './model';
+import type { IngestListener, ManagedRow } from './scope';
+
+/** A binding's row while its TUI is gone and its App Server runs (§7 rule 2). */
+export const TERMINAL_CLOSED = 'Terminal closed';
+
+/** A binding's row once its App Server ended (§8.3): no restart without the user. */
+export const SERVER_STOPPED = 'App Server stopped';
+
+/** Said for a Codex terminal that is no managed agent (§6.1, §11.1). */
+export const PLAIN_CODEX_REASON =
+	'this pane runs Codex outside managed mode; start it as Codex (managed) for the native view';
+
+/** What the registry reads of the connection's scope. */
+export interface ManagedScopeSource extends ManagedScopeView {
+	terminals(): HcTerminal[];
+	terminal(address: string): HcTerminal | undefined;
+	onIngested(listener: IngestListener): () => void;
+}
+
+export interface HcManagedAgentsOptions {
+	scope: ManagedScopeSource;
+	bootstrap: HcManagedCodex;
+	leases: HcLeaseStore;
+	endpointId: string;
+	clientVersion: string;
+	/** The platform rule's answer for this client (`managedPlatform`), asked again per read. */
+	platformIssue(): string | null;
+	/** A WebSocket to a binding's App Server, on its socket now. */
+	channel(binding: ManagedBinding): Promise<MessageChannel>;
+	/** The clock, for the unfinished starts' grace; `Date.now` otherwise. */
+	now?(): number;
+	/** Overrides for the agents, in tests. */
+	agentOptions?: Partial<Pick<ManagedAgentHost, 'lingerMs' | 'firstTurnWaitMs' | 'reconnectDelay' | 'checkingMs' | 'answerConfirmMs'>>;
+}
+
+/** What a pane is, managed-wise. */
+export interface ManagedPane {
+	agent: ManagedAgent;
+	/** The row is the TUI, the App Server alone (rule 2), or an uncommitted start's App Server. */
+	role: 'tui' | 'server' | 'start';
+	/** The binding as read off the core; null for an uncommitted start. */
+	collected: CollectedBinding | null;
+}
+
+interface InFlight {
+	binding: ManagedBinding;
+	placement: TuiPlacement;
+}
+
+/** One connection's managed Codex agents. */
+export class HcManagedAgents implements ConversationSource {
+	private readonly agents = new Map<string, ManagedAgent>();
+	private readonly inFlight = new Map<string, InFlight>();
+	private collected: CollectedBindings = { bindings: [], unverified: [], unfinished: [] };
+	/** Each binding's row address as last read. */
+	private readonly rowAt = new Map<string, string>();
+	private readonly changeListeners = new Set<(address: string) => void>();
+	private readonly moveListeners = new Set<(from: string, to: string) => void>();
+	private readonly offScope: () => void;
+	private readonly offLeases: () => void;
+	private disposed = false;
+
+	constructor(private readonly options: HcManagedAgentsOptions) {
+		this.offScope = options.scope.onIngested(() => this.sync());
+		this.offLeases = options.leases.on((bindingId) => this.changedBinding(bindingId));
+		this.sync();
+	}
+
+	get endpointId(): string {
+		return this.options.endpointId;
+	}
+
+	get bootstrap(): HcManagedCodex {
+		return this.options.bootstrap;
+	}
+
+	get leases(): HcLeaseStore {
+		return this.options.leases;
+	}
+
+	/** The platform rule's answer for this client now (§8.1). */
+	platformIssue(): string | null {
+		return this.options.platformIssue();
+	}
+
+	/** This client's scope key (§7 rule 1), or null: then no binding shows and nothing starts. */
+	scopeKey(): string | null {
+		return hcScopeKey(this.options.scope);
+	}
+
+	/** Hears a pane whose managed facts (status, owner, phase, availability) may have moved. */
+	onChange(listener: (address: string) => void): () => void {
+		this.changeListeners.add(listener);
+		return () => this.changeListeners.delete(listener);
+	}
+
+	/** Hears a binding's row moving to a new address (§7 rule 8). */
+	onMoved(listener: (from: string, to: string) => void): () => void {
+		this.moveListeners.add(listener);
+		return () => this.moveListeners.delete(listener);
+	}
+
+	/** This scope's bindings as last read. */
+	bindings(): CollectedBindings {
+		return this.collected;
+	}
+
+	/**
+	 * The rows the scope's own rule does not make (§7 rule 2, §8.3), read off
+	 * the terminals now: the App Server alone, "Terminal closed", while its
+	 * TUI is gone; "App Server stopped" over whichever row is left once it
+	 * ended.
+	 */
+	rows(): ManagedRow[] {
+		const collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
+			platformIssue: this.platformIssue(),
+		});
+		const rows: ManagedRow[] = [];
+		for (const binding of collected.bindings) {
+			if (!binding.serverRunning) {
+				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown' });
+			} else if (!binding.tui) {
+				rows.push({ address: binding.server, title: TERMINAL_CLOSED, agentStatus: 'idle' });
+			}
+		}
+		return rows;
+	}
+
+	// ------------------------------------------------------------ starting ---
+
+	/**
+	 * Step 1 of a start (§21.1), with the platform rule first: the App
+	 * Server, held here as an uncommitted start until the first message.
+	 */
+	async start(request: ManagedStartRequest, placement: TuiPlacement): Promise<ManagedStart> {
+		const refused = this.platformIssue();
+		if (refused) return { ok: false, reason: refused };
+		const started = await this.options.bootstrap.start(request);
+		if (started.ok) {
+			this.inFlight.set(started.binding.session.bindingId, { binding: started.binding, placement });
+			this.sync();
+		}
+		return started;
+	}
+
+	// ------------------------------------------------------------ panes ---
+
+	/** The managed agent a pane is, or null for any other pane (and on a platform the rule refuses). */
+	pane(address: string): ManagedPane | null {
+		for (const [bindingId, flight] of this.inFlight) {
+			if (flight.binding.server === address && !this.collected.bindings.some((b) => b.session.bindingId === bindingId)) {
+				return { agent: this.agent(flight.binding), role: 'start', collected: null };
+			}
+		}
+		const binding = this.collected.bindings.find((b) => (b.tui ?? b.server) === address);
+		if (!binding) return null;
+		return { agent: this.agent(binding), role: binding.tui ? 'tui' : 'server', collected: binding };
+	}
+
+	/**
+	 * Why a Codex terminal is no managed agent here (§6.1, §7 rule 7), or
+	 * null when it is one, or runs no Codex. A terminal labelled with a
+	 * binding that does not verify says why.
+	 */
+	unavailable(address: string): string | null {
+		if (this.pane(address)) return null;
+		const terminal = this.options.scope.terminal(address);
+		if (!terminal) return null;
+		const labelled = readCodexLabels(terminal.labels);
+		if (labelled) {
+			const platform = this.platformIssue();
+			if (platform) return platform;
+			const unverified = this.collected.unverified.find((entry) => entry.address === address);
+			if (unverified) return `this pane runs managed Codex, but ${unverified.reason}`;
+		}
+		if (labelled || agentKindOf(terminal) === 'codex') return PLAIN_CODEX_REASON;
+		return null;
+	}
+
+	/** What the session model reads of a managed pane: its thread, as `PaneSnapshot.thread` has it. */
+	threadOf(address: string): PaneSnapshot['thread'] | null {
+		const pane = this.pane(address);
+		if (!pane) return null;
+		const session = pane.agent.binding.session;
+		return { key: threadKey(session.bindingId, session.sessionId), session: { ...session }, vocabulary: MANAGED_VOCABULARY };
+	}
+
+	/** The local copy of a pane's input lease, and whether the document has been read. */
+	leaseOf(address: string): { lease: InputLease | null; read: boolean } | null {
+		const pane = this.pane(address);
+		if (!pane) return null;
+		const lease = this.options.leases.lease(pane.agent.bindingId);
+		return { lease: lease.lease(), read: lease.read() };
+	}
+
+	// ------------------------------------------------------------ the thread source ---
+
+	/** Opens a binding's conversation for a session model (§6.1): the binding's one agent. */
+	open(target: ConversationTarget, changed: (change: ConversationChange) => void): Conversation {
+		if (target.via !== 'thread') throw new Error('The managed agents read only thread targets');
+		const bindingId = target.session.bindingId;
+		const known =
+			this.agents.get(bindingId)?.binding ??
+			this.inFlight.get(bindingId)?.binding ??
+			this.collected.bindings.find((b) => b.session.bindingId === bindingId);
+		const agent = this.agent(known ?? { session: { ...target.session }, socket: '', codex: { path: '', version: '' }, server: null, tui: null });
+		return agent.open(changed);
+	}
+
+	/** The binding's agent, made on first use. */
+	agent(binding: ManagedBinding): ManagedAgent {
+		const bindingId = binding.session.bindingId;
+		const known = this.agents.get(bindingId);
+		if (known) return known;
+		const flight = this.inFlight.get(bindingId);
+		const agent = new ManagedAgent(binding, {
+			clientId: this.options.leases.client.clientId,
+			clientVersion: this.options.clientVersion,
+			channel: (current) => this.options.channel(current),
+			lease: this.options.leases.lease(bindingId),
+			...(flight
+				? {
+						cwd: flight.placement.cwd,
+						firstTurn: {
+							committed: async (committing, threadId) => {
+								const result = await this.options.bootstrap.afterFirstTurn(committing, threadId, flight.placement);
+								if (result.commit.ok) this.inFlight.delete(bindingId);
+								this.sync();
+								return result.commit.ok ? null : (result.commit.reason ?? null);
+							},
+							abort: async (aborting) => {
+								this.inFlight.delete(bindingId);
+								await this.options.bootstrap.abort(aborting);
+								this.sync();
+							},
+						},
+					}
+				: {}),
+			changed: () => this.changedBinding(bindingId),
+			...this.options.agentOptions,
+		});
+		this.agents.set(bindingId, agent);
+		return agent;
+	}
+
+	/** Where a binding's TUI goes: the App Server's folder, in this client's space. */
+	placementOf(binding: ManagedBinding): TuiPlacement {
+		const flight = this.inFlight.get(binding.session.bindingId);
+		if (flight) return flight.placement;
+		const server = binding.server ? this.options.scope.terminal(binding.server) : undefined;
+		const space = this.options.scope.space;
+		return { cwd: server?.cwd ?? '/', space: space ? { id: space.id } : null };
+	}
+
+	// ------------------------------------------------------------ keeping up ---
+
+	/** Reads the bindings again, updates each agent's addresses, and says what moved. */
+	sync(): void {
+		if (this.disposed) return;
+		this.collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
+			platformIssue: this.platformIssue(),
+			inFlight: new Set(this.inFlight.keys()),
+			now: this.options.now?.() ?? Date.now(),
+		});
+		const changed = new Set<string>();
+		const rows = new Map<string, string>();
+		for (const flight of this.inFlight.values()) {
+			if (flight.binding.server) rows.set(flight.binding.session.bindingId, flight.binding.server);
+		}
+		for (const binding of this.collected.bindings) {
+			const bindingId = binding.session.bindingId;
+			rows.set(bindingId, binding.tui ?? binding.server);
+			const agent = this.agents.get(bindingId);
+			if (agent && this.adopt(agent.binding, binding)) changed.add(bindingId);
+		}
+		for (const [bindingId, to] of rows) {
+			const from = this.rowAt.get(bindingId);
+			if (from !== undefined && from !== to) {
+				for (const listener of [...this.moveListeners]) listener(from, to);
+				changed.add(bindingId);
+			}
+			this.rowAt.set(bindingId, to);
+		}
+		for (const bindingId of [...this.rowAt.keys()]) if (!rows.has(bindingId)) this.rowAt.delete(bindingId);
+		for (const bindingId of changed) this.changedBinding(bindingId);
+	}
+
+	/** Takes what the core says of a binding into the agent's copy; true when anything moved. */
+	private adopt(into: ManagedBinding, from: CollectedBinding): boolean {
+		let moved = false;
+		if (into.server !== from.server || into.tui !== from.tui) {
+			into.server = from.server;
+			into.tui = from.tui;
+			moved = true;
+		}
+		if (!into.session.sessionId && from.session.sessionId) {
+			into.session.sessionId = from.session.sessionId;
+			moved = true;
+		}
+		if (into.socket !== from.socket || into.codex.path !== from.codex.path || into.codex.version !== from.codex.version) {
+			into.socket = from.socket;
+			into.codex = { ...from.codex };
+			moved = true;
+		}
+		return moved;
+	}
+
+	private changedBinding(bindingId: string): void {
+		const addresses = new Set<string>();
+		const row = this.rowAt.get(bindingId);
+		if (row) addresses.add(row);
+		const binding = this.agents.get(bindingId)?.binding;
+		if (binding?.server) addresses.add(binding.server);
+		if (binding?.tui) addresses.add(binding.tui);
+		for (const address of addresses) for (const listener of [...this.changeListeners]) listener(address);
+	}
+
+	/** The name a binding's TUI has (§21.1). */
+	tuiName(bindingId: string): string {
+		return tuiTerminalName(bindingId);
+	}
+
+	/** Lets every agent go: the connection is retired. Nothing on the core is stopped. */
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.offScope();
+		this.offLeases();
+		for (const agent of this.agents.values()) agent.dispose();
+		this.agents.clear();
+		this.changeListeners.clear();
+		this.moveListeners.clear();
+	}
+}
+
+export { MANAGED_UNAVAILABLE };
+
+/** Each connection's managed agents, by its scope: what the kind and the plugin look up. */
+const registries = new WeakMap<object, HcManagedAgents>();
+
+export function registerManagedAgents(scope: object, agents: HcManagedAgents): void {
+	registries.get(scope)?.dispose();
+	registries.set(scope, agents);
+}
+
+/** The managed agents of the connection whose scope this is, or null for any other scope. */
+export function managedAgentsOf(scope: object | null | undefined): HcManagedAgents | null {
+	return scope ? (registries.get(scope) ?? null) : null;
+}

@@ -398,12 +398,15 @@ export class HcActions implements RuntimeActions {
 	private async startManaged(folderAbsPath: string, agent: StartAgentOptions): Promise<StartedHcAgent | null> {
 		const runtime = this.host.runtime();
 		const platform = this.host.platform?.();
-		const refused = managedPlatform({
-			target: runtime.target,
-			device: platform ? 'desktop' : 'phone',
-			clientOs: platform ?? null,
-		});
 		const access = this.managed();
+		// The connection's own answer when it has one (it knows the hidden preview), else the table's.
+		const refused = access?.platformIssue
+			? access.platformIssue()
+			: managedPlatform({
+					target: runtime.target,
+					device: platform ? 'desktop' : 'phone',
+					clientOs: platform ?? null,
+				});
 		if (refused || !access) {
 			this.host.notice(`Gjetr: ${refused ?? 'managed Codex is not available from this device yet'}.`);
 			return null;
@@ -413,7 +416,11 @@ export class HcActions implements RuntimeActions {
 			this.host.notice('Gjetr: this vault has no scope on herdr-core yet, so nothing was started.');
 			return null;
 		}
-		const started = await access.start({ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command });
+		const space = this.scope()?.space;
+		const started = await access.start(
+			{ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command },
+			{ cwd: folderAbsPath, space: space ? { id: space.id } : null },
+		);
 		if (!started.ok) {
 			this.host.notice(`Gjetr: could not start ${agentLabel(agent)}. ${sentence(started.reason)}`);
 			return null;

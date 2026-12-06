@@ -36,6 +36,7 @@ import type {
 	Endpoint,
 } from '../connection';
 import type { AgentControls } from '../native/agentControls';
+import type { ConversationSource } from '../native/conversationSource';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import type { CommandCatalogSource } from '../native/commandCatalog';
@@ -259,6 +260,12 @@ export interface NativeSessionAdapter<
 		connection: Connection<C, S, T> | null,
 		agent: string,
 	): CommandCatalogSource | null;
+	/**
+	 * Where managed agents' threads are read over one live connection (spec
+	 * 0.12.0, §6.1): herdr-core's managed Codex. Absent, or null, where the
+	 * kind has none: every pane reads its transcript.
+	 */
+	threads?(connection: Connection<C, S, T>): ConversationSource | null;
 }
 
 /**

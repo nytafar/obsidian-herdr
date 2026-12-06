@@ -1,0 +1,132 @@
+/**
+ * The native view's senders for managed Codex panes on herdr-core (spec
+ * 0.12.0, §10.2): every prompt, Stop and card answer becomes an intent to
+ * the agent's App Server, behind the input lease, and **nothing is ever
+ * typed or read on a managed agent's TUI screen** to answer it (§10.2: keys
+ * and screen are refused). Every other pane goes as before.
+ *
+ * - `prompt.send`: a `prompt` intent (the start itself before the first
+ *   message, §21.1); "Send now" while a turn runs is a `steer` of it. It
+ *   resolves when the receipt is `accepted`, and otherwise rejects with the
+ *   receipt's words, so the box keeps the text. A held queue row that is not
+ *   permitted (another window or the terminal has input, an earlier message
+ *   is not confirmed) is held back, not failed (E7).
+ * - `prompt.interrupt`: Stop, behind the stop check (E5).
+ * - `responder.respond`: the card's answer, by the request's opaque id.
+ */
+
+import { PromptHeldBack, SEND_NOW, type KeySender, type PromptSender } from '../native/promptSender';
+import type { IntentReceipt } from '../agentSession/intent';
+import type { WaitingResponder } from '../native/pendingRequest';
+import type { ScreenAccess } from '../native/screenAccess';
+import type { WireGuard } from '../native/agentControls';
+import type { HcManagedAgents } from './managedAgents';
+
+/** Said when keys or the screen are asked of a managed agent's terminal from the native view. */
+export const MANAGED_NO_KEYS = 'managed Codex is answered from its native view or its terminal, never by keys from here';
+
+/** Said for images in a managed agent's prompt box. */
+export const MANAGED_NO_IMAGES = 'Images are not sent to managed Codex yet.';
+
+type Agents = () => HcManagedAgents | null;
+
+/** Codes a held queue row waits out rather than fails on (E7). */
+const HOLD_CODES = new Set(['not-owner', 'owner-unknown', 'send-pending']);
+
+/** Resolves for a receipt that says the agent took it; throws its words otherwise. */
+function settleReceipt(receipt: IntentReceipt, held: boolean): void {
+	if (receipt.status === 'accepted' || receipt.status === 'settled') return;
+	if (receipt.status === 'rejected' && held && HOLD_CODES.has(receipt.code)) throw new PromptHeldBack(receipt.message);
+	throw new Error(receipt.message);
+}
+
+/** The prompt box's sender: a managed pane's by intent, every other pane's through `plain`. */
+export function managedPromptSender(plain: PromptSender, agents: Agents): PromptSender {
+	const agentAt = (paneId: string) => agents()?.pane(paneId)?.agent ?? null;
+	return {
+		async send(paneId, text, images, options) {
+			const agent = agentAt(paneId);
+			if (!agent) return plain.send(paneId, text, images, options);
+			if (images?.length) throw new Error(MANAGED_NO_IMAGES);
+			const receipt = await agent.prompt(text, { steer: options === SEND_NOW });
+			settleReceipt(receipt, options?.held === true);
+		},
+		imagesUnavailable: (paneId) => (agentAt(paneId) ? MANAGED_NO_IMAGES : (plain.imagesUnavailable?.(paneId) ?? null)),
+		interrupt: async (paneId) => {
+			const agent = agentAt(paneId);
+			if (!agent) {
+				if (!plain.interrupt) throw new Error('only a managed or controlled agent can be stopped from here');
+				return plain.interrupt(paneId);
+			}
+			settleReceipt(await agent.interrupt(), false);
+		},
+		canInterrupt: (paneId) => {
+			const agent = agentAt(paneId);
+			if (agent) return agent.canInterrupt();
+			return plain.interrupt ? (plain.canInterrupt?.(paneId) ?? true) : false;
+		},
+		blocked: (paneId) => (agentAt(paneId) ? null : (plain.blocked?.(paneId) ?? null)),
+	};
+}
+
+/** The card's answers: a managed pane's request by intent, every other pane's through `inner`. */
+export function managedResponder(inner: WaitingResponder | undefined, agents: Agents): WaitingResponder {
+	return {
+		async respond(paneId, requestId, answer) {
+			const agent = agents()?.pane(paneId)?.agent;
+			if (!agent) {
+				if (!inner) throw new Error('this pane has no request the view can answer');
+				return inner.respond(paneId, requestId, answer);
+			}
+			settleReceipt(await agent.answer(requestId, answer), false);
+		},
+	};
+}
+
+/** Throws for a managed agent's pane: nothing is typed or read on its screen from here. */
+function refuseManaged(agents: Agents, paneId: string): void {
+	if (agents()?.pane(paneId)) throw new Error(MANAGED_NO_KEYS);
+}
+
+/** {@link WireGuard} for managed panes, laid over `inner` (the controlled agents' guard). */
+export function managedGuard(inner: WireGuard, agents: Agents): WireGuard {
+	return {
+		keys: (sender): KeySender => {
+			const guarded = inner.keys(sender);
+			return {
+				async sendKeys(paneId, keys) {
+					refuseManaged(agents, paneId);
+					await guarded.sendKeys(paneId, keys);
+				},
+			};
+		},
+		screen: (access): ScreenAccess => {
+			const guarded = inner.screen(access);
+			return {
+				...guarded,
+				async read(paneId) {
+					refuseManaged(agents, paneId);
+					return guarded.read(paneId);
+				},
+				async press(paneId, key) {
+					refuseManaged(agents, paneId);
+					await guarded.press(paneId, key);
+				},
+				async type(paneId, text) {
+					refuseManaged(agents, paneId);
+					await guarded.type(paneId, text);
+				},
+			};
+		},
+		prompt: (sender): PromptSender => {
+			const guarded = inner.prompt(sender);
+			return {
+				...guarded,
+				async send(paneId, text, images, options) {
+					refuseManaged(agents, paneId);
+					await guarded.send(paneId, text, images, options);
+				},
+			};
+		},
+	};
+}

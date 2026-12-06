@@ -142,6 +142,8 @@ const THREAD = (p: string): string[] => [
 	`${p}.id`,
 	`${p}.ephemeral`,
 	`${p}.name`,
+	`${p}.parentThreadId`,
+	`${p}.agentRole`,
 	...THREAD_STATUS(`${p}.status`),
 	...TURN(`${p}.turns[]`),
 ];

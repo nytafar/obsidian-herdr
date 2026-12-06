@@ -18,6 +18,7 @@ import type { EndpointResolver } from './runtime/endpoints';
 import { ListRuntime, type ListRuntimeHooks } from './runtime/listRuntime';
 import { shellTabTarget } from './runtime/shellTabs';
 import type { PluginEnv } from './pluginEnv';
+import { deviceClientId } from './machineSettings';
 import { LocalDictation } from './runtime/localDictation';
 import { saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
@@ -99,6 +100,12 @@ export default class HerdrPlugin extends Plugin {
 		spawnEnv: () => prependPath(process.env, process.platform, this.settings.extraPath),
 		notice,
 		confirm: (question) => new ConfirmModal(this.app, question).ask(),
+		clientId: () =>
+			deviceClientId({
+				loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+				saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+			}),
+		pluginVersion: () => this.manifest.version,
 	};
 	/**
 	 * The runtime the agent list points at (`runtime/listRuntime.ts`): the
@@ -238,6 +245,7 @@ export default class HerdrPlugin extends Plugin {
 	readonly sessionModels = new SessionModelRegistry({
 		watcher: (endpointId) => this.listRuntime.endpoints.watcher(endpointId),
 		source: (endpointId) => this.listRuntime.endpoints.transcripts(endpointId),
+		threads: (endpointId) => this.listRuntime.endpoints.threads(endpointId),
 	});
 	/**
 	 * Prompts held while a pane's agent works (#159), per runtime and pane,
