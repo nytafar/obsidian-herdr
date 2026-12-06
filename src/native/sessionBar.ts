@@ -40,7 +40,7 @@
  */
 
 import { Component, Menu, Notice, setIcon } from 'obsidian';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import type { AgentStatus } from '../herdr/types.gen';
 import {
 	breakdownHeadline,
@@ -89,7 +89,7 @@ export interface SessionBarState {
 	status: AgentStatus;
 	connected: boolean;
 	/** The format the session is read with; its vocabularies are the menus. */
-	format: AgentFormat | null | undefined;
+	format: AgentVocabulary | null | undefined;
 }
 
 export interface SessionBarOptions {

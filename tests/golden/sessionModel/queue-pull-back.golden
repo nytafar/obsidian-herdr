@@ -1,0 +1,1487 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "f512f057-9493-4a89-acb9-e37c315195f9",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "643449c5-9e61-47e8-aa13-5f65a1c0fa1e",
+    "turnId": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 1,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 0,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn1KnaBqQ1A9uRiLFxRD"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 5413,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      4462
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0c238707327d75ce","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"263580f66ddd06c8","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d9f6fabe32016b4b","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fb3c124caf099a98","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+{"change":{"changedTurnIds":["bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "f512f057-9493-4a89-acb9-e37c315195f9",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "643449c5-9e61-47e8-aa13-5f65a1c0fa1e",
+    "turnId": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 1,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 0,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn1KnaBqQ1A9uRiLFxRD"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 5413,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      4462
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e2b1aa790a9200e3","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5327124f71af03c5","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "f512f057-9493-4a89-acb9-e37c315195f9",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "643449c5-9e61-47e8-aa13-5f65a1c0fa1e",
+    "turnId": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 1,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 0,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn1KnaBqQ1A9uRiLFxRD"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 5413,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      4462
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["822ac1c5-b75c-4df1-93e3-8a261bdad91b","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c71af980f339583c","status":"working","turns":["822ac1c5-b75c-4df1-93e3-8a261bdad91b","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c71af980f339583c","status":"working","turns":["822ac1c5-b75c-4df1-93e3-8a261bdad91b","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d02fcf5ce7e6dcd9","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "f512f057-9493-4a89-acb9-e37c315195f9",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "643449c5-9e61-47e8-aa13-5f65a1c0fa1e",
+    "turnId": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 1,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 0,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn1KnaBqQ1A9uRiLFxRD"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 5413,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      4462
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fe1e8e6cc9b44867","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a809602d4b4105fd","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d02fcf5ce7e6dcd9","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "f512f057-9493-4a89-acb9-e37c315195f9",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "643449c5-9e61-47e8-aa13-5f65a1c0fa1e",
+    "turnId": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 1,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 0,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn1KnaBqQ1A9uRiLFxRD"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 5413,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      4462
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e2b1aa790a9200e3","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e2b1aa790a9200e3","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"120810caf8c4486f","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"53f0e75800fc0b9c","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e51648e54ec1130","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"70cce8e81204e91b","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+{"change":{"changedTurnIds":["bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fb3c124caf099a98","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+{"change":{"changedTurnIds":["bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"idle","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "f512f057-9493-4a89-acb9-e37c315195f9",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "643449c5-9e61-47e8-aa13-5f65a1c0fa1e",
+    "turnId": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 1,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 0,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011Cgn1KnaBqQ1A9uRiLFxRD"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 5413,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      4462
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"b3a4c0d9433c2631","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3abb4f1b5aceece6","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"]}
+{"change":{"changedTurnIds":["8102cff7-6877-4812-bb9d-32bcdad9d0e7"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"72b657d948df331b","status":"working","turns":["8102cff7-6877-4812-bb9d-32bcdad9d0e7","bfbccf42-b1f5-4848-8bf0-0ab52365f7ff","8102cff7-6877-4812-bb9d-32bcdad9d0e7"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "auto"
+ },
+ "state": {
+  "branch": {
+   "answers": 7,
+   "caveat": null,
+   "floor": 0,
+   "last": "7f790d31-d938-439e-aa25-8e6efcac4c96",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "6af32e86-369e-4c15-b8ed-c31020adf3f6",
+    "turnId": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "52f8310b-4a3d-4c58-b5cd-5df1a6b0b555",
+       {
+        "answers": 3,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "56b8256c-afe1-45a1-9eb4-fa7622f8c4f1",
+       {
+        "answers": 6,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "65bbcb4f-5c5e-4b67-89fb-d46fa47028c2",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "7f790d31-d938-439e-aa25-8e6efcac4c96",
+       {
+        "answers": 7,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+       {
+        "answers": 5,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "822ac1c5-b75c-4df1-93e3-8a261bdad91b",
+       {
+        "answers": 2,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+       {
+        "answers": 4,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ],
+      [
+       "ebbe7a85-6b3d-4873-be27-196f32420853",
+       {
+        "answers": 4,
+        "turn": "8102cff7-6877-4812-bb9d-32bcdad9d0e7"
+       }
+      ],
+      [
+       "f512f057-9493-4a89-acb9-e37c315195f9",
+       {
+        "answers": 5,
+        "turn": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "auto"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "queue-operation": 4
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T16:40:46.227Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "steer",
+      "text": "Reply with just the word QUEBEC. Then also ROMEO."
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KHg7bARYwg3x8ZADG",
+      "text": "QUEBEC\nROMEO"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   },
+   {
+    "endTs": "2026-11-06T16:40:52.701Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_011Cgn1KnaBqQ1A9uRiLFxRD",
+      "text": "QUEBEC"
+     }
+    ],
+    "headings": [],
+    "id": "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+    "prompt": "Reply with just the word QUEBEC.",
+    "ts": "2026-11-06T16:40:51.899Z"
+   },
+   {
+    "endTs": "2026-11-06T16:39:49.551Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011Cgn1F61mxMFx8FWh64iJM",
+      "text": ""
+     },
+     {
+      "id": "toolu_01G8dduze31pZmDg1Z9UakVu",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+    "prompt": "Run the long command in the foreground.",
+    "ts": "2026-11-06T16:39:48.081Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 6988,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "8102cff7-6877-4812-bb9d-32bcdad9d0e7",
+      6037
+     ],
+     [
+      "bfbccf42-b1f5-4848-8bf0-0ab52365f7ff",
+      951
+     ]
+    ]
+   }
+  }
+ }
+}

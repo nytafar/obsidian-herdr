@@ -1,0 +1,870 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 0,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      1331
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 0,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      1331
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eab07a146d9dac28","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"89476d1c04d44856","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 0,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      1331
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CfQZhL628KMi6x7uiSb51"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f3c17460a98ecd69","status":"working","turns":["msg_011CfQZhL628KMi6x7uiSb51"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f3c17460a98ecd69","status":"working","turns":["msg_011CfQZhL628KMi6x7uiSb51"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6a7dcee88ba9f946","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 0,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1331,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      1331
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6a7dcee88ba9f946","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 0,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1331,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      1331
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eab07a146d9dac28","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eab07a146d9dac28","status":"idle","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"idle","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 0,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1331,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      1331
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"eab07a146d9dac28","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eeca24c8c60032d4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+{"change":{"changedTurnIds":["80b2dbe4-5676-4ff8-9316-df96bafd40ef"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"884b8acc2b6b5ba4","status":"working","turns":["80b2dbe4-5676-4ff8-9316-df96bafd40ef","80b2dbe4-5676-4ff8-9316-df96bafd40ef"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "model": {
+   "id": "claude-sonnet-5",
+   "label": "claude-sonnet-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "158e3f54-a2c5-47c3-96dd-e47e03743287",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f9071eea-619f-42c7-9038-85d92d8758a1",
+    "turnId": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "158e3f54-a2c5-47c3-96dd-e47e03743287",
+       {
+        "answers": 2,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+       {
+        "answers": 1,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ],
+      [
+       "b6448048-c41f-4bfd-ab99-cbecfec6ba7e",
+       {
+        "answers": 2,
+        "turn": "80b2dbe4-5676-4ff8-9316-df96bafd40ef"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "model": {
+    "id": "claude-sonnet-5",
+    "label": "claude-sonnet-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   },
+   {
+    "endTs": "2026-09-25T17:37:52.470Z",
+    "entries": [
+     {
+      "id": "toolu_013JsCtA7Bd4sEwgyaSZFWFv",
+      "input": {
+       "description": "Sort the pane snapshots",
+       "prompt": "Read the snapshots and sort them.",
+       "subagent_type": "general-purpose"
+      },
+      "kind": "tool",
+      "name": "Agent",
+      "notification": null,
+      "report": null,
+      "result": "Scrubbed text 1.",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+    "prompt": "Ask a subagent and wait for it.",
+    "ts": "2026-09-25T17:37:50.396Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 2662,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "80b2dbe4-5676-4ff8-9316-df96bafd40ef",
+      2662
+     ]
+    ]
+   }
+  }
+ }
+}

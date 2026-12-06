@@ -1,0 +1,1664 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "60c0e825-d22b-43bc-8de2-6db079eec007",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "c746622c-5815-422d-8079-ffdb2123f65f",
+    "turnId": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 13,
+   "last-prompt": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 7087,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6115
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      972
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2cdd9b96849a10c3","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c1dc8a99e8edf084","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"cc811202e777b364","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"718243d15956b347","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d345a0f4c99b22fb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"750b2467e7cab00e","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "60c0e825-d22b-43bc-8de2-6db079eec007",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "c746622c-5815-422d-8079-ffdb2123f65f",
+    "turnId": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 13,
+   "last-prompt": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 7087,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6115
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      972
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9453d52423ae0647","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"eb57003f48bbad62","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "60c0e825-d22b-43bc-8de2-6db079eec007",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "c746622c-5815-422d-8079-ffdb2123f65f",
+    "turnId": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 13,
+   "last-prompt": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 7087,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6115
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      972
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["1fe7d44c-ed25-41ec-acfc-bc8fcd861db1","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1c81f82276727009","status":"working","turns":["1fe7d44c-ed25-41ec-acfc-bc8fcd861db1","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1c81f82276727009","status":"working","turns":["1fe7d44c-ed25-41ec-acfc-bc8fcd861db1","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"734975106afd08b9","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "60c0e825-d22b-43bc-8de2-6db079eec007",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "c746622c-5815-422d-8079-ffdb2123f65f",
+    "turnId": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 13,
+   "last-prompt": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 7087,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6115
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      972
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fddb7dbecbd2abf2","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dbda2a176a520ba3","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"57d6a333cc7a6d25","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"941c5a06dde404ae","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"734975106afd08b9","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "60c0e825-d22b-43bc-8de2-6db079eec007",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "c746622c-5815-422d-8079-ffdb2123f65f",
+    "turnId": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 13,
+   "last-prompt": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 7087,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6115
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      972
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9453d52423ae0647","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9453d52423ae0647","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"718243d15956b347","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bc351adeb930cc69","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f563f8ffc156041f","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d345a0f4c99b22fb","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"15f5bc7342ac4859","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ca93004e96d714a4","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"750b2467e7cab00e","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bebd49c6979c4c3d","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+{"change":{"changedTurnIds":["bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b8119622486b298c","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"idle","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "60c0e825-d22b-43bc-8de2-6db079eec007",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "c746622c-5815-422d-8079-ffdb2123f65f",
+    "turnId": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 13,
+   "last-prompt": 2,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 7087,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6115
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      972
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"ab29e31e2ae14b9b","status":"working","turns":[]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ad08ceb4609426bb","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2"]}
+{"change":{"changedTurnIds":["a797cf5c-a493-4b27-9218-6efe34d4e235"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b34fa7b1ec070528","status":"working","turns":["a797cf5c-a493-4b27-9218-6efe34d4e235","bdfa521f-ffbf-4160-a14a-73b09daf37f2","a797cf5c-a493-4b27-9218-6efe34d4e235"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.286",
+  "cwd": "/home/user/project"
+ },
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+    "turnId": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "02d0cd6a-66f7-4a3f-b7cc-d26bdc81e20a",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "1fe7d44c-ed25-41ec-acfc-bc8fcd861db1",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "20765db8-c6ed-4077-b8d0-b2f42ae4741b",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "27878ea6-d248-48c2-8a0e-e8390c16e6ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "2be315f6-d495-40c3-bc22-067ef161cc7c",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3c30bbfb-c1b1-4ef5-a5b6-cc23dfce716d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "3e0bafa5-7ba6-4c78-b201-c3d91306b826",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "4851545b-49e0-44d9-bb12-1f6d600f63ed",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "60c0e825-d22b-43bc-8de2-6db079eec007",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "68baf5a8-9a2d-476d-bb91-8f04ca43ae5d",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "7d5582cc-061d-46fa-913c-e78a37c52bd2",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9ded96bf-e352-4032-b3a8-fef81d1554c4",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "9e90e9b7-a31e-4be4-9e27-e8bb81af24d9",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a797cf5c-a493-4b27-9218-6efe34d4e235",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "a8700c57-f69b-4ad0-bc3b-d7d2f95fc970",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ],
+      [
+       "c746622c-5815-422d-8079-ffdb2123f65f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "ce839ad2-d55a-42cf-94e3-312be94e0d8f",
+       {
+        "answers": 0,
+        "turn": "a797cf5c-a493-4b27-9218-6efe34d4e235"
+       }
+      ],
+      [
+       "fdfbbe22-66d2-42a9-a6ce-1ff37310cf29",
+       {
+        "answers": 0,
+        "turn": "bdfa521f-ffbf-4160-a14a-73b09daf37f2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.286",
+   "cwd": "/home/user/project"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "attachment": 14,
+   "last-prompt": 3,
+   "user": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "entries": [
+     {
+      "at": "2026-10-16T16:28:26.101Z",
+      "kind": "notice",
+      "text": "Unknown command: /github-expfind\nArgs from unknown skill: find a way to switch accounts"
+     }
+    ],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+    "prompt": "/github-explore find a way to switch accounts",
+    "ts": "2026-10-16T16:30:46.419Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "a797cf5c-a493-4b27-9218-6efe34d4e235",
+    "prompt": "/github-explore",
+    "ts": "2026-10-16T16:26:51.312Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 8083,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "a797cf5c-a493-4b27-9218-6efe34d4e235",
+      6607
+     ],
+     [
+      "bdfa521f-ffbf-4160-a14a-73b09daf37f2",
+      1476
+     ]
+    ]
+   }
+  }
+ }
+}

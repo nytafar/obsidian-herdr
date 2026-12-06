@@ -1,0 +1,558 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 1,
+   "compact_boundary": 1,
+   "file-history-snapshot": 1,
+   "mode": 1,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 0,
+   "turns": 100,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a9b1b17c1fae3f35","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"36994d1b468d9acc","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 1,
+   "compact_boundary": 1,
+   "file-history-snapshot": 1,
+   "mode": 1,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 0,
+   "turns": 100,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"306637a72b5cd2f3","status":"working","turns":[]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a9b1b17c1fae3f35","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 1,
+   "compact_boundary": 1,
+   "file-history-snapshot": 1,
+   "mode": 1,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 0,
+   "turns": 100,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"82061484a66ef80a","status":"working","turns":[]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"82061484a66ef80a","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7562b3e92cab79cb","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 1,
+   "compact_boundary": 1,
+   "file-history-snapshot": 1,
+   "mode": 1,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 0,
+   "turns": 2,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0671549e774c9d1d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7562b3e92cab79cb","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 1,
+   "compact_boundary": 1,
+   "file-history-snapshot": 1,
+   "mode": 1,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 0,
+   "turns": 2,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"306637a72b5cd2f3","status":"working","turns":[]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"306637a72b5cd2f3","status":"idle","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c7ad3f06ff59be3c","status":"idle","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"36994d1b468d9acc","status":"idle","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"idle","turns":[]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 1,
+   "compact_boundary": 1,
+   "file-history-snapshot": 1,
+   "mode": 1,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 0,
+   "turns": 100,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"b022c02ffdfc0124","status":"working","turns":[]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8fe8f051dc6cb09b","status":"working","turns":[]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f17978ffd0c81e3e","status":"working","turns":[]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 0,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": null,
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "s-1",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 0,
+        "turn": ""
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {
+   "(unparsed)": 1,
+   "atis-latch": 2,
+   "compact_boundary": 1,
+   "file-history-snapshot": 2,
+   "mode": 2,
+   "system": 1,
+   "user": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 0,
+   "turns": 100,
+   "weights": {
+    "$map": []
+   }
+  }
+ }
+}

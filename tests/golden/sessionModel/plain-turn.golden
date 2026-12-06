@@ -1,0 +1,693 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 510,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 510,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"working","turns":["u1"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 510,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8a9c8e2d54a582c","status":"working","turns":["msg_1"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8a9c8e2d54a582c","status":"working","turns":["msg_1"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"18deb1afeb8fdd5d","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 510,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"18deb1afeb8fdd5d","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 510,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"working","turns":["u1"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"idle","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"idle","turns":["u1"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 1,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 510,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e3f463a0032da0ec","status":"working","turns":["u1"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "cwd": "/home/lasse/hvelv"
+ },
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "a1",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u1"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 2,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "cwd": "/home/lasse/hvelv"
+  },
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:00:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_1",
+      "text": "The design settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Summarise [[native-view-design]] for me",
+    "ts": "2026-09-15T09:00:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 510,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      510
+     ]
+    ]
+   }
+  }
+ }
+}

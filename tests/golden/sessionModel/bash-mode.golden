@@ -1,0 +1,1465 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "3b6cef48-1263-4232-bd2a-8338118793c2",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:05.020Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 4373,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      2570
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0ca59851a0765f2a","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8ffb4b4c41d065df","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "3b6cef48-1263-4232-bd2a-8338118793c2",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:05.020Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 4373,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      2570
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"05b54656d4c19419","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0ca59851a0765f2a","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "3b6cef48-1263-4232-bd2a-8338118793c2",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:05.020Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 4373,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      2570
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2feef6a61d5bef0","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2feef6a61d5bef0","status":"working","turns":["3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8edf32820e67f52d","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "3b6cef48-1263-4232-bd2a-8338118793c2",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:05.020Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 4373,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      2570
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dbc25a9aa7713cec","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8edf32820e67f52d","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "3b6cef48-1263-4232-bd2a-8338118793c2",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:05.020Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 4373,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      2570
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"05b54656d4c19419","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"05b54656d4c19419","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8ffb4b4c41d065df","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3e921fdee395502c","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"18ae25b6a57c66f9","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"idle","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "3b6cef48-1263-4232-bd2a-8338118793c2",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 1,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 2
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T13:50:05.020Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 4373,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      2570
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"7924e50b916a3e6e","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"687f95894dbabab8","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+{"change":{"changedTurnIds":["3203531b-51ee-400e-b1d8-e4dc66840907"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"71fa791ddfb35306","status":"working","turns":["msg_011CgmiNdScoYX5CgmKcnYWH","3203531b-51ee-400e-b1d8-e4dc66840907"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-opus-5-5",
+   "label": "claude-opus-5-5"
+  }
+ },
+ "state": {
+  "branch": {
+   "answers": 7,
+   "caveat": null,
+   "floor": 0,
+   "last": "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+    "turnId": "3203531b-51ee-400e-b1d8-e4dc66840907"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "10659323-6734-452d-922d-ddd4c27b0d9d",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "1a0708a4-e0a2-4a09-83f9-fcad88962069",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3203531b-51ee-400e-b1d8-e4dc66840907",
+       {
+        "answers": 2,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "3b6cef48-1263-4232-bd2a-8338118793c2",
+       {
+        "answers": 5,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "59a80205-5f6f-461b-8738-1c2e3f62ca7f",
+       {
+        "answers": 6,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "8bdeb089-973f-4fdf-9f98-0744b2f53547",
+       {
+        "answers": 3,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "ece4710b-2640-4839-9040-63afd92852b4",
+       {
+        "answers": 4,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ],
+      [
+       "f0941b36-2a43-4b0d-ba3f-e9c32efc2194",
+       {
+        "answers": 2,
+        "turn": "msg_011CgmiNdScoYX5CgmKcnYWH"
+       }
+      ],
+      [
+       "f2f2915e-2dd7-45c3-b07d-22eefbeb1d33",
+       {
+        "answers": 7,
+        "turn": "3203531b-51ee-400e-b1d8-e4dc66840907"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-opus-5-5",
+    "label": "claude-opus-5-5"
+   }
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 3
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmiNdScoYX5CgmKcnYWH"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "msg_011CgmiNdScoYX5CgmKcnYWH",
+    "prompt": "",
+    "ts": "2026-11-06T12:58:41.248Z"
+   },
+   {
+    "endTs": "2026-11-06T12:58:41.858Z",
+    "entries": [
+     {
+      "command": "./issues.sh",
+      "kind": "shell",
+      "stderr": "",
+      "stdout": "A #126 (exists)\nB #127 (exists)\n./issues.sh: line 461: native: command not found\nPARENT #153"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmnJDBD7b3YzCozepBgJ",
+      "text": "The \"native: command not found\" is a quoting slip; fixing it."
+     },
+     {
+      "id": "toolu_01DBwHJgTofWVTm4to6jQHcb",
+      "input": {
+       "command": "echo scrubbed",
+       "description": "scrubbed"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": ""
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmiNdScoYX5CgmKcnYWH",
+      "text": "The other session built the list."
+     }
+    ],
+    "headings": [],
+    "id": "3203531b-51ee-400e-b1d8-e4dc66840907",
+    "prompt": "",
+    "ts": "2026-11-06T13:49:30.011Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 5783,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "3203531b-51ee-400e-b1d8-e4dc66840907",
+      3980
+     ],
+     [
+      "msg_011CgmiNdScoYX5CgmKcnYWH",
+      1803
+     ]
+    ]
+   }
+  }
+ }
+}

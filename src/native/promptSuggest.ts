@@ -41,7 +41,7 @@ import {
 	type CommandUsage,
 } from './commandCatalog';
 import { mentionFor, vaultFileAbsolutePath } from './promptMentions';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import type { PromptInputHandle } from './promptBox';
 import { defaultAgentFormat } from '../agents/catalog';
 
@@ -121,7 +121,7 @@ export interface PromptSuggestOptions {
 	 * agents had formats; null is an agent this build has no format for, which
 	 * offers no commands at all.
 	 */
-	format?: () => AgentFormat | null | undefined;
+	format?: () => AgentVocabulary | null | undefined;
 	/** The pane this box prompts, for a catalog that reads per pane (#132). */
 	paneId?: () => string;
 	/**
@@ -144,7 +144,7 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 	private readonly textEl: HTMLTextAreaElement;
 	private readonly options: PromptSuggestOptions;
 	/** This machine's catalog, for a suggest that was given no source. */
-	private localCatalog: { format: AgentFormat; source: CommandCatalogSource } | null = null;
+	private localCatalog: { format: AgentVocabulary; source: CommandCatalogSource } | null = null;
 	/** The trigger the offered suggestions were built for. */
 	private trigger: PromptTrigger | null = null;
 	/** Whether the popover is showing; see {@link PromptSuggest.isShowing}. */

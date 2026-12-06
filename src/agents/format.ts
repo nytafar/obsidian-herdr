@@ -157,43 +157,26 @@ export interface AgentCommands {
 	local(): CommandCatalogSource;
 }
 
-/** One agent CLI's session format. */
-export interface AgentFormat<S extends ConversationState = ConversationState> {
+/**
+ * What the views need to show an agent's session: its name and its
+ * vocabulary (spec 0.12.0, section 6.1). Nothing here reads a transcript, so
+ * an agent whose session comes over its own protocol has one too.
+ */
+export interface AgentVocabulary {
 	/** The agent catalog's id (`BUILTIN_AGENTS[].kind`): `claude`. */
 	readonly agent: string;
 	/** What the view calls the agent in a sentence: "Claude". */
 	readonly name: string;
-	/** Reads the agent's transcript into the neutral model. */
-	readonly parser: ConversationParser<S>;
-	/**
-	 * Where a session's transcript is when the runtime names no path, or null
-	 * while there is none to find. Synchronous: an agent whose file is found
-	 * by a search (Codex's rollouts under `$CODEX_HOME/sessions`) needs the
-	 * search done by whatever reports its session.
-	 */
-	transcriptPath(session: SessionLocation): string | null;
-	/** An image's bytes out of the transcript's text, or null (#144). */
-	readImage(transcript: string, image: ImageEntry): ImageBytes | null;
 	/**
 	 * What the call the agent is blocked on asks, read off its input, or null
 	 * when the call says nothing beyond its tool and input (a plain
 	 * permission, which the view words from the call).
 	 */
 	pendingCall(call: ToolEntry): PendingCall | null;
-	/** Reports of background work, for an agent that writes them apart. */
-	readonly reports?: BackgroundReports;
-	/** A fresh plan reader, for an agent that keeps its plan in a file. */
-	plan?(): PlanReader;
 	/** Tool name (lower-cased) to the kind it is shown as; a name not here is `other`. */
 	readonly toolKinds: Readonly<Record<string, ToolKind>>;
 	/** Its `/` list. */
 	readonly commands: AgentCommands;
-	/**
-	 * What the records read so far say of the session (#110, #111). The
-	 * session model puts the runtime's own word over it per field
-	 * (`PaneSnapshot.sessionInfo`, `mergeSessionInfo`).
-	 */
-	sessionInfo(state: S): SessionInfo;
 	/** The reasoning efforts the agent offers, in its own words, for a picker (#110). */
 	readonly efforts: readonly string[];
 	/** The permission modes the agent offers, in its own words, for a picker (#110). */
@@ -226,6 +209,31 @@ export interface AgentFormat<S extends ConversationState = ConversationState> {
 	 * `SessionInfo.contextReport` and never into a turn.
 	 */
 	readonly contextCommand?: string;
+}
+
+/** One agent CLI's session format: its vocabulary, and reading its transcript file. */
+export interface AgentFormat<S extends ConversationState = ConversationState> extends AgentVocabulary {
+	/** Reads the agent's transcript into the neutral model. */
+	readonly parser: ConversationParser<S>;
+	/**
+	 * Where a session's transcript is when the runtime names no path, or null
+	 * while there is none to find. Synchronous: an agent whose file is found
+	 * by a search (Codex's rollouts under `$CODEX_HOME/sessions`) needs the
+	 * search done by whatever reports its session.
+	 */
+	transcriptPath(session: SessionLocation): string | null;
+	/** An image's bytes out of the transcript's text, or null (#144). */
+	readImage(transcript: string, image: ImageEntry): ImageBytes | null;
+	/** Reports of background work, for an agent that writes them apart. */
+	readonly reports?: BackgroundReports;
+	/** A fresh plan reader, for an agent that keeps its plan in a file. */
+	plan?(): PlanReader;
+	/**
+	 * What the records read so far say of the session (#110, #111). The
+	 * session model puts the runtime's own word over it per field
+	 * (`PaneSnapshot.sessionInfo`, `mergeSessionInfo`).
+	 */
+	sessionInfo(state: S): SessionInfo;
 }
 
 /** Every format this build has, one per agent. */

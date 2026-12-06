@@ -46,7 +46,7 @@ import type { PendingQuestionOption, PendingRequest } from './pendingRequest';
 import type { ToolEntry, Turn } from './conversation';
 import type { BlockKind } from './sessionWatcher';
 import { toolDetail } from './toolCalls';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import { defaultAgentFormat } from '../agents/catalog';
 
 /** The blocks a session can be sitting in, as the card tells them apart. */
@@ -114,12 +114,12 @@ export function danglingToolUse(turns: readonly Turn[]): ToolEntry | null {
  * a caller that names no agent, read as the default agent's, as before agents
  * had formats; null is an agent with no format, which has nothing to read.
  */
-function formatOf(format: AgentFormat | null | undefined): AgentFormat | null {
+function formatOf(format: AgentVocabulary | null | undefined): AgentVocabulary | null {
 	return format === undefined ? defaultAgentFormat() : format;
 }
 
 /** What the card calls the agent: its format's name, else "The agent". */
-function nameOf(format: AgentFormat | null | undefined): string {
+function nameOf(format: AgentVocabulary | null | undefined): string {
 	return formatOf(format)?.name ?? 'The agent';
 }
 
@@ -146,7 +146,7 @@ function startupCard(reported: boolean, agent: string): WaitingCardModel {
 export function requestCard(
 	request: PendingRequest,
 	vaultPath: string,
-	format?: AgentFormat | null,
+	format?: AgentVocabulary | null,
 ): WaitingCardModel {
 	const agent = nameOf(format);
 	if (request.kind === 'question') {
@@ -222,7 +222,7 @@ export function waitingCard(input: {
 	 * The format of the pane's agent: absent is the default agent's, null an
 	 * agent with no format (no name, no call to read).
 	 */
-	format?: AgentFormat | null;
+	format?: AgentVocabulary | null;
 }): WaitingCardModel {
 	const format = formatOf(input.format);
 	const agent = nameOf(format);

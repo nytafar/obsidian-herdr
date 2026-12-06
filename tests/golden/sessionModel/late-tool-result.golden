@@ -1,0 +1,989 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "endTs": "2026-09-15T10:00:31.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "It settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1202,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      716
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f64322a436c7352","status":"working","turns":["u1","u2"]}
+{"change":{"changedTurnIds":["u2","u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "endTs": "2026-09-15T10:00:31.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "It settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1202,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      716
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df41770e2714c35b","status":"working","turns":["u1","u2"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6f306461411081d2","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u2","u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "endTs": "2026-09-15T10:00:31.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "It settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1202,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      716
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a140685366d4d70b","status":"working","turns":["u2"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a140685366d4d70b","status":"working","turns":["u2"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4e60cc5028bb518a","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "endTs": "2026-09-15T10:00:31.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "It settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1202,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      716
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4e60cc5028bb518a","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "endTs": "2026-09-15T10:00:31.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "It settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1202,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      716
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df41770e2714c35b","status":"working","turns":["u1","u2"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df41770e2714c35b","status":"idle","turns":["u1","u2"]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c7e8919132f7ee40","status":"idle","turns":["u1","u2"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"idle","turns":["u1","u2"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 2,
+   "caveat": null,
+   "floor": 0,
+   "last": "u3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 1,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 0,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "endTs": "2026-09-15T10:00:31.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "It settles two seams."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1202,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      716
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"6f306461411081d2","status":"working","turns":["u1"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e71df1fb215c16e","status":"working","turns":["u1","u2"]}
+{"change":{"changedTurnIds":["u1","u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f922e404dcb5b4c2","status":"working","turns":["u1","u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "u2",
+   "lastPrompt": {
+    "answered": false,
+    "parent": "a1",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a1",
+       {
+        "answers": 3,
+        "turn": "u1"
+       }
+      ],
+      [
+       "a2",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u1",
+       {
+        "answers": 2,
+        "turn": "u1"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T10:00:01.000Z",
+    "entries": [
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test",
+       "run_in_background": true
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "u1",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T10:00:00.000Z"
+   },
+   {
+    "entries": [],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Summarise the design while that runs",
+    "ts": "2026-09-15T10:00:30.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 708,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u1",
+      486
+     ],
+     [
+      "u2",
+      222
+     ]
+    ]
+   }
+  }
+ }
+}
