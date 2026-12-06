@@ -626,13 +626,17 @@ export class ManagedAgent {
 
 	/**
 	 * The status a row and a view show (§9.4): the thread's while a link is
-	 * open, else hc's for the terminal (`fallback`).
+	 * open, else hc's for the terminal (`fallback`). A request the thread
+	 * still holds keeps it `blocked` while the link is down: a break is no
+	 * evidence the request is gone (§21.3), so its card and "Open in
+	 * terminal" stay.
 	 */
 	status(fallback: AgentStatus): AgentStatus {
 		const thread = this.thread;
 		if (this.phaseNow === 'starting') return 'working';
 		if (this.stopped) return 'unknown';
-		if (!thread || thread.openEpoch() === null) return fallback;
+		if (!thread) return fallback;
+		if (thread.openEpoch() === null) return thread.facts().requests.length > 0 ? 'blocked' : fallback;
 		const status = thread.threadStatus();
 		const facts = thread.facts();
 		if (facts.requests.length > 0 || facts.waiting) return 'blocked';
