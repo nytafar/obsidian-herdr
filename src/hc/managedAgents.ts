@@ -80,6 +80,8 @@ export interface ManagedScopeSource extends ManagedScopeView {
 	terminals(): HcTerminal[];
 	terminal(address: string): HcTerminal | undefined;
 	onIngested(listener: IngestListener): () => void;
+	/** Calls back once the scope's resolution moved, which moves this client's scope key (`HcScope.onResolved`). */
+	onResolved?(listener: () => void): () => void;
 	/** Lays the managed rows anew after a flag held here moved ({@link HcManagedAgents.rows}). */
 	managedRowsChanged?(): void;
 }
@@ -124,6 +126,7 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly changeListeners = new Set<(address: string) => void>();
 	private readonly moveListeners = new Set<(from: string, to: string) => void>();
 	private readonly offScope: () => void;
+	private readonly offResolved: () => void;
 	private readonly offLeases: () => void;
 	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
 	private readonly restarting = new Set<string>();
@@ -133,6 +136,8 @@ export class HcManagedAgents implements ConversationSource {
 
 	constructor(private readonly options: HcManagedAgentsOptions) {
 		this.offScope = options.scope.onIngested(() => this.sync());
+		// A cold start reads the terminals before the scope (§7 rule 1): the bindings are read again once it moves.
+		this.offResolved = options.scope.onResolved?.(() => this.sync()) ?? (() => undefined);
 		this.offLeases = options.leases.on((bindingId) => this.changedBinding(bindingId));
 		this.sync();
 	}
@@ -539,12 +544,17 @@ export class HcManagedAgents implements ConversationSource {
 	/** Reads the bindings again, updates each agent's addresses, and says what moved. */
 	sync(): void {
 		if (this.disposed) return;
+		const before = new Set(this.collected.bindings.map((binding) => binding.session.bindingId));
 		this.collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
 			platformIssue: this.platformIssue(),
 			inFlight: new Set(this.inFlight.keys()),
 			now: this.options.now?.() ?? Date.now(),
 		});
 		const changed = new Set<string>();
+		// A binding that came or went with this read is news to whoever reads its panes, with or without an agent.
+		const after = new Set(this.collected.bindings.map((binding) => binding.session.bindingId));
+		for (const bindingId of before) if (!after.has(bindingId)) changed.add(bindingId);
+		for (const bindingId of after) if (!before.has(bindingId)) changed.add(bindingId);
 		const rows = new Map<string, string>();
 		for (const flight of this.inFlight.values()) {
 			if (flight.binding.server) rows.set(flight.binding.session.bindingId, flight.binding.server);
@@ -635,6 +645,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (this.disposed) return;
 		this.disposed = true;
 		this.offScope();
+		this.offResolved();
 		this.offLeases();
 		for (const agent of this.agents.values()) agent.dispose();
 		this.agents.clear();

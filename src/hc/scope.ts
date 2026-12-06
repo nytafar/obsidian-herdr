@@ -87,6 +87,7 @@ export class HcScope implements ConnectionScope {
 	private readonly anyDocListeners = new Set<(name: string) => void>();
 	private readonly tabListeners = new Set<() => void>();
 	private readonly ingestListeners = new Set<IngestListener>();
+	private readonly resolvedListeners = new Set<() => void>();
 
 	/**
 	 * The core's version from its last `hello`, null until the kind has said:
@@ -247,6 +248,18 @@ export class HcScope implements ConnectionScope {
 		}
 	}
 
+	/**
+	 * Called once a reconcile moved the scope's resolution, after its rows
+	 * and events: what reads the terminals by this client's scope key (the
+	 * managed bindings, spec 0.12.0, §7 rule 1) reads them again. On a cold
+	 * start the terminals' snapshot comes before the `herdr-app` document,
+	 * and no terminal event need follow.
+	 */
+	onResolved(listener: () => void): Unsubscribe {
+		this.resolvedListeners.add(listener);
+		return () => this.resolvedListeners.delete(listener);
+	}
+
 	/** Called with the name of every document the core says changed (the input lease's, spec 0.12.0, §10.1). */
 	onDoc(listener: (name: string) => void): Unsubscribe {
 		this.anyDocListeners.add(listener);
@@ -368,6 +381,15 @@ export class HcScope implements ConnectionScope {
 				old.canRestart !== row.canRestart
 			) {
 				this.emit('changed', paneId, old, row);
+			}
+		}
+		if (resolved) {
+			for (const listener of [...this.resolvedListeners]) {
+				try {
+					listener();
+				} catch {
+					// One bad subscriber must not stop the others.
+				}
 			}
 		}
 	}

@@ -36,6 +36,29 @@ async function seeded(options: Parameters<ManagedRig['seedBinding']>[0] = {}) {
 	return { rig, a, ...seed, tuiAddress: seed.tui ?? '' };
 }
 
+describe('a cold start: the terminals before the herdr-app scope (§7 rule 1, R4)', () => {
+	it('reads the bindings again once the scope is read, and a view opened in the gap finds its thread', async () => {
+		const rig = new ManagedRig();
+		const { tui } = rig.seedBinding();
+		const a = rig.client('a', { spacesLater: true });
+		await settle();
+		// No scope read yet: no binding shows (§7 rule 1).
+		expect(a.agents.pane(tui ?? '')).toBeNull();
+		const early = view(a, tui ?? '');
+		await settle();
+		// The herdr-app document is read, and nothing else happens on a quiet core.
+		a.scope.setSpaces([]);
+		await settle();
+		expect(a.agents.pane(tui ?? '')?.role).toBe('tui');
+		expect(text(early)).toContain('hi there');
+		const late = view(a, tui ?? '');
+		await settle();
+		expect(text(late)).toContain('hi there');
+		early.dispose();
+		late.dispose();
+	});
+});
+
 describe('the TUI closed (§8.3, §7 rule 2)', () => {
 	it('the row moves to the App Server as "Terminal closed", the view goes on, and Open in terminal brings the TUI back', async () => {
 		const { rig, a, server, tuiAddress, threadId, binding } = await seeded();
