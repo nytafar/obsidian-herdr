@@ -172,6 +172,56 @@ export default defineConfig(
 		},
 	},
 	{
+		// Import rule 2 of the 0.12.0 spec (§6.0): the agent session primitives
+		// are data and pure functions, below every runtime and agent adapter.
+		files: ['src/agentSession/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '(^|/)(codex|hc|claude|voice)(/|$)',
+							message: 'src/agentSession/ imports nothing from codex, hc, claude or voice (spec 0.12.0, §6.0).',
+						},
+					],
+				},
+			],
+		},
+	},
+	{
+		// Import rule 4 of the 0.12.0 spec (§6.0): no Node at load anywhere in
+		// the Codex module, so the mobile half can load it later (§13.3).
+		// `duplex.ts` reaches Node only through `src/nodeOnDemand.ts`.
+		files: ['src/codex/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [...builtinModules, 'electron'].map((name) => ({
+						name,
+						message: 'src/codex/ reaches Node only through src/nodeOnDemand.ts (spec 0.12.0, §6.0).',
+					})),
+					patterns: [{ group: ['node:*'], message: 'src/codex/ reaches Node only through src/nodeOnDemand.ts.' }],
+				},
+			],
+		},
+	},
+	{
+		// The rest of the Codex module runs without Node's globals too.
+		files: ['src/codex/**/*.ts'],
+		ignores: ['src/codex/duplex.ts'],
+		rules: {
+			'no-restricted-globals': [
+				'error',
+				...['Buffer', 'process', 'require', '__dirname', '__filename'].map((name) => ({
+					name,
+					message: 'Only src/codex/duplex.ts reaches Node (spec 0.12.0, §6.0).',
+				})),
+			],
+		},
+	},
+	{
 		// The terminal surface's lazy load: like the entry's, this `require` is
 		// esbuild's, resolved inside the bundle, and names one of our own
 		// modules. The other Node globals stay forbidden here.
