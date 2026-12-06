@@ -38,7 +38,6 @@ import {
 	LEASE_WRITE_ATTEMPTS,
 	leasePort,
 	updateLease,
-	type LeasePort,
 	type LeaseWrite,
 	type VersionedDocPort,
 } from '../agentSession/leaseProtocol';
