@@ -149,6 +149,18 @@ describe('start (§21.1): the App Server only, uncommitted', () => {
 		expect(core.methods()).toEqual(['machine.exec']);
 	});
 
+	it('a start whose own check fails refuses that start only: the connection’s check still decides the menu (§8.1)', async () => {
+		const core = new FakeManagedCore();
+		const manager = managed(core);
+		const passed = await manager.preflight('/home/lasse/hvelv');
+		expect(passed.ok).toBe(true);
+		// In a subfolder mise picks an older Codex.
+		core.preflight = preflightOutput({ ver: 'codex-cli 0.170.0' });
+		const result = await manager.start(REQUEST);
+		expect(result).toEqual({ ok: false, reason: 'Codex 0.170.0 is older than 0.172.0, the first that managed mode runs' });
+		expect(manager.lastPreflight).toBe(passed);
+	});
+
 	it('starts nothing without a scope key', async () => {
 		const core = new FakeManagedCore();
 		expect(await managed(core).start({ ...REQUEST, scope: '' })).toMatchObject({ ok: false });

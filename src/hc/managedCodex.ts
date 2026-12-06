@@ -383,8 +383,10 @@ export class HcManagedCodex {
 	}
 
 	/**
-	 * The connection's preflight (§8.1), as the connection and a new start
-	 * ask it: its answer is {@link lastPreflight}.
+	 * The connection's preflight (§8.1), asked once it comes up from the
+	 * vault's folder: its answer is {@link lastPreflight}, the only one that
+	 * decides the menu. A start's own check, in its own folder, refuses that
+	 * start alone.
 	 */
 	async preflight(cwd: string, program = MANAGED_AGENT): Promise<PreflightResult> {
 		const result = await this.check(cwd, program);
@@ -417,7 +419,7 @@ export class HcManagedCodex {
 	async start(request: ManagedStartRequest): Promise<ManagedStart> {
 		if (!request.scope) return { ok: false, reason: 'this vault has no scope on herdr-core yet' };
 		const program = request.program?.trim() || MANAGED_AGENT;
-		const checked = await this.preflight(request.cwd, program);
+		const checked = await this.check(request.cwd, program);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
 		let send: Requester;
 		try {

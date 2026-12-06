@@ -3240,7 +3240,9 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   before it kills it. The TUI carries binding, role `tui`, scope, thread
   and generation.
 - **Preflight.** One `sh` script once per connection, as it comes up, and
-  again per start of a server or a TUI: Linux host,
+  again per start of a server or a TUI (only the connection's, from the
+  vault's folder, decides whether "Codex (managed)" is offered; a start's
+  own check, in its own folder, refuses that start alone): Linux host,
   the program resolved to one absolute path (a mise or asdf shim resolved
   with `which`, never run), version at least 0.172.0, `app-server` takes
   `unix://`, `resume` takes `--remote`, an absolute socket folder under 100
