@@ -448,10 +448,14 @@ export class FakeElement {
 		this.created.length = 0;
 	}
 	/** What `createEl` drew into it since it was last emptied. */
-	readonly created: { tag: string; cls?: string; text?: string }[] = [];
-	createEl(tag: string, options: { cls?: string; text?: string } = {}): FakeElement {
-		this.created.push({ tag, ...options });
-		return new FakeElement();
+	readonly created: { tag: string; cls?: string | string[]; text?: string; el: FakeElement }[] = [];
+	createEl(tag: string, options: { cls?: string | string[]; text?: string } = {}): FakeElement {
+		const el = new FakeElement();
+		this.created.push({ tag, ...options, el });
+		return el;
+	}
+	createDiv(options: { cls?: string | string[]; text?: string } = {}): FakeElement {
+		return this.createEl('div', options);
 	}
 	addClass(...classes: string[]): void {
 		for (const cls of classes) this.classes.add(cls);

@@ -24,7 +24,16 @@
  */
 
 /** What choosing an entry means. The view dispatches on this, nothing else. */
-export type RowMenuAction = 'pin' | 'unpin' | 'rename' | 'close' | 'forget' | 'continue' | 'open-tui' | 'run-controlled';
+export type RowMenuAction =
+	| 'pin'
+	| 'unpin'
+	| 'rename'
+	| 'close'
+	| 'forget'
+	| 'continue'
+	| 'open-tui'
+	| 'run-controlled'
+	| 'restart';
 
 /** The slice of a row this menu reads. `RowModel` satisfies it. */
 export interface RowMenuRow {
@@ -50,6 +59,8 @@ export interface RowMenuRow {
 	 * offers "Open as TUI", `tui` the way back to controlled.
 	 */
 	controlled?: 'stream' | 'tui';
+	/** A managed Codex agent whose App Server stopped (spec 0.12.0, §8.3): "Restart" is offered. */
+	serverStopped?: boolean;
 }
 
 /** One entry of the context menu. */
@@ -144,6 +155,16 @@ export function rowMenuItems(
 			});
 		}
 		return items;
+	}
+	if (row.serverStopped) {
+		// No automatic restart (§8.3): the user chooses it, on the same thread.
+		items.push({
+			action: 'restart',
+			label: 'Restart',
+			icon: 'rotate-ccw',
+			warning: false,
+			separatorBefore: false,
+		});
 	}
 	if (row.controlled === 'stream') {
 		items.push({

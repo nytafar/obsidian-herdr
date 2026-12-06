@@ -24,7 +24,13 @@ import { DEFAULT_SETTINGS, type HerdrSettings } from '../src/settings';
 import { defaultLocalRuntime, newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { readSetting, writeSetting, type SettingsHost } from '../src/settingsTab/effects';
 import { parseRuntimeKey, runtimeKey } from '../src/settingsTab/runtimeKeys';
-import { activeRuntimeLine, runtimesPage, type RuntimesHost } from '../src/settingsTab/runtimes';
+import {
+	activeRuntimeLine,
+	runtimesPage,
+	UNFINISHED_START,
+	unfinishedStartText,
+	type RuntimesHost,
+} from '../src/settingsTab/runtimes';
 import type { RemoteVaultState } from '../src/remoteVault';
 
 function settingsOf(overrides: Partial<HerdrSettings> = {}): HerdrSettings {
@@ -430,6 +436,53 @@ describe('a runtime’s page', () => {
 		expect(row.descEl.classes.has('mod-warning')).toBe(true);
 		await (row.control() as ButtonComponent).clickHandler?.();
 		expect(recorded.calls).toEqual(['review', 'update']);
+	});
+
+	it('lists each unfinished managed start in the status lines, and removes one after asking (spec 0.12.0 §8.2)', async () => {
+		const settings = settingsOf();
+		const core = { ...newRuntime('herdr-core', 'local', []), name: 'Core' };
+		settings.runtimes.push(core);
+		settings.activeRuntime = core.id;
+		const recorded = recordRuntimesHost();
+		let unfinished = ['t-server-1', 't-server-2'];
+		recorded.host.managedStarts = {
+			unfinished: () => unfinished,
+			remove: (_id, address) => {
+				recorded.calls.push(`remove ${address}`);
+				unfinished = unfinished.filter((entry) => entry !== address);
+				return Promise.resolve(true);
+			},
+		};
+		const { setting, cleanup } = rendered(named(pageOf(settings, recorded.host, core.id), 'Connection'));
+		const created = setting.settingEl.created;
+		expect(created.filter((line) => line.cls === 'herdr-settings-unfinished').map((line) => line.text)).toEqual([
+			unfinishedStartText('t-server-1'),
+			unfinishedStartText('t-server-2'),
+		]);
+		expect(unfinishedStartText('t-server-1')).toMatch(new RegExp(`^${UNFINISHED_START}: `));
+		const removes = created.filter((line) => line.tag === 'button' && line.text === 'Remove');
+		expect(removes).toHaveLength(2);
+		removes[0]?.el.dispatch('click');
+		await vi.waitFor(() => expect(recorded.calls).toEqual(['confirm', 'remove t-server-1', 'update']));
+		(cleanup as () => void)();
+		expect(recorded.connection.listeners.size).toBe(0);
+	});
+
+	it('removes nothing when the question is cancelled', async () => {
+		const settings = settingsOf();
+		const core = { ...newRuntime('herdr-core', 'local', []), name: 'Core' };
+		settings.runtimes.push(core);
+		settings.activeRuntime = core.id;
+		const recorded = recordRuntimesHost({ confirm: false });
+		recorded.host.managedStarts = {
+			unfinished: () => ['t-server-1'],
+			remove: () => Promise.reject(new Error('should not be called')),
+		};
+		const { setting } = rendered(named(pageOf(settings, recorded.host, core.id), 'Connection'));
+		setting.settingEl.created.find((line) => line.tag === 'button')?.el.dispatch('click');
+		await vi.waitFor(() => expect(recorded.calls).toEqual(['confirm']));
+		await Promise.resolve();
+		expect(recorded.calls).toEqual(['confirm']);
 	});
 
 	it('draws the catalog’s default agent into its row', () => {
