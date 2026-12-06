@@ -594,6 +594,18 @@ export class ManagedAgent {
 		return unconfirmed ? { message: UNCONFIRMED_PROMPT, intentId: pending.intentId } : null;
 	}
 
+	/**
+	 * A prompt of this client's known to be delivered (§10.3), with its words,
+	 * for the box to say so and clear an unchanged draft: one that was
+	 * unconfirmed and that evidence or Codex's word has accepted since. Null
+	 * for any other.
+	 */
+	deliveredPrompt(intentId: string): { text: string } | null {
+		const entry = this.ledger.get(intentId);
+		if (!entry || entry.intent.type !== 'prompt' || entry.state !== 'accepted') return null;
+		return { text: entry.intent.text };
+	}
+
 	/** Stop: the running turn, behind the stop check (E5). */
 	async interrupt(): Promise<IntentReceipt> {
 		const control = this.control;
@@ -831,6 +843,8 @@ export class ManagedAgent {
 			await this.abort(first.intentId);
 			return;
 		}
+		// Codex's word that the thread has its turn is the first message's delivery (§10.3).
+		this.ledger.delivered(first.intentId);
 		await this.host.lease.settle(first.intentId).catch(() => undefined);
 		await this.confirmed(first.threadId);
 	}
@@ -861,6 +875,7 @@ export class ManagedAgent {
 		this.firstUnknown = null;
 		clearTimer(this.probeRest);
 		this.probeRest = null;
+		this.ledger.delivered(first.intentId);
 		void this.host.lease.settle(first.intentId).catch(() => undefined);
 		this.binding.session.sessionId = threadId;
 		this.setPhase('thread', null);

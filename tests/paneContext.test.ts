@@ -301,6 +301,21 @@ describe('the native surface’s dependencies', () => {
 		expect(deps.screen?.()).toBeNull();
 	});
 
+	it('passes on the kind’s record of an unconfirmed prompt and of one delivered since (spec 0.12.0, §10.3, §21.2)', () => {
+		const record = { message: 'Not confirmed as sent.', intentId: 'i1' };
+		const core = fakeKind('herdr-core', {}, () => ({
+			prompt: {
+				send: () => Promise.resolve(),
+				unconfirmed: (paneId: string) => (paneId === 't1' ? record : null),
+				delivered: (paneId: string, intentId: string) => (paneId === 't1' && intentId === 'i0' ? { text: 'hello' } : null),
+			},
+		})).adapter;
+		const deps = harness({ kinds: { 'herdr-core': core }, identity: { paneId: 't1', endpointId: CORE.id } }).context.surfaceDependencies();
+		expect(deps.sender.unconfirmed?.('t1')).toEqual(record);
+		expect(deps.sender.delivered?.('t1', 'i0')).toEqual({ text: 'hello' });
+		expect(deps.sender.delivered?.('t1', 'i1')).toBeNull();
+	});
+
 	it('reads the settings per draw', () => {
 		const { context, settings } = harness();
 		const deps = context.surfaceDependencies();

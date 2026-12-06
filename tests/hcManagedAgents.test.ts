@@ -600,6 +600,8 @@ describe('the first message is the start (§21.1)', () => {
 		const a = rig.client('a');
 		const { server, agent } = await unconfirmedFirst(rig, a);
 		expect(a.prompt.unconfirmed?.(server)).toMatchObject({ intentId: agent.firstIntentId });
+		const intentId = agent.firstIntentId ?? '';
+		expect(a.prompt.delivered?.(server, intentId)).toBeNull();
 		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
 		a.codexRefused = false;
 		await wait(80);
@@ -608,6 +610,8 @@ describe('the first message is the start (§21.1)', () => {
 		// The tab stays on the server's address; nothing there offers to send the delivered message again.
 		expect(a.agents.pane(server)?.role).toBe('server');
 		expect(a.prompt.unconfirmed?.(server)).toBeNull();
+		// The box learns it was delivered, with its words, to clear an unchanged draft (§10.3).
+		expect(a.prompt.delivered?.(server, intentId)).toEqual({ text: 'first words' });
 	});
 
 	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
