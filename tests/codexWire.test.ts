@@ -216,6 +216,18 @@ const SYNTHETIC_NOTES: Record<string, unknown[]> = {
 	[CODEX_METHOD.agentMessageDelta]: [{ ...T, itemId: 'a1', delta: 'do' }],
 	[CODEX_METHOD.commandOutputDelta]: [{ ...T, itemId: 'c1', delta: 'a\n' }],
 	[CODEX_METHOD.serverRequestResolved]: [{ threadId: 'thread-1', requestId: 0 }],
+	[CODEX_METHOD.turnPlanUpdated]: [
+		{
+			...T,
+			explanation: 'why',
+			plan: [
+				{ step: 'one', status: 'completed' },
+				{ step: 'two', status: 'inProgress' },
+				{ step: 'three', status: 'pending' },
+			],
+		},
+	],
+	[CODEX_METHOD.turnDiffUpdated]: [{ ...T, diff: 'diff --git a/x b/x' }],
 };
 
 const SYNTHETIC_REQUESTS: Record<string, unknown[]> = {

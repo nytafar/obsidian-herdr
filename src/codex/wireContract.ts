@@ -51,6 +51,8 @@ export const CODEX_METHOD = {
 	agentMessageDelta: 'item/agentMessage/delta',
 	commandOutputDelta: 'item/commandExecution/outputDelta',
 	serverRequestResolved: 'serverRequest/resolved',
+	turnPlanUpdated: 'turn/plan/updated',
+	turnDiffUpdated: 'turn/diff/updated',
 	// Server requests.
 	commandApproval: 'item/commandExecution/requestApproval',
 	fileChangeApproval: 'item/fileChange/requestApproval',
@@ -245,6 +247,19 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 		params: ['threadId', 'turnId', 'itemId', 'delta'],
 	},
 	{ kind: 'notification', method: CODEX_METHOD.serverRequestResolved, params: ['threadId', 'requestId'] },
+	{
+		kind: 'notification',
+		method: CODEX_METHOD.turnPlanUpdated,
+		params: [
+			'threadId',
+			'turnId',
+			'explanation',
+			'plan[].step',
+			'plan[].status',
+			...['pending', 'inProgress', 'completed'].map((status) => `plan[].status==${status}`),
+		],
+	},
+	{ kind: 'notification', method: CODEX_METHOD.turnDiffUpdated, params: ['threadId', 'turnId', 'diff'] },
 	{
 		kind: 'serverRequest',
 		method: CODEX_METHOD.commandApproval,
