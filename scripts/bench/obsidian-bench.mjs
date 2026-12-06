@@ -377,7 +377,9 @@ function openExpr(address, lines) {
 			if (document.querySelector('.herdr-terminal-host canvas, .herdr-terminal-host .xterm')) terminal++;
 			// The file's last line read and drawn: the newest turn is on screen.
 			const held = [...plugin.sessionModels.models.values()][0]?.model;
-			if (newest === null && turns > 0 && (held?.linesRead ?? 0) >= ${lines}) newest = now;
+			// The transcript's reader: the model's conversation, or the model itself before it had one.
+			const reader = held?.conversation ?? held;
+			if (newest === null && turns > 0 && (reader?.linesRead ?? 0) >= ${lines}) newest = now;
 			if (turns !== last.turns || nodes !== last.nodes) {
 				last = { turns, nodes };
 				stableSince = now;
@@ -403,12 +405,12 @@ function openExpr(address, lines) {
 			turns: last.turns,
 			nodes: last.nodes,
 			earlier: model ? (model.state.window?.earlier?.length ?? null) : null,
-			linesRead: model?.linesRead ?? null,
+			linesRead: (model?.conversation ?? model)?.linesRead ?? null,
 		};
 	})()`;
 }
 
-/** Wraps the open model's listeners and `onLines` so each emit is timed in page. */
+/** Wraps the open model's listeners and its tail's `onLines` so each emit is timed in page. */
 const WRAP = `(() => {
 	const model = [...app.plugins.plugins.gjetr.sessionModels.models.values()][0].model;
 	const timings = { listener: [], lines: [] };
@@ -421,8 +423,10 @@ const WRAP = `(() => {
 			timings.listener.push(performance.now() - t);
 		});
 	}
-	const onLines = model.onLines.bind(model);
-	model.onLines = (...args) => {
+	// The tail delivers to the model's conversation, or to the model before it had one.
+	const reader = model.conversation ?? model;
+	const onLines = reader.onLines.bind(reader);
+	reader.onLines = (...args) => {
 		const t = performance.now();
 		onLines(...args);
 		timings.lines.push(performance.now() - t);
