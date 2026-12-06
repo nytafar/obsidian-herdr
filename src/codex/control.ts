@@ -423,6 +423,8 @@ export class CodexControl {
 				const ours = parseGjetrMessageId(evidence.clientId);
 				if (!ours) return;
 				ledger.delivered(ours.intentId, evidence.turnId);
+				// Known to the lease port first, so that no withdrawal waiting on the core brings it back (§21.2).
+				lease.outcome({ intentId: ours.intentId });
 				// Evidence settles a pending with this intent id, whoever set it (E3).
 				const known = ledger.get(ours.intentId);
 				if (known || lease.pending()?.intentId === ours.intentId) void lease.settle(ours.intentId);
@@ -430,6 +432,7 @@ export class CodexControl {
 			}
 			case 'requestGone': {
 				if (evidence.reason !== 'resolved' && evidence.reason !== 'item') return;
+				lease.outcome({ request: requestKeyId(evidence.key) });
 				for (const entry of ledger.resolved(evidence.key)) void lease.settle(entry.intent.intentId);
 				const pending = lease.pending();
 				if (pending?.type === 'answer' && pending.request === requestKeyId(evidence.key)) void lease.settle(pending.intentId);

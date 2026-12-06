@@ -149,6 +149,7 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 			settle: (intentId) => track(() => port.settle(intentId)),
 			unconfirm: (intentId) => track(() => port.unconfirm(intentId)),
 			withdraw: (intentId, restore) => track(() => port.withdraw(intentId, restore)),
+			outcome: (of) => port.outcome(of),
 			settleWhere: (gone) => track(() => port.settleWhere(gone)),
 			client: this.options.client,
 			stop: (generation) => track(() => port.stop(generation)),

@@ -714,6 +714,27 @@ describe('a permit that goes nowhere never lifts the block before it (§21.2)', 
 		expect(r.lease()?.pending).toBeNull();
 	});
 
+	it('"Send anyway" refused, the first one showing up while the withdrawal waits on the core: it does not come back to block', async () => {
+		const r = await rig();
+		await unconfirmedPrompt(r);
+		let release = (): void => {};
+		r.app.server.answer.set('turn/start', () => {
+			// The withdrawal's write is the next one: the core is slow to take it.
+			r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+			return { error: { code: -32001, message: 'Server overloaded; retry later' } };
+		});
+		const anyway = r.control.send(prompt('i2'), { sendAnyway: 'i1' });
+		await flush();
+		expect(r.lease()?.pending?.intentId).toBe('i2');
+		r.app.note('item/started', { turnId: 't1', item: userJson('u9', 'hello', 'gjetr:client-a:i1') });
+		await flush();
+		release();
+		expect(await anyway).toMatchObject({ code: 'agent-refused' });
+		await flush();
+		expect(r.ledger.get('i1')?.state).toBe('accepted');
+		expect(r.lease()?.pending).toBeNull();
+	});
+
 	it('"Send anyway" that Codex refused: the unconfirmed prompt blocks again', async () => {
 		const r = await rig();
 		await unconfirmedPrompt(r);

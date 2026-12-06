@@ -21,7 +21,18 @@
  * - **Owed writes.** A settle, an unconfirm or a withdrawal the core could
  *   not take (unreachable) is kept and written again on the next fresh copy
  *   and before the next permit, so a `pending` this client owes a write to
- *   never locks the agent once the core is back.
+ *   never locks the agent once the core is back. The calls for one intent
+ *   are numbered in the order they were made: an older call's answer, ok or
+ *   not, never drops or replaces a newer call's debt. The debts live in
+ *   memory: after Obsidian restarts, its own `pending` from before is
+ *   another session's, unconfirmed (§21.2), and evidence or the user's
+ *   "Send anyway" settles it.
+ * - **Known outcomes.** A settle, and evidence the sender passes on
+ *   (`outcome`), are remembered: a withdrawal judges what it restores on
+ *   the lease as read, so a send with a known outcome is never brought back,
+ *   and a write that leaves such a send in the core (evidence came while it
+ *   waited) settles it next. An unconfirm of an intent with a known outcome
+ *   is a settle.
  * - **Every other write** (settle, unconfirmed, take over, yield) is read,
  *   step, write, with a conflict or a lost reply read again and the step run
  *   again, at most three writes. A step with nothing to change writes
@@ -65,6 +76,9 @@ export interface VersionedDocPort {
 
 /** At most this many writes per change (§10.1). */
 export const LEASE_WRITE_ATTEMPTS = 3;
+
+/** How many intents and requests with a known outcome a port remembers: far more than are ever in flight. */
+const REMEMBERED_OUTCOMES = 256;
 
 export type PermitResult =
 	/** `replaced`: the unconfirmed `pending` the permit took the place of (same-key answer, "Send anyway"), else null. */
@@ -183,9 +197,18 @@ export interface LeasePort {
 	unconfirm(intentId: string): Promise<void>;
 	/**
 	 * A permit not used, or a send Codex refused: if `pending` is still this
-	 * intent, it goes back to `restore`, what the permit replaced (§21.2).
+	 * intent, it goes back to `restore`, what the permit replaced (§21.2);
+	 * to nothing when evidence of `restore`'s outcome is known, before the
+	 * write or while it waits on the core.
 	 */
 	withdraw(intentId: string, restore: PendingSend | null): Promise<void>;
+	/**
+	 * Evidence of an outcome (§21.2), for one intent, or for every answer to
+	 * a request (its `requestKeyId`): a withdrawal never brings it back, and
+	 * a `pending` it names is settled when this port next writes or sees it.
+	 * Writes nothing by itself. {@link settle} counts as evidence too.
+	 */
+	outcome(of: { intentId: string } | { request: string }): void;
 	/**
 	 * E3 on evidence about the `pending` the core holds now, read afresh:
 	 * cleared, by CAS on its intent id, when `gone` says the thread shows its
@@ -206,25 +229,60 @@ export function leasePort(
 	now: () => number = () => Date.now(),
 ): LeasePort & { observe(value: unknown): void; lease(): InputLease | null; readonly client: LeaseClient } {
 	let local: InputLease | null = null;
-	/** Writes the core could not take, by intent id: each one's step, run again once it answers. */
-	const owed = new Map<string, (lease: InputLease) => InputLease>();
+	type Step = (lease: InputLease) => InputLease;
+	/**
+	 * Writes the core could not take, by intent id: the newest call's step,
+	 * with that call's place in {@link order}, run again once the core
+	 * answers. An older call never drops or replaces a newer call's debt.
+	 */
+	const owed = new Map<string, { seq: number; step: Step }>();
+	/** Every call that writes for an intent takes the next number, in the order the calls were made. */
+	let order = 0;
 	let paying: Promise<void> | null = null;
+	/** Intents (`i:`) and requests (`r:`) with evidence of their outcome, oldest first. */
+	const outcomes = new Set<string>();
+	const remember = (key: string): void => {
+		outcomes.delete(key);
+		outcomes.add(key);
+		if (outcomes.size > REMEMBERED_OUTCOMES) outcomes.delete(outcomes.values().next().value as string);
+	};
+	/** Whether evidence of this send's outcome is known here: it is settled, never brought back. */
+	const finished = (pending: PendingSend): boolean =>
+		outcomes.has(`i:${pending.intentId}`) || (pending.request !== undefined && outcomes.has(`r:${pending.request}`));
 	const keep = (write: LeaseWrite): void => {
 		if (write.status !== 'rejected') local = write.lease;
 	};
-	/** One intent's write; kept as owed while the core cannot be asked. */
-	const write = async (intentId: string, step: (lease: InputLease) => InputLease): Promise<void> => {
+	const settleStep =
+		(intentId: string): Step =>
+		(lease) =>
+			settle(lease, intentId);
+	/** A withdrawal, its `restore` judged on the lease as read: a send with a known outcome is not brought back. */
+	const withdrawStep =
+		(intentId: string, restore: PendingSend | null): Step =>
+		(lease) =>
+			withdraw(lease, intentId, restore && !finished(restore) ? restore : null);
+	/**
+	 * One intent's write, call number `seq`; owed while the core cannot be
+	 * asked. When the lease it leaves names a send whose outcome is known
+	 * (evidence came while the write waited on the core), that one is settled
+	 * next, so a withdrawal never brings back a block that was lifted.
+	 */
+	const write = async (intentId: string, step: Step, seq = ++order, follow = true): Promise<void> => {
 		const result = await updateLease(doc, bindingId, (lease) => (lease ? step(lease) : 'owner-unknown'));
 		keep(result);
-		if (result.status === 'rejected' && result.code === 'owner-unknown') owed.set(intentId, step);
-		else owed.delete(intentId);
+		const debt = owed.get(intentId);
+		if (result.status === 'rejected' && result.code === 'owner-unknown') {
+			if (!debt || debt.seq <= seq) owed.set(intentId, { seq, step });
+		} else if (debt && debt.seq <= seq) owed.delete(intentId);
+		const left = result.status === 'rejected' ? null : result.lease?.pending;
+		if (follow && left && finished(left)) await write(left.intentId, settleStep(left.intentId), ++order, false);
 	};
-	/** Runs every owed write once more; each is a compare-and-set on its intent, so a stale one changes nothing. */
+	/** Runs every owed write once more, as the call it came from; each is a compare-and-set on its intent, so a stale one changes nothing. */
 	const pay = (): Promise<void> => {
 		if (paying) return paying;
 		if (owed.size === 0) return Promise.resolve();
 		paying = (async () => {
-			for (const [intentId, step] of [...owed]) await write(intentId, step);
+			for (const [intentId, { seq, step }] of [...owed]) await write(intentId, step, seq);
 		})().finally(() => {
 			paying = null;
 		});
@@ -234,21 +292,38 @@ export function leasePort(
 		client,
 		async permit(ask) {
 			await pay();
+			const seq = ++order;
 			const result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
 			if (result.granted) local = result.lease;
 			else if (result.maybeWritten) {
 				// Nothing was sent for it: once the core answers, the permit goes back to what it replaced.
-				const restore = result.maybeWritten.replaced;
-				owed.set(ask.intentId, (lease) => withdraw(lease, ask.intentId, restore));
+				const debt = owed.get(ask.intentId);
+				if (!debt || debt.seq <= seq) owed.set(ask.intentId, { seq, step: withdrawStep(ask.intentId, result.maybeWritten.replaced) });
 			}
 			return result;
 		},
-		settle: (intentId) => write(intentId, (lease) => settle(lease, intentId)),
-		unconfirm: (intentId) => write(intentId, (lease) => markUnconfirmed(lease, intentId)),
-		withdraw: (intentId, restore) => write(intentId, (lease) => withdraw(lease, intentId, restore)),
+		settle: (intentId) => {
+			remember(`i:${intentId}`);
+			return write(intentId, settleStep(intentId));
+		},
+		// An intent whose outcome is known is settled, never marked unconfirmed after it.
+		unconfirm: (intentId) =>
+			write(intentId, outcomes.has(`i:${intentId}`) ? settleStep(intentId) : (lease) => markUnconfirmed(lease, intentId)),
+		withdraw: (intentId, restore) => write(intentId, withdrawStep(intentId, restore)),
+		outcome(of) {
+			remember('intentId' in of ? `i:${of.intentId}` : `r:${of.request}`);
+		},
 		async settleWhere(gone) {
 			// Not owed when the core cannot be asked: the next snapshot is the same evidence again.
-			keep(await updateLease(doc, bindingId, (lease) => (lease?.pending && gone(lease.pending) ? settle(lease, lease.pending.intentId) : lease ?? 'owner-unknown')));
+			keep(
+				await updateLease(doc, bindingId, (lease) => {
+					if (!lease) return 'owner-unknown';
+					const pending = lease.pending;
+					if (!pending || !(finished(pending) || gone(pending))) return lease;
+					remember(`i:${pending.intentId}`);
+					return settle(lease, pending.intentId);
+				}),
+			);
 		},
 		async stop(generation) {
 			const lease = await readLease(doc, bindingId);
@@ -261,6 +336,9 @@ export function leasePort(
 			local = leaseOf(readLeaseDoc(value), bindingId);
 			// A fresh copy: the core answers again, so what is owed is paid.
 			if (owed.size > 0) void pay();
+			// A send whose outcome is known here, back in the core (another writer brought it back): settled.
+			const pending = local?.pending;
+			if (pending && finished(pending)) void write(pending.intentId, settleStep(pending.intentId), ++order, false);
 		},
 		lease: () => local,
 	};

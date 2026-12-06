@@ -3229,7 +3229,12 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   are written before `thread/start`, and a lost `turn/start` answer counts
   a `turn/started` already seen, then a resume that finds the turn, as
   proof; a resume Codex refuses is the only "no turn". Stop needs
-  no empty `pending`. The local copy is for drawing only.
+  no empty `pending`. The local copy is for drawing only. A permit that goes
+  nowhere gives back the `pending` it replaced, unless evidence of that
+  one's outcome is known by then, or came while the write waited (it is
+  settled next). A write the core could not take is owed and written again;
+  an older call's answer never drops a newer call's debt for the same
+  intent.
 - **Message ids** are `gjetr:<client>:<intent>`. A `userMessage` in the
   current generation and epoch whose `clientId` is neither `null` nor
   `gjetr:` moves input to the terminal; `null` only adds a note.
