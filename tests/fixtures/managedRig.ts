@@ -89,6 +89,8 @@ export class ManagedRig {
 			wakeDelay?: HcManagedAgentsOptions['wakeDelay'];
 			/** How long a call to the core is waited for, by the bootstrap and the leases. */
 			callDeadlineMs?: number;
+			/** The connection's own preflight wiring, as the herdr-core kind gives it. */
+			preflight?: Pick<HcManagedAgentsOptions, 'preflightCwd' | 'live' | 'offerChanged'>;
 		} = {},
 	): RigClient {
 		const base = this.core.requester(name);
@@ -139,6 +141,7 @@ export class ManagedRig {
 						: Promise.reject(new Error('ENOENT')),
 			now: () => this.now,
 			...(options.wakeDelay ? { wakeDelay: options.wakeDelay } : {}),
+			...options.preflight,
 			agentOptions: { lingerMs: 50, firstTurnWaitMs: 50, reconnectDelay: () => 5, checkingMs: 20, answerConfirmMs: 20, ...options.agentOptions },
 		});
 		scope.managedRows = () => agents.rows();

@@ -399,11 +399,12 @@ export class HcManagedCodex {
 	 * The connection's preflight (§8.1), asked once it comes up from the
 	 * vault's folder: its answer is {@link lastPreflight}, the only one that
 	 * decides the menu. A start's own check, in its own folder, refuses that
-	 * start alone.
+	 * start alone. An answer that lands once `current` says the connection it
+	 * was asked on is gone is returned and not kept.
 	 */
-	async preflight(cwd: string, program = MANAGED_AGENT): Promise<PreflightResult> {
+	async preflight(cwd: string, program = MANAGED_AGENT, current: () => boolean = () => true): Promise<PreflightResult> {
 		const result = await this.check(cwd, program);
-		this.lastPreflight = result;
+		if (current()) this.lastPreflight = result;
 		return result;
 	}
 

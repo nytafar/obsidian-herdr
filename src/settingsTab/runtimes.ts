@@ -565,7 +565,7 @@ export function activeRuntimeLine(host: RuntimesHost): SettingDefinitionRender {
 function statusLinesDefinition(id: string, isActive: () => boolean, host: RuntimesHost): SettingDefinitionRender {
 	return {
 		name: 'Connection',
-		aliases: ['connection status', 'server', 'socket', 'binary', 'protocol', 'tunnel', 'workspace', 'unfinished managed start'],
+		aliases: ['connection status', 'server', 'socket', 'binary', 'protocol', 'tunnel', 'workspace', 'unfinished managed start', 'codex (managed)', 'managed codex'],
 		visible: isActive,
 		render: (setting) => {
 			const el = blockOf(setting, 'herdr-settings-status');

@@ -69,7 +69,7 @@ import { openWebSocket } from '../codex/wsClient';
 import { managedPlatform } from '../codex/managed';
 import { HcLeaseStore } from '../hc/leaseStore';
 import type { Requester } from '../actions';
-import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents } from '../hc/managedAgents';
+import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents, type ManagedOffer } from '../hc/managedAgents';
 import { managedSessionWatcher } from '../hc/managedWatcher';
 import { managedGuard, managedPromptSender, managedResponder } from '../hc/managedSenders';
 import { InputListeners, managedInputOwnership } from '../hc/managedInput';
@@ -144,6 +144,8 @@ export interface HerdrCoreKindHost {
 	clientVersion?(): string;
 	/** The hidden `codexManagedRemotePreview` setting (§8.1): managed Codex over SSH before it is offered. */
 	codexRemotePreview?(): boolean;
+	/** A connection's managed Codex preflight answered: the + menu's default and the settings' status draw again. */
+	managedCodexChanged?(): void;
 }
 
 export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunnel>;
@@ -427,12 +429,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				};
 				const send = (): Requester => <T,>(method: string, params: unknown) => client.request<T>(method, params);
 				const leases = new HcLeaseStore({ send, client: { clientId: host.clientId?.() ?? '', session: processSession } });
+				// The preflight runs from the vault's folder on the agents' host (§8.1).
+				const agentsRoot = (isRemoteTarget(runtime.target) ? runtimeVaultPath(runtime, host.vaultPath()) : undefined) || host.vaultPath();
 				const codexAgents = new HcManagedAgents({
 					scope,
 					leases,
 					endpointId: endpoint.id,
 					clientVersion: host.clientVersion?.() ?? '0.0.0',
 					platformIssue: () => managedCodexIssue(runtime),
+					preflightCwd: agentsRoot,
+					live: () => client.state === 'connected',
+					offerChanged: () => host.managedCodexChanged?.(),
 					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
 					bootstrap: new HcManagedCodex({
 						send,
@@ -449,7 +456,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				managedByEndpoint.set(endpoint.id, codexAgents);
 				codexAgents.onChange((address) => inputListeners.emit(address));
 				// The preflight, once per connection (§8.1): "Codex (managed)" is offered only once it passed (§11.1).
-				const agentsRoot = (isRemoteTarget(runtime.target) ? runtimeVaultPath(runtime, host.vaultPath()) : undefined) || host.vaultPath();
+				// A read finding it not run while connected asks it too (`HcManagedAgents.offer`).
 				client.on('connected', () => void codexAgents.checkPreflight(agentsRoot).catch(() => undefined));
 				client.on('disconnected', () => codexAgents.forgetPreflight());
 				managedByClient.set(client, codexAgents);
@@ -643,9 +650,38 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			cwd: isRemoteEndpoint(endpoint) ? (runtimeVaultPath(endpoint.runtime, localVaultPath) ?? '') : localVaultPath,
 			request: (method, params) => client.request(method, params),
 		}),
-		statusLines: (connection, context) =>
-			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
+		statusLines: (connection, context) => {
+			if (!connection) return unconnectedStatusLines(context);
+			const codex = managedAgentsOf(connection.scope);
+			const offer = codex ? codex.offer() : null;
+			return withStatusError([...hcStatusLines(connection), ...(offer ? [managedCodexStatusLine(offer)] : [])], context.error);
+		},
 	};
+}
+
+/** What the status lines call managed Codex. */
+export const MANAGED_CODEX_STATUS = 'Codex (managed)';
+
+/**
+ * The settings' status line for managed Codex on a connection (§8.1, §11.1):
+ * offered, with the Codex a start runs, or why not.
+ */
+export function managedCodexStatusLine(offer: ManagedOffer): StatusLine {
+	const why = (reason: string): string => reason.trim().replace(/\.$/, '');
+	switch (offer.state) {
+		case 'offered':
+			return offer.note
+				? { text: `${MANAGED_CODEX_STATUS}: offered, Codex ${offer.version} at ${offer.codex}, ${why(offer.note)}.`, warning: true }
+				: { text: `${MANAGED_CODEX_STATUS}: offered, Codex ${offer.version} at ${offer.codex}.` };
+		case 'refused':
+			return { text: `${MANAGED_CODEX_STATUS}: not offered, ${why(offer.reason)}.` };
+		case 'checking':
+			return { text: `${MANAGED_CODEX_STATUS}: checking Codex on the agent host…` };
+		case 'unchecked':
+			return { text: `${MANAGED_CODEX_STATUS}: not offered yet, ${PREFLIGHT_NOT_RUN}.` };
+		case 'failed':
+			return { text: `${MANAGED_CODEX_STATUS}: not offered, ${why(offer.reason)}.`, warning: true };
+	}
 }
 
 /**

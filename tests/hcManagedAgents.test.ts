@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { HC_SSH_OPTIONS } from '../src/hc/client';
 import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
-import { COMMIT_RETRY_MS, PLAIN_CODEX_REASON, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
+import { COMMIT_RETRY_MS, PLAIN_CODEX_REASON, PREFLIGHT_NOT_RUN, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
 import {
@@ -865,6 +865,52 @@ describe('the preflight of a connection (§8.1, §11.1)', () => {
 		await b.agents.checkPreflight(VAULT);
 		expect(b.agents.startIssue()).toBe(MANAGED_UNAVAILABLE);
 		expect(rig.core.methods('b')).not.toContain('machine.exec');
+	});
+
+	it('a read finding it not run while connected asks it once, and says when it answered', async () => {
+		const rig = new ManagedRig();
+		let live = false;
+		let changed = 0;
+		const a = rig.client('a', {
+			preflight: { preflightCwd: VAULT, live: () => live, offerChanged: () => changed++ },
+		});
+		// Not connected: nothing is asked.
+		expect(a.agents.offer()).toEqual({ state: 'unchecked' });
+		expect(a.agents.startIssue()).toBe(PREFLIGHT_NOT_RUN);
+		live = true;
+		expect(a.agents.offer()).toEqual({ state: 'checking' });
+		expect(a.agents.startIssue()).toBe(PREFLIGHT_NOT_RUN);
+		await settle();
+		expect(rig.core.methods('a').filter((method) => method === 'machine.exec')).toHaveLength(1);
+		expect(changed).toBe(1);
+		expect(a.agents.offer()).toMatchObject({ state: 'offered', version: '0.174.0' });
+		expect(a.agents.startIssue()).toBeNull();
+		// The platform rule says no: that is the answer, and nothing more is asked.
+		const b = rig.client('b', {
+			platformIssue: () => MANAGED_UNAVAILABLE,
+			preflight: { preflightCwd: VAULT, live: () => true },
+		});
+		expect(b.agents.offer()).toEqual({ state: 'refused', reason: MANAGED_UNAVAILABLE });
+		await settle();
+		expect(rig.core.methods('b')).not.toContain('machine.exec');
+	});
+
+	it('an answer asked on a connection that went is not kept for the next one', async () => {
+		const rig = new ManagedRig();
+		let changed = 0;
+		const a = rig.client('a', { preflight: { preflightCwd: VAULT, live: () => false, offerChanged: () => changed++ } });
+		const asked = a.agents.checkPreflight(VAULT);
+		expect(a.agents.offer()).toEqual({ state: 'checking' });
+		a.agents.forgetPreflight();
+		await asked;
+		await settle();
+		expect(a.agents.offer()).toEqual({ state: 'unchecked' });
+		expect(changed).toBe(0);
+		// The next connection's own check is asked, not folded into the one that went.
+		await a.agents.checkPreflight(VAULT);
+		expect(a.agents.startIssue()).toBeNull();
+		expect(changed).toBe(1);
+		expect(rig.core.methods('a').filter((method) => method === 'machine.exec')).toHaveLength(2);
 	});
 
 	it("an agent's own Codex check, for its TUI or a restart, never stands for the connection's", async () => {

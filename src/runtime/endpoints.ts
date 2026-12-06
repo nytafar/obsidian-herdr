@@ -75,6 +75,9 @@ export interface EndpointResolverDeps {
  */
 export const PIN_SETTLE_MS = 10_000;
 
+/** Why a runtime of a kind without managed agents offers no "Codex (managed)" (spec 0.12.0, §8.1). */
+export const MANAGED_CODEX_ELSEWHERE = 'managed Codex runs on herdr-core only';
+
 interface PendingPin {
 	pinned: boolean;
 	until: number;
@@ -199,8 +202,19 @@ export class EndpointResolver {
 	 * (spec 0.12.0, §8.1, §11.1).
 	 */
 	managedCodex(runtime: Readonly<RuntimeConfig>): boolean {
+		return this.managedCodexReason(runtime) === null;
+	}
+
+	/**
+	 * Why "Codex (managed)" is not offered on a runtime now, or null when it
+	 * is: its kind's answer, the platform rule and then the preflight of the
+	 * runtime's connection (spec 0.12.0, §8.1, §11.1).
+	 */
+	managedCodexReason(runtime: Readonly<RuntimeConfig>): string | null {
 		const kind = this.kindOf(runtime.kind);
-		return (kind.managedCodexStartIssue ?? kind.managedCodexIssue)?.(runtime) === null;
+		if (kind.managedCodexStartIssue) return kind.managedCodexStartIssue(runtime);
+		if (kind.managedCodexIssue) return kind.managedCodexIssue(runtime);
+		return MANAGED_CODEX_ELSEWHERE;
 	}
 
 	/**

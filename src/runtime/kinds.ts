@@ -19,6 +19,8 @@ import { createClaudeKind } from './claudeKind';
 export interface PublishedScope {
 	/** The published connection's scope, or null while none is. */
 	current(): ConnectionScope | null;
+	/** Something a kind offers on the published connection moved: the list and the settings' status draw again. */
+	changed?(): void;
 }
 
 export function createKinds(env: PluginEnv, published: PublishedScope): Record<RuntimeKind, RuntimeKindAdapter> {
@@ -46,6 +48,7 @@ export function createKinds(env: PluginEnv, published: PublishedScope): Record<R
 			clientId: () => env.clientId?.() ?? '',
 			clientVersion: () => env.pluginVersion?.() ?? '0.0.0',
 			codexRemotePreview: () => env.settings().codexManagedRemotePreview === true,
+			managedCodexChanged: () => published.changed?.(),
 		}),
 		claude: createClaudeKind({
 			extraPath: () => env.extraPath(),

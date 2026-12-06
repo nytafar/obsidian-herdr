@@ -22,6 +22,10 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 - **Recovery.** A managed agent outlives Obsidian. A closed terminal opens
   again on the same thread; a stopped App Server is restarted only when you
   choose **Restart**, never as a new thread.
+- **Why Codex (managed) is or is not offered** shows in the herdr-core
+  runtime's status in the settings: offered with the Codex it runs, being
+  checked, or the reason it is not (this device, or the check of Codex on
+  the agent host and what it found).
 
 Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
 Linux host, with Obsidian on that machine for now.
