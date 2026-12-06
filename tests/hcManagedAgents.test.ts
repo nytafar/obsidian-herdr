@@ -14,7 +14,8 @@ import { PLAIN_CODEX_REASON, SERVER_STOPPED, TERMINAL_CLOSED } from '../src/hc/m
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
 import { MANAGED_UNAVAILABLE, managedPlatform, NOT_CONFIRMED, UNFINISHED_GRACE_MS } from '../src/codex/managed';
-import { codexCapabilities } from '../src/codex/managedAgent';
+import { codexCapabilities, NOT_RECORDED } from '../src/codex/managedAgent';
+import { PromptUnconfirmed } from '../src/native/promptSender';
 import { LEASE_DOC } from '../src/agentSession/inputLease';
 import { effectivePaneView } from '../src/native/paneSurface';
 import { SessionModel } from '../src/native/sessionModel';
@@ -157,7 +158,7 @@ describe('the first message is the start (§21.1)', () => {
 		await expect(a.prompt.send(server, 'first words')).rejects.toThrow(NOT_CONFIRMED);
 		await settle();
 		expect(rig.core.terminals.size).toBe(0);
-		expect(rig.leaseDoc()).toBeNull();
+		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
 	});
 
 	it('Codex refusing the first turn aborts with its words', async () => {
@@ -169,6 +170,135 @@ describe('the first message is the start (§21.1)', () => {
 		await expect(a.prompt.send(started.binding.server ?? '', 'x')).rejects.toThrow('Codex refused the first message: input too long');
 		await settle();
 		expect(rig.core.terminals.size).toBe(0);
+	});
+
+	it('the first message goes only once the core holds its permit: the lease names this client and the intent before turn/start', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const bindingId = started.binding.session.bindingId;
+		const app = rig.server(started.binding.socket);
+		let atTurnStart: unknown = 'not asked';
+		app.onRequest = (method) => {
+			if (method === 'turn/start') atTurnStart = rig.leaseDoc()?.leases[bindingId] ?? null;
+		};
+		await a.prompt.send(started.binding.server ?? '', 'first words');
+		await settle();
+		expect(atTurnStart).toMatchObject({
+			owner: 'native',
+			holder: a.clientId,
+			generation: 1,
+			pending: { type: 'prompt', by: a.clientId, session: 'session-a', state: 'sent', generation: 1 },
+		});
+		const intentId = String(app.requests.find((r) => r.method === 'turn/start')?.params.clientUserMessageId).split(':')[2];
+		expect((atTurnStart as { pending: { intentId: string } }).pending.intentId).toBe(intentId);
+		// Accepted: the permit is settled.
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, pending: null });
+	});
+
+	it('a core that cannot be asked gives no permit: no byte of the first message reaches Codex, and the start is aborted', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const app = rig.server(started.binding.socket);
+		rig.core.failNext.set('doc.get', Array.from({ length: 8 }, () => hcError('doc.get', 'internal')));
+		await expect(a.prompt.send(started.binding.server ?? '', 'first words')).rejects.toThrow('Nothing was started');
+		await settle();
+		expect(app.requests.map((r) => r.method)).not.toContain('turn/start');
+		expect(rig.core.terminals.size).toBe(0);
+		expect(a.agents.pane(started.binding.server ?? '')).toBeNull();
+	});
+
+	it('a turn/started already seen is proof: a lost answer and an unreachable server do not abort the start', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		app.autoComplete = false;
+		app.swallow.add('turn/start');
+		const sending = a.prompt.send(server, 'first words');
+		await settle();
+		// The turn has started and said so; its answer never comes, and the server cannot be reached again for a while.
+		app.refuseChannels = 100;
+		app.dropConnections();
+		await expect(sending).resolves.toBeUndefined();
+		await settle();
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(rig.core.terminals.has(server)).toBe(true);
+		expect(rig.leaseDoc()?.leases[started.binding.session.bindingId]?.pending).toBeNull();
+	});
+
+	it('one failed resume probe does not abort: the next one finds the turn', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		// The turn starts, but nothing of it reaches us: no answer, no event.
+		app.muteAfter.add('turn/start');
+		const sending = a.prompt.send(server, 'first words');
+		await settle();
+		app.muteAfter.clear();
+		app.mute = false;
+		app.refuseChannels = 1;
+		app.dropConnections();
+		await expect(sending).resolves.toBeUndefined();
+		await settle();
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(rig.core.terminals.has(server)).toBe(true);
+	});
+
+	it('a first message whose fate no probe can tell is unconfirmed, not "nothing was started": the agent is kept, and its permit blocks', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		app.muteAfter.add('turn/start');
+		const sending = a.prompt.send(server, 'first words');
+		await settle();
+		app.muteAfter.clear();
+		app.mute = false;
+		app.refuseChannels = 100;
+		app.dropConnections();
+		const error = await sending.then(
+			() => null,
+			(failure: unknown) => failure,
+		);
+		expect(error).toBeInstanceOf(PromptUnconfirmed);
+		expect((error as Error).message).not.toContain('Nothing was started');
+		await settle();
+		expect(rig.core.terminals.has(server)).toBe(true);
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(rig.leaseDoc()?.leases[started.binding.session.bindingId]?.pending).toMatchObject({ state: 'unconfirmed' });
+	});
+
+	it('a thread label that cannot be written after a good turn is said, and written once herdr-core takes it', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		rig.core.failNext.set('terminal.label', [hcError('terminal.label', 'internal')]);
+		await a.prompt.send(server, 'first words');
+		await settle();
+		const agent = a.agents.agent(started.binding);
+		expect(rig.labels(server)?.thread).toBeNull();
+		expect(agent.problem).toContain(NOT_RECORDED);
+		// herdr-core answers again: the next read of the terminals records it.
+		rig.sync();
+		await settle();
+		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
+		expect(agent.problem).toBeNull();
+		const b = rig.client('b');
+		await settle();
+		expect(b.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([started.binding.session.bindingId]);
 	});
 
 	it('another client never sees an uncommitted start as an agent, and lists it as unfinished only after the grace', async () => {

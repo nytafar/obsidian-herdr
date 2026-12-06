@@ -477,6 +477,8 @@ export class HcManagedAgents implements ConversationSource {
 		const rows = new Map<string, string>();
 		for (const flight of this.inFlight.values()) {
 			if (flight.binding.server) rows.set(flight.binding.session.bindingId, flight.binding.server);
+			// A first turn that ran while herdr-core did not take its thread label: written now, if it takes it (§21.1).
+			void this.agents.get(flight.binding.session.bindingId)?.retryCommit();
 		}
 		for (const binding of this.collected.bindings) {
 			const bindingId = binding.session.bindingId;

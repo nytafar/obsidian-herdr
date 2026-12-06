@@ -13,16 +13,17 @@
  *    generation, socket and program, but no thread and no `herdr.space`; then
  *    the socket is tried until it answers, at most {@link SERVER_WAIT_MS}.
  *    The start is **uncommitted**: only this client knows it.
- * 2. The first message: the conversation sends the thread's start and its
- *    first turn on one link. Once that turn has started it calls
- *    {@link HcManagedCodex.commit} (the thread label on the server, the
- *    commit point, then the input lease, best effort) and
+ * 2. The first message: the agent writes its permit in the input lease
+ *    (E2), then sends the thread's start and its first turn on one link.
+ *    Once that turn has started it calls {@link HcManagedCodex.commit} (the
+ *    thread label on the server, the commit point; the lease is there
+ *    already) and
  *    {@link HcManagedCodex.startTui}: `codex resume --remote` on the same
  *    socket and thread, named `gjetr-codex-<id8>-t`, so `name_taken` keeps a
  *    second client from starting a second TUI.
- * 3. No confirmation for the new thread, or the App Server gone before the
- *    first turn: {@link HcManagedCodex.abort} removes the server terminal
- *    and the user reads {@link NOT_CONFIRMED}. No thread is left behind
+ * 3. No permit, no confirmation for the new thread, or the App Server gone
+ *    before the first turn: {@link HcManagedCodex.abort} removes the server
+ *    terminal and the binding's lease, and the user reads {@link NOT_CONFIRMED}. No thread is left behind
  *    (measured: a thread without turns leaves no file).
  *
  * **Bindings (§7 rules 1, 2, 3, 7).** {@link collectManagedBindings} sits
@@ -576,8 +577,9 @@ export class HcManagedCodex {
 	async abort(binding: ManagedBinding): Promise<void> {
 		this.pending.delete(binding.session.bindingId);
 		const send = this.options.send();
-		if (!send || !binding.server) return;
-		await this.killAndRemove(send, binding.server).catch(() => undefined);
+		if (send && binding.server) await this.killAndRemove(send, binding.server).catch(() => undefined);
+		// The first message's permit, written before any byte went (E2): nothing it permitted ran.
+		await this.options.lease?.remove(binding).catch(() => undefined);
 	}
 
 	/**

@@ -3219,7 +3219,11 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
 - **The lease** is the document `gjetr-codex` on the agent's core,
   `{ v: 1, leases: { [bindingId]: { owner, holder, term, generation,
   pending } } }`. Every send from the native view (prompt, steer, answer)
-  first writes `pending` at the version read; no write, no bytes. Stop needs
+  first writes `pending` at the version read; no write, no bytes. The first
+  message too: the entry (this client the native holder) and its `pending`
+  are written before `thread/start`, and a lost `turn/start` answer counts
+  a `turn/started` already seen, then a resume that finds the turn, as
+  proof; a resume Codex refuses is the only "no turn". Stop needs
   no empty `pending`. The local copy is for drawing only.
 - **Message ids** are `gjetr:<client>:<intent>`. A `userMessage` in the
   current generation and epoch whose `clientId` is neither `null` nor

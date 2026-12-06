@@ -498,9 +498,13 @@ mode; start it as Codex (managed) for the native view".
 **The first message is the start.** The tab opens in the native view with an
 empty conversation. Nothing exists in Codex yet, and the terminal says "The
 terminal opens when the first message is sent". When you send the first
-message, the thread is made, the message runs, and the terminal opens. If
-Codex does not confirm the thread, you read "Codex did not confirm the new
-thread. Nothing was started." and your draft stays.
+message, Gjetr first records in Herdr Core that this window has input, then
+the thread is made, the message runs, and the terminal opens. If Herdr Core
+cannot record that, nothing is sent and nothing is started. If Codex refuses
+the thread or says it has no turn, you read "Codex did not confirm the new
+thread. Nothing was started." and your draft stays. If the answer was lost
+and Codex cannot be asked, the agent is kept and the message is "Not
+confirmed as sent", as below.
 
 **One input owner.** Either the native view or the terminal has input, for
 the agent, not for the tab. The strip above the prompt box says who:
