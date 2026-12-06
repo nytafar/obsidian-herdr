@@ -42,7 +42,7 @@
  * answered automatically; a guessed one still gets the button.
  */
 
-import type { PendingQuestionOption, PendingRequest } from './pendingRequest';
+import type { ManagedRequestCard, PendingQuestionOption, PendingRequest } from './pendingRequest';
 import type { ToolEntry, Turn } from './conversation';
 import type { BlockKind } from './sessionWatcher';
 import { toolDetail } from './toolCalls';
@@ -149,6 +149,19 @@ export function requestCard(
 	format?: AgentVocabulary | null,
 ): WaitingCardModel {
 	const agent = nameOf(format);
+	if (request.managed) {
+		// A managed agent's request (spec 0.12.0, §11.3): one title for all of them, the command as its body.
+		const command = request.input.command;
+		return {
+			kind: 'permission',
+			title: MANAGED_WAITING_TITLE,
+			body: typeof command === 'string' ? command : '',
+			options: [],
+			toolUseId: request.toolUseId,
+			reported: true,
+			request,
+		};
+	}
 	if (request.kind === 'question') {
 		const first = request.questions[0];
 		return {
@@ -318,6 +331,30 @@ export function waitingCard(input: {
 		reported,
 		request: null,
 	};
+}
+
+/** The title of every card of a managed agent's request (spec 0.12.0, §11.3). */
+export const MANAGED_WAITING_TITLE = 'Waiting for you';
+
+/** What the thread's waiting flag says when no request the view knows came with it (§11.3). */
+export const ANSWER_IN_TERMINAL = 'Answer in the terminal.';
+
+/** What a request the view cannot answer says (§11.3). */
+export function cannotAnswerYet(agent: string): string {
+	return `${agent} is asking something this view cannot answer yet.`;
+}
+
+/** What a request delivered again after an answer that is not confirmed says (§21.2). */
+export function stillAsking(agent: string): string {
+	return `${agent} is still asking. Your earlier answer may still arrive.`;
+}
+
+/** What a managed request's card says of its state (§10.4); empty for an open card. */
+export function managedStateText(card: ManagedRequestCard, agent: string): string {
+	if (card.state === 'sent') return 'Sending…';
+	if (card.state === 'uncertain') return `Sent. Waiting for ${agent} to confirm.`;
+	if (card.state === 'carried') return card.waiting ? 'Waiting for you. Answer in the terminal.' : 'Checking…';
+	return '';
 }
 
 /** Claude's own mark on the option it recommends: a suffix on the label. */

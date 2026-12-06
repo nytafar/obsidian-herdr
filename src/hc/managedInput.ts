@@ -10,12 +10,11 @@
 
 import type { InputLease } from '../agentSession/inputLease';
 import type { InputOwnership, InputState } from '../native/agentControls';
+import { INPUT_OTHER_WINDOW, INPUT_TERMINAL, INPUT_UNKNOWN } from '../native/inputStrip';
 import type { HcManagedAgents } from './managedAgents';
 
-/** The prompt box's reasons (§10.1). */
-export const INPUT_TERMINAL = 'The terminal has input.';
-export const INPUT_OTHER_WINDOW = 'Another window has input.';
-export const INPUT_UNKNOWN = 'Cannot confirm who has input.';
+/** The prompt box's reasons (§10.1): who has the input, as the strip says it too. */
+export { INPUT_OTHER_WINDOW, INPUT_TERMINAL, INPUT_UNKNOWN };
 export const INPUT_PENDING = 'An earlier message is not confirmed.';
 
 /** The queue's reasons for waiting (E7). */

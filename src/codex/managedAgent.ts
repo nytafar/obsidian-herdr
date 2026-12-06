@@ -32,6 +32,7 @@ import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { CodexControl } from './control';
+import { managedRequestCard } from './requestCard';
 import { CodexLink, LinkClosedError, type LinkDelivery } from './link';
 import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding } from './managed';
 import { RpcCallError } from './rpc';
@@ -159,11 +160,16 @@ export class ManagedAgent {
 	private resumeRefused: string | null = null;
 	/** The TUI moved to another thread (B25): the view is paused on the binding's own. */
 	private switchedAway = false;
+	private readonly offLedger: () => void;
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
 		this.host = host;
 		this.phaseNow = binding.session.sessionId ? 'thread' : 'uncommitted';
+		// An answer sent, unconfirmed or settled moves its card (§10.4).
+		this.offLedger = this.ledger.on((entry) => {
+			if (entry.intent.type === 'answer') this.say({ type: 'facts' });
+		});
 	}
 
 	get bindingId(): string {
@@ -279,7 +285,7 @@ export class ManagedAgent {
 	facts(): ConversationFacts {
 		const problem = this.problem;
 		if (this.thread) {
-			const facts = this.thread.facts();
+			const facts = this.cards(this.thread.facts());
 			return problem ? { ...facts, problem } : facts;
 		}
 		return {
@@ -290,6 +296,27 @@ export class ManagedAgent {
 			requests: [],
 			waiting: null,
 		};
+	}
+
+	/** Each request with where its card stands (§10.4), from the conversation, the ledger and the lease's local copy. */
+	private cards(facts: ConversationFacts): ConversationFacts {
+		const thread = this.thread;
+		if (!thread || facts.requests.length === 0) return facts;
+		const lease = this.host.lease.lease();
+		const requests = facts.requests.map((request) => {
+			const held = thread.request(request.id);
+			if (!held) return request;
+			const managed = managedRequestCard({
+				key: held.key,
+				held,
+				answers: this.ledger.openAnswers(held.key),
+				lease,
+				clientId: this.host.clientId,
+				serverVersion: thread.codexVersion(),
+			});
+			return { ...request, managed };
+		});
+		return { ...facts, requests };
 	}
 
 	/** @internal "Try again": after a refused resume too, which is never retried by itself (B24). */
@@ -448,7 +475,7 @@ export class ManagedAgent {
 	 * the start (§21.1); after it, `turn/start` behind the lease, or a steer
 	 * of the running turn when `steer` is asked and one runs.
 	 */
-	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string } = {}): Promise<IntentReceipt> {
+	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string } = {}): Promise<IntentReceipt & { intentId?: string }> {
 		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
 		if (this.phaseNow === 'uncommitted') return this.first(text);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
@@ -459,11 +486,12 @@ export class ManagedAgent {
 		if (!control) return rejected('Not connected to Codex.', 'not-connected');
 		const intentId = newIntentId();
 		const running = this.runningTurnId();
-		if (options.steer && running) return control.send({ type: 'steer', intentId, turnId: running, text });
-		return control.send(
+		if (options.steer && running) return { ...(await control.send({ type: 'steer', intentId, turnId: running, text })), intentId };
+		const receipt = await control.send(
 			{ type: 'prompt', intentId, text },
 			options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {},
 		);
+		return { ...receipt, intentId };
 	}
 
 	/** Stop: the running turn, behind the stop check (E5). */
@@ -615,6 +643,7 @@ export class ManagedAgent {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.offLedger();
 		clearTimer(this.lingerTimer);
 		this.lingerTimer = null;
 		this.closeThread();

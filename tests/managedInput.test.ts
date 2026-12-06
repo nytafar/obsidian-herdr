@@ -238,7 +238,9 @@ describe('E7: the queue waits while the input is elsewhere', () => {
 		await b.agents.take(tui, 'native');
 		await settle();
 		const queue = new PaneQueue({
-			send: (text, _images, options) => a.prompt.send(tui, text, undefined, options),
+			send: async (text, _images, options) => {
+				await a.prompt.send(tui, text, undefined, options);
+			},
 			paused: () => a.agents.queuePaused(tui),
 			timers: { set: () => 0, clear: () => undefined },
 		});
@@ -268,7 +270,9 @@ describe('E7: the queue waits while the input is elsewhere', () => {
 		await b.agents.take(tui, 'native');
 		await settle();
 		const queue = new PaneQueue({
-			send: (text, _images, options) => a.prompt.send(tui, text, undefined, options),
+			send: async (text, _images, options) => {
+				await a.prompt.send(tui, text, undefined, options);
+			},
 			paused: () => a.agents.queuePaused(tui),
 			timers: { set: () => 0, clear: () => undefined },
 		});

@@ -54,6 +54,9 @@ import { inputBlocked, inputStateOf, queuePausedBy, terminalInputOpen, INPUT_UNK
 /** A binding's row while its TUI is gone and its App Server runs (§7 rule 2). */
 export const TERMINAL_CLOSED = 'Terminal closed';
 
+/** What the terminal view shows for a row that is the App Server alone (§7 rule 2), in place of its output. */
+export const TERMINAL_CLOSED_PLACEHOLDER = 'The terminal is closed. Open in terminal starts it again on the same thread.';
+
 /** A binding's row once its App Server ended (§8.3): no restart without the user. */
 export const SERVER_STOPPED = 'App Server stopped';
 
@@ -174,7 +177,7 @@ export class HcManagedAgents implements ConversationSource {
 		const rows: ManagedRow[] = [];
 		for (const binding of collected.bindings) {
 			if (!binding.serverRunning) {
-				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown' });
+				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true });
 			} else if (!binding.tui) {
 				rows.push({ address: binding.server, title: TERMINAL_CLOSED, agentStatus: 'idle' });
 			}
@@ -211,6 +214,16 @@ export class HcManagedAgents implements ConversationSource {
 		const binding = this.collected.bindings.find((b) => (b.tui ?? b.server) === address);
 		if (!binding) return null;
 		return { agent: this.agent(binding), role: binding.tui ? 'tui' : 'server', collected: binding };
+	}
+
+	/**
+	 * What the terminal view shows for this pane in place of a terminal, or
+	 * null for one it attaches to: a row that is the App Server alone while it
+	 * runs (§7 rule 2), whose output is no conversation.
+	 */
+	terminalPlaceholder(address: string): string | null {
+		const pane = this.pane(address);
+		return pane?.role === 'server' && pane.collected?.serverRunning ? TERMINAL_CLOSED_PLACEHOLDER : null;
 	}
 
 	/**

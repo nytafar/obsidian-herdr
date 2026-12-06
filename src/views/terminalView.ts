@@ -134,6 +134,7 @@ import {
 	type PaneWhere,
 } from '../native/paneSurface';
 import { NativePaneSurface } from '../native/surface';
+import { TerminalPlaceholder } from './terminalPlaceholder';
 import { attachPromptSuggest } from '../native/promptSuggest';
 
 /** How often a tab looks for its pane's trust prompt while the agent has no session (#167). */
@@ -843,6 +844,14 @@ export class TerminalView extends ItemView {
 	/** The adapter for a kind: the tab's own lifecycle, or a fresh native view. */
 	private createSurface(kind: PaneSurfaceKind): PaneSurface {
 		if (kind === 'terminal') return this.terminal;
+		if (kind === 'placeholder') {
+			return new TerminalPlaceholder({
+				text: () => this.terminalPlaceholder() ?? '',
+				openInTerminal: () => {
+					this.detached('open in terminal', () => this.openInTerminal());
+				},
+			});
+		}
 		this.nativeBuiltFor = this.context.kind()?.kind ?? null;
 		return new NativePaneSurface({
 			...this.context.surfaceDependencies(),
@@ -1125,11 +1134,20 @@ export class TerminalView extends ItemView {
 		// native view. The state's `setIdentity` shows the surface.
 		if (!this.terminal.identity.paneId) return;
 		const before = this.surfaces.kind;
-		await this.surfaces.show(surfaceKindFor(this.view()), host);
+		const kind = surfaceKindFor(this.view());
+		// A pane whose terminal is no conversation shows what to do instead (spec 0.12.0, §7 rule 2).
+		await this.surfaces.show(kind === 'terminal' && this.terminalPlaceholder() !== null ? 'placeholder' : kind, host);
 		this.updateLooking();
 		// A swap inside one leaf activates no leaf, so anything following the
 		// active native view has to be told (#100).
 		if (this.surfaces.kind !== before) this.host.paneViews.changed(this.leaf);
+	}
+
+	/** What the kind shows in place of this pane's terminal, or null to attach to it. */
+	private terminalPlaceholder(): string | null {
+		const paneId = this.terminal.identity.paneId;
+		const endpoint = this.context.endpoint();
+		return paneId && endpoint ? (this.context.kind()?.terminalPlaceholder?.(endpoint, paneId) ?? null) : null;
 	}
 
 	/**

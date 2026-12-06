@@ -66,6 +66,8 @@ export interface ManagedRow {
 	title: string;
 	/** The status the row shows where hc's says nothing of the thread. */
 	agentStatus: PaneState['agentStatus'];
+	/** The App Server stopped: the row offers "Restart" (§8.3). */
+	serverStopped?: boolean;
 }
 
 export class HcScope implements ConnectionScope {
@@ -389,6 +391,7 @@ export class HcScope implements ConnectionScope {
 				pinned: isPinned(terminal),
 			};
 			row.title = managedRow.title;
+			if (managedRow.serverStopped) row.serverStopped = true;
 			if (!next.has(row.paneId) && old && old.agentStatus !== row.agentStatus) row.statusChangedSeq = ++this.statusSeq;
 			next.set(row.paneId, row);
 		}

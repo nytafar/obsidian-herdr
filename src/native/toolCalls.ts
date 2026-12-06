@@ -396,6 +396,91 @@ export function toolDetail(entry: ToolEntry, vaultPath: string): string {
 	return '';
 }
 
+/**
+ * What a tool row calls the call: the session's format's label for it where
+ * it has one (Codex's item types, spec 0.12.0 §11.2), else its name.
+ */
+export function toolLabel(entry: ToolEntry, table?: ToolTable): string {
+	return table?.toolLabels?.[entry.name.trim().toLowerCase()] ?? entry.name;
+}
+
+/** A row's one line: its label and its detail. */
+export function toolLine(entry: ToolEntry, vaultPath: string, table?: ToolTable): string {
+	const detail = toolDetail(entry, vaultPath);
+	const label = toolLabel(entry, table);
+	return detail ? `${label} ${detail}` : label;
+}
+
+/**
+ * What a command's row says of how it ended (spec 0.12.0, §11.2): its exit
+ * code once it has one; empty while it runs, or when the agent gave none.
+ */
+export function exitText(entry: ToolEntry): string {
+	const row = entry.row;
+	if (row?.kind !== 'command' || row.exitCode === null) return '';
+	return `exit ${row.exitCode}`;
+}
+
+/** Whether a row opens to its output: a command or an unknown item with something to show. */
+export function rowOpens(entry: ToolEntry): boolean {
+	return entry.row !== undefined && (entry.result ?? '') !== '';
+}
+
+/**
+ * What a row's output adds to its signature, so streaming output draws the
+ * row again: its length and its tail, which change with every delta even
+ * when the kept tail is at its cap.
+ */
+export function outputSignature(entry: ToolEntry): string {
+	if (!entry.row) return '';
+	const output = entry.result ?? '';
+	return `${output.length}:${output.slice(-120)}`;
+}
+
+/** One file of a change that names several (Codex's `fileChange`, spec 0.12.0 §11.2). */
+export interface FileChange {
+	path: string;
+	kind: 'add' | 'delete' | 'update' | 'other';
+	/** Where an update moved the file; null when it stayed. */
+	movePath: string | null;
+}
+
+/**
+ * The files a change names, each with what was done to it, or null for a
+ * call that names one path the usual way (a write or an edit), whose line
+ * {@link changeLine} words.
+ */
+export function fileChanges(entry: ToolEntry): FileChange[] | null {
+	const changes = entry.input.changes;
+	if (!Array.isArray(changes)) return null;
+	const files: FileChange[] = [];
+	for (const change of changes as unknown[]) {
+		if (typeof change !== 'object' || change === null) continue;
+		const { path, kind, movePath } = change as Record<string, unknown>;
+		if (typeof path !== 'string' || !path) continue;
+		files.push({
+			path,
+			kind: kind === 'add' || kind === 'delete' || kind === 'update' ? kind : 'other',
+			movePath: typeof movePath === 'string' && movePath ? movePath : null,
+		});
+	}
+	return files;
+}
+
+/**
+ * What one file's line says, by what was done to it once it landed:
+ * "Created", "Deleted", "Updated", "Moved"; before that, as
+ * {@link changeLine} says it for any change.
+ */
+export function fileChangeLine(status: ToolStatus, change: FileChange): { lead: string; trail: string } {
+	if (status !== 'done') return changeLine(status);
+	if (change.movePath) return { lead: 'Moved ', trail: '' };
+	if (change.kind === 'add') return { lead: 'Created ', trail: '' };
+	if (change.kind === 'delete') return { lead: 'Deleted ', trail: '' };
+	if (change.kind === 'update') return { lead: 'Updated ', trail: '' };
+	return { lead: 'Changed ', trail: '' };
+}
+
 /** A long value cut to its first line, so one row stays one row. */
 function firstLine(text: string): string {
 	const line = text.split('\n', 1)[0] ?? '';

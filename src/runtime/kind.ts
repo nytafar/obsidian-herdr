@@ -530,6 +530,12 @@ export interface RuntimeKindAdapter<
 	 */
 	openInTerminal?(endpoint: Endpoint, paneId: string): Promise<{ address: string } | { problem: string } | null>;
 	/**
+	 * What the terminal view shows in place of the pane's terminal, or null to
+	 * attach to it: herdr-core's managed Codex row that is its App Server
+	 * alone (spec 0.12.0, §7 rule 2). Read whenever the surface is chosen.
+	 */
+	terminalPlaceholder?(endpoint: Endpoint, paneId: string): string | null;
+	/**
 	 * A terminal tab closed whose runtime is no longer in the registry, so no
 	 * endpoint names it: the `claude` kind ends a shell that is still its own
 	 * process. Called for every kind that has it.

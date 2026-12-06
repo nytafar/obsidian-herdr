@@ -24,13 +24,25 @@ export const CODEX_TOOL_NAMES = {
 	fileChange: 'fileChange',
 	mcp: 'mcpToolCall',
 	webSearch: 'webSearch',
+	/** Not an item: the turn's plan, kept as one to-do list per turn (§11.4). */
+	plan: 'plan',
 } as const;
+
+/** What a row calls each of them (spec 0.12.0, §11.2); an unknown item keeps its type. */
+const TOOL_LABELS: Readonly<Record<string, string>> = {
+	[CODEX_TOOL_NAMES.command.toLowerCase()]: 'Command',
+	[CODEX_TOOL_NAMES.fileChange.toLowerCase()]: 'Edit',
+	[CODEX_TOOL_NAMES.mcp.toLowerCase()]: 'MCP tool',
+	[CODEX_TOOL_NAMES.webSearch.toLowerCase()]: 'Web search',
+	[CODEX_TOOL_NAMES.plan.toLowerCase()]: 'Plan',
+};
 
 const TOOL_KINDS: Readonly<Record<string, ToolKind>> = {
 	[CODEX_TOOL_NAMES.command.toLowerCase()]: 'bash',
 	[CODEX_TOOL_NAMES.fileChange.toLowerCase()]: 'edit',
 	[CODEX_TOOL_NAMES.webSearch.toLowerCase()]: 'websearch',
 	[CODEX_TOOL_NAMES.mcp.toLowerCase()]: 'other',
+	[CODEX_TOOL_NAMES.plan.toLowerCase()]: 'todo',
 };
 
 export const CODEX_VOCABULARY: AgentVocabulary = {
@@ -39,6 +51,7 @@ export const CODEX_VOCABULARY: AgentVocabulary = {
 	// A Codex request carries what it asks; nothing is read off a dangling call.
 	pendingCall: () => null,
 	toolKinds: TOOL_KINDS,
+	toolLabels: TOOL_LABELS,
 	commands: {
 		builtin: () => [],
 		local: () => ({ catalog: () => [] }),

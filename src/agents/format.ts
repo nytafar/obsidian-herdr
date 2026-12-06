@@ -175,6 +175,12 @@ export interface AgentVocabulary {
 	pendingCall(call: ToolEntry): PendingCall | null;
 	/** Tool name (lower-cased) to the kind it is shown as; a name not here is `other`. */
 	readonly toolKinds: Readonly<Record<string, ToolKind>>;
+	/**
+	 * What a tool row calls a tool (lower-cased name to label), for an agent
+	 * whose tool names are not words (Codex's item types); a name not here is
+	 * shown as it is.
+	 */
+	readonly toolLabels?: Readonly<Record<string, string>>;
 	/** Its `/` list. */
 	readonly commands: AgentCommands;
 	/** The reasoning efforts the agent offers, in its own words, for a picker (#110). */
@@ -261,7 +267,7 @@ export function formatAgents(): string[] {
  * a caller that names no format, read by every format's table; null is an
  * agent with no format, whose calls are all `other`.
  */
-export type ToolTable = Pick<AgentFormat, 'toolKinds'> | null | undefined;
+export type ToolTable = Pick<AgentFormat, 'toolKinds' | 'toolLabels'> | null | undefined;
 
 /**
  * The kind a tool name is shown as: by the session's format's table when the

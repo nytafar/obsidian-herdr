@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { CODEX_UPDATED } from '../src/codex/managed';
 import { RESUME_FAILED_PREFIX, SERVER_STOPPED_TEXT, THREAD_SWITCHED } from '../src/codex/managedAgent';
-import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED } from '../src/hc/managedAgents';
+import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
 import { INPUT_TERMINAL } from '../src/hc/managedInput';
 import { SessionModel } from '../src/native/sessionModel';
 import { preflightOutput } from './fixtures/fakeManagedHc';
@@ -49,6 +49,8 @@ describe('the TUI closed (§8.3, §7 rule 2)', () => {
 		expect(moved).toEqual([[tuiAddress, server]]);
 		expect(a.scope.list().find((row) => row.paneId === server)?.title).toBe(TERMINAL_CLOSED);
 		expect(a.agents.pane(server)?.role).toBe('server');
+		// Its terminal view shows what to do, not the App Server's output (§7 rule 2).
+		expect(a.agents.terminalPlaceholder(server)).toBe(TERMINAL_CLOSED_PLACEHOLDER);
 		// The same conversation at the row's new address (the tab follows it there, rule 8).
 		const atServer = view(a, server);
 		await settle();
@@ -62,6 +64,7 @@ describe('the TUI closed (§8.3, §7 rule 2)', () => {
 			[tuiAddress, server],
 			[server, address],
 		]);
+		expect(a.agents.terminalPlaceholder(address)).toBeNull();
 		model.dispose();
 	});
 });
@@ -82,6 +85,8 @@ describe('the App Server stopped (§8.3)', () => {
 		expect(model.readProblem).toBe(SERVER_STOPPED_TEXT);
 		expect(a.watcher.snapshot(tuiAddress)?.agentStatus).toBe('unknown');
 		expect(a.scope.list().find((row) => row.paneId === tuiAddress)?.title).toBe(SERVER_STOPPED);
+		// Its row offers "Restart" (§8.3).
+		expect(a.scope.list().find((row) => row.paneId === tuiAddress)?.serverStopped).toBe(true);
 		await expect(a.prompt.send(tuiAddress, 'anyone?')).rejects.toThrow(SERVER_STOPPED_TEXT);
 		expect(app.connections.length).toBe(connections);
 		expect(await a.agents.openTerminal(tuiAddress)).toEqual({ address: tuiAddress });

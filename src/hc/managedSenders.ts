@@ -15,7 +15,7 @@
  * - `responder.respond`: the card's answer, by the request's opaque id.
  */
 
-import { PromptHeldBack, SEND_NOW, type KeySender, type PromptSender } from '../native/promptSender';
+import { PromptHeldBack, PromptUnconfirmed, SEND_NOW, type KeySender, type PromptSender } from '../native/promptSender';
 import type { IntentReceipt } from '../agentSession/intent';
 import type { WaitingResponder } from '../native/pendingRequest';
 import type { ScreenAccess } from '../native/screenAccess';
@@ -24,6 +24,9 @@ import type { HcManagedAgents } from './managedAgents';
 
 /** Said when keys or the screen are asked of a managed agent's terminal from the native view. */
 export const MANAGED_NO_KEYS = 'managed Codex is answered from its native view or its terminal, never by keys from here';
+
+/** What the box says of a prompt Codex folded into the turn that runs (§21.5): nothing is sent again. */
+export const ADDED_TO_RUNNING_TURN = 'Added to the running turn';
 
 /** Said for images in a managed agent's prompt box. */
 export const MANAGED_NO_IMAGES = 'Images are not sent to managed Codex yet.';
@@ -53,8 +56,14 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			const agent = agentAt(paneId);
 			if (!agent) return plain.send(paneId, text, images, options);
 			if (images?.length) throw new Error(MANAGED_NO_IMAGES);
-			const receipt = await agent.prompt(text, { steer: options === SEND_NOW });
+			const receipt = await agent.prompt(text, {
+				steer: options === SEND_NOW,
+				...(options?.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {}),
+			});
+			// Not known to have arrived (§10.3): the box keeps the text and offers "Send anyway" (§21.2).
+			if (receipt.status === 'unconfirmed' && receipt.intentId) throw new PromptUnconfirmed(receipt.message, receipt.intentId);
 			settleReceipt(receipt, options?.held === true, agents()?.blockedReason(paneId) ?? null);
+			return receipt.status === 'accepted' && receipt.merged ? { note: ADDED_TO_RUNNING_TURN } : undefined;
 		},
 		imagesUnavailable: (paneId) => (agentAt(paneId) ? MANAGED_NO_IMAGES : (plain.imagesUnavailable?.(paneId) ?? null)),
 		interrupt: async (paneId) => {
@@ -84,7 +93,10 @@ export function managedResponder(inner: WaitingResponder | undefined, agents: Ag
 				if (!inner) throw new Error('this pane has no request the view can answer');
 				return inner.respond(paneId, requestId, answer);
 			}
-			settleReceipt(await agent.answer(requestId, answer), false);
+			const receipt = await agent.answer(requestId, answer);
+			// Not a failure: the answer went, and the card says it waits for Codex to confirm (§10.4).
+			if (receipt.status === 'unconfirmed') return;
+			settleReceipt(receipt, false);
 		},
 	};
 }

@@ -43,6 +43,32 @@ export interface PromptSendOptions {
 	 * it as it always did.
 	 */
 	held?: boolean;
+	/**
+	 * "Send anyway" on the prompt whose sending was not confirmed, by its
+	 * intent id (spec 0.12.0, §21.2): sent again, knowing it may arrive twice.
+	 */
+	sendAnyway?: string;
+}
+
+/** What a sender may say of a prompt that went (spec 0.12.0, §21.5). */
+export interface PromptSent {
+	/** A line for the box: "Added to the running turn". */
+	note?: string;
+}
+
+/**
+ * A prompt went, and nothing confirmed that the agent got it (spec 0.12.0,
+ * §10.3, §21.2): the box keeps the text with the message, and offers "Send
+ * anyway" for this intent.
+ */
+export class PromptUnconfirmed extends Error {
+	constructor(
+		message: string,
+		readonly intentId: string,
+	) {
+		super(message);
+		this.name = 'PromptUnconfirmed';
+	}
 }
 
 /** What Send now hands over with: at the agent's next tool boundary (#159). */
@@ -72,7 +98,7 @@ export interface PromptSender {
 		text: string,
 		images?: readonly PromptImage[],
 		options?: PromptSendOptions,
-	): Promise<void>;
+	): Promise<void | PromptSent>;
 	/**
 	 * Why images cannot go to this pane's agent, in words for the prompt box,
 	 * or null when they can (#144). A sender without it takes none

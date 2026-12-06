@@ -30,7 +30,9 @@
  * are tool calls, named by their item type (`CODEX_VOCABULARY.toolKinds`);
  * `contextCompaction` a compaction with no readable summary; any other item a
  * generic tool call named by its type with its raw JSON as the result (PRD
- * G5). The plan and the diff of a turn are kept for the later UI (§11.4).
+ * G5). A command's row and an unknown item's open to their output
+ * (`ToolEntry.row`, §11.2). A turn's plan is one to-do list entry, replaced
+ * by each update, and its diff is the turn's `diff` (§11.4).
  *
  * Pure: no link, no timers.
  */
@@ -162,8 +164,41 @@ function endedByItself(item: WireItem): boolean {
 	}
 }
 
-function tool(id: string, name: string, input: Record<string, unknown>, result: string | null, status: ToolStatus): ToolEntry {
-	return { kind: 'tool', id, name, input, result, status, notification: null, report: null };
+function tool(
+	id: string,
+	name: string,
+	input: Record<string, unknown>,
+	result: string | null,
+	status: ToolStatus,
+	row?: ToolEntry['row'],
+): ToolEntry {
+	const entry: ToolEntry = { kind: 'tool', id, name, input, result, status, notification: null, report: null };
+	if (row) entry.row = row;
+	return entry;
+}
+
+/** The id of a turn's plan entry: one per turn, replaced by each update (§11.4). */
+export function planEntryId(turnId: string): string {
+	return `plan:${turnId}`;
+}
+
+/** A plan step's status, as the to-do list says it. */
+function todoStatus(status: WirePlanStep['status']): 'pending' | 'in_progress' | 'completed' {
+	if (status === 'inProgress') return 'in_progress';
+	if (status === 'completed') return 'completed';
+	return 'pending';
+}
+
+/**
+ * The plan as a to-do list entry (§11.4): the list the view already draws,
+ * with the explanation as a line over it.
+ */
+function planEntry(turnId: string, explanation: string | null, steps: readonly WirePlanStep[]): ToolEntry {
+	const input: Record<string, unknown> = {
+		todos: steps.map((step) => ({ content: step.step, status: todoStatus(step.status) })),
+	};
+	if (explanation) input.explanation = explanation;
+	return tool(planEntryId(turnId), CODEX_TOOL_NAMES.plan, input, null, 'done');
 }
 
 /** The entry an item is shown as; `ended` for the kinds whose status the item does not carry. */
@@ -183,7 +218,10 @@ function entryOf(item: Exclude<WireItem, { type: 'userMessage' }>, ended: boolea
 			const input: Record<string, unknown> = { command: item.command };
 			if (item.cwd !== null) input.cwd = item.cwd;
 			if (item.exitCode !== null) input.exitCode = item.exitCode;
-			return tool(item.id, CODEX_TOOL_NAMES.command, input, item.aggregatedOutput, toolStatus(item.status));
+			return tool(item.id, CODEX_TOOL_NAMES.command, input, item.aggregatedOutput, toolStatus(item.status), {
+				kind: 'command',
+				exitCode: item.exitCode,
+			});
 		}
 		case 'fileChange': {
 			const input: Record<string, unknown> = {
@@ -203,7 +241,9 @@ function entryOf(item: Exclude<WireItem, { type: 'userMessage' }>, ended: boolea
 			return entry;
 		}
 		case 'other':
-			return tool(item.id, item.itemType || 'item', { type: item.itemType }, rawJson(item.raw), ended ? 'unknown' : 'running');
+			return tool(item.id, item.itemType || 'item', { type: item.itemType }, rawJson(item.raw), ended ? 'unknown' : 'running', {
+				kind: 'item',
+			});
 	}
 }
 
@@ -451,12 +491,24 @@ export function reduceEvent(state: ThreadState, epoch: number, event: CodexEvent
 			fold.draft.touch(held.turnId);
 			break;
 		}
-		case 'turnPlanUpdated':
+		case 'turnPlanUpdated': {
 			state.plans.set(event.turnId, { explanation: event.explanation, steps: event.plan.map((step) => ({ ...step })) });
+			// One entry per turn, where the first update came; each update replaces it (§11.4).
+			const turn = fold.turn(event.turnId);
+			const entry = planEntry(event.turnId, event.explanation, event.plan);
+			const at = turn.entries.findIndex((held) => held.kind === 'tool' && held.id === entry.id);
+			if (at >= 0) turn.entries[at] = entry;
+			else turn.entries.push(entry);
+			fold.draft.touch(turn.id);
 			break;
-		case 'turnDiffUpdated':
+		}
+		case 'turnDiffUpdated': {
 			state.diffs.set(event.turnId, event.diff);
+			const turn = fold.turn(event.turnId);
+			turn.diff = event.diff;
+			fold.draft.touch(turn.id);
 			break;
+		}
 		default:
 			break;
 	}
