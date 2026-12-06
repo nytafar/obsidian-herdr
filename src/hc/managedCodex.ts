@@ -555,14 +555,17 @@ export class HcManagedCodex {
 	 * server started with, or nothing (§8.3). A live TUI of the binding
 	 * already there is taken as it is; a finished one under the name is
 	 * removed first. `name_taken` means another client started it between
-	 * our look and the call.
+	 * our look and the call. `permitted` is the generation the terminal's
+	 * input was taken at (the binding's now when left out): a binding that
+	 * is past it by the run starts no TUI (§21.2).
 	 */
-	async startTui(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedTui> {
+	async startTui(binding: ManagedBinding, placement: TuiPlacement, permitted?: number): Promise<ManagedTui> {
 		const thread = binding.session.sessionId;
 		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
 		const bindingId = binding.session.bindingId;
 		const name = tuiTerminalName(bindingId);
-		const generation = binding.session.generation;
+		const generation = permitted ?? binding.session.generation;
+		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		const running = this.liveTui(bindingId, name, (gen) => gen === generation);
 		if (running) {
 			binding.tui = running;
@@ -585,6 +588,8 @@ export class HcManagedCodex {
 		}
 		const stale = this.options.terminals().find((terminal) => terminal.name === name && terminal.state === 'finished');
 		if (stale) await send('terminal.rm', { terminal: stale.address }).catch(() => undefined);
+		// Checked again right before the run: a restart taken in while the ended TUI went would give this TUI its socket and labels.
+		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		const labels: Record<string, string> = {
 			[LABEL_SEEN]: '0',
 			[LABEL_AGENT]: MANAGED_AGENT,

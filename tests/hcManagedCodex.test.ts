@@ -15,6 +15,7 @@ import {
 	hcScopeKey,
 	HcManagedCodex,
 	NOT_CONFIRMED,
+	RESTARTED_ELSEWHERE,
 	SERVER_WAIT_MS,
 	type ManagedLeaseSeam,
 } from '../src/hc/managedCodex';
@@ -373,6 +374,29 @@ describe('the commit point and the TUI', () => {
 		expect(manager.bindings(SPACE, 'local').bindings[0]?.tui).toBeNull();
 		expect(await manager.startTui(binding, PLACEMENT)).toEqual({ ok: true, address: 't3', started: true });
 		expect(core.terminals.has('t2')).toBe(false);
+	});
+
+	it('a restart taken in while the ended TUI is removed starts no TUI: the permit was for the generation before', async () => {
+		const core = new FakeManagedCore();
+		const manager = managed(core);
+		const binding = await started(manager);
+		await manager.afterFirstTurn(binding, 'th-1', PLACEMENT);
+		core.finish('t2');
+		let release = (): void => undefined;
+		core.holdNext.set('terminal.rm', [new Promise<void>((resolve) => (release = resolve))]);
+		const opening = manager.startTui(binding, PLACEMENT);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(core.methods().at(-1)).not.toBe('terminal.run');
+		// Another window's restart, taken in here meanwhile: generation 2 on its own socket.
+		binding.session.generation = 2;
+		binding.socket = `${DIR}/${ID_A}.2.sock`;
+		release();
+		expect(await opening).toEqual({ ok: false, reason: RESTARTED_ELSEWHERE });
+		expect(core.methods().filter((method) => method === 'terminal.run')).toHaveLength(2);
+		// Asked with the generation its input was taken at, a binding already past it asks nothing.
+		const asked = core.calls.length;
+		expect(await manager.startTui(binding, PLACEMENT, 1)).toEqual({ ok: false, reason: RESTARTED_ELSEWHERE });
+		expect(core.calls.length).toBe(asked);
 	});
 
 	it('does not start a TUI of another version than the server (§8.3)', async () => {

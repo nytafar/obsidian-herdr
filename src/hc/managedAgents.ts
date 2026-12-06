@@ -485,7 +485,7 @@ export class HcManagedAgents implements ConversationSource {
 		if (taken !== binding.session.generation) return { problem: TUI_NEEDS_INPUT };
 		const collected = this.collected.bindings.find((each) => each.session.bindingId === pane.agent.bindingId);
 		if (collected && !collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
-		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
+		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding), taken);
 		this.sync();
 		if (!started.ok && started.reason === CODEX_UPDATED) this.markUpdated(binding.session.bindingId, true);
 		return started.ok ? { address: started.address } : { problem: started.reason };
