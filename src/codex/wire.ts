@@ -528,6 +528,13 @@ export interface OtherServerRequest {
 	id: WireId;
 	method: string;
 	threadId: string | null;
+	/**
+	 * The turn and item it is about, where it names them: never used to
+	 * answer, only as evidence that it is gone once they end (§9.3), so a card
+	 * whose `resolved` was lost in a break does not outlive its turn.
+	 */
+	turnId: string | null;
+	itemId: string | null;
 }
 
 export type CodexServerRequest = CommandApprovalRequest | FileChangeApprovalRequest | OtherServerRequest;
@@ -546,7 +553,7 @@ export function parseServerRequest(id: WireId, method: string, params: unknown):
 	const threadId = text(p?.threadId);
 	const turnId = text(p?.turnId);
 	const itemId = text(p?.itemId);
-	const other: OtherServerRequest = { type: 'other', id, method, threadId };
+	const other: OtherServerRequest = { type: 'other', id, method, threadId, turnId, itemId };
 	if (!p || threadId === null || turnId === null || itemId === null) return other;
 	if (method === CODEX_METHOD.commandApproval) {
 		const decisions = p.availableDecisions;

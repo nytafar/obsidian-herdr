@@ -15,7 +15,13 @@
  *   again and tried again, at most three writes in all (§10.1).
  * - **A lost reply** (the write's answer never came: `set` threw) gives no
  *   permit. The document is read again, and the permit is ours only if the
- *   lease shows our intent id and our session (§21.2).
+ *   lease shows our intent id and our session (§21.2). When that read fails
+ *   too, the permit may stand in the core for an intent nothing was sent
+ *   for: the port owes its withdrawal, and pays it once the core answers.
+ * - **Owed writes.** A settle, an unconfirm or a withdrawal the core could
+ *   not take (unreachable) is kept and written again on the next fresh copy
+ *   and before the next permit, so a `pending` this client owes a write to
+ *   never locks the agent once the core is back.
  * - **Every other write** (settle, unconfirmed, take over, yield) is read,
  *   step, write, with a conflict or a lost reply read again and the step run
  *   again, at most three writes. A step with nothing to change writes
@@ -36,6 +42,7 @@ import {
 	sameLease,
 	settle,
 	stopCheck,
+	withdraw,
 	withLease,
 	type InputLease,
 	type LeaseClient,
@@ -59,7 +66,15 @@ export interface VersionedDocPort {
 /** At most this many writes per change (§10.1). */
 export const LEASE_WRITE_ATTEMPTS = 3;
 
-export type PermitResult = { granted: true; lease: InputLease } | { granted: false; code: RejectCode };
+export type PermitResult =
+	/** `replaced`: the unconfirmed `pending` the permit took the place of (same-key answer, "Send anyway"), else null. */
+	| { granted: true; lease: InputLease; replaced: PendingSend | null }
+	/**
+	 * `maybeWritten` when the permit's write may have landed and nothing could
+	 * say so: its reply was lost and the core could not be read again. Nothing
+	 * is sent for it, so it is to be withdrawn, back to `replaced`.
+	 */
+	| { granted: false; code: RejectCode; maybeWritten?: { replaced: PendingSend | null } };
 
 export type LeaseWrite =
 	/** The lease the core holds now, with the step's change in it. */
@@ -99,18 +114,19 @@ export async function requestPermit(port: VersionedDocPort, bindingId: string, a
 		if (!current || 'unreadable' in current.doc) return { granted: false, code: 'owner-unknown' };
 		const next = permit(current.lease, ask);
 		if (isRejected(next)) return { granted: false, code: next };
+		const replaced = current.lease?.pending ?? null;
 		let answer: 'ok' | 'conflict';
 		try {
 			answer = await port.set(withLease(current.doc, bindingId, next), current.version);
 		} catch {
 			// The reply was lost: only the lease itself can say whether the permit is ours.
 			const again = await read(port, bindingId);
-			if (!again || 'unreadable' in again.doc) return { granted: false, code: 'owner-unknown' };
-			if (again.lease && holdsPermit(again.lease, ask.intentId, ask)) return { granted: true, lease: again.lease };
+			if (!again || 'unreadable' in again.doc) return { granted: false, code: 'owner-unknown', maybeWritten: { replaced } };
+			if (again.lease && holdsPermit(again.lease, ask.intentId, ask)) return { granted: true, lease: again.lease, replaced };
 			const verdict = permit(again.lease, ask);
 			return { granted: false, code: isRejected(verdict) ? verdict : 'owner-unknown' };
 		}
-		if (answer === 'ok') return { granted: true, lease: next };
+		if (answer === 'ok') return { granted: true, lease: next, replaced };
 		if (attempt + 1 >= LEASE_WRITE_ATTEMPTS) return { granted: false, code: 'owner-unknown' };
 		const again = await read(port, bindingId);
 		if (again && !('unreadable' in again.doc) && !sameLease(again.lease, current.lease)) {
@@ -165,6 +181,17 @@ export interface LeasePort {
 	settle(intentId: string): Promise<void>;
 	/** E4: marks `pending` unconfirmed if it is still this intent. */
 	unconfirm(intentId: string): Promise<void>;
+	/**
+	 * A permit not used, or a send Codex refused: if `pending` is still this
+	 * intent, it goes back to `restore`, what the permit replaced (§21.2).
+	 */
+	withdraw(intentId: string, restore: PendingSend | null): Promise<void>;
+	/**
+	 * E3 on evidence about the `pending` the core holds now, read afresh:
+	 * cleared, by CAS on its intent id, when `gone` says the thread shows its
+	 * outcome. For a `pending` this client may never have held (§10.3).
+	 */
+	settleWhere(gone: (pending: PendingSend) => boolean): Promise<void>;
 	/** E5, read from the core now: null when this client may send Stop. */
 	stop(generation: number): Promise<RejectCode | null>;
 	/** The local copy's `pending`. */
@@ -177,22 +204,51 @@ export function leasePort(
 	bindingId: string,
 	client: LeaseClient,
 	now: () => number = () => Date.now(),
-): LeasePort & { observe(value: unknown): void; lease(): InputLease | null } {
+): LeasePort & { observe(value: unknown): void; lease(): InputLease | null; readonly client: LeaseClient } {
 	let local: InputLease | null = null;
+	/** Writes the core could not take, by intent id: each one's step, run again once it answers. */
+	const owed = new Map<string, (lease: InputLease) => InputLease>();
+	let paying: Promise<void> | null = null;
 	const keep = (write: LeaseWrite): void => {
 		if (write.status !== 'rejected') local = write.lease;
 	};
+	/** One intent's write; kept as owed while the core cannot be asked. */
+	const write = async (intentId: string, step: (lease: InputLease) => InputLease): Promise<void> => {
+		const result = await updateLease(doc, bindingId, (lease) => (lease ? step(lease) : 'owner-unknown'));
+		keep(result);
+		if (result.status === 'rejected' && result.code === 'owner-unknown') owed.set(intentId, step);
+		else owed.delete(intentId);
+	};
+	/** Runs every owed write once more; each is a compare-and-set on its intent, so a stale one changes nothing. */
+	const pay = (): Promise<void> => {
+		if (paying) return paying;
+		if (owed.size === 0) return Promise.resolve();
+		paying = (async () => {
+			for (const [intentId, step] of [...owed]) await write(intentId, step);
+		})().finally(() => {
+			paying = null;
+		});
+		return paying;
+	};
 	return {
+		client,
 		async permit(ask) {
+			await pay();
 			const result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
 			if (result.granted) local = result.lease;
+			else if (result.maybeWritten) {
+				// Nothing was sent for it: once the core answers, the permit goes back to what it replaced.
+				const restore = result.maybeWritten.replaced;
+				owed.set(ask.intentId, (lease) => withdraw(lease, ask.intentId, restore));
+			}
 			return result;
 		},
-		async settle(intentId) {
-			keep(await updateLease(doc, bindingId, (lease) => (lease ? settle(lease, intentId) : 'owner-unknown')));
-		},
-		async unconfirm(intentId) {
-			keep(await updateLease(doc, bindingId, (lease) => (lease ? markUnconfirmed(lease, intentId) : 'owner-unknown')));
+		settle: (intentId) => write(intentId, (lease) => settle(lease, intentId)),
+		unconfirm: (intentId) => write(intentId, (lease) => markUnconfirmed(lease, intentId)),
+		withdraw: (intentId, restore) => write(intentId, (lease) => withdraw(lease, intentId, restore)),
+		async settleWhere(gone) {
+			// Not owed when the core cannot be asked: the next snapshot is the same evidence again.
+			keep(await updateLease(doc, bindingId, (lease) => (lease?.pending && gone(lease.pending) ? settle(lease, lease.pending.intentId) : lease ?? 'owner-unknown')));
 		},
 		async stop(generation) {
 			const lease = await readLease(doc, bindingId);
@@ -203,6 +259,8 @@ export function leasePort(
 		pending: () => local?.pending ?? null,
 		observe(value) {
 			local = leaseOf(readLeaseDoc(value), bindingId);
+			// A fresh copy: the core answers again, so what is owed is paid.
+			if (owed.size > 0) void pay();
 		},
 		lease: () => local,
 	};

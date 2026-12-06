@@ -466,6 +466,10 @@ export class PromptBox {
 	private receiptEl: HTMLElement | null = null;
 	/** The receipt's own listeners, gone with the line. */
 	private receiptComponent: Component | null = null;
+	/** The intent "Send anyway" on the receipt is for; null when the line offers none. */
+	private receiptAnyway: string | null = null;
+	/** Whether the line came from the sender's own record ({@link PromptSender.unconfirmed}), which a redraw keeps in step. */
+	private receiptFromSender = false;
 	/** The strip's remove buttons' listeners, replaced on every draw. */
 	private imagesComponent: Component | null = null;
 	private status: AgentStatus = 'unknown';
@@ -1114,6 +1118,8 @@ export class PromptBox {
 		if (!el) return;
 		this.receiptComponent?.unload();
 		this.receiptComponent = null;
+		this.receiptAnyway = receipt?.anyway ?? null;
+		this.receiptFromSender = false;
 		el.empty();
 		el.toggleClass('herdr-is-hidden', receipt === null);
 		if (!receipt) return;
@@ -1155,6 +1161,25 @@ export class PromptBox {
 		this.render();
 	}
 
+	/**
+	 * Keeps "Send anyway" in step with the sender's record of an unconfirmed
+	 * prompt (spec 0.12.0, §21.2): a box mounted after the loss shows it, and
+	 * a line the record put up goes once the record has none. A line a send
+	 * of this box put up stays until the next send, as it always did.
+	 */
+	private syncUnconfirmed(): void {
+		const sender = this.options.sender;
+		if (!sender.unconfirmed || this.sending || !this.receiptEl) return;
+		const now = sender.unconfirmed(this.options.paneId());
+		if (now) {
+			if (this.receiptAnyway === now.intentId) return;
+			this.showReceipt({ text: now.message, anyway: now.intentId });
+			this.receiptFromSender = true;
+		} else if (this.receiptFromSender) {
+			this.showReceipt(null);
+		}
+	}
+
 	/** Why nothing may be typed into the pane now, from the sender; null when it may. */
 	private blocked(): string | null {
 		return this.options.sender.blocked?.(this.options.paneId()) ?? null;
@@ -1188,6 +1213,7 @@ export class PromptBox {
 		const root = this.rootEl;
 		if (!root) return;
 		const state = promptBoxState(this.status);
+		this.syncUnconfirmed();
 		// Only a running turn has anything to stop.
 		const stopEl = this.stopEl;
 		if (stopEl) {

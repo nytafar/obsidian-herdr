@@ -162,6 +162,40 @@ describe('§10.3, §21.2, §21.5: what the prompt box says of a send', () => {
 		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
 	});
 
+	it('a box mounted after the loss (a rebuilt view) offers Send anyway from the sender, and drops it once the block is gone', async () => {
+		const message = 'Not confirmed as sent. Check the conversation before sending again.';
+		let unconfirmed: { message: string; intentId: string } | null = { message, intentId: 'intent-7' };
+		const sent: { text: string; options: PromptSendOptions | undefined }[] = [];
+		const sender: PromptSender = {
+			send: async (_paneId, text, _images, options) => {
+				sent.push({ text, options });
+				unconfirmed = null;
+			},
+			blocked: () => (unconfirmed ? 'An earlier message is not confirmed.' : null),
+			unconfirmed: () => unconfirmed,
+		};
+		const { el, host } = hostEl();
+		const box = new PromptBox({ paneId: () => 'p1', sender, notify: () => {} });
+		box.mount(host);
+		box.setStatus('idle');
+		const receipt = el.find('herdr-native-prompt-receipt');
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(false);
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(message);
+		expect(receipt.find('herdr-native-prompt-receipt-warning').textContent).toBe(SEND_TWICE_WARNING);
+		el.find('herdr-native-prompt-input').value = 'hello again';
+		el.find('herdr-native-prompt-send-anyway').dispatch('click');
+		await flush();
+		expect(sent).toEqual([{ text: 'hello again', options: { sendAnyway: 'intent-7' } }]);
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
+		// Evidence settled it elsewhere: a redraw drops a line the sender put up.
+		unconfirmed = { message, intentId: 'intent-8' };
+		box.refresh();
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(false);
+		unconfirmed = null;
+		box.refresh();
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(true);
+	});
+
 	it('says a prompt folded into the running turn went there, and nothing more', async () => {
 		const { box, el, sent } = boxWith(async () => ({ note: 'Added to the running turn' }));
 		el.find('herdr-native-prompt-input').value = 'also this';

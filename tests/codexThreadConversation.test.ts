@@ -343,6 +343,20 @@ describe('requests (§9.3, §21.3)', () => {
 		expect(o.evidence).toContainEqual({ type: 'requestGone', key: key(1), reason: 'turn' });
 	});
 
+	it('a request this view cannot answer goes with its turn too: its resolved lost in a break, the snapshot\'s finished turn removes it', () => {
+		const o = open();
+		o.server.request(parseServerRequest(4, 'item/tool/requestUserInput', { threadId: T, turnId: 't1', itemId: 'q1', questions: [] }));
+		expect(o.conversation.facts().requests.map((r) => r.toolName)).toEqual(['item/tool/requestUserInput']);
+		resync(o);
+		o.server.turns = [turn('t0', 'completed', [user('u0', 'before')]), turn('t1', 'completed', [user('u1', 'run it')])];
+		o.server.snapshot();
+		expect(o.conversation.facts().requests).toEqual([]);
+		expect(o.evidence).toContainEqual({ type: 'requestGone', key: key(4), reason: 'turn' });
+		// While the thread waits on something else, the old card is not what shows.
+		o.server.event(status({ input: true }));
+		expect(o.conversation.facts()).toMatchObject({ requests: [], waiting: 'input' });
+	});
+
 	it('a request for an item already ended, or a turn already over, opens no card', () => {
 		const o = open((server) => {
 			server.turns = [turn('t0', 'interrupted', [user('u0', 'x')]), turn('t1', 'inProgress', [user('u1', 'y'), { ...running('c1'), status: 'completed' }])];

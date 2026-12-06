@@ -25,7 +25,9 @@
  * approval without a network context, §10.4), only while {@link
  * NATIVE_ANSWERS} is on, and only while this client holds the native view's
  * input with nothing pending, or with only an unconfirmed answer to this
- * very request pending (the same-key exception of §21.2).
+ * very request pending (the same-key exception of §21.2). That answer is
+ * read off the lease, not only the ledger, so a request replayed after
+ * Obsidian restarted is "still asking" and answerable again too.
  *
  * The words are the view's (`../native/waitingCard.ts`). Pure: no link, no
  * timers.
@@ -33,7 +35,7 @@
 
 import { requestKeyId, type RequestKey } from '../agentSession/ref';
 import type { LedgerEntry } from '../agentSession/intent';
-import type { InputLease } from '../agentSession/inputLease';
+import { pendingUnconfirmed, type InputLease } from '../agentSession/inputLease';
 import type { ManagedRequestCard } from '../native/pendingRequest';
 import { CODEX_METHOD } from './wireContract';
 import { offeredAnswers } from './control';
@@ -77,6 +79,8 @@ export interface CardInput {
 	lease: InputLease | null;
 	/** This Gjetr client. */
 	clientId: string;
+	/** This Obsidian process: a `pending` of this client from another one is an earlier answer whose fate is unknown (§21.2). */
+	session: string;
 	/** The server's Codex version, for the answers it takes (§21.5). */
 	serverVersion: string | null;
 	/** {@link NATIVE_ANSWERS}, unless a test says otherwise. */
@@ -107,10 +111,16 @@ export function managedRequestCard(input: CardInput): ManagedRequestCard {
 	const here = answers.filter((entry) => entry.epoch === held.epoch);
 	if (here.some((entry) => entry.state === 'sent')) return { ...base, state: 'sent', waiting: false };
 	if (here.length) return { ...base, state: 'uncertain', waiting: false };
-	const stillAsking = answers.length > 0;
 	const mine = lease !== null && lease.owner === 'native' && lease.holder === input.clientId && lease.generation === key.generation;
 	const pending = lease?.pending ?? null;
-	const free = pending === null || (stillAsking && pending.type === 'answer' && pending.request === requestKeyId(key));
+	// An earlier answer to this very request that may still arrive, as the lease has it: no local history needed, so it holds after a restart too.
+	const earlier =
+		pending !== null &&
+		pending.type === 'answer' &&
+		pending.request === requestKeyId(key) &&
+		pendingUnconfirmed(pending, { clientId: input.clientId, session: input.session });
+	const stillAsking = answers.length > 0 || earlier;
+	const free = pending === null || earlier;
 	const answerable = (input.nativeAnswers ?? NATIVE_ANSWERS) && supported && mine && free;
 	return {
 		...base,

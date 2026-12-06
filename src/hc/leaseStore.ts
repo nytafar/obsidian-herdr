@@ -85,7 +85,7 @@ export interface BindingLease extends ManagedLease {
 }
 
 interface Held {
-	port: LeasePort & { observe(value: unknown): void; lease(): InputLease | null };
+	port: ReturnType<typeof leasePort>;
 	view: BindingLease;
 }
 
@@ -143,6 +143,9 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 			permit: (ask) => track(() => port.permit(ask)),
 			settle: (intentId) => track(() => port.settle(intentId)),
 			unconfirm: (intentId) => track(() => port.unconfirm(intentId)),
+			withdraw: (intentId, restore) => track(() => port.withdraw(intentId, restore)),
+			settleWhere: (gone) => track(() => port.settleWhere(gone)),
+			client: this.options.client,
 			stop: (generation) => track(() => port.stop(generation)),
 			pending: () => port.pending(),
 			lease: () => port.lease(),

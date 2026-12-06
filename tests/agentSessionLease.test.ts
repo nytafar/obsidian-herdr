@@ -17,6 +17,7 @@ import {
 	settle,
 	stopCheck,
 	takeOver,
+	withdraw,
 	withLease,
 	yieldToTerminal,
 	type InputLease,
@@ -167,6 +168,17 @@ describe('E3 and E4: settle and unconfirmed are compare-and-set on the intent id
 	it('with nothing pending, there is nothing to settle', () => {
 		const lease = nativeLease();
 		expect(settle(lease, 'i1')).toBe(lease);
+	});
+
+	it('a withdrawn permit gives back the unconfirmed pending it replaced, by CAS on its own id (§21.2)', () => {
+		const first = markUnconfirmed(granted(permit(nativeLease(), ask('a1', { type: 'answer', request: 'b:1:n:8' }))), 'a1');
+		const again = granted(permit(first, ask('a2', { type: 'answer', request: 'b:1:n:8' })));
+		expect(again.pending?.intentId).toBe('a2');
+		expect(withdraw(again, 'a2', first.pending).pending).toEqual(first.pending);
+		// Not its own any more: nothing changes.
+		expect(withdraw(first, 'a2', null)).toBe(first);
+		// Nothing replaced: withdrawn to nothing.
+		expect(withdraw(granted(permit(nativeLease(), ask('i1'))), 'i1', null).pending).toBeNull();
 	});
 });
 
@@ -367,7 +379,12 @@ describe('E2 over the store', () => {
 		unreachable.beforeSet = () => {
 			unreachable.failGet = true;
 		};
-		expect(await requestPermit(unreachable, 'b', ask('i1'))).toEqual({ granted: false, code: 'owner-unknown' });
+		// The write may have landed and nothing can say: no permit, and it is to be withdrawn (to nothing it replaced).
+		expect(await requestPermit(unreachable, 'b', ask('i1'))).toEqual({
+			granted: false,
+			code: 'owner-unknown',
+			maybeWritten: { replaced: null },
+		});
 	});
 
 	it('an unreachable core or an unreadable document gives owner-unknown', async () => {

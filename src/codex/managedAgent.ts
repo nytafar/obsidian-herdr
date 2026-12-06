@@ -24,14 +24,14 @@
  */
 
 import { gjetrMessageId, IntentLedger, messageOrigin, type IntentReceipt } from '../agentSession/intent';
-import type { InputLease, OutsideInput } from '../agentSession/inputLease';
+import { pendingUnconfirmed, type InputLease, type LeaseClient, type OutsideInput } from '../agentSession/inputLease';
 import type { LeasePort, LeaseWrite } from '../agentSession/leaseProtocol';
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
 import type { WaitingAnswer } from '../native/pendingRequest';
-import { CodexControl } from './control';
+import { CodexControl, UNCONFIRMED_PROMPT } from './control';
 import { managedRequestCard } from './requestCard';
 import { CodexLink, LinkClosedError, type LinkDelivery } from './link';
 import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding } from './managed';
@@ -53,6 +53,8 @@ export const FIRST_TURN_WAIT_MS = 5_000;
 export interface ManagedLease extends LeasePort {
 	/** The local copy, for drawing and matching evidence only (E1); null when unread or missing. */
 	lease(): InputLease | null;
+	/** This client in this Obsidian process: whose `pending` is whose (§21.2). */
+	readonly client?: LeaseClient;
 	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
 	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
 	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
@@ -161,6 +163,8 @@ export class ManagedAgent {
 	/** The TUI moved to another thread (B25): the view is paused on the binding's own. */
 	private switchedAway = false;
 	private readonly offLedger: () => void;
+	/** The last epoch any of this agent's conversations opened: one counter, so a reopened tab never reuses a number the ledger holds. */
+	private epochs = 0;
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
@@ -312,6 +316,7 @@ export class ManagedAgent {
 				answers: this.ledger.openAnswers(held.key),
 				lease,
 				clientId: this.host.clientId,
+				session: this.host.lease.client?.session ?? '',
 				serverVersion: thread.codexVersion(),
 			});
 			return { ...request, managed };
@@ -349,6 +354,7 @@ export class ManagedAgent {
 				connect: (connect, sink) => this.connect(connect, sink),
 				...(this.host.reconnectDelay ? { reconnectDelay: this.host.reconnectDelay } : {}),
 				...(this.host.checkingMs !== undefined ? { checkingMs: this.host.checkingMs } : {}),
+				nextEpoch: () => ++this.epochs,
 			},
 		);
 		this.thread = thread;
@@ -378,8 +384,9 @@ export class ManagedAgent {
 		const control = this.control;
 		this.thread = null;
 		this.control = null;
-		control?.dispose();
+		// The thread first: its open epoch ends, and control hears it (what was sent on it is unconfirmed, §9.5).
 		thread?.close();
+		control?.dispose();
 	}
 
 	/** One epoch's link: a channel to the binding's socket now, resuming the thread. */
@@ -475,7 +482,7 @@ export class ManagedAgent {
 	 * the start (§21.1); after it, `turn/start` behind the lease, or a steer
 	 * of the running turn when `steer` is asked and one runs.
 	 */
-	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string } = {}): Promise<IntentReceipt & { intentId?: string }> {
+	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string; held?: boolean } = {}): Promise<IntentReceipt & { intentId?: string }> {
 		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
 		if (this.phaseNow === 'uncommitted') return this.first(text);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
@@ -489,9 +496,33 @@ export class ManagedAgent {
 		if (options.steer && running) return { ...(await control.send({ type: 'steer', intentId, turnId: running, text })), intentId };
 		const receipt = await control.send(
 			{ type: 'prompt', intentId, text },
-			options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {},
+			{
+				...(options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {}),
+				...(options.held ? { held: true } : {}),
+			},
 		);
 		return { ...receipt, intentId };
+	}
+
+	/**
+	 * This client's prompt that is not confirmed as sent and blocks new
+	 * sends (§10.3, §21.2), for "Send anyway": read off the lease's local
+	 * copy, so it outlives the box that sent it, a rebuilt view and a restart
+	 * of Obsidian. Null for none, for one still on its way in this process,
+	 * and for another client's.
+	 */
+	unconfirmedPrompt(): { message: string; intentId: string } | null {
+		const pending = this.host.lease.lease()?.pending;
+		if (!pending || pending.type !== 'prompt' || pending.by !== this.host.clientId) return null;
+		if (pending.generation !== this.binding.session.generation) return null;
+		const entry = this.ledger.get(pending.intentId);
+		const client = this.host.lease.client;
+		const unconfirmed = entry
+			? entry.state === 'unconfirmed'
+			: client
+				? pendingUnconfirmed(pending, client)
+				: pending.state === 'unconfirmed';
+		return unconfirmed ? { message: UNCONFIRMED_PROMPT, intentId: pending.intentId } : null;
 	}
 
 	/** Stop: the running turn, behind the stop check (E5). */

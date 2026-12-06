@@ -10,7 +10,8 @@
  *   resolves when the receipt is `accepted`, and otherwise rejects with the
  *   receipt's words, so the box keeps the text. A held queue row that is not
  *   permitted (another window or the terminal has input, an earlier message
- *   is not confirmed) is held back, not failed (E7).
+ *   is not confirmed), or finds a turn running right before it goes
+ *   (§21.5), is held back, not failed (E7).
  * - `prompt.interrupt`: Stop, behind the stop check (E5).
  * - `responder.respond`: the card's answer, by the request's opaque id.
  */
@@ -33,8 +34,8 @@ export const MANAGED_NO_IMAGES = 'Images are not sent to managed Codex yet.';
 
 type Agents = () => HcManagedAgents | null;
 
-/** Codes a held queue row waits out rather than fails on (E7). */
-const HOLD_CODES = new Set(['not-owner', 'owner-unknown', 'send-pending']);
+/** Codes a held queue row waits out rather than fails on (E7), and a turn that started before it went (§21.5). */
+const HOLD_CODES = new Set(['not-owner', 'owner-unknown', 'send-pending', 'turn-running']);
 
 /**
  * Resolves for a receipt that says the agent took it; throws its words
@@ -59,6 +60,8 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			const receipt = await agent.prompt(text, {
 				steer: options === SEND_NOW,
 				...(options?.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {}),
+				// A queue row: its last check for a running turn comes after the permit (§21.5).
+				...(options?.held ? { held: true } : {}),
 			});
 			// Not known to have arrived (§10.3): the box keeps the text and offers "Send anyway" (§21.2).
 			if (receipt.status === 'unconfirmed' && receipt.intentId) throw new PromptUnconfirmed(receipt.message, receipt.intentId);
@@ -81,6 +84,11 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 		},
 		// The local copy's reason (§10.1): drawn only; every send still asks the core (E1, E2).
 		blocked: (paneId) => (agentAt(paneId) ? (agents()?.blockedReason(paneId) ?? null) : (plain.blocked?.(paneId) ?? null)),
+		// "Send anyway" from the agent's own record (§21.2), whichever box asks.
+		unconfirmed: (paneId) => {
+			const agent = agentAt(paneId);
+			return agent ? agent.unconfirmedPrompt() : (plain.unconfirmed?.(paneId) ?? null);
+		},
 	};
 }
 

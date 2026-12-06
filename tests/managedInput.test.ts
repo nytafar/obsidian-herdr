@@ -165,6 +165,40 @@ describe('E3, E4: settling, and the block on an unconfirmed send', () => {
 		closeA();
 	});
 
+	it('"Send anyway" belongs to the agent, not the box: a box made after the loss still has it, and it goes', async () => {
+		const { rig, a, seeded, tui, socket } = await twoClients();
+		const closeA = view(a, tui);
+		await settle();
+		const app = rig.server(socket);
+		app.lose.add('turn/start');
+		const sending = a.prompt.send(tui, 'lost on the way');
+		await settle();
+		app.dropConnections();
+		await expect(sending).rejects.toThrow();
+		app.lose.clear();
+		await settle(30);
+		const id = seeded.binding.session.bindingId;
+		const pending = rig.leaseDoc()?.leases[id]?.pending as { intentId: string };
+		// What a prompt box mounted now reads: no intent id of its own needed.
+		expect(a.prompt.unconfirmed?.(tui)).toEqual({ message: 'Not confirmed as sent. Check the conversation before sending again.', intentId: pending.intentId });
+		await a.prompt.send(tui, 'lost on the way', undefined, { sendAnyway: pending.intentId });
+		await settle();
+		expect(turnStarts(rig, socket)).toEqual(['lost on the way', 'lost on the way']);
+		expect(a.prompt.unconfirmed?.(tui)).toBeNull();
+		closeA();
+	});
+
+	it('a prompt this client sent before Obsidian restarted offers "Send anyway" too', async () => {
+		const { rig, a, seeded, tui } = await twoClients();
+		const id = seeded.binding.session.bindingId;
+		const doc = rig.leaseDoc();
+		const lease = { ...(doc?.leases[id] ?? {}), pending: { intentId: 'x', type: 'prompt', by: 'client-a', session: 'another-process', generation: 1, at: 0, state: 'sent' } };
+		rig.core.docs.set('gjetr-codex', { value: { v: 1, leases: { [id]: lease } }, version: 99 });
+		rig.docChanged();
+		await settle();
+		expect(a.prompt.unconfirmed?.(tui)).toMatchObject({ intentId: 'x' });
+	});
+
 	it("another window's unsettled send blocks this one's box", async () => {
 		const { rig, a, seeded, tui } = await twoClients();
 		const id = seeded.binding.session.bindingId;

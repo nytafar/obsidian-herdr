@@ -522,13 +522,18 @@ typed there can still pass.
 
 Queued prompts wait while another surface has input ("Paused: the terminal
 has input", and so on). A prompt sent while a turn runs joins that turn:
-the box says "Added to the running turn".
+the box says "Added to the running turn". A queued prompt never does: if a
+turn starts in the terminal just as it is about to go, it waits for the
+next one.
 
 **Nothing is sent twice by itself.** A message whose answer was lost is "Not
 confirmed as sent. Check the conversation before sending again." It is
 confirmed only when Codex shows it in the thread, and until then the box
-blocks new sends. **Send anyway** sends again and says "This may send the
-message twice." Discard clears the draft, not the block. A steer is confirmed
+blocks new sends. **Send anyway** sends what is in the box again and says
+"This may send the message twice." It stays offered for as long as the
+message is unconfirmed, also in a view opened again or after Obsidian
+restarts. If the send anyway goes nowhere, the first message blocks as
+before. Discard clears the draft, not the block. A steer is confirmed
 only while the connection that sent it is open: after a reconnect it stays
 unconfirmed.
 
@@ -536,14 +541,18 @@ unconfirmed.
 never by keys on the screen. **Deny** is offered on the tested versions
 (0.172.0 and 0.174.0) or when Codex lists it. When the connection drops after
 an answer and Codex asks again, the card reads "Codex is still asking. Your
-earlier answer may still arrive." Other requests are shown and answered in
-the terminal.
+earlier answer may still arrive.", and you can answer again; the same holds
+after the tab or Obsidian was closed. An answer whose command finished
+while Obsidian was closed is settled by what the thread shows when it opens
+again. Other requests are shown and answered in the terminal.
 
 **Recovery.** The agent outlives Obsidian; reopening reads the thread again.
 
 - **Terminal closed**: the App Server runs, the terminal does not. The
   native view keeps working, and **Open in terminal** starts the terminal
-  again on the same thread.
+  again on the same thread. The agent list cannot see into the App Server
+  without the terminal, so its row reads idle even while Codex waits for
+  an approval; the native view shows the card.
 - **App Server stopped**: "Codex's App Server has stopped. Restart it, or
   terminate the agent." **Restart** starts a new server on the same thread
   and a new terminal; Gjetr never restarts it without you. Answers and
