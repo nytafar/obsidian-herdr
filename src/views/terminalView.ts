@@ -170,6 +170,14 @@ export function controlledAttachRefusal(
 	return view === 'stream' ? CONTROLLED_SCREEN_STATUS : null;
 }
 
+/** The strip's button for each way out of its state. */
+const STATUS_ACTION_TEXT: Record<NonNullable<StatusLine['action']>, string> = {
+	control: 'Take control',
+	tui: 'Open as TUI',
+	input: 'Take over here',
+	reconnect: 'Reconnect',
+};
+
 export const TERMINAL_VIEW_TYPE = 'herdr-terminal';
 
 /**
@@ -785,6 +793,12 @@ export class TerminalView extends ItemView {
 				const scope = paneId ? this.endpointSession()?.scope : null;
 				return controlledAttachRefusal(scope?.controlledFace?.(paneId), this.controlled(paneId));
 			},
+			// A managed agent's TUI while a native view has its input (spec 0.12.0, E9): the strip says why, with the way out.
+			inputClosed: (paneId) => {
+				const endpoint = this.context.endpoint();
+				const text = endpoint ? (this.context.kind()?.terminalInputClosed?.(endpoint, paneId) ?? null) : null;
+				return text ? { text, warning: false, detail: null, action: 'input' } : null;
+			},
 		};
 	}
 
@@ -1248,6 +1262,11 @@ export class TerminalView extends ItemView {
 			if (paneId === this.paneId) this.detached('native availability', () => this.showSurface());
 		});
 		if (off) this.unbindScope.push(off);
+		// Who has a managed agent's input moved: the strip says whether this tab's keys reach it (spec 0.12.0, E9).
+		const offInput = this.host.endpoints.controls(this.terminal.identity.endpointId)?.input?.on((paneId) => {
+			if (paneId === this.paneId) this.terminal.refreshStatus();
+		});
+		if (offInput) this.unbindScope.push(offInput);
 		// A new connection is a new watcher, which knows nothing of this look yet.
 		this.updateLooking();
 		// A tab that started before this connection's scope could say whether its pane is a controlled agent's.
@@ -1711,15 +1730,16 @@ export class TerminalView extends ItemView {
 		el.createSpan({ cls: 'herdr-terminal-status-text', text: line.text });
 		if (line.detail) el.createSpan({ cls: 'herdr-terminal-status-detail', text: line.detail });
 		const action = line.action;
-		// The header has the eye and Reconnect where the kind has them; the view switch is only here.
-		if (!action || (action !== 'tui' && this.attachButtons())) return;
+		// The header has the eye and Reconnect where the kind has them; the view switch and the input are only here.
+		if (!action || (action !== 'tui' && action !== 'input' && this.attachButtons())) return;
 		const button = el.createEl('button', {
 			cls: 'herdr-terminal-status-action',
-			text: action === 'control' ? 'Take control' : action === 'tui' ? 'Open as TUI' : 'Reconnect',
+			text: STATUS_ACTION_TEXT[action],
 		});
 		button.addEventListener('click', () => {
 			if (action === 'control') this.detached('mode toggle', () => this.toggleMode());
 			else if (action === 'tui') this.detached('controlled switch', () => this.switchControlled('tui'));
+			else if (action === 'input') this.detached('open in terminal', () => this.openInTerminal());
 			else this.detached('reconnect', () => this.terminal.reconnect());
 		});
 	}

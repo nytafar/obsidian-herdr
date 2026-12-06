@@ -27,6 +27,7 @@ import {
 	readCodexLabels,
 	TERMINAL_OPENS_LATER,
 	tuiTerminalName,
+	type CodexLabels,
 	type ManagedBinding,
 } from '../codex/managed';
 import { ManagedAgent, MANAGED_VOCABULARY, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
@@ -62,6 +63,12 @@ export const SERVER_STOPPED = 'App Server stopped';
 
 /** Why "Open in terminal" starts no TUI while the App Server is down (§8.3). */
 export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to open the terminal.";
+
+/** The terminal strip while this window's native view has a managed agent's input (E9). */
+export const TERMINAL_INPUT_NATIVE = "The native view in this window has input, so typing here does nothing. Take over here to type in the terminal.";
+
+/** The terminal strip while another window's native view has a managed agent's input (E9). */
+export const TERMINAL_INPUT_ELSEWHERE = "Another window's native view has input, so typing here does nothing. Take over here to type in the terminal.";
 
 /** Said for a Codex terminal that is no managed agent (§6.1, §11.1). */
 export const PLAIN_CODEX_REASON =
@@ -292,16 +299,34 @@ export class HcManagedAgents implements ConversationSource {
 	}
 
 	/**
-	 * E9: whether a Gjetr terminal tab's keystrokes reach `address`. Any
-	 * other terminal's always do; an App Server's never (nothing is typed
-	 * into it, §7 rule 2).
+	 * E9: whether a Gjetr terminal tab's keystrokes reach `address`. A
+	 * managed TUI's follow its binding's lease, read by its labels where the
+	 * binding does not verify here, as where the platform rule hides it: the
+	 * terminal surface respects the lease there too (§8.1). An App Server's
+	 * never do (nothing is typed into it, §7 rule 2); any other terminal's
+	 * always do.
 	 */
 	terminalInputOpen(address: string): boolean {
 		const pane = this.pane(address);
-		if (!pane) return true;
-		if (pane.role !== 'tui') return false;
-		const lease = this.options.leases.lease(pane.agent.bindingId);
+		const labelled = pane ? null : this.labelled(address);
+		if (!pane && !labelled) return true;
+		if ((pane?.role ?? labelled?.role) !== 'tui') return false;
+		const lease = this.options.leases.lease(pane?.agent.bindingId ?? labelled?.bindingId ?? '');
 		return terminalInputOpen(lease.lease(), lease.read());
+	}
+
+	/** What the terminal strip says while {@link terminalInputOpen} keeps a managed TUI's keystrokes (E9), or null. */
+	terminalInputClosed(address: string): string | null {
+		if (this.terminalInputOpen(address)) return null;
+		const bindingId = this.pane(address)?.agent.bindingId ?? this.labelled(address)?.bindingId;
+		if (!bindingId || (this.pane(address)?.role ?? this.labelled(address)?.role) !== 'tui') return null;
+		const lease = this.options.leases.lease(bindingId).lease();
+		return lease?.holder === this.options.leases.client.clientId ? TERMINAL_INPUT_NATIVE : TERMINAL_INPUT_ELSEWHERE;
+	}
+
+	/** A terminal's managed labels, whether or not its binding verifies here. */
+	private labelled(address: string): CodexLabels | null {
+		return readCodexLabels(this.options.scope.terminal(address)?.labels);
 	}
 
 	/**
@@ -340,7 +365,17 @@ export class HcManagedAgents implements ConversationSource {
 	 */
 	async openTerminal(address: string): Promise<{ address: string } | { problem: string } | null> {
 		const pane = this.pane(address);
-		if (!pane) return null;
+		if (!pane) {
+			// A managed TUI this client cannot show as one (§8.1): the input to the terminal is still one versioned write (E6).
+			const labelled = this.labelled(address);
+			if (labelled?.role !== 'tui') return null;
+			await this.options.leases
+				.lease(labelled.bindingId)
+				.take('terminal', labelled.generation ?? 1)
+				.catch(() => undefined);
+			this.changedBinding(labelled.bindingId);
+			return { address };
+		}
 		if (pane.role === 'start') return { problem: TERMINAL_OPENS_LATER };
 		// Step 1: an unreachable core still switches the tab; E8 holds then.
 		await this.take(address, 'terminal').catch(() => undefined);
@@ -556,6 +591,10 @@ export class HcManagedAgents implements ConversationSource {
 		const binding = this.agents.get(bindingId)?.binding;
 		if (binding?.server) addresses.add(binding.server);
 		if (binding?.tui) addresses.add(binding.tui);
+		// Its terminals by their labels too: a TUI whose binding does not verify here still has its gate (E9).
+		for (const terminal of this.options.scope.terminals()) {
+			if (readCodexLabels(terminal.labels)?.bindingId === bindingId) addresses.add(terminal.address);
+		}
 		for (const address of addresses) for (const listener of [...this.changeListeners]) listener(address);
 	}
 

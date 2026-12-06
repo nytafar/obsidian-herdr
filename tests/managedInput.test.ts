@@ -318,7 +318,8 @@ describe('E9: the terminal tab', () => {
 	it('types into the TUI only while the terminal has input, and never into the App Server', async () => {
 		const { a, seeded, tui } = await twoClients();
 		expect(a.agents.terminalInputOpen(tui)).toBe(false);
-		expect(a.agents.terminalInputOpen(seeded.server)).toBe(true);
+		// The App Server is no row while its TUI runs, and still takes no keystrokes: its labels say what it is.
+		expect(a.agents.terminalInputOpen(seeded.server)).toBe(false);
 		await a.agents.take(tui, 'terminal');
 		await settle();
 		expect(a.agents.terminalInputOpen(tui)).toBe(true);

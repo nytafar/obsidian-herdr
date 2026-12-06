@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { HC_SSH_OPTIONS } from '../src/hc/client';
 import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
-import { PLAIN_CODEX_REASON, SERVER_STOPPED, TERMINAL_CLOSED } from '../src/hc/managedAgents';
+import { PLAIN_CODEX_REASON, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
 import { MANAGED_UNAVAILABLE, managedPlatform, NOT_CONFIRMED, UNFINISHED_GRACE_MS } from '../src/codex/managed';
@@ -89,6 +89,43 @@ describe('a managed pane in the native view (§6.1, §6.4)', () => {
 		await settle();
 		expect(a.agents.pane(seeded.tui ?? '')).toBeNull();
 		expect(a.watcher.unavailable?.(seeded.tui ?? '')).toBe(MANAGED_UNAVAILABLE);
+	});
+});
+
+describe('the terminal gate where the platform rule hides the binding (E9, §8.1)', () => {
+	it('stays closed while another client holds Native input, says why, and opens once this client takes the terminal', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { platformIssue: () => MANAGED_UNAVAILABLE });
+		const seeded = rig.seedBinding({ owner: 'native', holder: 'client-b' });
+		await settle();
+		const tui = seeded.tui ?? '';
+		expect(a.agents.pane(tui)).toBeNull();
+		expect(a.agents.terminalInputOpen(tui)).toBe(false);
+		expect(a.agents.terminalInputOpen(seeded.server)).toBe(false);
+		expect(a.agents.terminalInputClosed(tui)).toBe(TERMINAL_INPUT_ELSEWHERE);
+		// "Take over here" in the strip is Open in terminal: the input to the terminal, by a versioned write.
+		expect(await a.agents.openTerminal(tui)).toEqual({ address: tui });
+		await settle();
+		expect(rig.leaseDoc()?.leases[seeded.binding.session.bindingId]).toMatchObject({ owner: 'terminal', holder: null });
+		expect(a.agents.terminalInputOpen(tui)).toBe(true);
+		expect(a.agents.terminalInputClosed(tui)).toBeNull();
+		// A plain terminal is never gated.
+		const plain = rig.core.add({ name: 'shell', labels: {} });
+		rig.sync();
+		expect(a.agents.terminalInputOpen(plain.address)).toBe(true);
+	});
+
+	it('says why on a client that shows the binding too: this window or another holds the native view', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding({ owner: 'native', holder: 'client-a' });
+		await settle();
+		const tui = seeded.tui ?? '';
+		expect(a.agents.terminalInputOpen(tui)).toBe(false);
+		expect(a.agents.terminalInputClosed(tui)).toBe(TERMINAL_INPUT_NATIVE);
+		await rig.client('b').agents.take(tui, 'native');
+		await settle();
+		expect(a.agents.terminalInputClosed(tui)).toBe(TERMINAL_INPUT_ELSEWHERE);
 	});
 });
 

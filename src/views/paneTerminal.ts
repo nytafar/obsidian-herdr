@@ -262,9 +262,10 @@ export interface StatusLine {
 	quiet?: boolean;
 	/**
 	 * What gets out of this state, for a strip with a button; absent when
-	 * nothing does. `tui` is a controlled agent's view switch (ADR-0021).
+	 * nothing does. `tui` is a controlled agent's view switch (ADR-0021);
+	 * `input` takes a managed agent's input to the terminal (spec 0.12.0, E6).
 	 */
-	action?: 'reconnect' | 'control' | 'tui';
+	action?: 'reconnect' | 'control' | 'tui' | 'input';
 }
 
 /**
@@ -669,6 +670,13 @@ export interface PaneTerminalHost {
 	 * keystroke would reach the protocol. Asked on every start; absent, none.
 	 */
 	attachRefusal?(paneId: string): StatusLine | null;
+	/**
+	 * Why keystrokes from this tab do not reach the pane though it is
+	 * attached in control mode, as the strip says it, or null: a managed
+	 * agent's TUI while the native view has its input (spec 0.12.0, E9).
+	 * Asked whenever the strip is drawn; absent, never.
+	 */
+	inputClosed?(paneId: string): StatusLine | null;
 }
 
 export interface PaneTerminalOptions {
@@ -829,6 +837,12 @@ export class PaneTerminal {
 	status(): StatusLine {
 		if (this.refused) return this.refused;
 		const identity = this.paneIdentity;
+		// Attached in control mode, but the host's input gate keeps the keys: the strip says why, not "Controlling".
+		const attached = this.closedReason === null && !this.exited && !this.waitingReason;
+		if (attached && identity.mode === 'control' && identity.paneId) {
+			const closed = this.host.inputClosed?.(identity.paneId) ?? null;
+			if (closed) return closed;
+		}
 		return statusLine({
 			mode: identity.mode,
 			endpoint: this.endpoint ? endpointLabel(this.endpoint) : identity.endpointId,
@@ -837,6 +851,11 @@ export class PaneTerminal {
 			stderr: this.stderr,
 			waiting: this.waitingReason,
 		});
+	}
+
+	/** Draws the strip again: what the host says of the pane's input moved (spec 0.12.0, E9). */
+	refreshStatus(): void {
+		if (this.opened) this.host.onStatus(this.status());
 	}
 
 	/** The view opened: take the element and start, if there is a pane to start. */

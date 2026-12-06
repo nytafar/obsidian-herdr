@@ -628,6 +628,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		openInTerminal: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.openTerminal(paneId) ?? Promise.resolve(null),
 		// The App Server alone is no terminal to show (§7 rule 2).
 		terminalPlaceholder: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalPlaceholder(paneId) ?? null,
+		// Why the terminal tab's keys do not reach a managed TUI now (E9).
+		terminalInputClosed: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalInputClosed(paneId) ?? null,
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		dictationHost: ({ endpoint, client }, localVaultPath) => ({
 			id: endpoint.id,

@@ -518,7 +518,11 @@ the agent, not for the tab. The strip above the prompt box says who:
   Herdr Core.
 - "An earlier message is not confirmed." See below.
 
-**Take over here** moves input to this view. A message Codex cannot place
+**Take over here** moves input to this view. In a terminal tab, while a
+native view has input, keys do not reach the agent and the strip under the
+terminal says so, with **Take over here** for the terminal. That holds on a
+device where managed Codex is not offered too: the terminal there follows
+the same owner. A message Codex cannot place
 adds a note and leaves input where it was. Between two Obsidians the rule is
 strict: only one sends. The terminal reads its own copy of the owner, so for
 the moment it takes Herdr Core to tell it (about 10–35 ms over SSH) a key
