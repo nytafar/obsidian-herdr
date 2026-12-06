@@ -48,12 +48,13 @@ import type { LeasePort } from '../agentSession/leaseProtocol';
 import { requestKeyId, type RequestKey, type WireId } from '../agentSession/ref';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { WaitingAnswer } from '../native/pendingRequest';
+import { TESTED_CODEX_VERSIONS } from './managed';
 import { RpcCallError } from './rpc';
 import type { ThreadEvidence } from './threadConversation';
 import { WireError, type CodexServerRequest, type CommandApprovalRequest, type CommandDecision, type WireTurn } from './wire';
 
-/** The Codex versions whose command approvals were measured to take `decline` unannounced (§21.5). */
-export const TESTED_CODEX_VERSIONS: readonly string[] = ['0.172.0', '0.174.0'];
+/** The tested Codex versions, whose command approvals were measured to take `decline` unannounced (§21.5). One list, kept in `managed.ts`. */
+export { TESTED_CODEX_VERSIONS };
 
 /** The App Server's "Invalid request": no active turn to steer or interrupt (finding S2). */
 const INVALID_REQUEST = -32600;
