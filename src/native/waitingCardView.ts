@@ -24,7 +24,7 @@ import {
 } from './waitingCard';
 import { joinWrapped, type ScreenDialog } from '../agents/screenDialog';
 import { defaultAgentFormat } from '../agents/catalog';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import type { ScreenAnswer } from './screenAnswer';
 import type { ScreenAnswering } from './screenAnswerers';
 import { outcomeView, permissionOption2, planAgrees } from './screenCard';
@@ -246,7 +246,7 @@ export const AWAITING_REQUEST_TITLE = 'Claude is waiting';
 export const AWAITING_REQUEST_TEXT = 'Waiting for the request. It shows here as soon as it arrives.';
 
 /** The format a model's session is read with: absent is the default agent's (ADR-0010). */
-function modelFormat(model: SessionModelView | null): AgentFormat | null {
+function modelFormat(model: SessionModelView | null): AgentVocabulary | null {
 	return model?.format === undefined ? defaultAgentFormat() : model.format;
 }
 

@@ -22,7 +22,7 @@
  * here, and no `node:*`.
  */
 
-import type { AgentFormat } from '../agents/format';
+import type { AgentFormat, AgentVocabulary } from '../agents/format';
 import type { ConversationState, SessionInfo } from './conversation';
 import type { PendingRequest } from './pendingRequest';
 
@@ -49,7 +49,7 @@ export interface AgentSessionRef {
 /** The session to read, as the session model had it from the watcher. */
 export type ConversationTarget =
 	| { via: 'transcript'; key: string; format: AgentFormat; path: string }
-	| { via: 'thread'; key: string; vocabulary: AgentFormat; session: AgentSessionRef };
+	| { via: 'thread'; key: string; vocabulary: AgentVocabulary; session: AgentSessionRef };
 
 /** The key of a transcript target: equal keys are the same session. */
 export function transcriptKey(path: string): string {
