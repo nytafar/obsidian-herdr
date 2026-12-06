@@ -55,7 +55,15 @@ export class FakeAppServer {
 	readonly lose = new Set<string>();
 	/** Methods done as asked whose answers are never sent (a lost reply). */
 	readonly swallow = new Set<string>();
+	/** Requests the server waits on, by id: replayed to a client that resumes their thread. */
+	readonly asking = new Map<number, { threadId: string; method: string; params: Json }>();
+	/** Every answer a client sent to a server request, in order. */
+	readonly answers: { id: number | string; result: unknown }[] = [];
+	/** Whether an answer resolves its request at once; false keeps the server asking (an answer not taken). */
+	resolveOnAnswer = true;
 	private n = 0;
+	/** The next server request's id: from 0, as a server counts after a restart too. */
+	private requestId = 0;
 
 	/** The threads on disk (`~/.codex`): shared by every server of one host, as a restarted server reads them. */
 	constructor(
@@ -70,7 +78,13 @@ export class FakeAppServer {
 		const connection: Connection = { server, threads: new Set() };
 		this.connections.push(connection);
 		server.onClientMessage = (text) => {
-			const message = JSON.parse(text) as { id?: number | string; method?: string; params?: Json };
+			const message = JSON.parse(text) as { id?: number | string; method?: string; params?: Json; result?: unknown };
+			if (message.id !== undefined && message.method === undefined && 'result' in message) {
+				// An answer to one of the server's requests: the first one per id counts.
+				this.answers.push({ id: message.id, result: message.result });
+				if (this.resolveOnAnswer && typeof message.id === 'number' && this.asking.has(message.id)) this.resolve(message.id);
+				return;
+			}
 			if (message.id === undefined || typeof message.method !== 'string') return;
 			const id = message.id;
 			const method = message.method;
@@ -124,6 +138,42 @@ export class FakeAppServer {
 		}
 	}
 
+	/**
+	 * A command approval in the running turn (`item/commandExecution/requestApproval`),
+	 * to every client on the thread; returns its id.
+	 */
+	askApproval(threadId: string, command = 'rm -rf build', availableDecisions: unknown[] = ['accept', 'acceptForSession', 'cancel']): number {
+		const thread = this.need(threadId);
+		const turn = this.running(thread) ?? this.beginTurn(thread, 'go', null);
+		const id = this.requestId++;
+		const params: Json = { threadId, turnId: turn.id, itemId: this.id('cmd'), command, cwd: thread.cwd, availableDecisions };
+		const method = 'item/commandExecution/requestApproval';
+		this.asking.set(id, { threadId, method, params });
+		for (const connection of this.connections) {
+			if (connection.threads.has(threadId)) connection.server.send(JSON.stringify({ id, method, params }));
+		}
+		return id;
+	}
+
+	/** Any other server request, which Gjetr never answers (B20). */
+	askOther(threadId: string, method: string, params: Json = {}): number {
+		const id = this.requestId++;
+		const full = { threadId, ...params };
+		this.asking.set(id, { threadId, method, params: full });
+		for (const connection of this.connections) {
+			if (connection.threads.has(threadId)) connection.server.send(JSON.stringify({ id, method, params: full }));
+		}
+		return id;
+	}
+
+	/** The server stops waiting on request `id` and says so to every client on its thread. */
+	resolve(id: number): void {
+		const asked = this.asking.get(id);
+		if (!asked) return;
+		this.asking.delete(id);
+		this.notify(asked.threadId, 'serverRequest/resolved', { threadId: asked.threadId, requestId: id });
+	}
+
 	/** Finishes the running turn of a thread with a reply. */
 	finish(threadId: string, reply = 'done'): void {
 		const thread = this.need(threadId);
@@ -168,10 +218,15 @@ export class FakeAppServer {
 				if (!thread || thread.turns.length === 0) return refuse(-32600, `no rollout found for thread id ${String(params.threadId)}`);
 				connection.threads.add(thread.id);
 				const page = params.initialTurnsPage as { limit?: number } | undefined;
-				return reply({
+				reply({
 					thread: this.threadJson(thread, false),
 					...(page ? { initialTurnsPage: this.page(thread, null, page.limit ?? 20) } : {}),
 				});
+				// The thread's pending requests, replayed to the client that resumed it, after the answer.
+				for (const [askId, asked] of this.asking) {
+					if (asked.threadId === thread.id) connection.server.send(JSON.stringify({ id: askId, method: asked.method, params: asked.params }));
+				}
+				return;
 			}
 			case 'thread/read': {
 				const thread = this.threads.get(String(params.threadId));

@@ -155,6 +155,12 @@ export interface SessionModelView {
 	 */
 	readonly answeredByProtocol?: boolean;
 	/**
+	 * The thread source says the agent waits on the user without a request
+	 * it knows (spec 0.12.0, §9.3, §11.3): `approval` or `input`; null, or
+	 * absent, otherwise.
+	 */
+	readonly sourceWaiting?: 'approval' | 'input' | null;
+	/**
 	 * The plan Claude is waiting to have approved, read from its plan file
 	 * (#148), while the pane is blocked in plan mode on no request of the
 	 * runtime's own; null otherwise, and until the file has been read. Claude

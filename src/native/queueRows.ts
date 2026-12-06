@@ -14,7 +14,8 @@
  *   Claude's queue has run, so an entry still pending there is a record the
  *   parser could not pair, not a prompt waiting.
  * - **Queued**: the plugin's own rows (`./promptQueue.ts`), with Send now,
- *   Edit and Discard.
+ *   Edit and Discard, under why they wait while the queue is paused
+ *   (`PaneQueue.pausedReason`, spec 0.12.0 E7).
  *
  * Guidelines: no `innerHTML`, no inline styles, every listener on a
  * `Component` that goes with the draw.
@@ -87,7 +88,10 @@ export class QueueRows {
 		const queue = this.options.queue();
 		const rows = queue?.rows ?? [];
 		const pending = this.options.pending?.() ?? [];
+		// Why the plugin's rows wait (E7, §7 rule 8), over them; only while there are rows.
+		const paused = rows.length ? (queue?.pausedReason ?? null) : null;
 		const shown = JSON.stringify([
+			paused,
 			status,
 			held,
 			queue !== null,
@@ -120,6 +124,7 @@ export class QueueRows {
 			bodyEl.createDiv({ cls: 'herdr-native-queue-note', text: 'Queued in Claude.' });
 		}
 		if (!queue) return;
+		if (paused !== null) root.createDiv({ cls: 'herdr-native-queue-paused', text: paused, attr: { role: 'status' } });
 		for (const row of rows) this.renderRow(root, component, queue, row, status);
 	}
 

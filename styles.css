@@ -777,6 +777,57 @@ svg.svg-icon[class*='herdr-kind-'] text {
 	display: none;
 }
 
+/* Why the plugin's queued rows wait (spec 0.12.0 E7). */
+.herdr-native-queue-paused {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+/* Who has a managed agent's input, over the prompt box (spec 0.12.0 §10.1). */
+.herdr-native-input-strip {
+	align-items: center;
+	color: var(--text-muted);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: var(--font-ui-small);
+	gap: var(--size-4-2);
+	order: 4;
+	padding-top: var(--size-4-2);
+}
+
+.herdr-native-input-strip.herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-input-strip-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* What became of the last send: "Added to the running turn", or not confirmed with "Send anyway". */
+.herdr-native-prompt-receipt {
+	align-items: center;
+	color: var(--text-muted);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: var(--font-ui-small);
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-4-1);
+}
+
+.herdr-native-prompt-receipt.herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-prompt-receipt-warning {
+	color: var(--text-warning);
+}
+
+.herdr-native-waiting-cwd {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
 .herdr-native-queue-row {
 	align-items: center;
 	border: 1px solid var(--background-modifier-border);
