@@ -7,13 +7,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { CODEX_UPDATED } from '../src/codex/managed';
+import { CODEX_UPDATED, commitLabels, serverLabels, serverTerminalName, tuiLabels, tuiTerminalName } from '../src/codex/managed';
 import { RESUME_FAILED_PREFIX, SERVER_STOPPED_TEXT, THREAD_SWITCHED } from '../src/codex/managedAgent';
 import { SERVER_STOPPED, SERVER_STOPPED_PROBLEM, TERMINAL_CLOSED, TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
 import { INPUT_TERMINAL } from '../src/hc/managedInput';
 import { SessionModel } from '../src/native/sessionModel';
 import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
-import { ManagedRig, settle, type RigClient } from './fixtures/managedRig';
+import { ManagedRig, SCOPE_KEY, settle, type RigClient } from './fixtures/managedRig';
 
 function view(client: RigClient, address: string): SessionModel {
 	const model = new SessionModel({ endpointId: 'local', paneId: address, watcher: () => client.watcher, source: () => null, threads: () => client.agents });
@@ -202,6 +202,47 @@ describe('the App Server stopped (§8.3)', () => {
 		expect(mine.binding.session.generation).toBe(2);
 		expect(mine.serverStopped).toBe(false);
 		expect(methods(rig, mine.binding.socket)).toContain('thread/resume');
+		model.dispose();
+	});
+});
+
+describe('a restart seen from another window (§7 rule 8)', () => {
+	it('follows the binding across an inventory without it: tabs and queue move from the old address to the new one', async () => {
+		const { rig, a, server, tuiAddress, binding, threadId } = await seeded();
+		const moved: [string, string][] = [];
+		a.agents.onMoved((from, to) => moved.push([from, to]));
+		const model = view(a, tuiAddress);
+		await settle();
+		const bindingId = binding.session.bindingId;
+		// Another window restarts it the way that empties the inventory for a moment: both old terminals go first.
+		for (const address of [tuiAddress, server]) {
+			rig.core.finish(address);
+			rig.core.terminals.delete(address);
+			rig.sync();
+			await settle();
+		}
+		expect(a.agents.bindings().bindings).toEqual([]);
+		const socket = `/run/user/1000/gjetr/codex/${bindingId}.2.sock`;
+		rig.server(socket);
+		rig.core.listening.add(socket);
+		const fresh = rig.core.add({
+			name: serverTerminalName(bindingId, 2),
+			labels: { ...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 2, socket, codex: binding.codex }), ...commitLabels(threadId) },
+		});
+		rig.sync();
+		await settle();
+		const tui = rig.core.add({
+			name: tuiTerminalName(bindingId),
+			labels: { 'obsidian-herdr.agent': 'codex', ...tuiLabels({ ...binding, socket, session: { ...binding.session, generation: 2 } }) },
+		});
+		rig.sync();
+		await settle();
+		// One chain, from where the tabs were to where the agent is.
+		let at = tuiAddress;
+		for (const [from, to] of moved) if (from === at) at = to;
+		expect(at).toBe(tui.address);
+		expect(moved[0]?.[0]).toBe(tuiAddress);
+		expect(fresh.address).not.toBe(server);
 		model.dispose();
 	});
 });

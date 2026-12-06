@@ -409,6 +409,7 @@ export class HcManagedAgents implements ConversationSource {
 		}
 		agent.dispose();
 		this.agents.delete(bindingId);
+		this.rowAt.delete(bindingId);
 		this.sync();
 		return true;
 	}
@@ -511,7 +512,9 @@ export class HcManagedAgents implements ConversationSource {
 			}
 			this.rowAt.set(bindingId, to);
 		}
-		for (const bindingId of [...this.rowAt.keys()]) if (!rows.has(bindingId)) this.rowAt.delete(bindingId);
+		// A binding missing from this read keeps its last address, with no time window (rule 8): a restart from
+		// another window can empty the inventory for a moment, and the row it comes back at is a move from there.
+		// Only a binding ended here, or the connection's end, forgets it.
 		for (const bindingId of changed) this.changedBinding(bindingId);
 	}
 
