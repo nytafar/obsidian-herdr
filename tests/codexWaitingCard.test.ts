@@ -163,9 +163,9 @@ describe('§10.4 as a value: where the card stands', () => {
 			answers: [],
 		});
 		expect(
-			card({ held: { request: { type: 'other', id: 0, method: 'item/tool/requestUserInput', threadId: 't' }, state: 'open', epoch: 2 } }),
+			card({ held: { request: { type: 'other', id: 0, method: 'item/tool/requestUserInput', threadId: 't', turnId: null, itemId: null }, state: 'open', epoch: 2 } }),
 		).toMatchObject({ supported: false, asking: 'an answer to a question', answers: [] });
-		expect(card({ held: { request: { type: 'other', id: 0, method: 'x/unknown', threadId: 't' }, state: 'open', epoch: 2 } }).asking).toBeNull();
+		expect(card({ held: { request: { type: 'other', id: 0, method: 'x/unknown', threadId: 't', turnId: null, itemId: null }, state: 'open', epoch: 2 } }).asking).toBeNull();
 	});
 });
 

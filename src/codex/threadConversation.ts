@@ -179,9 +179,8 @@ export function pendingRequestOf(key: RequestKey, request: CodexServerRequest): 
 	return { ...base, toolName: request.method, toolUseId: '', input: {}, reason: '' };
 }
 
-/** The turn and item a request is about, where it names them. */
+/** The turn and item a request is about, where it names them: one this view cannot answer too (§9.3). */
 function requestScope(request: CodexServerRequest): { turnId: string | null; itemId: string | null } {
-	if (request.type === 'other') return { turnId: null, itemId: null };
 	return { turnId: request.turnId, itemId: request.itemId };
 }
 

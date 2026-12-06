@@ -494,14 +494,24 @@ describe('the parsers tolerate', () => {
 			id: 3,
 			method: 'item/tool/requestUserInput',
 			threadId: 't',
+			// Kept, never to answer by: their end is evidence the card is gone (§9.3).
+			turnId: 'u',
+			itemId: 'i',
 		});
 		expect(parseServerRequest('4', CODEX_METHOD.commandApproval, { threadId: 't' })).toEqual({
 			type: 'other',
 			id: '4',
 			method: CODEX_METHOD.commandApproval,
 			threadId: 't',
+			turnId: null,
+			itemId: null,
 		});
-		expect(parseServerRequest(5, 'account/chatgptAuthTokens/refresh', undefined)).toMatchObject({ type: 'other', threadId: null });
+		expect(parseServerRequest(5, 'account/chatgptAuthTokens/refresh', undefined)).toMatchObject({
+			type: 'other',
+			threadId: null,
+			turnId: null,
+			itemId: null,
+		});
 	});
 
 	it('a response missing what Gjetr needs throws a WireError', () => {

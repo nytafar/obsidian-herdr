@@ -809,7 +809,7 @@ describe('decisions (§10.2, §21.5)', () => {
 		expect(commandDecision({ type: 'allow-project' }, measured, '0.174.0')).toBeNull();
 		expect(commandDecision({ type: 'allow' }, request(['accept'], true), '0.174.0')).toBeNull();
 		expect(offeredAnswers(measured, '0.174.0')).toEqual(['allow', 'deny']);
-		expect(offeredAnswers({ type: 'other', id: 1, method: 'x', threadId: T }, '0.174.0')).toEqual([]);
+		expect(offeredAnswers({ type: 'other', id: 1, method: 'x', threadId: T, turnId: null, itemId: null }, '0.174.0')).toEqual([]);
 	});
 
 	it('the answer goes back with the id exactly as delivered: a string stays a string', async () => {
