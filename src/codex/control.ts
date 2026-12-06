@@ -240,13 +240,13 @@ export class CodexControl {
 		const link = thread.link();
 		const gone = !link ? 'not-connected' : thread.generation !== generation ? 'stale-generation' : null;
 		if (!link || gone) {
-			await lease.withdraw(intent.intentId, replaced);
+			await lease.withdraw(intent.intentId, this.restoreOf(replaced));
 			return rejected(gone ?? 'not-connected');
 		}
 		const before = thread.runningTurnId();
 		// The queue's last status check (§21.5) comes here, after E2: a turn the TUI started meanwhile holds the row back.
 		if (sendOptions.held && intent.type === 'prompt' && before !== null) {
-			await lease.withdraw(intent.intentId, replaced);
+			await lease.withdraw(intent.intentId, this.restoreOf(replaced));
 			return rejected('turn-running');
 		}
 		ledger.record(intent, generation, link.epoch);
@@ -320,7 +320,7 @@ export class CodexControl {
 		const link = thread.link();
 		const now = goneOrCarried() ?? (!link || link.epoch !== epoch || thread.delivered(key)?.epoch !== epoch ? 'stale-epoch' : null);
 		if (now || !link) {
-			await lease.withdraw(intent.intentId, replaced);
+			await lease.withdraw(intent.intentId, now === 'request-gone' ? null : this.restoreOf(replaced));
 			return rejected(now ?? 'not-connected');
 		}
 		ledger.record(intent, key.generation, link.epoch);
@@ -359,6 +359,18 @@ export class CodexControl {
 	}
 
 	/**
+	 * What a withdrawn permit gives back: the `pending` it replaced, unless
+	 * evidence for that one's outcome came meanwhile (its settle found the
+	 * successor's `pending` and changed nothing), so a settled send never
+	 * blocks again.
+	 */
+	private restoreOf(replaced: PendingSend | null): PendingSend | null {
+		if (!replaced) return null;
+		const state = this.options.ledger.get(replaced.intentId)?.state;
+		return state === 'accepted' || state === 'settled' || state === 'rejected' ? null : replaced;
+	}
+
+	/**
 	 * Records a prompt's or steer's receipt, and settles or marks the lease by
 	 * it. A refusal gives the permit back to what it `replaced`: the send
 	 * before it is as possible as it was (§21.2).
@@ -370,7 +382,7 @@ export class CodexControl {
 		if (entry && entry.state === 'accepted' && receipt.status === 'unconfirmed') receipt = entry.receipt ?? receipt;
 		ledger.receipt(intentId, receipt);
 		if (receipt.status === 'unconfirmed') await lease.unconfirm(intentId);
-		else if (receipt.status === 'rejected') await lease.withdraw(intentId, replaced);
+		else if (receipt.status === 'rejected') await lease.withdraw(intentId, this.restoreOf(replaced));
 		else await lease.settle(intentId);
 		return receipt;
 	}

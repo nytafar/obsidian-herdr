@@ -701,6 +701,19 @@ describe('a permit that goes nowhere never lifts the block before it (§21.2)', 
 		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
 	});
 
+	it('"Send anyway" refused after the first one showed up meanwhile: nothing settled comes back to block', async () => {
+		const r = await rig();
+		await unconfirmedPrompt(r);
+		r.app.server.answer.set('turn/start', () => {
+			r.app.note('item/started', { turnId: 't1', item: userJson('u9', 'hello', 'gjetr:client-a:i1') });
+			return { error: { code: -32001, message: 'Server overloaded; retry later' } };
+		});
+		expect(await r.control.send(prompt('i2'), { sendAnyway: 'i1' })).toMatchObject({ code: 'agent-refused' });
+		await flush();
+		expect(r.ledger.get('i1')?.state).toBe('accepted');
+		expect(r.lease()?.pending).toBeNull();
+	});
+
 	it('"Send anyway" that Codex refused: the unconfirmed prompt blocks again', async () => {
 		const r = await rig();
 		await unconfirmedPrompt(r);
