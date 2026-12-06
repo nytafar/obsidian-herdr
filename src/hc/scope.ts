@@ -59,6 +59,8 @@ export class HcScope implements ConnectionScope {
 	private listed = false;
 	private rows = new Map<string, PaneState>();
 	private spaces: HcSpace[] | null = null;
+	/** Why the `herdr-app` document could not be read, while no read has succeeded since. */
+	private spacesError: string | null = null;
 	private resolution: HcScopeResolution = { kind: 'none', method: 'none' };
 	private statusSeq = 0;
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
@@ -102,6 +104,20 @@ export class HcScope implements ConnectionScope {
 	/** Whether the `herdr-app` document has been read (or found missing) once. */
 	get spacesLoaded(): boolean {
 		return this.spaces !== null;
+	}
+
+	/**
+	 * The runtime's space setting when the document has no such space, by id
+	 * or by name; null otherwise. The scope shows nothing then, and starts
+	 * nothing, rather than taking the setting for an id (G1).
+	 */
+	get missingBinding(): string | null {
+		return this.resolution.kind === 'missing' ? this.resolution.binding : null;
+	}
+
+	/** The last failed read of the `herdr-app` document, until one succeeds. */
+	get spacesReadError(): string | null {
+		return this.spacesError;
 	}
 
 	get size(): number {
@@ -213,9 +229,20 @@ export class HcScope implements ConnectionScope {
 	/** The `herdr-app` spaces, or an empty list when the core has none. */
 	setSpaces(spaces: readonly HcSpace[]): void {
 		this.spaces = [...spaces];
+		this.spacesError = null;
 		this.reconcile();
 		// Tab names may have moved without the resolution moving.
 		this.emitTabLabelsChanged();
+	}
+
+	/**
+	 * The `herdr-app` document could not be read. Not the same as no spaces:
+	 * spaces read before are kept, and a scope that has none stays unresolved
+	 * rather than falling back to the cwd rule, which would show other rows and
+	 * start agents outside every space (G2).
+	 */
+	setSpacesError(message: string): void {
+		this.spacesError = message;
 	}
 
 	/** Takes a terminal out at once, for an answer that says it is gone. */
@@ -321,5 +348,6 @@ function sameResolution(a: HcScopeResolution, b: HcScopeResolution): boolean {
 	if (a.kind !== b.kind || a.method !== b.method) return false;
 	if (a.kind === 'space' && b.kind === 'space') return a.id === b.id && a.name === b.name;
 	if (a.kind === 'cwd' && b.kind === 'cwd') return a.root === b.root;
+	if (a.kind === 'missing' && b.kind === 'missing') return a.binding === b.binding;
 	return true;
 }

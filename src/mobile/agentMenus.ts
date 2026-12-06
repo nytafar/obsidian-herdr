@@ -92,6 +92,7 @@ export function mobileActionHost(
 		settings: () => ({ ...deps.settings(), openTerminalAfterStart: true }),
 		runtime: () => connection.runtime,
 		workspaceId: () => connection.scope.workspaceId,
+		missingWorkspace: () => connection.scope.missingBinding,
 		request,
 		connection: () => (connection.state === 'connected' ? request : null),
 		takenAgentNames: () => connection.scope.agentNames(),

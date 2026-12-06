@@ -211,8 +211,24 @@ describe('scope resolution', () => {
 	it('takes the override first, by id or by name', () => {
 		expect(resolveHcScope(spaces, { space: 'sysadmin', vaultName: 'hvelv', root: '/v' })).toMatchObject({ kind: 'space', id: 'sp-other', method: 'setting' });
 		expect(resolveHcScope(spaces, { space: SPACE, vaultName: 'x', root: '/v' })).toMatchObject({ id: SPACE, name: 'hvelv' });
-		// An id herdr-app has not written yet is still what the user asked for.
-		expect(resolveHcScope(spaces, { space: 'sp-new', vaultName: 'x', root: '/v' })).toMatchObject({ id: 'sp-new', method: 'setting' });
+	});
+
+	it('calls an override the document lacks missing, never an id herdr-app would make a new space of (G1)', () => {
+		// herdr-app adopts an unknown `herdr.space` as a new space with that id,
+		// so a stale name or a typo would make a second space, not find the first.
+		expect(resolveHcScope(spaces, { space: 'sp-new', vaultName: 'hvelv', root: '/v' })).toEqual({
+			kind: 'missing',
+			binding: 'sp-new',
+			method: 'setting',
+		});
+		// Not the vault-name or cwd rule either: the setting is what was asked for.
+		expect(resolveHcScope([], { space: 'hvelv', vaultName: 'hvelv', root: '/v' })).toMatchObject({ kind: 'missing' });
+	});
+
+	it('keeps an id binding through a rename, and a name binding goes missing (G1)', () => {
+		const renamed = spaces.map((space) => (space.id === SPACE ? { ...space, name: 'notes' } : space));
+		expect(resolveHcScope(renamed, { space: SPACE, vaultName: 'x', root: '/v' })).toMatchObject({ kind: 'space', id: SPACE, name: 'notes' });
+		expect(resolveHcScope(renamed, { space: 'hvelv', vaultName: 'x', root: '/v' })).toMatchObject({ kind: 'missing', binding: 'hvelv' });
 	});
 
 	it('then the space named like the vault, then cwd under the root', () => {
@@ -288,6 +304,21 @@ describe('HcScope', () => {
 		expect(events).toEqual([`resolved ${SPACE} label`, 'added t2']);
 		expect(s.get('t2')).toMatchObject({ agent: 'claude', agentStatus: 'idle', tabId: 'tb1', title: 'Herdr machine tabs', cwd: '/home/lasse/hvelv', pinned: false });
 		expect(s.space).toEqual({ id: SPACE, name: 'hvelv' });
+	});
+
+	it('shows nothing and resolves no space while its setting names a space the core lacks (G1)', () => {
+		const { s, events } = scope({ space: 'gone' });
+		s.reset(1, [record(), record({ address: 't3', labels: { 'herdr.space': 'sp-other' } })]);
+		s.setSpaces(parseSpaces(DOC));
+		expect(s.missingBinding).toBe('gone');
+		expect(s.workspaceId).toBeNull();
+		expect(s.space).toBeNull();
+		expect(s.list()).toEqual([]);
+		expect(events).toEqual(['resolved null setting']);
+		// Back in the document: bound, and its rows show.
+		s.setSpaces([...parseSpaces(DOC), { id: 'gone', name: 'back', folder: '/v', tabs: [], firstTerminal: null }]);
+		expect(s.missingBinding).toBeNull();
+		expect(s.space).toEqual({ id: 'gone', name: 'back' });
 	});
 
 	it('falls back to terminals under the vault when no space matches', () => {

@@ -142,6 +142,7 @@ class FakeClient implements ConnectionClient {
 }
 
 class FakeScope implements ConnectionScope {
+	readonly missingBinding = null;
 	primed = 0;
 	endpointId = '';
 	/** The remote vault path of the endpoint the scope was built for. */

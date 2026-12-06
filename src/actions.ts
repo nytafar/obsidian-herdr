@@ -76,6 +76,8 @@ export interface ActionHost {
 	runtime(): RuntimeConfig;
 	/** Scoped workspace id, or null when no herdr workspace matches this vault. */
 	workspaceId(): string | null;
+	/** The workspace setting when herdr has no such workspace (G3); absent or null otherwise. */
+	missingWorkspace?(): string | null;
 	/** One JSON API call, over the connection as it is now. Rejects with `HerdrError`. */
 	request<T>(method: string, params: unknown): Promise<T>;
 	/**
@@ -819,8 +821,11 @@ export class HerdrActions {
 
 	private guard(workspaceId: string | null): workspaceId is string {
 		if (!workspaceId) {
+			const missing = this.host.missingWorkspace?.();
 			this.host.notice(
-				'Gjetr: no herdr workspace matches this vault yet. Open one in herdr, or set a workspace ID in the settings.',
+				missing
+					? `Gjetr: the workspace "${missing}" set for this runtime is not open in herdr. Open it, or pick another in the settings.`
+					: 'Gjetr: no herdr workspace matches this vault yet. Open one in herdr, or set a workspace ID in the settings.',
 			);
 			return false;
 		}

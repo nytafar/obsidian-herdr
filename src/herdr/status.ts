@@ -23,6 +23,8 @@ export interface HerdrStatus {
 	mismatch: ProtocolMismatch | null;
 	/** Scoped workspace, or null when none matches this vault. */
 	workspace: { id: string; label: string | null; method: string; agentCount: number } | null;
+	/** The workspace setting when herdr has no such workspace (G3); absent or null otherwise. */
+	missingWorkspace?: string | null;
 	/** Last connect or prime failure. */
 	error: string | null;
 }
@@ -92,6 +94,11 @@ export function herdrStatusLines(status: HerdrStatus): Required<StatusLine>[] {
 	if (status.workspace) {
 		const { id, label, method, agentCount } = status.workspace;
 		line(`Workspace: ${label ?? id} (${id}, matched by ${method}), ${agentCount} agent panes`);
+	} else if (status.missingWorkspace) {
+		line(
+			`Workspace: "${status.missingWorkspace}" is set for this runtime, but herdr has no such workspace. Open it in herdr, or pick another.`,
+			true,
+		);
 	} else {
 		line('Workspace: no herdr workspace matches this vault yet.', true);
 	}

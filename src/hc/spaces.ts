@@ -16,22 +16,31 @@ import type { HcScope } from './scope';
 export const SPACES_REQUEST: HcPrimeRequest = { method: 'doc.get', params: { name: HERDR_APP_DOC } };
 
 /**
- * Reads the `herdr-app` document into the scope. A core without the document,
- * or too old for `doc.get`, has no spaces, which leaves the cwd rule; only a
- * lost connection is an error.
+ * Reads the `herdr-app` document into the scope; true when it was read.
+ *
+ * A core without the document answers `{value: null}` (herdr-core
+ * `api/doc.rs`), and a core too old for `doc.get` says the method is unknown:
+ * both have no spaces, which leaves the cwd rule. Any other error is not "no
+ * spaces" (G2): the scope keeps what it read before, or stays unresolved, and
+ * the caller tries again. A lost connection still throws.
  */
 export async function loadSpaces(
 	client: Pick<HcClient, 'request'>,
-	scope: Pick<HcScope, 'setSpaces'>,
+	scope: Pick<HcScope, 'setSpaces' | 'setSpacesError'>,
 	retired: () => boolean,
-): Promise<void> {
+): Promise<boolean> {
 	let value: unknown = null;
 	try {
 		const doc = await client.request<{ value?: unknown } | null>(SPACES_REQUEST.method, SPACES_REQUEST.params);
 		value = doc?.value ?? null;
 	} catch (error) {
 		if (!(error instanceof HcError)) throw error;
+		if (!error.isUnknownMethod) {
+			if (!retired()) scope.setSpacesError(error.message);
+			return false;
+		}
 	}
-	if (retired()) return;
+	if (retired()) return false;
 	scope.setSpaces(parseSpaces(value));
+	return true;
 }

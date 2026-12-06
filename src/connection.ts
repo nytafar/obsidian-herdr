@@ -126,6 +126,13 @@ export interface ConnectionScope {
 	/** The scoped workspace (herdr), space or vault root (herdr-core); null while none. */
 	readonly workspaceId: string | null;
 	readonly workspaceLabel: string | null;
+	/**
+	 * The runtime's workspace or space setting when the runtime has no such
+	 * one, by id or by name; null otherwise. `workspaceId` is null then: the
+	 * list shows nothing and nothing starts, rather than an empty list that
+	 * looks like no agents or a space made from a stale name (G1, G3).
+	 */
+	readonly missingBinding: string | null;
 	readonly method: ResolutionMethod;
 	readonly size: number;
 	list(): PaneState[];

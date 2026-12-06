@@ -54,6 +54,17 @@ describe('agentListState', () => {
 		expect(read).toEqual(['session', 'showGetStarted', 'getStartedModel', 'getStartedReason']);
 	});
 
+	it('names the workspace the setting holds when the runtime has no such one (G1, G3)', () => {
+		const missing: ListSession = {
+			scope: { workspaceId: null, missingBinding: 'hvelv', list: () => [] },
+			tabLabels: { labels: () => new Map() },
+		};
+		expect(agentListState(facts({ session: missing }).facts)).toEqual({
+			kind: 'empty',
+			text: 'The workspace "hvelv" set for this runtime is not there. Open it, or pick another in the settings.',
+		});
+	});
+
 	it('never shows "Get started" over a published scope, resolved or not', () => {
 		const { facts: all, read } = facts({ showGetStarted: true, session: session([], null) });
 		expect(agentListState(all)).toEqual({ kind: 'empty', text: 'No herdr workspace matches this vault yet.' });

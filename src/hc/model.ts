@@ -620,6 +620,14 @@ export function spaceTabLabels(space: HcSpace | null): Map<string, string> {
 export type HcScopeResolution =
 	| { kind: 'space'; id: string; name: string | null; method: Extract<ResolutionMethod, 'setting' | 'label'> }
 	| { kind: 'cwd'; root: string; method: 'cwd' }
+	/**
+	 * The runtime names a space the document does not have, by id or by name:
+	 * nothing is shown and nothing is started until it is there again or the
+	 * setting changes. Never read as an id: herdr-app turns a `herdr.space` it
+	 * does not know into a new space with that id (`window.rs` `adopt_layout`),
+	 * so a stale name would make a second space rather than find the first.
+	 */
+	| { kind: 'missing'; binding: string; method: 'setting' }
 	| { kind: 'none'; method: 'none' };
 
 export interface HcScopeOptions {
@@ -665,7 +673,7 @@ export function resolveHcScope(spaces: readonly HcSpace[], options: HcScopeOptio
 			spaces.find((space) => space.id === override) ?? spaces.find((space) => space.name === override);
 		return match
 			? { kind: 'space', id: match.id, name: match.name || null, method: 'setting' }
-			: { kind: 'space', id: override, name: null, method: 'setting' };
+			: { kind: 'missing', binding: override, method: 'setting' };
 	}
 	const name = options.vaultName.trim();
 	if (name) {

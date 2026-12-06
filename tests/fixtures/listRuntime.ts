@@ -83,6 +83,7 @@ function fakeScope(endpoint: Endpoint, workspaceId: string | null): FakeScope {
 		lookup: null,
 		forgotten: [],
 		workspaceLabel: null,
+		missingBinding: null,
 		method: null as unknown as FakeScope['method'],
 		get size() {
 			return scope.panes.length;

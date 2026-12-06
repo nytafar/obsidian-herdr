@@ -299,6 +299,7 @@ export function createHerdrKind(host: HerdrKindHost): HerdrKind {
 				workspace: scope?.workspaceId
 					? { id: scope.workspaceId, label: scope.workspaceLabel, method: scope.method, agentCount: scope.size }
 					: null,
+				missingWorkspace: scope?.missingBinding ?? null,
 				error: context.error,
 			});
 		},

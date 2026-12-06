@@ -126,9 +126,24 @@ describe('resolveWorkspace (M6)', () => {
 	const workspaces = [workspace('w1', 'other'), workspace('w4', 'hvelv')];
 	const panes = [pane({ pane_id: 'w1:p1', cwd: '/tmp' }), pane({ pane_id: 'w4:p1' })];
 
-	it('uses the settings id first, without needing it in the list', () => {
+	it('uses the settings id first, once herdr lists it', () => {
+		expect(resolveWorkspace(workspaces, panes, { workspaceId: 'w4', vaultPath: VAULT })).toEqual({
+			workspaceId: 'w4',
+			method: 'setting',
+		});
+	});
+
+	it('calls a settings id herdr does not list missing, not an empty workspace (G3)', () => {
 		expect(resolveWorkspace(workspaces, panes, { workspaceId: 'wZ', vaultPath: VAULT })).toEqual({
-			workspaceId: 'wZ',
+			workspaceId: null,
+			method: 'setting',
+			missing: 'wZ',
+		});
+	});
+
+	it('finds a workspace by a name stored in the setting', () => {
+		expect(resolveWorkspace(workspaces, panes, { workspaceId: 'hvelv', vaultPath: VAULT })).toEqual({
+			workspaceId: 'w4',
 			method: 'setting',
 		});
 	});
@@ -215,7 +230,7 @@ describe('WorkspaceScope.prime', () => {
 
 	it('re-resolves when settings change', () => {
 		const scope = new WorkspaceScope({ vaultPath: VAULT });
-		scope.prime([workspace('w4', 'hvelv')], [pane({ pane_id: 'w4:p1' })]);
+		scope.prime([workspace('w4', 'hvelv'), workspace('w9', 'other')], [pane({ pane_id: 'w4:p1' })]);
 		const rec = record(scope);
 		scope.configure({ workspaceId: 'w9' });
 		expect(scope.workspaceId).toBe('w9');
@@ -797,14 +812,26 @@ describe('WorkspaceScope re-resolution keeps the collection in step (#58)', () =
 		expect(rec.resolved).toEqual([{ workspaceId: 'wB', method: 'cwd' }]);
 	});
 
-	it('keeps a setting override unresolved after its workspace closes, with an empty list', () => {
+	it('calls a setting override missing after its workspace closes, with an empty list (G3)', () => {
 		const scope = new WorkspaceScope({ vaultPath: VAULT, workspaceId: 'wA' });
 		scope.prime([workspace('wA', 'other')], [pane({ pane_id: 'pa', workspace_id: 'wA' })]);
 		const rec = record(scope);
 		scope.ingest(event('workspace_closed', { workspace_id: 'wA' }));
 		expect(scope.workspaceId).toBeNull();
+		expect(scope.missingBinding).toBe('wA');
 		expect(members(scope)).toEqual([]);
-		expect(rec.resolved).toEqual([{ workspaceId: null, method: 'none' }]);
+		expect(rec.resolved).toEqual([{ workspaceId: null, method: 'setting' }]);
+	});
+
+	it('binds again when the workspace a setting names comes back', () => {
+		const scope = new WorkspaceScope({ vaultPath: VAULT, workspaceId: 'wA' });
+		scope.prime([], []);
+		expect(scope.missingBinding).toBe('wA');
+		const rec = record(scope);
+		scope.ingest(event('workspace_created', { workspace: workspace('wA', 'other') }));
+		expect(scope.workspaceId).toBe('wA');
+		expect(scope.missingBinding).toBeNull();
+		expect(rec.resolved).toEqual([{ workspaceId: 'wA', method: 'setting' }]);
 	});
 
 	it('stays quiet under the pane_updated storm while resolved by cwd (N4)', () => {
