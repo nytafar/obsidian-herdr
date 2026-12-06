@@ -21,7 +21,7 @@ import { hcSessionWatcher } from '../../src/hc/sessionWatcher';
 import type { PromptSender } from '../../src/native/promptSender';
 import type { SessionWatcher } from '../../src/native/sessionWatcher';
 import type { WaitingResponder } from '../../src/native/pendingRequest';
-import { FakeAppServer } from './fakeAppServer';
+import { FakeAppServer, type RawThread } from './fakeAppServer';
 import { FakeManagedCore } from './fakeManagedHc';
 
 export const VAULT = '/home/lasse/hvelv';
@@ -59,6 +59,8 @@ export class ManagedRig {
 	readonly core = new FakeManagedCore();
 	readonly clients: RigClient[] = [];
 	private readonly servers = new Map<string, FakeAppServer>();
+	/** The host's threads on disk, which every App Server reads. */
+	readonly threads = new Map<string, RawThread>();
 	private seq = 1;
 	now = 1_800_000_000_000;
 	private ids = 0;
@@ -67,7 +69,7 @@ export class ManagedRig {
 	server(socket: string): FakeAppServer {
 		let server = this.servers.get(socket);
 		if (!server) {
-			server = new FakeAppServer(`s${this.servers.size + 1}`);
+			server = new FakeAppServer(`s${this.servers.size + 1}`, this.threads);
 			this.servers.set(socket, server);
 		}
 		return server;

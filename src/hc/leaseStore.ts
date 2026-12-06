@@ -215,6 +215,11 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 		if (write.status === 'rejected') throw new Error('the input lease could not be written');
 	}
 
+	/** §8.3: a restart's new generation; the old `pending` goes only when the old server is confirmed ended. */
+	async advance(binding: ManagedBinding, oldServerEnded: boolean): Promise<void> {
+		await this.lease(binding.session.bindingId).advance(binding.session.generation, oldServerEnded);
+	}
+
 	/** §8.3: "Terminate agent" drops the binding's lease from the document. */
 	async remove(binding: ManagedBinding): Promise<void> {
 		const bindingId = binding.session.bindingId;

@@ -29,7 +29,7 @@ import {
 	tuiTerminalName,
 	type ManagedBinding,
 } from '../codex/managed';
-import { ManagedAgent, MANAGED_VOCABULARY, type ManagedAgentHost } from '../codex/managedAgent';
+import { ManagedAgent, MANAGED_VOCABULARY, THREAD_SWITCHED, type ManagedAgentHost } from '../codex/managedAgent';
 import { threadKey } from '../codex/threadConversation';
 import type { MessageChannel } from '../codex/wsClient';
 import type { Conversation, ConversationChange, ConversationSource, ConversationTarget } from '../native/conversationSource';
@@ -112,6 +112,8 @@ export class HcManagedAgents implements ConversationSource {
 	private readonly moveListeners = new Set<(from: string, to: string) => void>();
 	private readonly offScope: () => void;
 	private readonly offLeases: () => void;
+	/** Bindings being restarted here: their rows are kept while the old terminals go (§8.3). */
+	private readonly restarting = new Set<string>();
 	private disposed = false;
 
 	constructor(private readonly options: HcManagedAgentsOptions) {
@@ -263,6 +265,7 @@ export class HcManagedAgents implements ConversationSource {
 	blockedReason(address: string): string | null {
 		const pane = this.pane(address);
 		if (!pane || pane.role === 'start') return null;
+		if (pane.agent.switched) return THREAD_SWITCHED;
 		const lease = this.options.leases.lease(pane.agent.bindingId);
 		return inputBlocked(lease.lease(), lease.read(), this.options.leases.client);
 	}
@@ -320,11 +323,72 @@ export class HcManagedAgents implements ConversationSource {
 		// Step 1: an unreachable core still switches the tab; E8 holds then.
 		await this.take(address, 'terminal').catch(() => undefined);
 		const binding = pane.agent.binding;
-		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		if (binding.tui && this.options.scope.terminal(binding.tui)?.state !== 'finished') return { address: binding.tui };
+		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
 		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
 		this.sync();
 		return started.ok ? { address: started.address } : { problem: started.reason };
+	}
+
+	// ------------------------------------------------------------ recovery (§8.3) ---
+
+	/**
+	 * "Restart", once the App Server stopped: a new server generation on the
+	 * same thread, and a new TUI (`HcManagedCodex.restart`). The agent then
+	 * ends the old generation's intents and cards and reads the thread anew;
+	 * the row moves to the new TUI (rule 8). Resolves with why it failed, or
+	 * null.
+	 */
+	async restart(address: string): Promise<string | null> {
+		const pane = this.pane(address);
+		if (!pane || pane.role === 'start') return 'this pane is no managed agent with a thread';
+		const agent = pane.agent;
+		const bindingId = agent.bindingId;
+		const before = agent.binding.session.generation;
+		const placement = this.placementOf(agent.binding);
+		this.restarting.add(bindingId);
+		let result;
+		try {
+			result = await this.options.bootstrap.restart(agent.binding, placement);
+		} finally {
+			this.restarting.delete(bindingId);
+		}
+		if (agent.binding.session.generation !== before) agent.generationChanged(before);
+		this.sync();
+		if (!result.ok) return result.reason;
+		return result.tui.ok ? null : result.tui.reason;
+	}
+
+	/** {@link restart}, as the actions ask it. */
+	restartAgent(address: string): Promise<string | null> {
+		return this.restart(address);
+	}
+
+	/** {@link terminate}, as the actions ask it. */
+	terminateAgent(address: string): Promise<boolean> {
+		return this.terminate(address);
+	}
+
+	/**
+	 * "Terminate agent" (§8.3): Stop of a running turn, then the TUI, the
+	 * App Server and the binding's lease. The thread stays in Codex's
+	 * history. False for a pane that is no managed agent.
+	 */
+	async terminate(address: string): Promise<boolean> {
+		const pane = this.pane(address);
+		if (!pane) return false;
+		const agent = pane.agent;
+		const bindingId = agent.bindingId;
+		if (pane.role === 'start') {
+			this.inFlight.delete(bindingId);
+			await this.options.bootstrap.abort(agent.binding);
+		} else {
+			await this.options.bootstrap.terminate(agent.binding, agent.runningTurnId() ? async () => void (await agent.interrupt()) : undefined);
+		}
+		agent.dispose();
+		this.agents.delete(bindingId);
+		this.sync();
+		return true;
 	}
 
 	// ------------------------------------------------------------ the thread source ---
@@ -405,7 +469,15 @@ export class HcManagedAgents implements ConversationSource {
 			const bindingId = binding.session.bindingId;
 			rows.set(bindingId, binding.tui ?? binding.server);
 			const agent = this.agents.get(bindingId);
-			if (agent && this.adopt(agent.binding, binding)) changed.add(bindingId);
+			if (agent && !this.restarting.has(bindingId)) {
+				if (this.adopt(agent, binding)) changed.add(bindingId);
+				agent.setServerRunning(binding.serverRunning);
+			}
+		}
+		// A binding being restarted keeps its row while its terminals change hands: one move, at the end.
+		for (const bindingId of this.restarting) {
+			const kept = this.rowAt.get(bindingId);
+			if (kept !== undefined) rows.set(bindingId, kept);
 		}
 		for (const [bindingId, to] of rows) {
 			const from = this.rowAt.get(bindingId);
@@ -419,9 +491,15 @@ export class HcManagedAgents implements ConversationSource {
 		for (const bindingId of changed) this.changedBinding(bindingId);
 	}
 
-	/** Takes what the core says of a binding into the agent's copy; true when anything moved. */
-	private adopt(into: ManagedBinding, from: CollectedBinding): boolean {
+	/**
+	 * Takes what the core says of a binding into the agent's copy; true when
+	 * anything moved. A newer generation is another client's restart (§8.3):
+	 * the agent goes over to it as after its own.
+	 */
+	private adopt(agent: ManagedAgent, from: CollectedBinding): boolean {
+		const into = agent.binding;
 		let moved = false;
+		const before = into.session.generation;
 		if (into.server !== from.server || into.tui !== from.tui) {
 			into.server = from.server;
 			into.tui = from.tui;
@@ -434,6 +512,11 @@ export class HcManagedAgents implements ConversationSource {
 		if (into.socket !== from.socket || into.codex.path !== from.codex.path || into.codex.version !== from.codex.version) {
 			into.socket = from.socket;
 			into.codex = { ...from.codex };
+			moved = true;
+		}
+		if (from.session.generation > before) {
+			into.session.generation = from.session.generation;
+			agent.generationChanged(before);
 			moved = true;
 		}
 		return moved;

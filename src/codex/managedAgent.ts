@@ -39,6 +39,7 @@ import { isOverloaded } from './retry';
 import { emptyThread, type ThreadState } from './threadReducer';
 import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
 import type { WireTurn } from './wire';
+import { CODEX_METHOD } from './wireContract';
 import type { MessageChannel } from './wsClient';
 
 /** How long the link is kept after the last view let go of the agent (§8.3). */
@@ -53,7 +54,18 @@ export interface ManagedLease extends LeasePort {
 	lease(): InputLease | null;
 	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
 	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
+	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
+	take?(surface: 'native' | 'terminal', generation: number): Promise<LeaseWrite>;
 }
+
+/** The view while the App Server is down (§8.3): nothing restarts it but the user. */
+export const SERVER_STOPPED_TEXT = "Codex's App Server has stopped. Restart it, or terminate the agent.";
+
+/** The view once Codex refused to reopen the thread (§8.3, B24); never a new thread. */
+export const RESUME_FAILED_PREFIX = 'Codex could not reopen this thread';
+
+/** The view once the TUI moved to another thread (§8.3, B25). */
+export const THREAD_SWITCHED = 'The terminal moved to another thread. This view shows the thread the agent was started with.';
 
 /** What the strip says once a message typed in the terminal moved the input there (E10). */
 export const TYPED_IN_TERMINAL = 'Something was typed in the terminal. The terminal has input now.';
@@ -141,6 +153,12 @@ export class ManagedAgent {
 	private disposed = false;
 	/** What moved the input without this client asking, for the strip; null otherwise. */
 	private note: string | null = null;
+	/** The App Server's terminal has ended (§8.3): no link is dialled until a restart. */
+	private stopped = false;
+	/** Why Codex refused `thread/resume`, until the user tries again (B24). */
+	private resumeRefused: string | null = null;
+	/** The TUI moved to another thread (B25): the view is paused on the binding's own. */
+	private switchedAway = false;
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
@@ -168,7 +186,48 @@ export class ManagedAgent {
 
 	/** Why the view cannot show or send what it should, beside the thread's own problem. */
 	get problem(): string | null {
+		if (this.switchedAway) return THREAD_SWITCHED;
+		if (this.stopped) return SERVER_STOPPED_TEXT;
+		if (this.resumeRefused !== null) return this.resumeRefused;
 		return this.problemText;
+	}
+
+	/** Whether the TUI moved to another thread (B25): nothing is sent from the view then. */
+	get switched(): boolean {
+		return this.switchedAway;
+	}
+
+	/** Whether the App Server's terminal has ended (§8.3). */
+	get serverStopped(): boolean {
+		return this.stopped;
+	}
+
+	/**
+	 * What hc says of the App Server's terminal, after every record (§8.3,
+	 * §9.5): an ended one stops the dialling, and the view says so.
+	 */
+	setServerRunning(running: boolean): void {
+		if (this.stopped === !running) return;
+		this.stopped = !running;
+		this.say({ type: 'facts' });
+		this.host.changed?.();
+		if (running) this.thread?.retry();
+	}
+
+	/**
+	 * The binding has a new server generation (a restart, here or by another
+	 * client, §8.3): the old one's intents end, every card of it goes, and
+	 * the thread is read anew on the new socket. A problem of the old server
+	 * is over.
+	 */
+	generationChanged(oldGeneration: number): void {
+		this.ledger.endGeneration(oldGeneration);
+		this.stopped = false;
+		this.resumeRefused = null;
+		this.switchedAway = false;
+		this.thread?.setGeneration(this.binding.session.generation);
+		this.say({ type: 'facts' });
+		this.host.changed?.();
 	}
 
 	/** What moved the input without this client asking (E10), until this client takes it again. */
@@ -218,13 +277,14 @@ export class ManagedAgent {
 
 	/** @internal What a holder reads beside the turns. */
 	facts(): ConversationFacts {
+		const problem = this.problem;
 		if (this.thread) {
 			const facts = this.thread.facts();
-			return this.problemText ? { ...facts, problem: this.problemText } : facts;
+			return problem ? { ...facts, problem } : facts;
 		}
 		return {
 			loaded: this.phaseNow !== 'thread',
-			problem: this.problemText,
+			problem,
 			sessionInfo: {},
 			earlier: 'none',
 			requests: [],
@@ -232,8 +292,12 @@ export class ManagedAgent {
 		};
 	}
 
-	/** @internal */
+	/** @internal "Try again": after a refused resume too, which is never retried by itself (B24). */
 	retry(): void {
+		if (this.resumeRefused !== null) {
+			this.resumeRefused = null;
+			this.say({ type: 'facts' });
+		}
 		this.thread?.retry();
 	}
 
@@ -293,6 +357,8 @@ export class ManagedAgent {
 
 	/** One epoch's link: a channel to the binding's socket now, resuming the thread. */
 	private async connect(connect: ThreadConnect, sink: (delivery: LinkDelivery) => void): Promise<CodexLink | null> {
+		// Nothing to dial: the server ended, or Codex refused the thread and only the user tries again.
+		if (this.stopped || this.resumeRefused !== null) return null;
 		let channel: MessageChannel;
 		try {
 			channel = await this.host.channel(this.binding);
@@ -308,6 +374,25 @@ export class ManagedAgent {
 	/** What the thread learns that the agent acts on itself: input typed elsewhere (E10). */
 	private onEvidence(thread: ThreadConversation<CodexLink>, evidence: ThreadEvidence): void {
 		if (evidence.type === 'userMessage') this.outsideInput(thread, evidence);
+		if (evidence.type === 'threadStarted') this.threadStarted(thread, evidence);
+	}
+
+	/**
+	 * B25 (§21.5): on the binding's private server only the TUI makes
+	 * threads, so a lasting `thread/started` with no parent and no agent role,
+	 * on the open epoch, after the commit, is the TUI moving to another
+	 * thread. The view does not follow: it stays on the binding's thread,
+	 * paused, and the input goes to the terminal.
+	 */
+	private threadStarted(thread: ThreadConversation<CodexLink>, evidence: Extract<ThreadEvidence, { type: 'threadStarted' }>): void {
+		const started = evidence.thread;
+		if (this.phaseNow !== 'thread' || evidence.epoch !== thread.openEpoch()) return;
+		if (started.ephemeral || started.parentThreadId !== null || started.agentRole !== null) return;
+		if (started.id === this.binding.session.sessionId || this.switchedAway) return;
+		this.switchedAway = true;
+		void this.host.lease.take?.('terminal', this.binding.session.generation).catch(() => undefined);
+		this.say({ type: 'facts' });
+		this.host.changed?.();
 	}
 
 	/**
@@ -338,6 +423,10 @@ export class ManagedAgent {
 
 	/** Every delivery of the thread's links passes here first: what the agent itself must know of. */
 	private onDelivery(delivery: LinkDelivery, sink: (delivery: LinkDelivery) => void): void {
+		// B24: Codex refused to reopen the thread. Stop here; never start another.
+		if (delivery.type === 'ended' && delivery.error instanceof RpcCallError && delivery.error.method === CODEX_METHOD.threadResume && !isOverloaded(delivery.error)) {
+			this.resumeRefused = `${RESUME_FAILED_PREFIX}: ${rpcWords(delivery.error)}`;
+		}
 		sink(delivery);
 		if (delivery.type === 'snapshot' || delivery.type === 'ended') this.host.changed?.();
 	}
@@ -364,6 +453,8 @@ export class ManagedAgent {
 		if (this.phaseNow === 'uncommitted') return this.first(text);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
 		if (this.phaseNow === 'aborted') return rejected(NOT_CONFIRMED, 'not-connected');
+		if (this.switchedAway) return rejected(THREAD_SWITCHED);
+		if (this.stopped) return rejected(SERVER_STOPPED_TEXT, 'not-connected');
 		const control = this.control;
 		if (!control) return rejected('Not connected to Codex.', 'not-connected');
 		const intentId = newIntentId();
@@ -400,6 +491,7 @@ export class ManagedAgent {
 	status(fallback: AgentStatus): AgentStatus {
 		const thread = this.thread;
 		if (this.phaseNow === 'starting') return 'working';
+		if (this.stopped) return 'unknown';
 		if (!thread || thread.openEpoch() === null) return fallback;
 		const status = thread.threadStatus();
 		const facts = thread.facts();
@@ -457,8 +549,7 @@ export class ManagedAgent {
 				link.close();
 				await firstTurn.abort(this.binding).catch(() => undefined);
 				this.setPhase('aborted', NOT_CONFIRMED);
-				const said = error.message.startsWith(`${error.method}: `) ? error.message.slice(error.method.length + 2) : error.message;
-				const receipt: IntentReceipt = rejected(`Codex refused the first message: ${said}`);
+				const receipt: IntentReceipt = rejected(`Codex refused the first message: ${rpcWords(error)}`);
 				this.ledger.receipt(intentId, receipt);
 				return receipt;
 			}
@@ -529,6 +620,11 @@ export class ManagedAgent {
 		this.closeThread();
 		this.handles.clear();
 	}
+}
+
+/** What Codex said, without the method the error names first. */
+function rpcWords(error: RpcCallError): string {
+	return error.message.startsWith(`${error.method}: `) ? error.message.slice(error.method.length + 2) : error.message;
 }
 
 /** One holder's view of a {@link ManagedAgent}'s conversation. */

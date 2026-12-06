@@ -90,6 +90,12 @@ export interface QueueStore {
 export const RESTORED_IN_FLIGHT =
 	'It was being sent when Obsidian closed, so Claude may have it already. Check the conversation, then send it now or discard it';
 
+/**
+ * Why rows wait at an address their agent left, when they could not follow
+ * it cleanly (spec 0.12.0, §7 rule 8): the user sends or discards them.
+ */
+export const QUEUE_MOVED = "Paused: this agent's terminal changed.";
+
 /** How long a handed-over row waits for its turn to start before the next may go. */
 export const TURN_GRACE_MS = 10_000;
 
@@ -145,6 +151,8 @@ export class PaneQueue {
 	private suspended = 0;
 	/** {@link retry} was asked while a row was on its way. */
 	private retryAfter = false;
+	/** Why the rows wait whatever else holds, until they are gone ({@link holdFor}). */
+	private heldFor: string | null = null;
 	private nextId = 1;
 	private readonly listeners = new Set<() => void>();
 
@@ -157,9 +165,37 @@ export class PaneQueue {
 		return this.list;
 	}
 
-	/** Why the rows wait (E7): shown above them; null while they go as usual. */
+	/** Why the rows wait (E7, §7 rule 8): shown above them; null while they go as usual. */
 	get pausedReason(): string | null {
-		return this.options.paused?.() ?? null;
+		return this.heldFor ?? this.options.paused?.() ?? null;
+	}
+
+	/** Whether a row is on its way to the runtime now. */
+	get busy(): boolean {
+		return this.delivering || this.list.some((row) => row.sending);
+	}
+
+	/** Holds every row with `reason` until the user has sent or discarded them all. */
+	holdFor(reason: string): void {
+		this.heldFor = reason;
+		this.changed();
+	}
+
+	/**
+	 * Takes every row out, as a {@link QueueStore} keeps them, for another
+	 * queue to {@link restore}: nothing while one is on its way.
+	 */
+	takeAll(): StoredPrompt[] {
+		if (this.busy || this.list.length === 0) return [];
+		const rows = this.list.map((row): StoredPrompt => ({ text: row.text, images: [...row.images], error: row.error }));
+		this.list = [];
+		this.awaitingTurn = false;
+		this.clearGrace();
+		this.heldFor = null;
+		this.agentStatus = 'unknown';
+		this.options.onHolding?.(false);
+		this.changed();
+		return rows;
 	}
 
 	/** Who has the agent's input may have moved: draw again, and send if the rows may go now. */
@@ -378,6 +414,7 @@ export class PaneQueue {
 		this.list = this.list.filter((candidate) => candidate.id !== id);
 		if (this.list.length === 0) {
 			this.awaitingTurn = this.awaitingTurn && sent;
+			this.heldFor = null;
 			// Nothing is heard while nothing is held: the next hold reads afresh.
 			this.agentStatus = 'unknown';
 			this.options.onHolding?.(false);
@@ -478,6 +515,25 @@ export class PromptQueues implements PromptQueueSource {
 			queue.restore(store.load(endpointId, paneId));
 		}
 		return queue;
+	}
+
+	/**
+	 * A managed agent's row moved to a new address (spec 0.12.0, §7 rule 8):
+	 * its rows go to the queue there. Where that queue has rows already, or
+	 * a row is on its way, they stay where they were, paused with {@link
+	 * QUEUE_MOVED}: nothing is sent to another address by itself, and nothing
+	 * is lost.
+	 */
+	move(endpointId: string, from: string, to: string): void {
+		if (from === to) return;
+		const source = this.queues.get(queueKey(endpointId, from))?.queue;
+		if (!source || source.rows.length === 0) return;
+		const target = this.queues.get(queueKey(endpointId, to))?.queue;
+		if ((target && target.rows.length > 0) || source.busy) {
+			source.holdFor(QUEUE_MOVED);
+			return;
+		}
+		this.queue(endpointId, to).restore(source.takeAll());
 	}
 
 	/** Drops every queue and lets every model go. `onunload` only. */

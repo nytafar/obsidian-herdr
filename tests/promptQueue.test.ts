@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { App } from 'obsidian';
 import { hostEl, type FakeElement } from './fixtures/dom';
-import { PaneQueue, PromptQueues, TURN_GRACE_MS, type QueueTimers } from '../src/native/promptQueue';
+import { PaneQueue, PromptQueues, QUEUE_MOVED, TURN_GRACE_MS, type QueueTimers } from '../src/native/promptQueue';
 import {
 	clientPromptSender,
 	PromptHeldBack,
@@ -622,6 +622,80 @@ describe('NativePaneSurface: queued rows', () => {
 
 		model.setStatus('done');
 		expect(el.findAll('herdr-is-agent-held')).toEqual([]);
+		queues.dispose();
+	});
+});
+
+describe('PromptQueues.move (spec 0.12.0, §7 rule 8)', () => {
+	it('moves the rows to the new address once, and they go there', async () => {
+		const model = new FakeModel();
+		const sender = recordingSender();
+		const queues = new PromptQueues({ models: new FakeModels(model), sender: () => sender, timers: manualTimers() });
+		const old = queues.queue('local', 't2');
+		old.add('first');
+		old.add('second');
+		queues.move('local', 't2', 't5');
+		expect(old.rows).toEqual([]);
+		const moved = queues.queue('local', 't5');
+		expect(moved.rows.map((row) => row.text)).toEqual(['first', 'second']);
+		model.setStatus('idle');
+		await settle();
+		expect(sender.sent.map((sent) => [sent.paneId, sent.text])).toEqual([['t5', 'first']]);
+		queues.dispose();
+	});
+
+	it('leaves the rows where they were, paused, when the new address has rows already', () => {
+		const model = new FakeModel();
+		const sender = recordingSender();
+		const queues = new PromptQueues({ models: new FakeModels(model), sender: () => sender, timers: manualTimers() });
+		const old = queues.queue('local', 't2');
+		old.add('mine');
+		queues.queue('local', 't5').add('theirs');
+		queues.move('local', 't2', 't5');
+		expect(old.rows.map((row) => row.text)).toEqual(['mine']);
+		expect(old.pausedReason).toBe(QUEUE_MOVED);
+		expect(queues.queue('local', 't5').rows.map((row) => row.text)).toEqual(['theirs']);
+		// Discarding the last row ends the pause.
+		old.discard(old.rows[0]?.id ?? '');
+		expect(old.pausedReason).toBeNull();
+		queues.dispose();
+	});
+
+	it('leaves the rows paused while one is on its way, and sends nothing to the new address', async () => {
+		const model = new FakeModel();
+		model.agentStatus = 'idle';
+		let release: () => void = () => undefined;
+		const sent: string[] = [];
+		const sender: PromptSender = {
+			send: (paneId, text) => {
+				sent.push(`${paneId}:${text}`);
+				return new Promise<void>((resolve) => {
+					release = resolve;
+				});
+			},
+		};
+		const queues = new PromptQueues({ models: new FakeModels(model), sender: () => sender, timers: manualTimers() });
+		const old = queues.queue('local', 't2');
+		old.add('on its way');
+		old.add('waiting');
+		await settle();
+		expect(old.busy).toBe(true);
+		queues.move('local', 't2', 't5');
+		expect(old.pausedReason).toBe(QUEUE_MOVED);
+		expect(old.rows.map((row) => row.text)).toEqual(['on its way', 'waiting']);
+		release();
+		await settle();
+		expect(sent).toEqual(['t2:on its way']);
+		queues.dispose();
+	});
+
+	it('does nothing for a queue with no rows, or no move', () => {
+		const queues = new PromptQueues({ models: new FakeModels(new FakeModel()), sender: () => recordingSender(), timers: manualTimers() });
+		queues.queue('local', 't2');
+		queues.move('local', 't2', 't5');
+		queues.move('local', 't9', 't5');
+		queues.move('local', 't5', 't5');
+		expect(queues.queue('local', 't5').rows).toEqual([]);
 		queues.dispose();
 	});
 });

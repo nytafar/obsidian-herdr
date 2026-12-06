@@ -243,7 +243,14 @@ export function collectManagedBindings(
 export interface ManagedLeaseSeam {
 	create(binding: ManagedBinding): Promise<void>;
 	remove(binding: ManagedBinding): Promise<void>;
+	/** A restart's new generation (§8.3): the old `pending` goes once the old server is confirmed ended. */
+	advance?(binding: ManagedBinding, oldServerEnded: boolean): Promise<void>;
 }
+
+/** What "Restart" did (§8.3). */
+export type ManagedRestart =
+	| { ok: true; tui: ManagedTui }
+	| { ok: false; reason: string };
 
 // ---------------------------------------------------------------------------
 // The bootstrap
@@ -587,6 +594,71 @@ export class HcManagedCodex {
 	}
 
 	/**
+	 * "Restart" (§8.3), the user's choice once the App Server stopped: the
+	 * old generation's TUI and server go, confirmed ended; a new server
+	 * starts with `gen+1` on a new socket, labelled with the same thread from
+	 * the start (it is no new start: nothing is uncommitted); the lease moves
+	 * to the new generation, clearing the old `pending`; then a new TUI on the
+	 * same thread. `binding` is updated in place. The thread is never made
+	 * anew: reopening it is the conversation's resume.
+	 */
+	async restart(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedRestart> {
+		const thread = binding.session.sessionId;
+		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
+		const bindingId = binding.session.bindingId;
+		const checked = await this.preflight(placement.cwd, binding.codex.path);
+		if (!checked.ok) return { ok: false, reason: checked.reason };
+		let send: Requester;
+		try {
+			send = this.requester();
+		} catch (error) {
+			return { ok: false, reason: describeHcError(error) };
+		}
+		const generation = binding.session.generation + 1;
+		const socket = socketPath(checked.dir, bindingId, generation);
+		const issue = socketPathIssue(socket);
+		if (issue) return { ok: false, reason: issue };
+		// The old generation, confirmed gone: its names are free, and its `pending` can go.
+		try {
+			const tuis = new Set<string>();
+			if (binding.tui) tuis.add(binding.tui);
+			const live = this.liveTui(bindingId, tuiTerminalName(bindingId));
+			if (live) tuis.add(live);
+			for (const address of tuis) await this.killAndRemove(send, address);
+			binding.tui = null;
+			if (binding.server) await this.killAndRemove(send, binding.server);
+		} catch (error) {
+			return { ok: false, reason: `the old App Server could not be removed: ${describeHcError(error)}` };
+		}
+		const codex = { path: checked.codex, version: checked.version };
+		let address: string;
+		try {
+			const result = await send<unknown>('terminal.run', {
+				argv: serverArgv(checked.dir, codex.path, bindingId, generation),
+				cwd: placement.cwd,
+				name: serverTerminalName(bindingId),
+				labels: {
+					...serverLabels({ bindingId, scope: binding.session.scope, generation, socket, codex, startedAt: this.options.now() }),
+					...commitLabels(thread),
+				},
+			});
+			address = parseTerminal(result)?.address ?? '';
+			if (!address) throw new Error('herdr-core answered without a terminal address');
+		} catch (error) {
+			binding.server = null;
+			return { ok: false, reason: `the App Server did not start: ${describeHcError(error)}` };
+		}
+		binding.server = address;
+		binding.socket = socket;
+		binding.codex = codex;
+		binding.session.generation = generation;
+		const failure = await this.waitForServer(address, socket, codex.path);
+		if (failure !== null) return { ok: false, reason: failure };
+		await this.options.lease?.advance?.(binding, true).catch(() => undefined);
+		return { ok: true, tui: await this.startTui(binding, placement) };
+	}
+
+	/**
 	 * "Terminate agent" (§8.3): the caller's interrupt of a running turn
 	 * first, then the TUI terminal, then the server terminal, then the
 	 * binding's lease. The thread stays in Codex's history.
@@ -668,4 +740,8 @@ export class HcManagedCodex {
 export interface ManagedCodexAccess {
 	start(request: ManagedStartRequest, placement: TuiPlacement): Promise<ManagedStart>;
 	platformIssue?(): string | null;
+	/** "Restart" a managed agent whose App Server stopped (§8.3): why it failed, or null. */
+	restartAgent?(address: string): Promise<string | null>;
+	/** "Terminate agent" (§8.3) when `address` is a managed agent's row: true once handled, false for any other pane. */
+	terminateAgent?(address: string): Promise<boolean>;
 }

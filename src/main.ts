@@ -44,6 +44,7 @@ import type { TerminalSetting } from './views/paneTerminal';
 import { prependPath } from './platform';
 import { TerminalTabs } from './views/terminalTabs';
 import { ControlledFollower, controlledTabView } from './hc/controlled';
+import { managedAgentsOf } from './hc/managedAgents';
 import { SessionModelRegistry } from './native/sessionModel';
 import { PromptQueues } from './native/promptQueue';
 import { ExplorerFolderButtons } from './explorerButtons';
@@ -930,6 +931,11 @@ export default class HerdrPlugin extends Plugin {
 		scope.on('added', (pane) => {
 			const from = follower.added(pane, Date.now());
 			if (from && pane.controlled) void this.terminals.retarget(from, pane.paneId, endpoint.id, controlledTabView(pane.controlled.view));
+		});
+		// A managed Codex agent's row moved (spec 0.12.0, §7 rule 8): its tabs and queued prompts follow, by binding.
+		managedAgentsOf(scope)?.onMoved((from, to) => {
+			void this.terminals.retarget(from, to, endpoint.id);
+			this.promptQueues.move(endpoint.id, from, to);
 		});
 		scope.on('removed', (pane) => {
 			follower.removed(pane, Date.now());

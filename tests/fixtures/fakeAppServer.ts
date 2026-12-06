@@ -24,7 +24,7 @@ interface RawTurn {
 	status: 'inProgress' | 'completed' | 'interrupted';
 }
 
-interface RawThread {
+export interface RawThread {
 	id: string;
 	cwd: string;
 	turns: RawTurn[];
@@ -40,7 +40,6 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 
 export class FakeAppServer {
 	version = '0.174.0';
-	readonly threads = new Map<string, RawThread>();
 	readonly connections: Connection[] = [];
 	/** Every request any client sent, in order. */
 	readonly requests: { method: string; params: Json }[] = [];
@@ -58,7 +57,11 @@ export class FakeAppServer {
 	readonly swallow = new Set<string>();
 	private n = 0;
 
-	constructor(readonly name = 'server') {}
+	/** The threads on disk (`~/.codex`): shared by every server of one host, as a restarted server reads them. */
+	constructor(
+		readonly name = 'server',
+		readonly threads = new Map<string, RawThread>(),
+	) {}
 
 	/** A client's channel to this server; rejects while it does not listen. */
 	channel(): Promise<MessageChannel> {

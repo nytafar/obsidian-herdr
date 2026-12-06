@@ -362,6 +362,8 @@ export interface RuntimeActions {
 	resumeAgent?(paneId: string): Promise<void>;
 	/** Removes a stopped row for good; only a kind whose rows can be stopped. */
 	forgetAgent?(paneId: string, endpointId: string): Promise<boolean>;
+	/** "Restart" a managed agent whose App Server stopped (spec 0.12.0, §8.3); only a kind that has them. */
+	restartAgent?(paneId: string): Promise<void>;
 	/**
 	 * What graduating a row needs (ADR-0007): its cwd and session, after its
 	 * process has stopped, and the permission mode it ran in. Null when the
