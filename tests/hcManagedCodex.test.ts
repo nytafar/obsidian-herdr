@@ -479,6 +479,19 @@ describe('bindings beside the scope filter (§7)', () => {
 		expect(refused.unverified.map((entry) => entry.reason)).toEqual(Array(4).fill(MANAGED_UNAVAILABLE));
 	});
 
+	it('collects no unfinished start, and no grace to wake for, where the platform rule says no', () => {
+		const core = new FakeManagedCore();
+		const old = core.add({ labels: serverLabels({ bindingId: ID_A, scope: SPACE, generation: 1, socket: `${DIR}/${ID_A}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: 0 }) });
+		core.add({ labels: serverLabels({ bindingId: ID_B, scope: SPACE, generation: 1, socket: `${DIR}/${ID_B}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: UNFINISHED_GRACE_MS }) });
+		const now = UNFINISHED_GRACE_MS + 1;
+		const allowed = collectManagedBindings(core.list(), SPACE, 'local', { now });
+		expect(allowed.unfinished.map((entry) => entry.address)).toEqual([old.address]);
+		expect(allowed.graceEnds).toBe(2 * UNFINISHED_GRACE_MS);
+		const refused = collectManagedBindings(core.list(), SPACE, 'local', { now, platformIssue: MANAGED_UNAVAILABLE });
+		expect(refused.unfinished).toEqual([]);
+		expect(refused.graceEnds).toBeUndefined();
+	});
+
 	it('takes the newest generation’s server while a restart’s ended one still stands beside it', () => {
 		const core = new FakeManagedCore();
 		const old = committed(core, ID_A, SPACE, 'th-1');

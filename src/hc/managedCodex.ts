@@ -196,6 +196,11 @@ export function collectManagedBindings(
 			refuse('its App Server was started for another vault');
 			continue;
 		}
+		// The platform rule before anything else of the binding: a client it refuses recovers no start and wakes for no grace (§8.1).
+		if (options.platformIssue) {
+			refuse(options.platformIssue);
+			continue;
+		}
 		const thread = server.codex.thread;
 		if (!thread) {
 			const startedAt = server.codex.startedAt;
@@ -213,10 +218,6 @@ export function collectManagedBindings(
 		const { generation, socket, bin, version } = server.codex;
 		if (generation === null || !socket || !bin || !version) {
 			refuse('its App Server is missing its labels');
-			continue;
-		}
-		if (options.platformIssue) {
-			refuse(options.platformIssue);
 			continue;
 		}
 		let tui: string | null = null;

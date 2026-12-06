@@ -3228,7 +3228,8 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   later read commits from once the starting client is gone with the commit
   it owed (Obsidian closed before the label landed). Any client that lists
   the start as unfinished asks Codex with `thread/resume` and commits only
-  when it answers. A thread with no rollout is asked again 30 s later (the
+  when it answers; a client the platform rule refuses lists none, and so
+  never publishes a binding or starts a TUI. A thread with no rollout is asked again 30 s later (the
   first ask may have come between the mark and the turn), and stays
   unfinished for Remove after the second. A first turn whose fate no probe
   could tell is published nowhere, not even by the client that sent it,

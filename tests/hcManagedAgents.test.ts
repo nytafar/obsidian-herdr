@@ -722,6 +722,42 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
 	});
 
+	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it', async () => {
+		const rig = new ManagedRig();
+		const bindingId = rig.bindingId();
+		const threadId = 'thread-left';
+		const socket = socketPath(SOCKET_DIR, bindingId, 1);
+		const app = rig.server(socket);
+		// A start whose window marked its thread and sent its first turn, then went before the commit.
+		app.seed(threadId, [['first words', 'ok first words']], `${VAULT}/notes`);
+		rig.core.listening.add(socket);
+		const server = rig.core.add({
+			name: serverTerminalName(bindingId),
+			cwd: `${VAULT}/notes`,
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 1, socket, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: rig.now }),
+				...firstLabels(threadId),
+			},
+		}).address;
+		const woken: number[] = [];
+		const mac = rig.client('mac', {
+			platformIssue: () => MANAGED_UNAVAILABLE,
+			wakeDelay: (ms) => (woken.push(ms), Math.min(ms, 5)),
+		});
+		await settle();
+		// Inside the grace: no read of the core is set up for when it ends.
+		expect(woken).toEqual([]);
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await wait(40);
+		await settle(20);
+		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(0);
+		expect(rig.labels(server)?.thread).toBeNull();
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(0);
+		expect(mac.agents.bindings().unfinished).toEqual([]);
+		expect(woken).toEqual([]);
+	});
+
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {
 		const rig = new ManagedRig();
 		const bindingId = rig.bindingId();
