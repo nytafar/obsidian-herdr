@@ -84,6 +84,11 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 		},
 		// The local copy's reason (§10.1): drawn only; every send still asks the core (E1, E2).
 		blocked: (paneId) => (agentAt(paneId) ? (agents()?.blockedReason(paneId) ?? null) : (plain.blocked?.(paneId) ?? null)),
+		// "Send anyway" from the agent's own record (§21.2), whichever box asks.
+		unconfirmed: (paneId) => {
+			const agent = agentAt(paneId);
+			return agent ? agent.unconfirmedPrompt() : (plain.unconfirmed?.(paneId) ?? null);
+		},
 	};
 }
 

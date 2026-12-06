@@ -140,7 +140,8 @@ const REJECT_TEXT: Record<RejectCode, string> = {
 	'agent-refused': 'Codex refused it.',
 };
 
-const UNCONFIRMED_PROMPT = 'Not confirmed as sent. Check the conversation before sending again.';
+/** What a prompt not confirmed as sent says (§10.3). */
+export const UNCONFIRMED_PROMPT = 'Not confirmed as sent. Check the conversation before sending again.';
 const UNCONFIRMED_ANSWER = 'Sent. Waiting for Codex to confirm.';
 
 function rejected(code: RejectCode, message = REJECT_TEXT[code]): IntentReceipt {

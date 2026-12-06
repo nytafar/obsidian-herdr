@@ -124,6 +124,14 @@ export interface PromptSender {
 	 * same words; the prompt box shows them and keeps the text.
 	 */
 	blocked?(paneId: string): string | null;
+	/**
+	 * A prompt of this client's to the pane's agent whose sending is not
+	 * confirmed and still blocks new sends (spec 0.12.0, §10.3, §21.2), with
+	 * the words to show and its intent id for "Send anyway"; null when there
+	 * is none. The agent keeps it, not the box, so a view rebuilt or opened
+	 * after the loss offers it too.
+	 */
+	unconfirmed?(paneId: string): { message: string; intentId: string } | null;
 }
 
 /**

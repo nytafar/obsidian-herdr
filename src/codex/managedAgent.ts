@@ -24,14 +24,14 @@
  */
 
 import { gjetrMessageId, IntentLedger, messageOrigin, type IntentReceipt } from '../agentSession/intent';
-import type { InputLease, LeaseClient, OutsideInput } from '../agentSession/inputLease';
+import { pendingUnconfirmed, type InputLease, type LeaseClient, type OutsideInput } from '../agentSession/inputLease';
 import type { LeasePort, LeaseWrite } from '../agentSession/leaseProtocol';
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
 import type { WaitingAnswer } from '../native/pendingRequest';
-import { CodexControl } from './control';
+import { CodexControl, UNCONFIRMED_PROMPT } from './control';
 import { managedRequestCard } from './requestCard';
 import { CodexLink, LinkClosedError, type LinkDelivery } from './link';
 import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding } from './managed';
@@ -502,6 +502,27 @@ export class ManagedAgent {
 			},
 		);
 		return { ...receipt, intentId };
+	}
+
+	/**
+	 * This client's prompt that is not confirmed as sent and blocks new
+	 * sends (§10.3, §21.2), for "Send anyway": read off the lease's local
+	 * copy, so it outlives the box that sent it, a rebuilt view and a restart
+	 * of Obsidian. Null for none, for one still on its way in this process,
+	 * and for another client's.
+	 */
+	unconfirmedPrompt(): { message: string; intentId: string } | null {
+		const pending = this.host.lease.lease()?.pending;
+		if (!pending || pending.type !== 'prompt' || pending.by !== this.host.clientId) return null;
+		if (pending.generation !== this.binding.session.generation) return null;
+		const entry = this.ledger.get(pending.intentId);
+		const client = this.host.lease.client;
+		const unconfirmed = entry
+			? entry.state === 'unconfirmed'
+			: client
+				? pendingUnconfirmed(pending, client)
+				: pending.state === 'unconfirmed';
+		return unconfirmed ? { message: UNCONFIRMED_PROMPT, intentId: pending.intentId } : null;
 	}
 
 	/** Stop: the running turn, behind the stop check (E5). */
