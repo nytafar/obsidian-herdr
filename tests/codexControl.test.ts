@@ -639,6 +639,37 @@ describe('a queued row is never folded into a running turn (§21.5, B16)', () =>
 		expect(r.lease()?.pending).toBeNull();
 	});
 
+	it('the thread active before turn/started, as the recording shows: the row is held back, nothing sent', async () => {
+		const r = await rig(idle);
+		r.app.server.answer.set('turn/start', turnResult('t9'));
+		let release = (): void => {};
+		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+		const sending = r.control.send(prompt('q1', 'queued'), { held: true });
+		await flush();
+		// 0.174.0: thread/status/changed to active comes first, turn/started after it.
+		r.app.note('thread/status/changed', { status: { type: 'active', activeFlags: [] } });
+		await flush();
+		expect(r.thread.runningTurnId()).toBeNull();
+		release();
+		expect(await sending).toMatchObject({ status: 'rejected', code: 'turn-running' });
+		expect(r.app.bytes).toEqual([]);
+		expect(r.lease()?.pending).toBeNull();
+	});
+
+	it('the turn still without its outcome after the thread went idle: the row waits for turn/completed', async () => {
+		const r = await rig(idle);
+		r.app.server.answer.set('turn/start', turnResult('t9'));
+		r.app.note('turn/started', { turn: turnJson('t8', 'inProgress') });
+		// 0.174.0: thread/status/changed to idle comes before turn/completed.
+		r.app.note('thread/status/changed', { status: { type: 'idle' } });
+		await flush();
+		expect(await r.control.send(prompt('q1', 'queued'), { held: true })).toMatchObject({ status: 'rejected', code: 'turn-running' });
+		expect(r.app.bytes).toEqual([]);
+		r.app.note('turn/completed', { turn: turnJson('t8', 'completed') });
+		await flush();
+		expect(await r.control.send(prompt('q2', 'queued'), { held: true })).toMatchObject({ status: 'accepted', turnId: 't9' });
+	});
+
 	it('a prompt the user sends is not held: it joins the running turn, as §21.5 says', async () => {
 		const r = await rig(idle);
 		r.app.server.answer.set('turn/start', turnResult('t9'));
