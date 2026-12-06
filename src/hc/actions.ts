@@ -62,6 +62,8 @@ import {
 	type ControlledAccess,
 } from './controlled';
 import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
+import { managedPlatform, serverTerminalName } from '../codex/managed';
+import { hcScopeKey, type ManagedCodexAccess } from './managedCodex';
 
 /** How long a started agent's tab is waited for to be named (#176). */
 export const TAB_NAME_WAIT_MS = 10_000;
@@ -195,6 +197,14 @@ export function startScopeIssue(scope: HcActionScope | null): string | null {
 	return null;
 }
 
+/** A reason as a sentence: capitalised, with a full stop. */
+function sentence(reason: string): string {
+	const text = reason.trim();
+	if (!text) return '';
+	const capital = text.charAt(0).toUpperCase() + text.slice(1);
+	return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}
+
 /** What the list, the status and a refused start say about a space the core lacks. */
 export function missingSpaceSentence(binding: string): string {
 	return `the space "${binding}" set for this runtime is not on herdr-core. Open it in Herdr, or pick another in the settings.`;
@@ -206,6 +216,8 @@ export interface StartedHcAgent {
 	kind: string;
 	/** A controlled agent's session id (ADR-0021), the one its terminal is labelled with. */
 	sessionId?: string;
+	/** A managed agent's binding (spec 0.12.0, §7); `paneId` is its App Server until the TUI starts. */
+	bindingId?: string;
 }
 
 /** What starts a controlled agent's TUI after the view switch: Claude's own screen, in the user's shell as any agent. */
@@ -245,6 +257,8 @@ export class HcActions implements RuntimeActions {
 		private readonly scope: () => HcActionScope | null,
 		/** The connection's controlled agents (ADR-0021), for the switch's session and mode and for Stop. */
 		private readonly controlled: () => ControlledAccess | null = () => null,
+		/** The connection's managed Codex agents (spec 0.12.0, §8); null where none can start. */
+		private readonly managed: () => ManagedCodexAccess | null = () => null,
 	) {}
 
 	/** The last tab naming started, for tests; it never rejects. */
@@ -297,6 +311,7 @@ export class HcActions implements RuntimeActions {
 		}
 		const agent = await agentToStart(this.host, options);
 		if (!agent) return null;
+		if (agent.managed === true && !agent.template) return this.startManaged(folderAbsPath, agent);
 		const settings = this.host.settings();
 		const label = folderName(folderAbsPath);
 		const kind = agent.kind ?? FALLBACK_AGENT_KIND;
@@ -371,6 +386,44 @@ export class HcActions implements RuntimeActions {
 				return null;
 			}
 		}
+	}
+
+	/**
+	 * Managed Codex (spec 0.12.0, §8.1, §21.1): the platform rule and the
+	 * scope key first, then the preflight, the hidden App Server and the wait
+	 * for its socket. No thread and no TUI yet: the first message starts
+	 * both. The tab opens in the native view on the App Server's address,
+	 * with an empty conversation.
+	 */
+	private async startManaged(folderAbsPath: string, agent: StartAgentOptions): Promise<StartedHcAgent | null> {
+		const runtime = this.host.runtime();
+		const platform = this.host.platform?.();
+		const refused = managedPlatform({
+			target: runtime.target,
+			device: platform ? 'desktop' : 'phone',
+			clientOs: platform ?? null,
+		});
+		const access = this.managed();
+		if (refused || !access) {
+			this.host.notice(`Gjetr: ${refused ?? 'managed Codex is not available from this device yet'}.`);
+			return null;
+		}
+		const scope = hcScopeKey(this.scope());
+		if (!scope) {
+			this.host.notice('Gjetr: this vault has no scope on herdr-core yet, so nothing was started.');
+			return null;
+		}
+		const started = await access.start({ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command });
+		if (!started.ok) {
+			this.host.notice(`Gjetr: could not start ${agentLabel(agent)}. ${sentence(started.reason)}`);
+			return null;
+		}
+		const { binding } = started;
+		const paneId = binding.server ?? '';
+		const note = started.note ? ` (${started.note})` : '';
+		this.host.notice(`Gjetr: started ${agentLabel(agent)} in ${folderName(folderAbsPath)}${note}`);
+		await this.host.openTerminal(paneId, folderAbsPath, 'native');
+		return { paneId, name: serverTerminalName(binding.session.bindingId), kind: 'codex', bindingId: binding.session.bindingId };
 	}
 
 	/**

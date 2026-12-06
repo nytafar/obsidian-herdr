@@ -1,0 +1,651 @@
+/**
+ * Managed Codex on herdr-core (spec 0.12.0, §7, §8, §21.1): the hidden App
+ * Server terminal and the TUI terminal of each binding, started, committed
+ * and stopped over hc, and the bindings of one scope read back off the
+ * core's terminals. The pure rules (labels, names, argv, scope key, platform
+ * rule, preflight) are `../codex/managed.ts`; the conversation and its link
+ * are the Codex module's, which calls in here at the steps below.
+ *
+ * **Start (§21.1, first message is the start).**
+ *
+ * 1. {@link HcManagedCodex.start}: the preflight, then the server terminal
+ *    under `gjetr-codex-<id8>`, labelled with binding, role, scope key,
+ *    generation, socket and program, but no thread and no `herdr.space`; then
+ *    the socket is tried until it answers, at most {@link SERVER_WAIT_MS}.
+ *    The start is **uncommitted**: only this client knows it.
+ * 2. The first message: the conversation sends the thread's start and its
+ *    first turn on one link. Once that turn has started it calls
+ *    {@link HcManagedCodex.commit} (the thread label on the server, the
+ *    commit point, then the input lease, best effort) and
+ *    {@link HcManagedCodex.startTui}: `codex resume --remote` on the same
+ *    socket and thread, named `gjetr-codex-<id8>-t`, so `name_taken` keeps a
+ *    second client from starting a second TUI.
+ * 3. No confirmation for the new thread, or the App Server gone before the
+ *    first turn: {@link HcManagedCodex.abort} removes the server terminal
+ *    and the user reads {@link NOT_CONFIRMED}. No thread is left behind
+ *    (measured: a thread without turns leaves no file).
+ *
+ * **Bindings (§7 rules 1, 2, 3, 7).** {@link collectManagedBindings} sits
+ * beside the scope filter rather than in it: the server terminal has no
+ * `herdr.space`, so `inHcScope` would drop it in a space scope. Every
+ * terminal labelled with a binding whose scope key is this client's is
+ * read, and a binding counts only when it verifies.
+ *
+ * No Node, no Obsidian: the requester, the terminals, the probe and the
+ * clock are injected.
+ */
+
+import type { Requester } from '../actions';
+import {
+	commitLabels,
+	MANAGED_AGENT,
+	NOT_CONFIRMED,
+	CODEX_UPDATED,
+	newBindingId,
+	parsePreflight,
+	PREFLIGHT_SCRIPT,
+	preflightArgs,
+	readCodexLabels,
+	serverArgv,
+	serverLabels,
+	serverTerminalName,
+	socketPath,
+	socketPathIssue,
+	tuiArgv,
+	tuiLabels,
+	tuiTerminalName,
+	type CodexLabels,
+	type ManagedBinding,
+	type PreflightResult,
+} from '../codex/managed';
+import { base64Bytes, utf8Text } from '../bytes';
+import { HcError } from './connection';
+import { isFederated, LABEL_AGENT, LABEL_SEEN, LABEL_SPACE, parseTerminal, type HcTerminal } from './model';
+import { describeHcError } from './wire';
+
+export { NOT_CONFIRMED, CODEX_UPDATED };
+
+/** How long a new App Server is given to answer on its socket (§8.2). */
+export const SERVER_WAIT_MS = 10_000;
+/** The pause between two tries of the socket. */
+export const SERVER_POLL_MS = 200;
+/** `machine.exec`'s own timeout for the preflight, in seconds: it runs Codex three times. */
+export const PREFLIGHT_TIMEOUT_S = 40;
+/** How long `terminal.rm` is retried while a killed terminal is still `live`. */
+export const MANAGED_RM_RETRY_MS = 2_000;
+const RM_POLL_MS = 100;
+/** Lines of a failed server's screen shown with the failure. */
+const TAIL_LINES = 12;
+
+// ---------------------------------------------------------------------------
+// Scope key and bindings
+
+/** What the scope key reads of the herdr-core scope (`HcScope` and the actions' view of it). */
+export interface ManagedScopeView {
+	readonly space: { id: string; name: string | null } | null;
+	readonly workspaceId?: string | null;
+	readonly missingBinding?: string | null;
+}
+
+/**
+ * This client's scope key (§7 rule 1): `space:<id>` for a space, `cwd:<root>`
+ * for the cwd rule, null for a space the core lacks, a scope not read yet, or
+ * none. Null shows no binding and starts nothing.
+ */
+export function hcScopeKey(scope: ManagedScopeView | null): string | null {
+	if (!scope || scope.missingBinding) return null;
+	if (scope.space) return scope.space.id ? `space:${scope.space.id}` : null;
+	const root = scope.workspaceId;
+	return root ? `cwd:${root}` : null;
+}
+
+/** A binding as read off the core, with what its rows need to know of its terminals. */
+export interface CollectedBinding extends ManagedBinding {
+	server: string;
+	/** Whether the App Server's terminal still runs; false is "App Server stopped" (§8.3). */
+	serverRunning: boolean;
+}
+
+/** A Codex terminal labelled with a binding that does not verify: an ordinary Codex terminal, with the reason. */
+export interface UnverifiedTerminal {
+	address: string;
+	bindingId: string;
+	reason: string;
+}
+
+/** A server terminal in this scope whose thread was never written: a start a crash left (§8.2). */
+export interface UnfinishedStart {
+	address: string;
+	bindingId: string;
+}
+
+export interface CollectedBindings {
+	bindings: CollectedBinding[];
+	unverified: UnverifiedTerminal[];
+	unfinished: UnfinishedStart[];
+}
+
+export interface CollectOptions {
+	/** The platform rule's answer for this client (`managedPlatform`); a reason makes every binding unverified. */
+	platformIssue?: string | null;
+	/** Starts this client holds and has not committed: not unfinished, only not visible yet. */
+	inFlight?: ReadonlySet<string>;
+}
+
+interface Labelled {
+	terminal: HcTerminal;
+	codex: CodexLabels;
+}
+
+/**
+ * The bindings of one scope (§7 rules 1, 2 and 7), from every terminal on
+ * the core. A binding is verified when its scope key is this client's, there
+ * is exactly one server terminal with its id on the whole core, that server
+ * has the role, the thread and the same scope key, and the platform rule
+ * holds. A live TUI terminal of it counts when it names the same thread,
+ * scope and generation; without one the server alone stands for the row
+ * (rule 2). Federated terminals are another core's. A scope key of null
+ * gives nothing.
+ */
+export function collectManagedBindings(
+	terminals: readonly HcTerminal[],
+	scope: string | null,
+	endpointId: string,
+	options: CollectOptions = {},
+): CollectedBindings {
+	const out: CollectedBindings = { bindings: [], unverified: [], unfinished: [] };
+	if (!scope) return out;
+	const byBinding = new Map<string, Labelled[]>();
+	for (const terminal of terminals) {
+		if (isFederated(terminal.address)) continue;
+		const codex = readCodexLabels(terminal.labels);
+		if (!codex) continue;
+		const list = byBinding.get(codex.bindingId) ?? [];
+		list.push({ terminal, codex });
+		byBinding.set(codex.bindingId, list);
+	}
+	for (const [bindingId, labelled] of byBinding) {
+		const mine = labelled.filter((entry) => entry.codex.scope === scope);
+		if (mine.length === 0) continue;
+		const servers = labelled.filter((entry) => entry.codex.role === 'server');
+		const tuis = mine.filter((entry) => entry.codex.role === 'tui' && entry.terminal.state !== 'finished');
+		const refuse = (reason: string): void => {
+			for (const entry of tuis) out.unverified.push({ address: entry.terminal.address, bindingId, reason });
+		};
+		if (servers.length !== 1) {
+			refuse(servers.length === 0 ? 'its App Server is gone' : 'more than one App Server claims this agent');
+			continue;
+		}
+		const server = servers[0] as Labelled;
+		if (server.codex.scope !== scope) {
+			refuse('its App Server was started for another vault');
+			continue;
+		}
+		const thread = server.codex.thread;
+		if (!thread) {
+			if (!options.inFlight?.has(bindingId)) out.unfinished.push({ address: server.terminal.address, bindingId });
+			refuse('its App Server has no thread yet');
+			continue;
+		}
+		const { generation, socket, bin, version } = server.codex;
+		if (generation === null || !socket || !bin || !version) {
+			refuse('its App Server is missing its labels');
+			continue;
+		}
+		if (options.platformIssue) {
+			refuse(options.platformIssue);
+			continue;
+		}
+		let tui: string | null = null;
+		for (const entry of tuis) {
+			if (entry.codex.thread !== thread) {
+				out.unverified.push({ address: entry.terminal.address, bindingId, reason: 'its TUI names another thread' });
+			} else if (entry.codex.generation !== generation) {
+				out.unverified.push({ address: entry.terminal.address, bindingId, reason: 'its TUI belongs to an earlier App Server' });
+			} else if (tui === null) {
+				tui = entry.terminal.address;
+			} else {
+				out.unverified.push({ address: entry.terminal.address, bindingId, reason: 'another TUI runs this agent already' });
+			}
+		}
+		out.bindings.push({
+			session: { agent: MANAGED_AGENT, endpointId, scope, bindingId, sessionId: thread, generation },
+			socket,
+			codex: { path: bin, version },
+			server: server.terminal.address,
+			tui,
+			serverRunning: server.terminal.state !== 'finished',
+		});
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// The input lease, as this module needs it
+
+/**
+ * What the bootstrap needs of the input lease (§10.1), which
+ * `./leaseStore.ts` keeps in an hc document. A placeholder seam: the lease
+ * store is built beside this. `create` writes the lease with Native as owner
+ * and this client as holder; `remove` drops the binding's lease. Either may
+ * fail: a lease that could not be written leaves the owner unknown, and the
+ * start goes on (§8.2).
+ */
+export interface ManagedLeaseSeam {
+	create(binding: ManagedBinding): Promise<void>;
+	remove(binding: ManagedBinding): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// The bootstrap
+
+export interface HcManagedCodexOptions {
+	/** The connection's requester, or null while there is none. */
+	send(): Requester | null;
+	/** Every terminal on the core as last reported (`HcScope.terminals`). */
+	terminals(): readonly HcTerminal[];
+	/** Resolves once the App Server answers on `socket`; rejects while it does not. */
+	probe(socket: string): Promise<void>;
+	sleep(ms: number): Promise<void>;
+	now(): number;
+	lease?: ManagedLeaseSeam;
+	/** A fresh binding id; `newBindingId` when left out. */
+	newBindingId?: () => string;
+	serverWaitMs?: number;
+}
+
+export interface ManagedStartRequest {
+	/** The agent's folder on the core's host. */
+	cwd: string;
+	/** This client's scope key ({@link hcScopeKey}). */
+	scope: string;
+	endpointId: string;
+	/** The catalog entry's program; `codex` when absent. */
+	program?: string;
+}
+
+export type ManagedStart =
+	| {
+			ok: true;
+			/** Uncommitted: no thread (`session.sessionId` is empty) and no TUI yet. */
+			binding: ManagedBinding;
+			/** {@link UNTESTED_VERSION} for a version phase S did not run, else null. */
+			note: string | null;
+	  }
+	| { ok: false; reason: string };
+
+export type ManagedTui =
+	| {
+			ok: true;
+			address: string;
+			/** False when another client (or an earlier call) had started it already. */
+			started: boolean;
+	  }
+	| { ok: false; reason: string };
+
+export interface ManagedCommit {
+	ok: boolean;
+	/** Why the thread label was not written; set when `ok` is false. */
+	reason?: string;
+	/** Whether the input lease was written; false leaves the owner unknown (§8.2). */
+	leaseWritten: boolean;
+}
+
+/** Where the TUI goes: the agent's folder, and the space its row belongs to. */
+export interface TuiPlacement {
+	cwd: string;
+	space: { id: string } | null;
+}
+
+/** The managed agents one herdr-core connection starts and stops. */
+export class HcManagedCodex {
+	/** Starts this client made and has not committed, by binding id. */
+	private readonly pending = new Map<string, ManagedBinding>();
+	/** The last preflight's answer, for the settings' agent table. */
+	lastPreflight: PreflightResult | null = null;
+
+	constructor(private readonly options: HcManagedCodexOptions) {}
+
+	/** Binding ids of this client's uncommitted starts. */
+	inFlight(): ReadonlySet<string> {
+		return new Set(this.pending.keys());
+	}
+
+	/** This scope's bindings as the core has them now (§7). */
+	bindings(scope: string | null, endpointId: string, platformIssue: string | null = null): CollectedBindings {
+		return collectManagedBindings(this.options.terminals(), scope, endpointId, { platformIssue, inFlight: this.inFlight() });
+	}
+
+	private requester(): Requester {
+		const send = this.options.send();
+		if (!send) throw new Error('not connected to herdr-core');
+		return send;
+	}
+
+	/** The preflight (§8.1), over one `machine.exec`; asked again before every start of a server or a TUI. */
+	async preflight(cwd: string, program = MANAGED_AGENT): Promise<PreflightResult> {
+		let result: PreflightResult;
+		try {
+			const answer = await this.requester()<{ stdout?: unknown; truncated?: boolean; timed_out?: boolean } | null>(
+				'machine.exec',
+				{ argv: ['sh', '-c', PREFLIGHT_SCRIPT, ...preflightArgs(cwd, program)], timeout: PREFLIGHT_TIMEOUT_S },
+			);
+			result =
+				!answer || answer.truncated || answer.timed_out || typeof answer.stdout !== 'string'
+					? { ok: false, reason: 'the check on the agent host did not finish' }
+					: parsePreflight(utf8Text(base64Bytes(answer.stdout)), program);
+		} catch (error) {
+			result = { ok: false, reason: `the check on the agent host failed: ${describeHcError(error)}` };
+		}
+		this.lastPreflight = result;
+		return result;
+	}
+
+	/**
+	 * Step 1 of the start: the preflight, the server terminal, and the wait
+	 * for its socket. Nothing is left on the core when it fails.
+	 */
+	async start(request: ManagedStartRequest): Promise<ManagedStart> {
+		if (!request.scope) return { ok: false, reason: 'this vault has no scope on herdr-core yet' };
+		const program = request.program?.trim() || MANAGED_AGENT;
+		const checked = await this.preflight(request.cwd, program);
+		if (!checked.ok) return { ok: false, reason: checked.reason };
+		let send: Requester;
+		try {
+			send = this.requester();
+		} catch (error) {
+			return { ok: false, reason: describeHcError(error) };
+		}
+		const mint = this.options.newBindingId ?? newBindingId;
+		for (let attempt = 0; ; attempt++) {
+			const bindingId = mint();
+			const generation = 1;
+			const socket = socketPath(checked.dir, bindingId, generation);
+			const issue = socketPathIssue(socket);
+			if (issue) return { ok: false, reason: issue };
+			const codex = { path: checked.codex, version: checked.version };
+			let address: string;
+			try {
+				const result = await send<unknown>('terminal.run', {
+					argv: serverArgv(checked.dir, codex.path, bindingId, generation),
+					cwd: request.cwd,
+					name: serverTerminalName(bindingId),
+					labels: serverLabels({ bindingId, scope: request.scope, generation, socket, codex }),
+				});
+				address = parseTerminal(result)?.address ?? '';
+				if (!address) throw new Error('herdr-core answered without a terminal address');
+			} catch (error) {
+				// Two bindings whose ids share eight characters: a fresh id once.
+				if (error instanceof HcError && error.kind === 'name_taken' && attempt === 0) continue;
+				return { ok: false, reason: `the App Server did not start: ${describeHcError(error)}` };
+			}
+			const binding: ManagedBinding = {
+				session: { agent: MANAGED_AGENT, endpointId: request.endpointId, scope: request.scope, bindingId, sessionId: '', generation },
+				socket,
+				codex,
+				server: address,
+				tui: null,
+			};
+			this.pending.set(bindingId, binding);
+			const failure = await this.waitForServer(address, socket);
+			if (failure !== null) {
+				this.pending.delete(bindingId);
+				await this.killAndRemove(send, address).catch(() => undefined);
+				return { ok: false, reason: failure };
+			}
+			return { ok: true, binding, note: checked.note };
+		}
+	}
+
+	/**
+	 * Tries the socket until it answers. Null when it did; otherwise what the
+	 * user reads, with the end of the server's screen, which is where Codex
+	 * says why it did not listen. A server terminal that has finished is not
+	 * waited for.
+	 */
+	private async waitForServer(address: string, socket: string): Promise<string | null> {
+		const waitMs = this.options.serverWaitMs ?? SERVER_WAIT_MS;
+		const deadline = this.options.now() + waitMs;
+		let ended = false;
+		for (;;) {
+			try {
+				await this.options.probe(socket);
+				return null;
+			} catch {
+				// Not listening yet.
+			}
+			const record = this.options.terminals().find((terminal) => terminal.address === address);
+			if (record?.state === 'finished') {
+				ended = true;
+				break;
+			}
+			if (this.options.now() >= deadline) break;
+			await this.options.sleep(SERVER_POLL_MS);
+		}
+		const tail = await this.readTail(address);
+		const head = ended
+			? "Codex's App Server ended before it answered."
+			: `Codex's App Server did not answer within ${Math.round(waitMs / 1000)} s.`;
+		return tail ? `${head} It said: ${tail}` : head;
+	}
+
+	/** The end of a terminal's screen, as one line; empty when it cannot be read. */
+	private async readTail(address: string): Promise<string> {
+		try {
+			const result = await this.requester()<{ text?: unknown } | null>('terminal.read', { terminal: address, lines: TAIL_LINES });
+			const text = typeof result?.text === 'string' ? result.text : '';
+			return text
+				.split('\n')
+				.map((line) => line.trim())
+				.filter((line) => line.length > 0)
+				.slice(-TAIL_LINES)
+				.join(' ');
+		} catch {
+			return '';
+		}
+	}
+
+	/**
+	 * The commit point (§21.1): the thread label on the server terminal, once
+	 * the first turn has started. From here every client sees the binding.
+	 * Then the input lease, best effort: a lease that could not be written
+	 * leaves the owner unknown, and the start goes on (§8.2).
+	 */
+	async commit(binding: ManagedBinding, threadId: string): Promise<ManagedCommit> {
+		if (!binding.server) return { ok: false, reason: 'the agent has no App Server', leaseWritten: false };
+		try {
+			await this.requester()('terminal.label', { terminal: binding.server, labels: commitLabels(threadId) });
+		} catch (error) {
+			return { ok: false, reason: `the thread could not be recorded: ${describeHcError(error)}`, leaseWritten: false };
+		}
+		binding.session.sessionId = threadId;
+		this.pending.delete(binding.session.bindingId);
+		let leaseWritten = false;
+		if (this.options.lease) {
+			try {
+				await this.options.lease.create(binding);
+				leaseWritten = true;
+			} catch {
+				// The owner stays unknown: Native does not write, the terminal works (§10.1).
+			}
+		}
+		return { ok: true, leaseWritten };
+	}
+
+	/**
+	 * Starts the TUI on the binding's socket and thread (§8.2, §21.1), after
+	 * a fresh preflight: the same program as the server, at the version the
+	 * server started with, or nothing (§8.3). A live TUI of the binding
+	 * already there is taken as it is; a finished one under the name is
+	 * removed first. `name_taken` means another client started it between
+	 * our look and the call.
+	 */
+	async startTui(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedTui> {
+		const thread = binding.session.sessionId;
+		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
+		const bindingId = binding.session.bindingId;
+		const name = tuiTerminalName(bindingId);
+		const running = this.liveTui(bindingId, name);
+		if (running) {
+			binding.tui = running;
+			return { ok: true, address: running, started: false };
+		}
+		const checked = await this.preflight(placement.cwd, binding.codex.path);
+		if (!checked.ok) return { ok: false, reason: checked.reason };
+		if (checked.codex !== binding.codex.path || checked.version !== binding.codex.version) {
+			return { ok: false, reason: CODEX_UPDATED };
+		}
+		let send: Requester;
+		try {
+			send = this.requester();
+		} catch (error) {
+			return { ok: false, reason: describeHcError(error) };
+		}
+		const stale = this.options.terminals().find((terminal) => terminal.name === name && terminal.state === 'finished');
+		if (stale) await send('terminal.rm', { terminal: stale.address }).catch(() => undefined);
+		const labels: Record<string, string> = {
+			[LABEL_SEEN]: '0',
+			[LABEL_AGENT]: MANAGED_AGENT,
+			...(placement.space ? { [LABEL_SPACE]: placement.space.id } : {}),
+			...tuiLabels(binding),
+		};
+		try {
+			const result = await send<unknown>('terminal.run', {
+				argv: tuiArgv(binding.codex.path, binding.socket, thread),
+				cwd: placement.cwd,
+				name,
+				labels,
+			});
+			const address = parseTerminal(result)?.address ?? '';
+			if (!address) throw new Error('herdr-core answered without a terminal address');
+			binding.tui = address;
+			return { ok: true, address, started: true };
+		} catch (error) {
+			if (error instanceof HcError && error.kind === 'name_taken') {
+				const other = await this.findLiveTui(send, bindingId, name);
+				if (other) {
+					binding.tui = other;
+					return { ok: true, address: other, started: false };
+				}
+				return { ok: false, reason: `another terminal is called ${name}` };
+			}
+			return { ok: false, reason: `the terminal did not start: ${describeHcError(error)}` };
+		}
+	}
+
+	/**
+	 * After the first turn has started: the commit, then the TUI. A TUI that
+	 * did not start leaves the server standing for the row (§7 rule 2), and
+	 * "Open in terminal" tries again.
+	 */
+	async afterFirstTurn(
+		binding: ManagedBinding,
+		threadId: string,
+		placement: TuiPlacement,
+	): Promise<{ commit: ManagedCommit; tui: ManagedTui | null }> {
+		const commit = await this.commit(binding, threadId);
+		if (!commit.ok) return { commit, tui: null };
+		return { commit, tui: await this.startTui(binding, placement) };
+	}
+
+	/**
+	 * An uncommitted start ends (§21.1): no confirmation for the new thread,
+	 * or the App Server died before the first turn. The server terminal goes;
+	 * the draft stays with the caller, which tells the user {@link NOT_CONFIRMED}.
+	 */
+	async abort(binding: ManagedBinding): Promise<void> {
+		this.pending.delete(binding.session.bindingId);
+		const send = this.options.send();
+		if (!send || !binding.server) return;
+		await this.killAndRemove(send, binding.server).catch(() => undefined);
+	}
+
+	/**
+	 * Removes a server terminal a crashed start left behind ("Unfinished
+	 * managed start", §8.2). Only one without a thread: a committed binding
+	 * is ended with {@link terminate}.
+	 */
+	async removeUnfinished(address: string): Promise<boolean> {
+		const record = this.options.terminals().find((terminal) => terminal.address === address);
+		const codex = readCodexLabels(record?.labels);
+		if (!record || !codex || codex.role !== 'server' || codex.thread) return false;
+		await this.killAndRemove(this.requester(), address);
+		return true;
+	}
+
+	/**
+	 * "Terminate agent" (§8.3): the caller's interrupt of a running turn
+	 * first, then the TUI terminal, then the server terminal, then the
+	 * binding's lease. The thread stays in Codex's history.
+	 */
+	async terminate(binding: ManagedBinding, interrupt?: () => Promise<void>): Promise<void> {
+		if (interrupt) await interrupt().catch(() => undefined);
+		const send = this.requester();
+		this.pending.delete(binding.session.bindingId);
+		const tuis = new Set<string>();
+		if (binding.tui) tuis.add(binding.tui);
+		const live = this.liveTui(binding.session.bindingId, tuiTerminalName(binding.session.bindingId));
+		if (live) tuis.add(live);
+		for (const address of tuis) await this.killAndRemove(send, address);
+		binding.tui = null;
+		if (binding.server) await this.killAndRemove(send, binding.server);
+		await this.options.lease?.remove(binding).catch(() => undefined);
+	}
+
+	/** The binding's live TUI by its name and label, as the core last reported it. */
+	private liveTui(bindingId: string, name: string): string | null {
+		const found = this.options
+			.terminals()
+			.find(
+				(terminal) =>
+					terminal.name === name &&
+					terminal.state !== 'finished' &&
+					readCodexLabels(terminal.labels)?.bindingId === bindingId,
+			);
+		return found?.address ?? null;
+	}
+
+	/** Asks the core for the terminal that holds the name, for when the scope has not heard of it yet. */
+	private async findLiveTui(send: Requester, bindingId: string, name: string): Promise<string | null> {
+		const known = this.liveTui(bindingId, name);
+		if (known) return known;
+		try {
+			const record = parseTerminal(await send<unknown>('terminal.get', { terminal: name }));
+			if (record && record.state !== 'finished' && readCodexLabels(record.labels)?.bindingId === bindingId) return record.address;
+		} catch {
+			// Not there, or not readable: the caller says so.
+		}
+		return null;
+	}
+
+	/**
+	 * `terminal.kill`, then `terminal.rm`, retried while the killed process is
+	 * still being reaped. A terminal the core no longer has is the outcome
+	 * asked for.
+	 */
+	private async killAndRemove(send: Requester, address: string): Promise<void> {
+		try {
+			await send('terminal.kill', { terminal: address });
+		} catch (error) {
+			if (error instanceof HcError && error.kind === 'not_found') return;
+			if (!(error instanceof HcError && error.kind === 'finished')) throw error;
+		}
+		const deadline = this.options.now() + MANAGED_RM_RETRY_MS;
+		for (;;) {
+			try {
+				await send('terminal.rm', { terminal: address });
+				return;
+			} catch (error) {
+				if (error instanceof HcError && error.kind === 'not_found') return;
+				if (error instanceof HcError && error.kind === 'live' && this.options.now() < deadline) {
+					await this.options.sleep(RM_POLL_MS);
+					continue;
+				}
+				throw error;
+			}
+		}
+	}
+}
+
+/** What the actions need of a connection's managed agents. */
+export type ManagedCodexAccess = Pick<HcManagedCodex, 'start'>;
