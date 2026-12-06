@@ -29,7 +29,14 @@ plugin) holds general plugin conventions.
   this kind only: its terminal view and shell tabs run on a pty from
   `script(1)` (`src/claude/pty.ts`), spawned over plain pipes inside the POSIX
   sh fd-3 watchdog that ends `script` when the plugin dies. An agent runs one
-  process at a time, headless or its TUI. If a seam proves insufficient, write
+  process at a time, headless or its TUI. **Managed Codex** (ADR-0022): one
+  private `codex app-server` per agent in a hidden hc terminal, spoken to as
+  WebSocket JSON-RPC over its Unix socket (`node:net`) on the agent's
+  machine, or over `ssh -T <host> <codex> app-server proxy --sock <path>` on
+  child_process pipes from another; no shell, no PTY, never `ws://`. Only
+  `src/codex/duplex.ts` reaches Node. The input lease is the hc document
+  `gjetr-codex`, written with `doc.set` at the version read, and nothing is
+  sent from the native view without that write. If a seam proves insufficient, write
   it up as a finding in the docs root before changing it.
 - **Two halves, one `main.js`** (ADR-0012). `src/entry.ts` is the bundle's entry
   and the only top-level code that runs on both platforms: it `require`s
@@ -87,8 +94,13 @@ plugin) holds general plugin conventions.
   removes only the terminals it started, by address, and its own space.
   Never `hc update` or `hc server stop|restart`,
   and nothing is started on `asher`.
-- Remote test host: `lasse@xl`, herdr at `/home/lasse/.local/bin/herdr` (not on
-  the non-interactive PATH), vault at `/home/lasse/hvelv`.
+- Hosts: `oma` is this Linux machine (`xl` is its old name, so there is no
+  separate Linux test host: a Linux client run is Obsidian here against the
+  core here). herdr at `/home/lasse/.local/bin/herdr`, vault at
+  `/home/lasse/hvelv`. The Mac is `ssh mac` (a MacBook, its own dev checkout
+  at `/Users/lasse/code/nytafar/obsidian-herdr`; Node in `/opt/homebrew/bin`,
+  not on the non-interactive PATH), and it reaches `oma` over SSH. Windows is
+  `pakkesel`.
 - Whip checkout for reading: `~/code/herdr/whip` (upstream fetched as FETCH_HEAD).
 
 ## Dev loop

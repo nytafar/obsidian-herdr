@@ -3092,6 +3092,141 @@ and `tests/codexFixtures.test.ts` pins the facts below that rest on them.
   `declined`, and `TurnStatus` is `completed|interrupted|failed|inProgress`.
   The app-server was read from its schema, not run.
 
+## Codex: managed App Server
+
+Measured on 2026-12-06 for 0.12.0, against Codex 0.172.0 and 0.174.0 in an
+isolated herdr-core 0.1.23 (its own `HC_SESSION` and XDG paths, loopback
+only, a stub model endpoint, a scratch `CODEX_HOME`), plus one real turn on
+the user's account beside the running `app-server --managed-daemon`. The
+rig and the recordings are in `scripts/codex/` and
+`tests/fixtures/codex-app-server/`. The discussion and the numbers are in
+the docs root, `findings/codex-app-server.md`; the decision is ADR-0022.
+Plain Codex (the section above) is unchanged: a terminal, never the native
+view.
+
+A managed Codex agent is one private App Server per agent, in a hidden hc
+terminal, and one thread. The official TUI and Gjetr's native view are two
+clients of that one thread.
+
+- **The server.** `sh -c 'umask 077; mkdir -p "$1" && exec "$2" app-server
+  --listen "unix://$1/$3"'` in an hc terminal named `gjetr-codex-<id8>`. The
+  socket is `<binding>.<generation>.sock` under
+  `${XDG_RUNTIME_DIR:-$HOME/.cache}/gjetr/codex`, and answered after
+  0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
+  `ws://`.
+- **The TUI.** `<codex> resume --remote unix://<socket> <thread>`, the same
+  absolute program path as the server, in a terminal named
+  `gjetr-codex-<id8>-t`. hc's `name_taken` keeps two clients from starting
+  two.
+- **The transport.** On the agent's machine, the Unix socket. From another
+  machine, `ssh -T -o BatchMode=yes <host> <codex> app-server proxy --sock
+  <path>` over child_process pipes, no shell and no PTY on the client side;
+  the proxy passes the socket's bytes, and the WebSocket upgrade runs through
+  it. From a Mac to `oma`: upgrade and `initialize` 285–360 ms, an RPC round
+  trip p50 13–14 ms. `ssh -L` is not needed. A Linux client over SSH was not
+  run.
+- **A thread with no turns cannot be resumed.** `codex resume --remote` on
+  it starts, then exits with code 1 once the first turn writes the rollout
+  ("no rollout found for thread id"). `thread/resume` from our own client
+  gives `-32600 no rollout found` until the first turn. A new connection can
+  `thread/read` it (0 turns) and can send `turn/start` without resuming, but
+  then gets no events. A `thread/start` with no turn leaves no rollout file.
+  So the first message is the start: `thread/start` and `turn/start` on one
+  connection, the TUI only after `turn/started`. Then both resume and the
+  TUI work.
+- **Ephemeral threads.** The App Server makes its own ephemeral thread for
+  the title call. It is listed by `thread/loaded/list`, and its
+  `thread/started` (`ephemeral: true`) reaches every client. A binding never
+  finds its thread through `thread/loaded/list`.
+- **Replay to our client.** After a break and a new `thread/resume`, a
+  pending server request is sent again with the same id and the same id type
+  (a number), 0.1–0.2 ms after the resume answer, with or without
+  `experimentalApi`. An answer from the new connection is taken: one run, and
+  the TUI's dialog closes. A request answered before the break is not
+  replayed.
+- **The snapshot.** `thread/resume` with `initialTurnsPage` (experimental)
+  answers with the newest turns and a `backwardsCursor`, which pages towards
+  newer turns; older turns come by the page's `nextCursor`. Snapshot plus the
+  epoch's events, merged monotonically, gives the same end state as a fresh
+  `thread/read`. An agent message still streaming is missing from the
+  snapshot, and the new connection gets its deltas but never its
+  `item/started`. What an in-progress item looks like in the snapshot
+  differs: 0.174.0 had `commandExecution:inProgress`, 0.172.0 only the
+  `userMessage`. `turn/completed` has `itemsView: "summary"`: it is not the
+  full item list.
+- **Answers from two clients.** With the TUI showing a command approval, an
+  answer from our client runs the command once (`accept`) or not at all
+  (`decline`, item `declined`), and the TUI's dialog closes on its own. The
+  server takes the first answer per id and drops the rest.
+  `availableDecisions` for a command was `accept`,
+  `acceptWithExecpolicyAmendment` and `cancel`: `decline` is not listed but
+  is taken, and `acceptForSession` was not offered. A file change asks with
+  `item/fileChange/requestApproval`; the change is on the `fileChange` item
+  and `turn/diff/updated` follows.
+- **Client message ids come back.** `turn/start` and `turn/steer` with
+  `clientUserMessageId` give a `userMessage` whose `clientId` is that id, in
+  `item/started` and `item/completed`. The thread's history keeps the
+  `clientId` of the first prompt only, so a steer's echo is evidence live
+  and not after a reconnect. A prompt typed in the TUI carries the TUI's own
+  UUID as `clientId`, never `null`.
+- **Turns.** `turn/start` while a turn runs starts no turn: it answers with
+  the running turn's id and the text joins it, as a steer would.
+  `turn/steer` answers `{turnId}`; after the turn ended it is `-32600 no
+  active turn to steer`. `turn/interrupt` answers `{}`, then
+  `turn/completed` with `interrupted`; a second interrupt is `-32600 no
+  active turn to interrupt`.
+- **A thread switch in the TUI.** `/new` gives our client a `thread/started`
+  for a new thread with `ephemeral: false` and no `parentThreadId` or
+  `agentRole`; the server keeps both threads loaded. `/resume` and sub-agents
+  were not measured.
+- **A server restart.** A new server on a new socket
+  (`<binding>.2.sock`) resumes the same thread. Its first request has id 0
+  again: numeric ids are reused, so a request is named by binding,
+  generation and id.
+- **Beside the user's daemon.** A private server on the same `~/.codex`
+  answers `account/read` without a new sign-in, runs the user's hooks, and
+  makes the title call. The daemon kept its pid and start time.
+- **The input lease document.** Herdr Core's `doc.set` at a version is the
+  one arbiter between Gjetr clients: 1000 of 1000 local races and 200 of 200
+  over SSH had exactly one winner. A `doc` event reaches the other client
+  p50 11 ms, p95 35 ms, max about 100 ms over SSH; it carries no value, so
+  the store reads the document again. Not measured: a core restart in the
+  middle of a write, a document that cannot be saved, more than two clients.
+
+Built on those facts (`src/codex/`, `src/agentSession/`,
+`src/hc/managedCodex.ts`, `managedAgents.ts`, `managedWatcher.ts`,
+`leaseStore.ts`):
+
+- **Labels are the binding.** The server terminal carries `gjetr.codex`
+  (binding id), `gjetr.codex.role=server`, `.scope` (`space:<id>` or
+  `cwd:<root>`), `.gen`, `.sock`, `.bin`, `.ver` and `.started`, and no
+  `herdr.space`, so herdr-app leaves it out. `gjetr.codex.thread` is written
+  on it after `turn/started` of the first message: the commit point. Before
+  that only the starting client knows the start; another client lists a
+  server without a thread as an unfinished start only after two minutes.
+  The TUI carries binding, role `tui`, scope, thread and generation.
+- **Preflight.** One `sh` script per start of a server or a TUI: Linux host,
+  the program resolved to one absolute path (a mise or asdf shim resolved
+  with `which`, never run), version at least 0.172.0, `app-server` takes
+  `unix://`, `resume` takes `--remote`, an absolute socket folder under 100
+  bytes. A version outside 0.172.0 and 0.174.0 starts with "not tested with
+  this Codex version".
+- **Where it is offered** is one table in `src/codex/managed.ts`: a local
+  Linux core from a Linux desktop. Linux over SSH from Linux or a Mac waits
+  for the main test there; the hidden `codexManagedRemotePreview` in
+  `data.json` opens it for that test. Mac or Windows hosts, WSL and phones
+  are not offered.
+- **The lease** is the document `gjetr-codex` on the agent's core,
+  `{ v: 1, leases: { [bindingId]: { owner, holder, term, generation,
+  pending } } }`. Every send from the native view (prompt, steer, answer)
+  first writes `pending` at the version read; no write, no bytes. Stop needs
+  no empty `pending`. The local copy is for drawing only.
+- **Message ids** are `gjetr:<client>:<intent>`. A `userMessage` in the
+  current generation and epoch whose `clientId` is neither `null` nor
+  `gjetr:` moves input to the terminal; `null` only adds a note.
+- Gjetr's terminal surface reads the local copy of the lease, so it is best
+  effort while a `doc` event is under way (the 10–35 ms above).
+
 ## Windows, WSL and where programs are (issue #121)
 
 Measured on `pakkesel`, Windows 11 26H2 (build 26300), 2026-11-29, with

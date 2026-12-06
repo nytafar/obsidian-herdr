@@ -1,7 +1,7 @@
 # The native view
 
-The native view shows a Claude Code session as Obsidian Markdown instead of a
-terminal screen. It is the default view for every tab since 0.4.0, and the
+The native view shows a Claude Code session, or a managed Codex thread
+([below](#codex-managed)), as Obsidian Markdown instead of a terminal screen. It is the default view for every tab since 0.4.0, and the
 plugin's answer to a simple observation: an agent doing knowledge work in a
 vault writes prose, links and callouts, and a terminal is the wrong place to
 read those. Coding work keeps the terminal; it is one click away on every tab.
@@ -487,6 +487,83 @@ second for the switch, then a few more while Claude draws its screen.
 Hook output and banners in Claude's stream are never shown, since content
 comes from the transcript.
 
+## Codex (managed)
+
+On a herdr-core runtime the + menu has **Codex (managed)**. Gjetr starts a
+private Codex App Server for the agent, and the native view and Codex's own
+terminal are two windows on one thread. Plain **Codex** is unchanged: it runs
+in a terminal, and the view switch says "this pane runs Codex outside managed
+mode; start it as Codex (managed) for the native view".
+
+**The first message is the start.** The tab opens in the native view with an
+empty conversation. Nothing exists in Codex yet, and the terminal says "The
+terminal opens when the first message is sent". When you send the first
+message, the thread is made, the message runs, and the terminal opens. If
+Codex does not confirm the thread, you read "Codex did not confirm the new
+thread. Nothing was started." and your draft stays.
+
+**One input owner.** Either the native view or the terminal has input, for
+the agent, not for the tab. The strip above the prompt box says who:
+
+- "The terminal has input." Typing a prompt in the terminal moves input
+  there ("Something was typed in the terminal. The terminal has input
+  now.").
+- "Another window has input." Another Obsidian, on this machine or another,
+  holds the native view's right.
+- "Cannot confirm who has input." Gjetr could not read the owner from
+  Herdr Core.
+- "An earlier message is not confirmed." See below.
+
+**Take over here** moves input to this view. A message Codex cannot place
+adds a note and leaves input where it was. Between two Obsidians the rule is
+strict: only one sends. The terminal reads its own copy of the owner, so for
+the moment it takes Herdr Core to tell it (about 10–35 ms over SSH) a key
+typed there can still pass.
+
+Queued prompts wait while another surface has input ("Paused: the terminal
+has input", and so on). A prompt sent while a turn runs joins that turn:
+the box says "Added to the running turn".
+
+**Nothing is sent twice by itself.** A message whose answer was lost is "Not
+confirmed as sent. Check the conversation before sending again." It is
+confirmed only when Codex shows it in the thread, and until then the box
+blocks new sends. **Send anyway** sends again and says "This may send the
+message twice." Discard clears the draft, not the block. A steer is confirmed
+only while the connection that sent it is open: after a reconnect it stays
+unconfirmed.
+
+**The waiting card** answers command approvals through Codex's protocol,
+never by keys on the screen. **Deny** is offered on the tested versions
+(0.172.0 and 0.174.0) or when Codex lists it. When the connection drops after
+an answer and Codex asks again, the card reads "Codex is still asking. Your
+earlier answer may still arrive." Other requests are shown and answered in
+the terminal.
+
+**Recovery.** The agent outlives Obsidian; reopening reads the thread again.
+
+- **Terminal closed**: the App Server runs, the terminal does not. The
+  native view keeps working, and **Open in terminal** starts the terminal
+  again on the same thread.
+- **App Server stopped**: "Codex's App Server has stopped. Restart it, or
+  terminate the agent." **Restart** starts a new server on the same thread
+  and a new terminal; Gjetr never restarts it without you. Answers and
+  sends from before the restart are ended, not resent.
+- **Codex updated** under a running server: the terminal does not open until
+  you restart the App Server.
+- "Codex could not reopen this thread": Gjetr never starts a new thread in
+  its place.
+- "The terminal moved to another thread. This view shows the thread the
+  agent was started with." Measured for `/new` only; `/resume` and
+  sub-agents in the terminal are not detected yet.
+- **Terminate agent** stops a running turn and ends the terminal and the App
+  Server. The thread stays in Codex's history.
+
+**Where.** A local herdr-core on Linux, from Obsidian on Linux. Over SSH,
+from a Mac, on Windows, WSL or a phone, managed Codex is "not available from
+this device yet"; plain Codex still runs there. Codex 0.172.0 or newer;
+another version than the two tested starts with "not tested with this Codex
+version".
+
 ## Switching runtimes
 
 A native tab belongs to the runtime it was opened on. When you switch the
@@ -511,8 +588,8 @@ to it** ([mobile.md](mobile.md#limits-to-know-about)).
   for its `/` list, as the session hook does.
 - **A prompt to a herdr-core terminal less than 10 seconds old** may be
   refused while its screen is still settling; send it again.
-- **Claude Code only** for now. Other agent kinds show a terminal. The
-  normalized event model is what a second backend would map into.
+- **Claude Code and managed Codex only.** Other agent kinds, plain Codex
+  included, show a terminal.
 - On herdr and herdr-core the card answers by reading the terminal screen
   and pressing keys (ADR-0009), and refuses when the screen is not the
   dialog the card shows: **Open in terminal** is then the way. Claude run by

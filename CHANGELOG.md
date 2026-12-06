@@ -3,6 +3,29 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## Unreleased (0.12.0)
+
+### Added
+
+- **Codex in the native view.** On a herdr-core runtime the + menu has
+  **Codex (managed)**: Gjetr runs a private Codex App Server for the agent,
+  and the native view and Codex's own terminal show and drive the same
+  thread. Approvals are answered on the card through Codex's protocol, from
+  either side. The first message you send starts the thread and opens the
+  terminal. Plain Codex stays a terminal, as before.
+- **One input owner per managed agent**, kept in Herdr Core: the native view
+  or the terminal, shown above the prompt box, with **Take over here**.
+  Typing in the terminal moves input there. Two Obsidians never both send.
+- **Nothing is sent twice on its own.** A message whose delivery is not
+  confirmed blocks new sends until it shows up in the thread or you choose
+  **Send anyway**.
+- **Recovery.** A managed agent outlives Obsidian. A closed terminal opens
+  again on the same thread; a stopped App Server is restarted only when you
+  choose **Restart**, never as a new thread.
+
+Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
+Linux host, with Obsidian on that machine for now.
+
 ## 0.11.3 — 2026-12-06
 
 ### Fixed

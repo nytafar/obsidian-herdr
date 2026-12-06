@@ -368,6 +368,35 @@ rather than offered and refused.
   Claude exits, or hands the terminal to an editor, the tab shows the
   terminal again.
 
+### Codex (managed)
+
+On a herdr-core runtime the + menu offers Codex twice:
+
+- **Codex** is plain Codex in a terminal, as before. Gjetr reads its status
+  but has no native view for it.
+- **Codex (managed)** starts a private Codex App Server for the agent in a
+  hidden terminal, and Codex's own TUI as a client of it. The native view is
+  a second client of the same thread, so you can switch between them and
+  answer from either. See [native-view.md](native-view.md#codex-managed)
+  for input ownership and recovery.
+
+Managed Codex needs a Linux host, Codex 0.172.0 or newer found in the
+agent's folder (a mise or asdf shim is resolved to the program it runs), and
+for now Obsidian on the same Linux machine as the core. Every other
+combination says "managed Codex is not available from this device yet". A
+check runs on the host before each start, and a failed check says why in the
+agent table and on the refused start.
+
+The agent shows as one row. While its terminal is closed the row is the App
+Server ("Terminal closed"); once the server has ended it says "App Server
+stopped", and **Restart** in the row's menu starts a new one on the same
+thread. A start another Obsidian began but never finished appears after two
+minutes as "Unfinished managed start" in the settings, with **Remove**.
+**Terminate agent** ends both terminals; the thread stays in Codex's history.
+
+Who has input is kept in Herdr Core (a document named `gjetr-codex`), so
+every Obsidian connected to the core agrees on it.
+
 ### The Claude session hook
 
 A Claude Code `SessionStart` hook labels the hc terminal Claude runs in with
