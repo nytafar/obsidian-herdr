@@ -50,6 +50,8 @@ export interface RigClient {
 	requester: Requester;
 	/** While true, the core's `doc` events do not reach this client: its local copy goes stale. */
 	deaf: boolean;
+	/** While true, every channel this client opens to an App Server is refused (Codex unreachable from this window only). */
+	codexRefused: boolean;
 	/** The connection to the core went (and came back with `connect`). */
 	disconnect(): void;
 	connect(): Promise<void>;
@@ -83,6 +85,8 @@ export class ManagedRig {
 			platformIssue?: () => string | null;
 			/** A cold start: the terminals' snapshot comes before the `herdr-app` document is read; the test sets the spaces. */
 			spacesLater?: boolean;
+			/** The real wait for a read of the core due on the rig's clock (`HcManagedAgentsOptions.wakeDelay`). */
+			wakeDelay?: HcManagedAgentsOptions['wakeDelay'];
 		} = {},
 	): RigClient {
 		const base = this.core.requester(name);
@@ -98,6 +102,8 @@ export class ManagedRig {
 		if (!options.spacesLater) scope.setSpaces([]);
 		scope.reset(this.seq++, [...this.core.terminals.values()]);
 		const clientId = `client-${name}`;
+		// The client object is made below; its switch is read through this holder.
+		const refused = { codexRefused: false };
 		const leases = new HcLeaseStore({ send: () => (connected ? requester : null), client: { clientId, session: `session-${name}` }, now: () => this.now });
 		const bootstrap = new HcManagedCodex({
 			send: () => (connected ? requester : null),
@@ -119,8 +125,14 @@ export class ManagedRig {
 			endpointId: 'local',
 			clientVersion: '0.12.0',
 			platformIssue: options.platformIssue ?? (() => null),
-			channel: (binding) => (this.core.listening.has(binding.socket) ? this.server(binding.socket).channel() : Promise.reject(new Error('ENOENT'))),
+			channel: (binding) =>
+				refused.codexRefused
+					? Promise.reject(new Error('ECONNREFUSED'))
+					: this.core.listening.has(binding.socket)
+						? this.server(binding.socket).channel()
+						: Promise.reject(new Error('ENOENT')),
 			now: () => this.now,
+			...(options.wakeDelay ? { wakeDelay: options.wakeDelay } : {}),
 			agentOptions: { lingerMs: 50, firstTurnWaitMs: 50, reconnectDelay: () => 5, checkingMs: 20, answerConfirmMs: 20, ...options.agentOptions },
 		});
 		scope.managedRows = () => agents.rows();
@@ -145,6 +157,12 @@ export class ManagedRig {
 			plain,
 			requester,
 			deaf: false,
+			get codexRefused() {
+				return refused.codexRefused;
+			},
+			set codexRefused(value: boolean) {
+				refused.codexRefused = value;
+			},
 			disconnect: () => {
 				connected = false;
 				leases.disconnected();

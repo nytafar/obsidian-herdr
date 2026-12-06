@@ -25,6 +25,8 @@ function view(client: RigClient, address: string): SessionModel {
 
 const text = (model: SessionModel): string => JSON.stringify(model.state);
 
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 function methods(rig: ManagedRig, socket: string): string[] {
 	return rig.server(socket).requests.map((request) => request.method);
 }
@@ -311,6 +313,67 @@ describe('restarts that meet (§8.3, §21.2)', () => {
 		rig.sync();
 		await settle(20);
 		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 2, pending: null });
+	});
+
+	it('a refused drop of an older generation’s pending is tried again on a timer, with no news from the core', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { wakeDelay: (ms) => Math.min(ms, 5) });
+		const { server, binding } = rig.seedBinding();
+		await settle();
+		const bindingId = binding.session.bindingId;
+		const doc = rig.leaseDoc();
+		const pending = { intentId: 'lost', type: 'prompt', by: 'client-a', session: 'session-a', generation: 1, at: 0, state: 'unconfirmed' };
+		rig.core.docs.set('gjetr-codex', { value: { v: 1, leases: { [bindingId]: { ...doc?.leases[bindingId], generation: 2, pending } } }, version: 40 });
+		rig.core.add({
+			name: `${serverTerminalName(bindingId)}-g2`,
+			cwd: '/home/lasse/hvelv/notes',
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 2, socket: `/run/user/1000/gjetr/codex/${bindingId}.2.sock`, codex: binding.codex }),
+				...commitLabels(binding.session.sessionId),
+			},
+		});
+		rig.sync();
+		rig.docChanged();
+		await settle(20);
+		expect(a.agents.bindings().bindings[0]?.session.generation).toBe(2);
+		// The old server is confirmed ended just as the lease document cannot be read.
+		rig.core.failNext.set('doc.get', [hcError('doc.get', 'internal')]);
+		rig.core.finish(server);
+		rig.sync();
+		await settle();
+		// No further read of the terminals, and no document event: the drop is tried again by itself.
+		await wait(60);
+		await settle();
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ generation: 2, pending: null });
+	});
+
+	it('Open in terminal starts no TUI on a generation its take of the input was not written at', async () => {
+		const { rig, a, server, binding } = await seeded({ tui: false });
+		const bindingId = binding.session.bindingId;
+		// A's take waits on the core while another window restarts the agent, whose move of the lease failed: it stays at 1.
+		let release = (): void => undefined;
+		rig.core.holdNext.set('doc.get', [new Promise<void>((resolve) => (release = resolve))]);
+		const opening = a.agents.openTerminal(server);
+		await settle();
+		rig.core.finish(server);
+		rig.core.add({
+			name: `${serverTerminalName(bindingId)}-g2`,
+			cwd: '/home/lasse/hvelv/notes',
+			labels: {
+				...serverLabels({ bindingId, scope: SCOPE_KEY, generation: 2, socket: `/run/user/1000/gjetr/codex/${bindingId}.2.sock`, codex: binding.codex }),
+				...commitLabels(binding.session.sessionId),
+			},
+		});
+		rig.sync();
+		await settle();
+		expect(a.agents.bindings().bindings[0]?.session.generation).toBe(2);
+		release();
+		await opening;
+		await settle(20);
+		const tuis = [...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live');
+		// Whatever TUI runs, the lease names its generation: never a generation-2 TUI on a generation-1 receipt.
+		for (const tui of tuis) expect(rig.leaseDoc()?.leases[bindingId]?.generation).toBe(rig.labels(tui.address)?.generation);
+		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'terminal' });
 	});
 
 	it('Open in terminal starts no TUI while the input could not be recorded: the lease, the server and the TUI share one generation', async () => {

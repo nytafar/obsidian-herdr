@@ -249,6 +249,18 @@ describe('§8.2 failure rows, as amended by §21.1', () => {
 		expect(core.terminals.has('t1')).toBe(true);
 	});
 
+	it('Remove asks the core, not its own copy, whether the start is still unfinished: one just committed elsewhere stays', async () => {
+		const core = new FakeManagedCore();
+		const manager = managed(core);
+		const binding = await started(manager);
+		// B read the core before the commit, and has heard nothing since.
+		const stale = managed(core, { client: 'b', frozen: true });
+		await manager.commit(binding, 'th-1');
+		expect(await stale.removeUnfinished('t1')).toBe(false);
+		expect(core.terminals.get('t1')?.state).toBe('live');
+		expect(core.methods('b')).not.toContain('terminal.kill');
+	});
+
 	it('lease not writable: the start goes on, with the owner unknown, and the TUI starts', async () => {
 		const core = new FakeManagedCore();
 		core.failNext.set('doc.set', [hcError('doc.set', 'conflict')]);

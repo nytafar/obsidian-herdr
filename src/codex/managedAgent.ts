@@ -13,10 +13,12 @@
  *   the turn has started (its answer, a `turn/started`, or a resume that
  *   finds it), the bootstrap commits (the thread label, the TUI) and the
  *   agent reads its thread like any other; a label the core did not take is
- *   said and written again. No permit, a refused turn, or a thread Codex
- *   says has no turn aborts the start: the App Server goes, the draft stays,
- *   and nothing is left behind. A turn whose fate nothing can tell is
- *   unconfirmed, and the agent is kept.
+ *   said and written again. No permit, a thread the core did not record
+ *   before the first turn (`gjetr.codex.first`), a refused turn, or a thread
+ *   Codex says has no turn aborts the start: the App Server goes, the draft
+ *   stays, and nothing is left behind. A turn whose fate nothing can tell is
+ *   unconfirmed, and the agent is kept: Codex is asked again on a timer and
+ *   on Try again, and another window's commit of it ends the phase too.
  * - **The thread** is read by a {@link ThreadConversation} over one
  *   {@link CodexLink} per epoch, opened while a session model holds the agent
  *   and let go {@link LINGER_MS} after the last one did (§8.3).
@@ -95,6 +97,10 @@ const FIRST_PROBE_REST_MS = 15_000;
 export const FIRST_NOT_PERMITTED =
 	'Gjetr could not record in herdr-core that this window has input, so the first message was not sent. Nothing was started.';
 
+/** Said once herdr-core did not record the new thread beside the first turn (§21.1): the turn was not sent. */
+export const FIRST_NOT_RECORDED =
+	'Gjetr could not record the new thread in herdr-core, so the first message was not sent. Nothing was started.';
+
 /** Said for a first message whose fate no probe could tell: the agent is kept, and the box keeps the text. */
 export const FIRST_UNCONFIRMED = 'Not confirmed as sent. Check the conversation before sending again.';
 
@@ -115,8 +121,13 @@ export interface ManagedFirstTurn {
 	 * this generation, this holder, and `intentId`'s permit or none.
 	 */
 	abort(binding: ManagedBinding, intentId: string | null): Promise<void>;
-	/** The thread the first message goes to, written beside its first `turn/start` (`gjetr.codex.first`): never the commit point. */
-	marked?(binding: ManagedBinding, threadId: string): Promise<void>;
+	/**
+	 * The thread the first message goes to, written before its first
+	 * `turn/start` (`gjetr.codex.first`): never the commit point, but what
+	 * another client commits from once this one is gone. Rejects when the
+	 * core did not take it: then the first turn is not sent.
+	 */
+	marked(binding: ManagedBinding, threadId: string): Promise<void>;
 }
 
 export interface ManagedAgentHost {
@@ -368,8 +379,19 @@ export class ManagedAgent {
 		return { ...facts, requests };
 	}
 
-	/** @internal "Try again": after a refused resume too, which is never retried by itself (B24). */
+	/**
+	 * @internal "Try again": after a refused resume too, which is never
+	 * retried by itself (B24); and for a first message no probe could tell,
+	 * Codex is asked now rather than after the rest (§21.1).
+	 */
 	retry(): void {
+		const first = this.firstUnknown;
+		if (first && !this.disposed) {
+			clearTimer(this.probeRest);
+			this.probeRest = null;
+			void this.probeFirst(first);
+			return;
+		}
 		if (this.resumeRefused !== null) {
 			this.resumeRefused = null;
 			this.say({ type: 'facts' });
@@ -642,8 +664,15 @@ export class ManagedAgent {
 		} catch {
 			return this.abort(intentId);
 		}
-		// The thread in herdr-core beside its first turn, never the commit point: what a later read tries the commit again from (§21.1).
-		void firstTurn.marked?.(this.binding, threadId).catch(() => undefined);
+		// The thread in herdr-core before its first turn, never the commit point: what a later read commits from once
+		// this window is gone (§21.1). A core that did not take it gets no turn sent: a turn that ran while neither this
+		// mark nor the thread label could be written would be lost to every window once Obsidian closed.
+		try {
+			await firstTurn.marked(this.binding, threadId);
+		} catch {
+			link.close();
+			return this.abort(intentId, FIRST_NOT_RECORDED);
+		}
 		this.ledger.record({ type: 'prompt', intentId, text }, generation, 0);
 		let turn: WireTurn | null = null;
 		let known = true;
@@ -689,8 +718,10 @@ export class ManagedAgent {
 			await this.host.lease.unconfirm(intentId).catch(() => undefined);
 			const receipt: IntentReceipt = { status: 'unconfirmed', message: FIRST_UNCONFIRMED };
 			this.ledger.receipt(intentId, receipt);
-			this.firstUnknown = { threadId, intentId };
+			const first = { threadId, intentId };
+			this.firstUnknown = first;
 			this.setPhase('unconfirmed', FIRST_UNCONFIRMED);
+			if (!this.disposed) this.restThenProbe(first);
 			return { ...receipt, intentId };
 		}
 		// The permit's outcome, as a compare-and-set on its id (E3): settled, the turn is known.
@@ -767,9 +798,10 @@ export class ManagedAgent {
 	 * What the host calls on every read of the core while the start is
 	 * uncommitted: the commit point written again, for a first turn that
 	 * started while herdr-core did not take its label; or, for a first turn
-	 * no probe could tell, the thread asked again, resting a while between
-	 * probes. Codex's word that it has a turn commits it, that it has none
-	 * ends the start: nothing was started.
+	 * no probe could tell, the thread asked now unless it rests between
+	 * probes (which ask again by themselves when the rest is over). Codex's
+	 * word that it has a turn commits it, that it has none ends the start:
+	 * nothing was started.
 	 */
 	retryCommit(): Promise<void> {
 		if (this.disposed) return Promise.resolve();
@@ -789,9 +821,7 @@ export class ManagedAgent {
 		}
 		if (this.disposed || this.firstUnknown !== first) return;
 		if (probed === 'unknown') {
-			this.probeRest = setTimer(() => {
-				this.probeRest = null;
-			}, this.host.reconnectDelay?.(FIRST_PROBE_TRIES) ?? FIRST_PROBE_REST_MS);
+			this.restThenProbe(first);
 			return;
 		}
 		this.firstUnknown = null;
@@ -801,6 +831,39 @@ export class ManagedAgent {
 		}
 		await this.host.lease.settle(first.intentId).catch(() => undefined);
 		await this.confirmed(first.threadId);
+	}
+
+	/**
+	 * A rest, then Codex asked again about the unknown first turn: on its own
+	 * timer, since a quiet core may never give a read to ask it from (§21.1).
+	 */
+	private restThenProbe(first: { threadId: string; intentId: string }): void {
+		clearTimer(this.probeRest);
+		this.probeRest = setTimer(() => {
+			this.probeRest = null;
+			if (!this.disposed && this.firstUnknown === first) void this.probeFirst(first);
+		}, this.host.reconnectDelay?.(FIRST_PROBE_TRIES) ?? FIRST_PROBE_REST_MS);
+	}
+
+	/**
+	 * Another window committed this start (§21.1): the core's thread label
+	 * names the thread this client's unconfirmed first message went to, which
+	 * that window wrote only on Codex's word that the thread has its turn. So
+	 * the first message was taken: its intent is settled (a compare-and-set on
+	 * its id, E3), the phase is over, and the view reads the thread. Nothing is
+	 * written again; the commit is that window's. False for anything else.
+	 */
+	committedElsewhere(threadId: string): boolean {
+		const first = this.firstUnknown;
+		if (this.disposed || this.phaseNow !== 'unconfirmed' || !first || first.threadId !== threadId) return false;
+		this.firstUnknown = null;
+		clearTimer(this.probeRest);
+		this.probeRest = null;
+		void this.host.lease.settle(first.intentId).catch(() => undefined);
+		this.binding.session.sessionId = threadId;
+		this.setPhase('thread', null);
+		if (this.handles.size > 0) this.ensureThread();
+		return true;
 	}
 
 	/** Whether the thread has a turn, on Codex's word ({@link probeFirstTurn}). */
