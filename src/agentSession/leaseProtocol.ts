@@ -226,14 +226,26 @@ export interface LeasePort {
 	pending(): PendingSend | null;
 }
 
-/** A {@link LeasePort} over a versioned document; `observe` takes the document's value from a doc event. */
+/**
+ * A {@link LeasePort} over a versioned document; `observe` takes the
+ * document's value from a doc event. `changed` hears every move of the
+ * local copy, whatever moved it: a doc event, a write of a call, or one the
+ * port makes by itself (a late permit withdrawn, an owed write paid), which
+ * no caller is waiting on to tell the views.
+ */
 export function leasePort(
 	doc: VersionedDocPort,
 	bindingId: string,
 	client: LeaseClient,
 	now: () => number = () => Date.now(),
+	changed: () => void = () => undefined,
 ): LeasePort & { observe(value: unknown): void; lease(): InputLease | null; readonly client: LeaseClient } {
-	let local: InputLease | null = null;
+	let current: InputLease | null = null;
+	const setLocal = (next: InputLease | null): void => {
+		const moved = !sameLease(current, next);
+		current = next;
+		if (moved) changed();
+	};
 	type Step = (lease: InputLease) => InputLease;
 	/**
 	 * Writes the core could not take, by intent id: the newest call's step,
@@ -263,7 +275,7 @@ export function leasePort(
 	const finished = (pending: PendingSend): boolean =>
 		outcomes.has(`i:${pending.intentId}`) || (pending.request !== undefined && outcomes.has(`r:${pending.request}`));
 	const keep = (write: LeaseWrite): void => {
-		if (write.status !== 'rejected') local = write.lease;
+		if (write.status !== 'rejected') setLocal(write.lease);
 	};
 	const settleStep =
 		(intentId: string): Step =>
@@ -330,7 +342,7 @@ export function leasePort(
 				result = await requestPermit(doc, bindingId, { ...ask, ...client, at: now() });
 			}
 			if (result.granted) {
-				local = result.lease;
+				setLocal(result.lease);
 				unsent.delete(ask.intentId);
 			} else if (result.maybeWritten) {
 				// Nothing was sent for it: once the core answers, the permit goes back to what it replaced.
@@ -367,20 +379,20 @@ export function leasePort(
 		async stop(generation) {
 			const lease = await readLease(doc, bindingId);
 			if (lease === 'unreachable') return 'owner-unknown';
-			local = lease;
+			setLocal(lease);
 			return stopCheck(lease, client.clientId, generation);
 		},
-		pending: () => local?.pending ?? null,
+		pending: () => current?.pending ?? null,
 		observe(value) {
-			local = leaseOf(readLeaseDoc(value), bindingId);
+			setLocal(leaseOf(readLeaseDoc(value), bindingId));
 			// A fresh copy: the core answers again, so what is owed is paid.
 			if (owed.size > 0) void pay();
 			// A send whose outcome is known here, back in the core (another writer brought it back): settled.
-			const pending = local?.pending;
+			const pending = current?.pending;
 			if (pending && finished(pending)) void write(pending.intentId, settleStep(pending.intentId), ++order, false);
 			// A permit nothing was sent for, landed after its reply was lost: withdrawn.
 			else if (unsentHere(pending)) void withdrawUnsent();
 		},
-		lease: () => local,
+		lease: () => current,
 	};
 }
