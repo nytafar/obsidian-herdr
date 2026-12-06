@@ -100,7 +100,7 @@ import {
 	promptBoxStyleClass,
 	type PromptBoxStyle,
 } from './composerLook';
-import { imagesUnavailable, PromptUnconfirmed, type PromptSender } from './promptSender';
+import { imagesUnavailable, PromptUnconfirmed, SEND_TWICE_WARNING, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
@@ -410,8 +410,7 @@ export function sendButtonLabel(
 	return alwaysIcons || iconsOnly(style) ? words : null;
 }
 
-/** What "Send anyway" says it may do (spec 0.12.0, §21.2). */
-export const SEND_TWICE_WARNING = 'This may send the message twice.';
+export { SEND_TWICE_WARNING };
 
 /** What the line says once a prompt that was not confirmed turns out delivered (spec 0.12.0, §10.3). */
 export const PROMPT_DELIVERED = 'This message was delivered.';

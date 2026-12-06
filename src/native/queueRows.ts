@@ -25,6 +25,7 @@ import { Component } from 'obsidian';
 import type { AgentStatus } from '../herdr/types.gen';
 import type { PaneQueue, QueuedPrompt } from './promptQueue';
 import type { PendingPrompt } from './pendingPrompts';
+import { SEND_TWICE_WARNING } from './promptSender';
 
 /** What the rows read, per draw. */
 export interface QueueRowsOptions {
@@ -48,6 +49,8 @@ export function pendingRowNote(row: PendingPrompt): string {
 /** What a row says under its text. */
 export function queuedRowNote(row: QueuedPrompt, status: AgentStatus): string {
 	if (row.sending) return 'Sending…';
+	// Not known to have arrived (spec 0.12.0, §10.3): Send now is "Send anyway" (§21.2).
+	if (row.unconfirmed !== undefined) return `${row.error ?? 'Not confirmed as sent.'} ${SEND_TWICE_WARNING}`;
 	if (row.error) return `Not sent: ${row.error}`;
 	if (status === 'blocked') return 'Queued. Goes once the agent is no longer waiting for you.';
 	if (status === 'working') return 'Queued for the next turn. Send now goes in at the agent’s next step.';
@@ -95,7 +98,7 @@ export class QueueRows {
 			status,
 			held,
 			queue !== null,
-			rows.map((row) => [row.id, row.sending, row.error]),
+			rows.map((row) => [row.id, row.sending, row.error, row.unconfirmed ?? null]),
 			pending.map((row) => [row.id, row.sending]),
 		]);
 		if (shown === this.shown) return;
@@ -150,7 +153,7 @@ export class QueueRows {
 		const note = queuedRowNote(row, status);
 		bodyEl.createDiv({ cls: 'herdr-native-queue-note', text: images ? `${images}. ${note}` : note });
 		const actionsEl = rowEl.createDiv({ cls: 'herdr-native-queue-actions' });
-		const sendEl = actionsEl.createEl('button', { cls: 'herdr-native-queue-send', text: 'Send now' });
+		const sendEl = actionsEl.createEl('button', { cls: 'herdr-native-queue-send', text: row.unconfirmed !== undefined ? 'Send anyway' : 'Send now' });
 		sendEl.disabled = row.sending || !queue.canSendNow(status);
 		const editEl = actionsEl.createEl('button', { cls: 'herdr-native-queue-edit', text: 'Edit' });
 		editEl.disabled = row.sending;

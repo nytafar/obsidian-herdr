@@ -71,6 +71,9 @@ export class PromptUnconfirmed extends Error {
 	}
 }
 
+/** What "Send anyway" says it may do (spec 0.12.0, §21.2), in the box and on a queued row. */
+export const SEND_TWICE_WARNING = 'This may send the message twice.';
+
 /** What Send now hands over with: at the agent's next tool boundary (#159). */
 export const SEND_NOW: PromptSendOptions = {};
 

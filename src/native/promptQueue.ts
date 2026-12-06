@@ -48,6 +48,7 @@ import type { PromptImage } from './promptImages';
 import {
 	NO_CONNECTION_MESSAGE,
 	PromptHeldBack,
+	PromptUnconfirmed,
 	SEND_NOW,
 	type PromptSender,
 	type PromptSendOptions,
@@ -66,6 +67,13 @@ export interface QueuedPrompt {
 	readonly sending: boolean;
 	/** Why the last hand-over failed; such a row waits for the user. Null otherwise. */
 	readonly error: string | null;
+	/**
+	 * The intent of a hand-over not known to have arrived (spec 0.12.0,
+	 * §10.3), whose `error` says so: the row waits for the user, leaves once
+	 * the agent knows it delivered ({@link PaneQueue.recheck}), and its Send
+	 * now is "Send anyway" for this intent (§21.2).
+	 */
+	readonly unconfirmed?: string;
 }
 
 /** A row as a {@link QueueStore} keeps it. */
@@ -74,6 +82,8 @@ export interface StoredPrompt {
 	images: readonly PromptImage[];
 	/** Why it waits for the user, or null for a row that goes in order. */
 	error: string | null;
+	/** {@link QueuedPrompt.unconfirmed}, carried when rows move to another queue. */
+	unconfirmed?: string;
 }
 
 /**
@@ -125,6 +135,12 @@ export interface PaneQueueOptions {
 	 * before every row; {@link PaneQueue.inputChanged} says when to ask again.
 	 */
 	paused?(): string | null;
+	/**
+	 * Whether a hand-over that was not confirmed is known to have arrived
+	 * since (`PromptSender.delivered`, spec 0.12.0, §10.3). Asked on every
+	 * change of the pane's session and input.
+	 */
+	delivered?(intentId: string): boolean;
 }
 
 /** Whether the agent is at rest, which is when held rows go out. */
@@ -136,6 +152,11 @@ function atRest(status: AgentStatus): boolean {
 export function queueFailureMessage(error: unknown): string {
 	const reason = error instanceof Error ? error.message : String(error);
 	return `Gjetr: could not send the queued prompt (${reason})`;
+}
+
+/** What a hand-over not known to have arrived says (spec 0.12.0, §10.3). */
+export function queueUnconfirmedMessage(error: Error): string {
+	return `Gjetr: the queued prompt may not have arrived (${error.message})`;
 }
 
 /** One pane's held prompts, and when they go. */
@@ -187,7 +208,14 @@ export class PaneQueue {
 	 */
 	takeAll(): StoredPrompt[] {
 		if (this.busy || this.list.length === 0) return [];
-		const rows = this.list.map((row): StoredPrompt => ({ text: row.text, images: [...row.images], error: row.error }));
+		const rows = this.list.map(
+			(row): StoredPrompt => ({
+				text: row.text,
+				images: [...row.images],
+				error: row.error,
+				...(row.unconfirmed !== undefined ? { unconfirmed: row.unconfirmed } : {}),
+			}),
+		);
 		this.list = [];
 		this.awaitingTurn = false;
 		this.clearGrace();
@@ -200,8 +228,21 @@ export class PaneQueue {
 
 	/** Who has the agent's input may have moved: draw again, and send if the rows may go now. */
 	inputChanged(): void {
+		this.recheck();
 		this.changed();
 		this.retry();
+	}
+
+	/**
+	 * Takes out every row whose hand-over was not confirmed and that the
+	 * agent now knows was delivered (spec 0.12.0, §10.3): it went, and is
+	 * never sent again, as the prompt box clears its draft.
+	 */
+	recheck(): void {
+		if (!this.options.delivered) return;
+		for (const row of this.list) {
+			if (row.unconfirmed !== undefined && !row.sending && this.options.delivered(row.unconfirmed)) this.remove(row.id, false);
+		}
 	}
 
 	/** The status the queue last heard; `unknown` while it holds nothing. */
@@ -255,6 +296,7 @@ export class PaneQueue {
 				images: [...row.images],
 				sending: false,
 				error: row.error,
+				...(row.unconfirmed !== undefined ? { unconfirmed: row.unconfirmed } : {}),
 			}),
 		);
 		this.list = [...this.list, ...restored];
@@ -279,12 +321,15 @@ export class PaneQueue {
 	 * the queue once the runtime has it; on a failure it stays with the error.
 	 */
 	async sendNow(id: string): Promise<void> {
+		// One delivered since is not sent again (§10.3).
+		this.recheck();
 		const row = this.list.find((candidate) => candidate.id === id);
 		if (!row || row.sending || !this.canSendNow(this.agentStatus)) return;
 		const startsTurn = atRest(this.agentStatus);
 		this.update(row.id, { sending: true, error: null });
 		try {
-			await this.options.send(row.text, row.images, SEND_NOW);
+			// Not confirmed: the user's own "Send anyway" for that intent, which may arrive twice (§21.2).
+			await this.options.send(row.text, row.images, row.unconfirmed !== undefined ? { sendAnyway: row.unconfirmed } : SEND_NOW);
 		} catch (error) {
 			this.fail(row.id, error);
 			return;
@@ -398,11 +443,18 @@ export class PaneQueue {
 
 	private fail(id: string, error: unknown): void {
 		const message = error instanceof Error ? error.message : String(error);
+		// Not known to have arrived (§10.3): waits for the user as a failed row does, saying so, never "not sent".
+		if (error instanceof PromptUnconfirmed) {
+			this.update(id, { sending: false, error: message, unconfirmed: error.intentId });
+			this.options.notify?.(queueUnconfirmedMessage(error));
+			return;
+		}
+		// A row not confirmed before stays so: this failure says nothing of whether it arrived.
 		this.update(id, { sending: false, error: message });
 		this.options.notify?.(queueFailureMessage(error));
 	}
 
-	private update(id: string, patch: Partial<Pick<QueuedPrompt, 'sending' | 'error'>>): void {
+	private update(id: string, patch: Partial<Pick<QueuedPrompt, 'sending' | 'error' | 'unconfirmed'>>): void {
 		this.list = this.list.map((row) => (row.id === id ? { ...row, ...patch } : row));
 		this.changed();
 	}
@@ -496,6 +548,8 @@ export class PromptQueues implements PromptQueueSource {
 			timers: this.options.timers,
 			turnGraceMs: this.options.turnGraceMs,
 			paused: () => this.options.input?.(endpointId)?.queuePaused?.(paneId) ?? null,
+			// The agent's own ledger, as the prompt box reads it (§10.3).
+			delivered: (intentId) => (this.options.sender(endpointId)?.delivered?.(paneId, intentId) ?? null) !== null,
 			onHolding: (holding) => {
 				if (!holding) release();
 				else if (!hold) hold = new Hold(this.options.models.acquire(endpointId, paneId), queue);
@@ -559,7 +613,11 @@ class Hold {
 		const model = handle.model;
 		// Every change, deduplicated by value in `setStatus`: the status is
 		// what moved, and a model says so on its own emit.
-		this.off = model.on(() => queue.setStatus(model.agentStatus));
+		this.off = model.on(() => {
+			// The conversation may show a row that was not confirmed delivered (§10.3).
+			queue.recheck();
+			queue.setStatus(model.agentStatus);
+		});
 		queue.setStatus(model.agentStatus);
 	}
 
