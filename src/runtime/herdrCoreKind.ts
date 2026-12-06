@@ -163,6 +163,14 @@ export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly s
 }
 
 export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
+	/** The platform rule for this desktop (§8.1): one answer for the + menu, the settings and every connection. */
+	const managedCodexIssue = (runtime: Readonly<RuntimeConfig>): string | null =>
+		managedPlatform({
+			target: runtime.target,
+			device: 'desktop',
+			clientOs: host.platform ?? process.platform,
+			preview: host.codexRemotePreview?.() === true,
+		});
 	/** The local `hc` each runtime's last discovery found, by runtime id. */
 	const discovered = new Map<string, string>();
 	const localTranscripts = new LocalTranscriptSource();
@@ -424,13 +432,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					leases,
 					endpointId: endpoint.id,
 					clientVersion: host.clientVersion?.() ?? '0.0.0',
-					platformIssue: () =>
-						managedPlatform({
-							target: runtime.target,
-							device: 'desktop',
-							clientOs: host.platform ?? process.platform,
-							preview: host.codexRemotePreview?.() === true,
-						}),
+					platformIssue: () => managedCodexIssue(runtime),
 					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
 					bootstrap: new HcManagedCodex({
 						send,
@@ -560,6 +562,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		// The agent catalog's probe (issue #125): this machine's binary search
 		// on a local runtime, one `machine.exec` over the connection on an SSH
 		// one, and hc's templates either way.
+		managedCodexIssue,
 		probeAgents: async (connection, programs) => {
 			const client = connection.client;
 			const requester = { request: <T,>(method: string, params: unknown) => client.request<T>(method, params) };

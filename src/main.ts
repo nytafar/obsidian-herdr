@@ -136,6 +136,7 @@ export default class HerdrPlugin extends Plugin {
 		probe: (connection, programs) =>
 			this.listRuntime.endpoints.kindOf(connection.endpoint.runtime.kind).probeAgents?.(connection, programs) ?? null,
 		nativeReachable: (runtime) => this.listRuntime.endpoints.nativeReachable(runtime),
+		managedCodex: (runtime) => this.listRuntime.endpoints.managedCodex(runtime),
 		changed: () => this.refreshAgentList(),
 		notice: notice,
 	});

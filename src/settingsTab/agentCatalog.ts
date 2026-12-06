@@ -127,6 +127,8 @@ export interface AgentCatalogHost {
 	refresh(runtimeId: string, again?: boolean): Promise<boolean>;
 	/** Whether this runtime's transcripts can be read from here (ADR-0010). */
 	nativeReachable(runtime: RuntimeConfig): boolean;
+	/** Whether this client may start Codex managed on a runtime (spec 0.12.0, §8.1); absent reads as false. */
+	managedCodex?(runtime: RuntimeConfig): boolean;
 	/** Fresh per-machine probes, for one opening of the settings. */
 	newMachineProbes(): MachineProbes;
 	/** The tab's `setControlValue`, for the eye, which is a button rather than a control. */
@@ -254,6 +256,7 @@ export class AgentCatalogSession {
 			settings,
 			probe: this.host.probe(runtime.id),
 			nativeReachable: this.host.nativeReachable(runtime),
+			managedCodex: this.host.managedCodex?.(runtime) === true,
 		});
 		return catalog.some((entry) => entry.profile.source === 'user' && !entry.available) ? 'warning' : null;
 	}
@@ -263,7 +266,13 @@ export class AgentCatalogSession {
 		const settings = this.host.settings();
 		const runtime = activeRuntimeOf(settings);
 		const reachable = this.host.nativeReachable(runtime);
-		const catalog = buildCatalog({ runtime, settings, probe: this.host.probe(runtime.id), nativeReachable: reachable });
+		const catalog = buildCatalog({
+			runtime,
+			settings,
+			probe: this.host.probe(runtime.id),
+			nativeReachable: reachable,
+			managedCodex: this.host.managedCodex?.(runtime) === true,
+		});
 
 		const probes = this.probes;
 		const machines = probes ? machinesOf(settings.runtimes, settings.activeRuntime) : [];

@@ -574,6 +574,13 @@ export interface RuntimeKindAdapter<
 	 */
 	probeAgents?(connection: Connection<C, S, T>, programs: readonly string[]): Promise<AgentProbe>;
 	/**
+	 * Why this client cannot start Codex managed on `runtime` (spec 0.12.0,
+	 * §8.1: the platform rule, one table), or null when it can. The + menu
+	 * and the settings offer "Codex (managed)" only on null. Absent for a kind
+	 * that has no managed agents.
+	 */
+	managedCodexIssue?(runtime: Readonly<RuntimeConfig>): string | null;
+	/**
 	 * The native view's controls of a pane's agent on `endpoint`, over that
 	 * endpoint's connection's client, read per call and null while it is not
 	 * the published one (`../native/agentControls.ts`): the prompt
