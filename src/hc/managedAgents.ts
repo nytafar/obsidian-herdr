@@ -82,6 +82,12 @@ export const RECOVER_REST_MS = 30_000;
 /** How soon a refused drop of an older generation's `pending` is tried again (§21.2). */
 export const DROP_RETRY_MS = 5_000;
 
+/**
+ * How soon a thread label herdr-core did not take after a good first turn is
+ * written again (§21.1): a quiet core may never give a read to write it from.
+ */
+export const COMMIT_RETRY_MS = 5_000;
+
 /** Why "Open in terminal" starts no TUI while the input could not be recorded in herdr-core (§10.1, §21.2). */
 export const TUI_NEEDS_INPUT = 'Gjetr could not record in herdr-core that the terminal has input, so the terminal was not started. Try again.';
 
@@ -597,10 +603,17 @@ export class HcManagedAgents implements ConversationSource {
 						cwd: flight.placement.cwd,
 						firstTurn: {
 							committed: async (committing, threadId) => {
-								const result = await this.options.bootstrap.afterFirstTurn(committing, threadId, flight.placement);
-								if (result.commit.ok) this.inFlight.delete(bindingId);
-								this.sync();
-								return result.commit.ok ? null : (result.commit.reason ?? null);
+								let ok = false;
+								try {
+									const result = await this.options.bootstrap.afterFirstTurn(committing, threadId, flight.placement);
+									ok = result.commit.ok;
+									if (ok) this.inFlight.delete(bindingId);
+									this.sync();
+									return ok ? null : (result.commit.reason ?? null);
+								} finally {
+									// Owed: written again by itself, since a quiet core may never give a read to write it from.
+									if (!ok) this.wakeBy(this.now() + COMMIT_RETRY_MS);
+								}
 							},
 							abort: async (aborting, intentId) => {
 								this.inFlight.delete(bindingId);

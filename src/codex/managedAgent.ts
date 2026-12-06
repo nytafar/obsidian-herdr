@@ -381,8 +381,9 @@ export class ManagedAgent {
 
 	/**
 	 * @internal "Try again": after a refused resume too, which is never
-	 * retried by itself (B24); and for a first message no probe could tell,
-	 * Codex is asked now rather than after the rest (§21.1).
+	 * retried by itself (B24); for a first message no probe could tell,
+	 * Codex is asked now rather than after the rest; and an owed thread label
+	 * is written now rather than on the next wake (§21.1).
 	 */
 	retry(): void {
 		const first = this.firstUnknown;
@@ -392,6 +393,7 @@ export class ManagedAgent {
 			void this.probeFirst(first);
 			return;
 		}
+		if (this.commitOwed && !this.committing && !this.disposed) void this.commit();
 		if (this.resumeRefused !== null) {
 			this.resumeRefused = null;
 			this.say({ type: 'facts' });
