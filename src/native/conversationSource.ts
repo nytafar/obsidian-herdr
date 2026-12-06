@@ -22,29 +22,13 @@
  * here, and no `node:*`.
  */
 
+import type { AgentSessionRef } from '../agentSession/ref';
 import type { AgentFormat, AgentVocabulary } from '../agents/format';
 import type { ConversationState, SessionInfo } from './conversation';
 import type { PendingRequest } from './pendingRequest';
 
-/**
- * Which agent session a thread target names. A placeholder until
- * `src/agentSession/ref.ts` exists (spec §6.2), which will define it and be
- * imported here instead; the fields are the ones the spec gives it.
- */
-// TODO(spec 0.12.0 §6.2): replace with the type from src/agentSession/ref.ts.
-export interface AgentSessionRef {
-	/** The catalog id: `codex`. */
-	agent: string;
-	/** The runtime, meaning the host. */
-	endpointId: string;
-	/** The scope key the binding was started in. */
-	scope: string;
-	/** Minted at start, stable through a server restart and a terminal swap. */
-	bindingId: string;
-	/** The agent's own session id. */
-	sessionId: string;
-	generation: number;
-}
+/** Which agent session a thread target names (spec §6.2). */
+export type { AgentSessionRef };
 
 /** The session to read, as the session model had it from the watcher. */
 export type ConversationTarget =
