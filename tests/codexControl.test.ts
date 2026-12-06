@@ -141,6 +141,8 @@ interface Rig {
 	ledger: IntentLedger;
 	thread: ThreadConversation<CodexLink>;
 	control: CodexControl;
+	/** The lease port control writes through; absent in the fake-timer rig. */
+	port?: ReturnType<typeof leasePort>;
 	lease(): InputLease | null;
 	/** Breaks the link, opens the next epoch and waits for its snapshot. */
 	reconnect(): Promise<void>;
@@ -172,11 +174,12 @@ async function rig(
 	);
 	const client = options.client ?? A;
 	const ledger = new IntentLedger();
+	const port = leasePort(doc, B, client, () => 1000);
 	const control = new CodexControl({
 		clientId: client.clientId,
 		bindingId: B,
 		thread,
-		lease: leasePort(doc, B, client, () => 1000),
+		lease: port,
 		ledger,
 		capabilities: options.capabilities ?? { steer: true, interrupt: true },
 		answerConfirmMs: 5_000,
@@ -189,6 +192,7 @@ async function rig(
 		ledger,
 		thread,
 		control,
+		port,
 		lease: () => doc.lease(B),
 		async reconnect() {
 			app.drop();
@@ -610,6 +614,115 @@ describe('no byte for a request not delivered', () => {
 		expect(await r.control.send(answer('a1', 0, 'deny'))).toMatchObject({ code: 'unsupported' });
 		expect(await r.control.send(answer('a2', 0, 'allow-session'))).toMatchObject({ code: 'unsupported' });
 		expect(r.app.bytes).toEqual([]);
+	});
+});
+
+describe('a permit that goes nowhere never lifts the block before it (§21.2)', () => {
+	const unconfirmedPrompt = async (r: Rig): Promise<void> => {
+		const sending = r.control.send(prompt('i1'));
+		await flush();
+		r.app.drop();
+		expect(await sending).toMatchObject({ status: 'unconfirmed' });
+		await r.reconnect();
+	};
+
+	it('a re-answer to the same request, its epoch changed while E2 waited: the earlier answer blocks again', async () => {
+		const r = await rig();
+		r.app.ask(approvalJson(8));
+		await flush();
+		const first = r.control.send(answer('a1', 8));
+		await flush();
+		r.app.drop();
+		expect(await first).toMatchObject({ status: 'unconfirmed' });
+		r.app.replay = [approvalJson(8)];
+		await r.reconnect();
+		let release = (): void => {};
+		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+		const again = r.control.send(answer('a2', 8, 'deny'));
+		await flush();
+		await r.reconnect();
+		release();
+		expect(await again).toMatchObject({ status: 'rejected', code: 'stale-epoch' });
+		await flush();
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1', type: 'answer', state: 'unconfirmed' });
+		const before = r.app.bytes.length;
+		expect(await r.control.send(prompt('p1'))).toMatchObject({ code: 'send-pending' });
+		expect(r.app.bytes.length).toBe(before);
+	});
+
+	it('"Send anyway" whose link went before the bytes: the unconfirmed prompt blocks again', async () => {
+		const r = await rig();
+		await unconfirmedPrompt(r);
+		let release = (): void => {};
+		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
+		const anyway = r.control.send(prompt('i2'), { sendAnyway: 'i1' });
+		await flush();
+		r.app.drop();
+		await flush();
+		release();
+		expect(await anyway).toMatchObject({ status: 'rejected', code: 'not-connected' });
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
+	});
+
+	it('"Send anyway" that Codex refused: the unconfirmed prompt blocks again', async () => {
+		const r = await rig();
+		await unconfirmedPrompt(r);
+		r.app.server.answer.set('turn/start', () => ({ error: { code: -32001, message: 'Server overloaded; retry later' } }));
+		expect(await r.control.send(prompt('i2'), { sendAnyway: 'i1' })).toMatchObject({ status: 'rejected', code: 'agent-refused' });
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
+	});
+});
+
+describe('a lease write the core could not take is owed, not lost', () => {
+	const idle = (app: App): void => {
+		app.turns[1] = turnJson('t1', 'completed', [userJson('u1', 'run it')]);
+	};
+
+	it('a lost doc.set reply, and the re-read fails too: nothing is sent, and the permit is withdrawn once the core answers', async () => {
+		const r = await rig(idle);
+		r.doc.lose = 'landed';
+		r.doc.beforeSet = () => {
+			r.doc.failGet = true;
+		};
+		expect(await r.control.send(prompt('p1'))).toMatchObject({ status: 'rejected', code: 'owner-unknown' });
+		expect(r.app.bytes).toEqual([]);
+		r.doc.failGet = false;
+		// The permit landed, for a prompt nothing was sent for.
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'p1', by: A.clientId, session: A.session, state: 'sent' });
+		// The next fresh copy (a doc event) pays it.
+		r.port?.observe(r.doc.value);
+		await flush();
+		expect(r.lease()?.pending).toBeNull();
+		r.app.server.answer.set('turn/start', turnResult('t2'));
+		expect(await r.control.send(prompt('p2'))).toMatchObject({ status: 'accepted' });
+		expect(r.app.bytes).toHaveLength(1);
+	});
+
+	it('... and with no doc event, the next permit pays it first', async () => {
+		const r = await rig(idle);
+		r.doc.lose = 'landed';
+		r.doc.beforeSet = () => {
+			r.doc.failGet = true;
+		};
+		await r.control.send(prompt('p1'));
+		r.doc.failGet = false;
+		r.app.server.answer.set('turn/start', turnResult('t2'));
+		expect(await r.control.send(prompt('p2'))).toMatchObject({ status: 'accepted' });
+		expect(r.lease()?.pending).toBeNull();
+	});
+
+	it('a settle the core could not take is written once it answers', async () => {
+		const r = await rig(idle);
+		r.app.server.answer.set('turn/start', () => {
+			r.doc.failGet = true;
+			return turnResult('t2')();
+		});
+		expect(await r.control.send(prompt('p1'))).toMatchObject({ status: 'accepted' });
+		r.doc.failGet = false;
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'p1', state: 'sent' });
+		r.port?.observe(r.doc.value);
+		await flush();
+		expect(r.lease()?.pending).toBeNull();
 	});
 });
 

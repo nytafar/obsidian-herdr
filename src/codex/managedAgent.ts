@@ -24,7 +24,7 @@
  */
 
 import { gjetrMessageId, IntentLedger, messageOrigin, type IntentReceipt } from '../agentSession/intent';
-import type { InputLease, OutsideInput } from '../agentSession/inputLease';
+import type { InputLease, LeaseClient, OutsideInput } from '../agentSession/inputLease';
 import type { LeasePort, LeaseWrite } from '../agentSession/leaseProtocol';
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
@@ -53,6 +53,8 @@ export const FIRST_TURN_WAIT_MS = 5_000;
 export interface ManagedLease extends LeasePort {
 	/** The local copy, for drawing and matching evidence only (E1); null when unread or missing. */
 	lease(): InputLease | null;
+	/** This client in this Obsidian process: whose `pending` is whose (§21.2). */
+	readonly client?: LeaseClient;
 	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
 	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
 	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */

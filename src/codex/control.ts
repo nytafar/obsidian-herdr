@@ -44,6 +44,7 @@ import {
 	type LedgerEntry,
 	type RejectCode,
 } from '../agentSession/intent';
+import type { PendingSend } from '../agentSession/inputLease';
 import type { LeasePort } from '../agentSession/leaseProtocol';
 import { requestKeyId, type RequestKey, type WireId } from '../agentSession/ref';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
@@ -220,11 +221,13 @@ export class CodexControl {
 			...(sendOptions.sendAnyway !== undefined ? { sendAnyway: sendOptions.sendAnyway } : {}),
 		});
 		if (!permit.granted) return rejected(permit.code);
+		// What the permit took the place of ("Send anyway"): it comes back if this one goes nowhere.
+		const replaced = permit.replaced;
 		// Right before the bytes: a link open now, on the generation the permit was for.
 		const link = thread.link();
 		const gone = !link ? 'not-connected' : thread.generation !== generation ? 'stale-generation' : null;
 		if (!link || gone) {
-			await lease.settle(intent.intentId);
+			await lease.withdraw(intent.intentId, replaced);
 			return rejected(gone ?? 'not-connected');
 		}
 		const before = thread.runningTurnId();
@@ -241,7 +244,7 @@ export class CodexControl {
 		} catch (error) {
 			receipt = this.failure(error, intent.type);
 		}
-		return this.conclude(intent.intentId, receipt);
+		return this.conclude(intent.intentId, receipt, replaced);
 	}
 
 	// ---------------------------------------------------------------- interrupt ---
@@ -283,18 +286,25 @@ export class CodexControl {
 		const decision = commandDecision(intent.answer, held.request, thread.codexVersion());
 		if (!decision) return rejected('unsupported');
 		const epoch = held.epoch;
-		const permit = await lease.permit({ intentId: intent.intentId, type: 'answer', generation: key.generation, request: requestKeyId(key) });
+		const permit = await lease.permit({
+			intentId: intent.intentId,
+			type: 'answer',
+			generation: key.generation,
+			request: requestKeyId(key),
+		});
 		if (!permit.granted) return rejected(permit.code);
+		// An earlier answer to the same request the permit took the place of may still arrive: its block comes back if this one goes nowhere (§21.2).
+		const replaced = permit.replaced;
 		// Right before the bytes (§21.3): still delivered, on the same open epoch, with no tombstone.
 		const link = thread.link();
 		const now = goneOrCarried() ?? (!link || link.epoch !== epoch || thread.delivered(key)?.epoch !== epoch ? 'stale-epoch' : null);
 		if (now || !link) {
-			await lease.settle(intent.intentId);
+			await lease.withdraw(intent.intentId, replaced);
 			return rejected(now ?? 'not-connected');
 		}
 		ledger.record(intent, key.generation, link.epoch);
 		if (!link.answerCommandApproval(key.requestId, decision)) {
-			return this.conclude(intent.intentId, rejected('request-gone'));
+			return this.conclude(intent.intentId, rejected('request-gone'), replaced);
 		}
 		// A JSON-RPC answer has no receipt of its own: only evidence settles it.
 		return new Promise<IntentReceipt>((resolve) => {
@@ -327,14 +337,19 @@ export class CodexControl {
 		return { status: 'unconfirmed', message: UNCONFIRMED_PROMPT };
 	}
 
-	/** Records a prompt's or steer's receipt, and settles or marks the lease by it. */
-	private async conclude(intentId: string, receipt: IntentReceipt): Promise<IntentReceipt> {
+	/**
+	 * Records a prompt's or steer's receipt, and settles or marks the lease by
+	 * it. A refusal gives the permit back to what it `replaced`: the send
+	 * before it is as possible as it was (§21.2).
+	 */
+	private async conclude(intentId: string, receipt: IntentReceipt, replaced: PendingSend | null): Promise<IntentReceipt> {
 		const { ledger, lease } = this.options;
 		const entry = ledger.get(intentId);
 		// Evidence may have come first: a user message with our id is acceptance whatever the call says.
 		if (entry && entry.state === 'accepted' && receipt.status === 'unconfirmed') receipt = entry.receipt ?? receipt;
 		ledger.receipt(intentId, receipt);
 		if (receipt.status === 'unconfirmed') await lease.unconfirm(intentId);
+		else if (receipt.status === 'rejected') await lease.withdraw(intentId, replaced);
 		else await lease.settle(intentId);
 		return receipt;
 	}

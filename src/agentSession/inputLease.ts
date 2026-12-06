@@ -14,6 +14,9 @@
  *   exception and the user's "Send anyway" override of §21.2.
  * - {@link settle}: E3, a compare-and-set on the intent id: a late receipt
  *   never clears its successor's `pending`.
+ * - {@link withdraw}: a permit that was not used, or whose send was refused,
+ *   gives back the `pending` it replaced, so a re-answer or "Send anyway"
+ *   that came to nothing never lifts the block of the send before it.
  * - {@link markUnconfirmed}: E4.
  * - {@link stopCheck}: E5, which needs no empty `pending` and writes nothing.
  * - {@link takeOver}: E6, `pending` carried unchanged; also creates or
@@ -62,6 +65,13 @@ export interface PendingSend {
 	 * What the same-key exception of §21.2 compares.
 	 */
 	request?: string;
+	/**
+	 * For an answer: the turn and item the request is about, so that their
+	 * outcome in a later snapshot settles it, also in a client that never held
+	 * the request (§9.3 points 2 and 3, after Obsidian or the tab was closed).
+	 */
+	turn?: string;
+	item?: string;
 }
 
 /** Who asks: one client, in one Obsidian process. */
@@ -78,6 +88,9 @@ export interface PermitAsk extends LeaseClient {
 	generation: number;
 	/** For an answer, the request's `requestKeyId`. */
 	request?: string;
+	/** For an answer, the turn and item the request is about. */
+	turn?: string;
+	item?: string;
 	at: number;
 	/**
 	 * The user pressed "Send anyway" on the unconfirmed prompt with this
@@ -138,6 +151,8 @@ export function permit(lease: InputLease | null, ask: PermitAsk): InputLease | R
 		at: ask.at,
 		state: 'sent',
 		...(ask.request !== undefined ? { request: ask.request } : {}),
+		...(ask.turn !== undefined ? { turn: ask.turn } : {}),
+		...(ask.item !== undefined ? { item: ask.item } : {}),
 	};
 	return { ...lease, pending };
 }
@@ -157,6 +172,18 @@ export function holdsPermit(lease: InputLease | null, intentId: string, client: 
 export function settle(lease: InputLease, intentId: string): InputLease {
 	if (lease.pending?.intentId !== intentId) return lease;
 	return { ...lease, pending: null };
+}
+
+/**
+ * A permit given back: the intent was not sent, or Codex refused it. A
+ * compare-and-set on its id, like {@link settle}, but what it replaced comes
+ * back instead of nothing: an unconfirmed answer to the same request, or the
+ * unconfirmed prompt "Send anyway" was pressed on, may still arrive, and its
+ * block stands (§21.2).
+ */
+export function withdraw(lease: InputLease, intentId: string, restore: PendingSend | null): InputLease {
+	if (lease.pending?.intentId !== intentId) return lease;
+	return { ...lease, pending: restore };
 }
 
 /** E4: the intent's receipt is unconfirmed. Compare-and-set on its id, like {@link settle}. */
@@ -275,7 +302,9 @@ function readPending(value: unknown): PendingSend | null | undefined {
 		!isCount(p.generation) ||
 		typeof p.at !== 'number' ||
 		(state !== 'sent' && state !== 'unconfirmed') ||
-		(p.request !== undefined && typeof p.request !== 'string')
+		(p.request !== undefined && typeof p.request !== 'string') ||
+		(p.turn !== undefined && typeof p.turn !== 'string') ||
+		(p.item !== undefined && typeof p.item !== 'string')
 	) {
 		return undefined;
 	}
@@ -288,6 +317,8 @@ function readPending(value: unknown): PendingSend | null | undefined {
 		at: p.at,
 		state,
 		...(typeof p.request === 'string' ? { request: p.request } : {}),
+		...(typeof p.turn === 'string' ? { turn: p.turn } : {}),
+		...(typeof p.item === 'string' ? { item: p.item } : {}),
 	};
 }
 
