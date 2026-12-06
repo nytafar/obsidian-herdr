@@ -43,7 +43,7 @@
 import { isRemoteEndpoint, type ConnectionScope, type ConnectionTunnel } from '../connection';
 import { binaryNotFound, defaultDeps, expandHome, resolveHerdrBinary, type DiscoveryDeps } from '../herdr/binary';
 import { probeLocal, probeOverHc, readHcTemplates } from '../agents/probe';
-import { HcActions, primeCoreIsWindows } from '../hc/actions';
+import { HcActions, missingSpaceSentence, primeCoreIsWindows } from '../hc/actions';
 import { HC_WIRE } from '../hc/wire';
 import { multiplexerControls } from '../native/agentControls';
 import { hcClaudeDefaults } from './claudeDefaults';
@@ -85,6 +85,9 @@ import type { StatusLine } from '../settings';
 import { NO_SSH_HOST } from '../remoteLaunch';
 
 export { HERDR_APP_DOC, loadSpaces };
+
+/** How long after a failed read of the `herdr-app` document it is read again once. */
+const SPACES_RETRY_MS = 2000;
 
 /** Node's timers for the client's redial and stall clocks: a hidden window does not throttle them. */
 const NODE_TIMERS: HcTimers = {
@@ -383,7 +386,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				return scope;
 			},
 			prime: async (client, scope, retired) => {
-				await loadSpaces(client, scope, retired);
+				if (!(await loadSpaces(client, scope, retired)) && !retired()) {
+					// Not read, and not "no spaces" either (G2): once more shortly,
+					// besides the next document event and every redial.
+					setTimer(() => {
+						if (retired() || client.state === 'disposed') return;
+						void loadSpaces(client, scope, retired).catch(() => undefined);
+					}, SPACES_RETRY_MS);
+				}
 				// What an agent start on an SSH core would otherwise ask first,
 				// asked now and not waited for (once per connection).
 				if (!retired() && host.currentScope() === scope && sshScopes.has(scope)) {
@@ -542,7 +552,8 @@ function hcStartDefaults(client: () => PromptClient | null) {
 export function hcStatusLines(connection: {
 	endpoint: { runtime: Readonly<RuntimeConfig> };
 	client: Pick<HcClient, 'argv' | 'state' | 'hello' | 'mismatch' | 'lastError'>;
-	scope: Pick<HcScope, 'workspaceId' | 'workspaceLabel' | 'method' | 'size' | 'spacesLoaded'>;
+	scope: Pick<HcScope, 'workspaceId' | 'workspaceLabel' | 'method' | 'size' | 'spacesLoaded'> &
+		Partial<Pick<HcScope, 'missingBinding' | 'spacesReadError'>>;
 }): StatusLine[] {
 	const { client, scope } = connection;
 	const runtime = connection.endpoint.runtime;
@@ -568,8 +579,12 @@ export function hcStatusLines(connection: {
 			warning: true,
 		});
 	}
-	if (!scope.spacesLoaded) {
+	if (!scope.spacesLoaded && scope.spacesReadError) {
+		lines.push({ text: `Scope: could not read the herdr-app spaces: ${scope.spacesReadError}`, warning: true });
+	} else if (!scope.spacesLoaded) {
 		lines.push({ text: 'Scope: reading the herdr-app spaces…' });
+	} else if (scope.missingBinding) {
+		lines.push({ text: `Scope: ${missingSpaceSentence(scope.missingBinding)}`, warning: true });
 	} else if (scope.method === 'cwd') {
 		lines.push({ text: `Scope: ${scope.workspaceLabel ?? scope.workspaceId ?? ''} (no space matched), ${scope.size} agents` });
 	} else if (scope.workspaceId) {

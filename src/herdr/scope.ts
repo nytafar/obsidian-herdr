@@ -283,9 +283,20 @@ export function resolveWorkspace(
 	workspaces: WorkspaceInfo[],
 	panes: PaneInfo[],
 	options: ScopeOptions,
-): { workspaceId: string | null; method: ResolutionMethod } {
+): { workspaceId: string | null; method: ResolutionMethod; missing?: string } {
 	const override = options.workspaceId?.trim();
-	if (override) return { workspaceId: override, method: 'setting' };
+	if (override) {
+		// Only a workspace herdr has (G3): an id from another server, or one
+		// since closed, shows nothing and says so rather than an empty list
+		// that looks like no agents. A name stored before ids were asked for
+		// still finds its workspace.
+		const match =
+			workspaces.find((workspace) => workspace.workspace_id === override) ??
+			workspaces.find((workspace) => workspace.label === override);
+		return match
+			? { workspaceId: match.workspace_id, method: 'setting' }
+			: { workspaceId: null, method: 'setting', missing: override };
+	}
 
 	const name = (options.vaultName ?? lastPathSegment(options.vaultPath)).trim();
 	if (name) {
@@ -366,6 +377,8 @@ export class WorkspaceScope {
 	private statusSeq = 0;
 	private resolvedId: string | null = null;
 	private resolutionMethod: ResolutionMethod = 'none';
+	/** The workspace setting when herdr has no such workspace (G3); null otherwise. */
+	private missing: string | null = null;
 	/** Handler tuples differ per event, so the table is untyped and `on` re-narrows. */
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
 
@@ -379,6 +392,11 @@ export class WorkspaceScope {
 
 	get method(): ResolutionMethod {
 		return this.resolutionMethod;
+	}
+
+	/** The runtime's workspace setting when herdr has no such workspace, else null. */
+	get missingBinding(): string | null {
+		return this.missing;
 	}
 
 	/** Label of the scoped workspace, when it is known. */
@@ -576,15 +594,17 @@ export class WorkspaceScope {
 	 * `workspaceResolved` once when the identity changed.
 	 */
 	private reconcile(rebuild = false): void {
-		const { workspaceId, method } = resolveWorkspace(
+		const { workspaceId, method, missing } = resolveWorkspace(
 			this.workspaces,
 			[...this.inventory.values()],
 			this.options,
 		);
-		const changedWorkspace = workspaceId !== this.resolvedId || method !== this.resolutionMethod;
+		const changedWorkspace =
+			workspaceId !== this.resolvedId || method !== this.resolutionMethod || (missing ?? null) !== this.missing;
 		if (!changedWorkspace && !rebuild) return;
 		this.resolvedId = workspaceId;
 		this.resolutionMethod = method;
+		this.missing = missing ?? null;
 
 		const next = new Map<string, PaneState>();
 		if (workspaceId !== null) {
@@ -715,8 +735,11 @@ export class WorkspaceScope {
 			case 'workspace_updated':
 			case 'workspace_metadata_updated': {
 				const workspace = event.data.workspace;
-				// A label can change through an update too, not only through a rename.
-				if (this.mergeWorkspace(workspace) && this.resolutionMethod !== 'setting') this.reconcile();
+				// A label can change through an update too, and a workspace the
+				// setting names may be back.
+				if (this.mergeWorkspace(workspace) && (this.resolutionMethod !== 'setting' || this.missing !== null)) {
+					this.reconcile();
+				}
 				return;
 			}
 			case 'workspace_renamed': {
@@ -725,8 +748,9 @@ export class WorkspaceScope {
 				if (!workspaceId || label === null) return;
 				const existing = this.workspaces.find((entry) => entry.workspace_id === workspaceId);
 				if (existing) existing.label = label;
-				// A rename can make a workspace match the vault name, or stop matching.
-				if (this.resolutionMethod !== 'setting') this.reconcile();
+				// A rename can make a workspace match the vault name, or stop
+				// matching, or match a name the setting still holds.
+				if (this.resolutionMethod !== 'setting' || this.missing !== null) this.reconcile();
 				return;
 			}
 			case 'workspace_closed': {
@@ -740,13 +764,12 @@ export class WorkspaceScope {
 				if (workspaceId === this.resolvedId) {
 					// The purge above already emptied the scoped map, so identity is
 					// all that is left to move. A fallback rule may pick another
-					// workspace right away; a setting override stays unresolved until
-					// the settings change.
-					const wasSetting = this.resolutionMethod === 'setting';
+					// workspace right away; a setting override is now missing (G3)
+					// until it is back or the settings change.
 					this.resolvedId = null;
 					this.resolutionMethod = 'none';
-					if (!wasSetting) this.reconcile();
-					if (this.resolvedId === null) this.emit('workspaceResolved', null, 'none');
+					this.reconcile();
+					if (this.resolvedId === null && this.missing === null) this.emit('workspaceResolved', null, 'none');
 				} else if (this.resolvedByPanes()) {
 					this.reconcile();
 				}

@@ -467,6 +467,7 @@ export class ListRuntime {
 			platform: () => process.platform,
 			windowsRegistryPath: paneRegistryPath,
 			workspaceId: () => this.scope?.workspaceId ?? null,
+			missingWorkspace: () => this.scope?.missingBinding ?? null,
 			request: <T,>(method: string, params: unknown): Promise<T> => {
 				const client = this.client;
 				if (!client) return Promise.reject(new Error('not connected to herdr'));

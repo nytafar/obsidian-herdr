@@ -44,7 +44,7 @@ export interface CachedRows {
 
 /** The published connection as the list reads it. */
 export interface ListSession {
-	scope: { readonly workspaceId: string | null; list(): PaneState[] };
+	scope: { readonly workspaceId: string | null; readonly missingBinding?: string | null; list(): PaneState[] };
 	tabLabels: { labels(): ReadonlyMap<string, string> };
 }
 
@@ -105,9 +105,12 @@ export function agentListState(facts: AgentListFacts, hidden: ReadonlySet<string
 		// Still coming up: last time's rows, not yet live, rather than a
 		// list that says nothing is there (0.11.0).
 		if (!unavailable && facts.connecting()) return connectingState(facts);
+		const missing = scope?.missingBinding;
 		return {
 			kind: 'empty',
-			text: scope
+			text: missing
+				? `The workspace "${missing}" set for this runtime is not there. Open it, or pick another in the settings.`
+				: scope
 				? 'No herdr workspace matches this vault yet.'
 				: unavailable
 					? issueSentence(unavailable)

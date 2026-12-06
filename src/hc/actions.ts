@@ -168,10 +168,36 @@ export function hcTerminalName(name: string): string {
 /** What the actions need of the scope besides the host: the resolved space. */
 export interface HcActionScope {
 	readonly space: { id: string; name: string | null } | null;
+	/**
+	 * The space id or vault root the scope resolved; null while it has not,
+	 * when an agent started now would land in no space at all. Absent on a
+	 * scope that does not say.
+	 */
+	readonly workspaceId?: string | null;
+	/** The runtime's space setting when the core has no such space (G1); absent or null otherwise. */
+	readonly missingBinding?: string | null;
 	/** The core's version from its `hello`, null or absent while unknown (`keep` for a controlled agent). */
 	readonly coreVersion?: string | null;
 	/** A terminal on the core as last reported, in scope or not (the view switch reads it). */
 	terminal?(address: string): HcTerminal | undefined;
+}
+
+/**
+ * Why an agent cannot start in the scope as it is, or null. A space the
+ * setting names but the core lacks is never written as `herdr.space`:
+ * herdr-app would make a new space of it (G1). A scope still reading its
+ * spaces would start the agent in none.
+ */
+export function startScopeIssue(scope: HcActionScope | null): string | null {
+	const missing = scope?.missingBinding;
+	if (missing) return missingSpaceSentence(missing);
+	if (scope && scope.workspaceId === null) return 'the herdr-app spaces have not been read yet. Try again in a moment.';
+	return null;
+}
+
+/** What the list, the status and a refused start say about a space the core lacks. */
+export function missingSpaceSentence(binding: string): string {
+	return `the space "${binding}" set for this runtime is not on herdr-core. Open it in Herdr, or pick another in the settings.`;
 }
 
 export interface StartedHcAgent {
@@ -262,6 +288,11 @@ export class HcActions implements RuntimeActions {
 		const issue = remoteVaultPathIssue(this.host.runtime(), this.host.localVaultPath?.());
 		if (issue) {
 			this.host.notice(`Gjetr: ${issue}. Set it in the plugin settings.`);
+			return null;
+		}
+		const unscoped = startScopeIssue(this.scope());
+		if (unscoped) {
+			this.host.notice(`Gjetr: ${unscoped}`);
 			return null;
 		}
 		const agent = await agentToStart(this.host, options);

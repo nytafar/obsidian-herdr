@@ -127,6 +127,13 @@ describe('herdr’s status lines', () => {
 		});
 	});
 
+	it('warns that the workspace the setting names is not in herdr (G3)', () => {
+		expect(lines(runtime(), { live: { scope: { workspaceId: null, missingBinding: 'wZ' } as never } }).at(-1)).toEqual({
+			text: 'Workspace: "wZ" is set for this runtime, but herdr has no such workspace. Open it in herdr, or pick another.',
+			warning: true,
+		});
+	});
+
 	it('warns of a protocol mismatch the client reported, and the root line hears of it', () => {
 		const mismatch: ProtocolMismatch = { server: 23, expected: 22, version: '0.10.0' };
 		const warned = lines(runtime(), { live: { lastMismatch: mismatch } }).find((line) =>

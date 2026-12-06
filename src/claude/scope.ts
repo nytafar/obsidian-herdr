@@ -90,6 +90,11 @@ export class ClaudeScope implements ConnectionScope {
 		return this.loaded ? CLAUDE_SCOPE_LABEL : null;
 	}
 
+	/** The vault is always there: this kind has no setting to miss. */
+	get missingBinding(): string | null {
+		return null;
+	}
+
 	get method(): ResolutionMethod {
 		return this.loaded ? 'setting' : 'none';
 	}

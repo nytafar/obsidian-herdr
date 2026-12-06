@@ -448,6 +448,23 @@ describe('the herdr-core kind', () => {
 		coordinator.dispose();
 	});
 
+	it('says when the space the setting names is missing, and when the spaces could not be read (G1, G2)', () => {
+		const status = (scope: Record<string, unknown>) =>
+			hcStatusLines({
+				endpoint: { runtime: LOCAL_HC },
+				client: { argv: ['hc', 'connect'], state: 'connected', hello: null, mismatch: null, lastError: null },
+				scope: { workspaceId: null, workspaceLabel: null, method: 'none', size: 0, spacesLoaded: true, ...scope },
+			} as never).at(-1);
+		expect(status({ missingBinding: 'hvelv', method: 'setting' })).toEqual({
+			text: 'Scope: the space "hvelv" set for this runtime is not on herdr-core. Open it in Herdr, or pick another in the settings.',
+			warning: true,
+		});
+		expect(status({ spacesLoaded: false, spacesReadError: 'the holder is restarting' })).toEqual({
+			text: 'Scope: could not read the herdr-app spaces: the holder is restarting',
+			warning: true,
+		});
+	});
+
 	it('says what it found and why it is not connected, in its own words (#187)', () => {
 		const kind = createHerdrCoreKind(kindHost(fakeSpawner().spawn, manualTimers().timers));
 		const binary = { path: '/home/u/.local/bin/hc', source: 'directory' as const };
@@ -627,6 +644,34 @@ describe('the herdr-core kind', () => {
 		expect(scope.method).toBe('cwd');
 		client.dispose();
 	});
+
+	it('does not take a failed read of the document for no spaces (G2)', async () => {
+		let fail = true;
+		const doc = { spaces: [{ id: 'sp1', name: 'v', folder: '/v', tabs: [] }] };
+		const { spawn } = fakeSpawner((core) => {
+			core.handlers.set('doc.get', () => {
+				if (fail) throw new RpcError('unavailable', 'the holder is restarting');
+				return { value: doc, version: 1 };
+			});
+		});
+		const client = new HcClient({ argv: ['hc'], spawn, timers: manualTimers().timers });
+		await client.ping();
+		const scope = new HcScope({ space: '', vaultPath: '/v', vaultName: 'v' });
+		// Nothing read yet: unresolved, not the cwd rule.
+		expect(await loadSpaces(client, scope, () => false)).toBe(false);
+		expect(scope.spacesLoaded).toBe(false);
+		expect(scope.workspaceId).toBeNull();
+		expect(scope.spacesReadError).toContain('restarting');
+		fail = false;
+		expect(await loadSpaces(client, scope, () => false)).toBe(true);
+		expect(scope.space).toEqual({ id: 'sp1', name: 'v' });
+		expect(scope.spacesReadError).toBeNull();
+		// Read before: a later failure keeps those spaces.
+		fail = true;
+		expect(await loadSpaces(client, scope, () => false)).toBe(false);
+		expect(scope.space).toEqual({ id: 'sp1', name: 'v' });
+		client.dispose();
+	});
 });
 
 interface Recorded {
@@ -692,6 +737,22 @@ describe('herdr-core actions', () => {
 		expect(started).toEqual({ paneId: 't12', name: 'notes-2', kind: 'claude' });
 		expect(notices[0]).toContain('started claude agent "notes-2"');
 		expect(opened).toEqual(['t12']);
+	});
+
+	it('starts nothing while the space the setting names is not on the core (G1)', async () => {
+		const { host, calls, notices } = actionHost(() => ({ address: 't12', name: 'notes-2' }));
+		const actions = new HcActions(host, () => ({ space: null, workspaceId: null, missingBinding: 'hvelv' }));
+		expect(await actions.startAgentHere('/home/lasse/hvelv/notes')).toBeNull();
+		expect(calls.filter((call) => call.method === 'terminal.run')).toEqual([]);
+		expect(notices[0]).toContain('the space "hvelv" set for this runtime is not on herdr-core');
+	});
+
+	it('starts nothing while the spaces are still being read, so no agent lands outside every space', async () => {
+		const { host, calls, notices } = actionHost(() => ({ address: 't12', name: 'notes-2' }));
+		const actions = new HcActions(host, () => ({ space: null, workspaceId: null, missingBinding: null }));
+		expect(await actions.startAgentHere('/home/lasse/hvelv/notes')).toBeNull();
+		expect(calls.filter((call) => call.method === 'terminal.run')).toEqual([]);
+		expect(notices[0]).toContain('have not been read yet');
 	});
 
 	it('starts the agent through PowerShell when Obsidian runs on Windows', async () => {

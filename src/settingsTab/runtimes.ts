@@ -502,9 +502,9 @@ const SSH_HOST_DESC =
 	'SSH destination, for example user@host or an alias from your SSH config. Key-based login without a passphrase prompt is required.';
 const REMOTE_VAULT_DESC = `Absolute path of this vault on the remote host; a leading ~/ is the remote home. Folder actions resolve note paths against it. Leave empty to search the host for the vault's ${VAULT_MARKER_FILE} file, then for a folder named like the vault.`;
 const WORKSPACE_DESC =
-	'Pin this runtime to one herdr workspace. Leave empty to match the workspace labelled like the vault folder, then the one whose panes run inside the vault. Ids are opaque and change between servers.';
+	'Pin this runtime to one herdr workspace. Leave empty to match the workspace labelled like the vault folder, then the one whose panes run inside the vault. Ids are opaque and change between servers. While herdr has no workspace by this id or label, the list says so and starts nothing.';
 const SPACE_DESC =
-	'Pin this runtime to one herdr-app space, by name or id. Leave empty to match the space named like the vault folder, then the terminals running inside the vault.';
+	'Pin this runtime to one herdr-app space, by id or name. An id survives a rename; a name does not. Leave empty to match the space named like the vault folder, then the terminals running inside the vault. While herdr-core has no such space, the list says so and starts nothing.';
 
 /**
  * The root's one line (PRD M1): "Active runtime: <name> · connected", a
