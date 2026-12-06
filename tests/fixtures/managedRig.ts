@@ -48,6 +48,8 @@ export interface RigClient {
 	/** What the plain sender under the managed one was asked: never a managed pane's. */
 	plain: string[];
 	requester: Requester;
+	/** While true, the core's `doc` events do not reach this client: its local copy goes stale. */
+	deaf: boolean;
 	/** The connection to the core went (and came back with `connect`). */
 	disconnect(): void;
 	connect(): Promise<void>;
@@ -128,6 +130,7 @@ export class ManagedRig {
 			responder: managedResponder(undefined, () => agents),
 			plain,
 			requester,
+			deaf: false,
 			disconnect: () => {
 				connected = false;
 				leases.disconnected();
@@ -150,7 +153,7 @@ export class ManagedRig {
 
 	/** The lease document changed: every client hears it, as hc's `doc` event. */
 	docChanged(): void {
-		for (const client of this.clients) client.leases.docChanged(LEASE_DOC);
+		for (const client of this.clients) if (!client.deaf) client.leases.docChanged(LEASE_DOC);
 	}
 
 	/** The lease document as the core holds it. */

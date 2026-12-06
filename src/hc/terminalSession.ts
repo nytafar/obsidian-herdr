@@ -162,6 +162,12 @@ export interface HcTerminalSessionOptions {
 	 * leaves the failure to the usual handling.
 	 */
 	retryAfter?: (error: unknown) => { delayMs: number; message: string } | null;
+	/**
+	 * The one gate this tab's input passes (spec 0.12.0, E9): false keeps
+	 * keystrokes, pastes and reported mouse input off the terminal at
+	 * `address`. Read per write, from the local copy only. Open when absent.
+	 */
+	inputGate?: (address: string) => boolean;
 }
 
 type Listener<K extends keyof TerminalSessionEventMap> = (...args: TerminalSessionEventMap[K]) => void;
@@ -381,6 +387,7 @@ export class HcTerminalSession {
 	input(data: string | Uint8Array): boolean {
 		const stream = this.stream;
 		if (!stream || this.options.mode !== 'control' || this.disposed || this.streamFace()) return false;
+		if (this.options.inputGate && !this.options.inputGate(this.address ?? this.options.target)) return false;
 		const bytes = typeof data === 'string' ? utf8Bytes(data) : data;
 		for (let at = 0; at < bytes.length; at += INPUT_CHUNK_BYTES) {
 			stream.write(bytes.subarray(at, at + INPUT_CHUNK_BYTES));

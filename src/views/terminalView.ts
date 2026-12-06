@@ -854,7 +854,7 @@ export class TerminalView extends ItemView {
 			// "Open in terminal": the tab's own view switch (#92, #104), which is
 			// how a block this view must never press Enter on gets answered.
 			openInTerminal: () => {
-				this.detached('open in terminal', () => this.setPaneView('terminal'));
+				this.detached('open in terminal', () => this.openInTerminal());
 			},
 			onPromptInput: (inputEl) => attachPromptSuggest(inputEl, { app: this.app, ...this.context.promptSource() }),
 			// Links open beside this leaf, never in it (#114).
@@ -1634,6 +1634,35 @@ export class TerminalView extends ItemView {
 		const paneId = this.terminal.identity.paneId;
 		const endpoint = this.context.endpoint();
 		if (paneId && endpoint) this.context.kind()?.paneViewChosen?.(endpoint, paneId, this.view());
+	}
+
+	/**
+	 * "Open in terminal" (spec 0.12.0, §10.1): a terminal that can be typed
+	 * in. For a pane whose agent has an input owner, the kind moves the input
+	 * to the terminal and starts the agent's TUI when it is missing; the tab
+	 * then attaches to it in control mode, whatever `defaultAttachMode` says,
+	 * shows the terminal and takes the focus. Any other pane only switches.
+	 */
+	private async openInTerminal(): Promise<void> {
+		const identity = this.terminal.identity;
+		const endpoint = this.context.endpoint();
+		const opening = identity.paneId && endpoint ? this.context.kind()?.openInTerminal?.(endpoint, identity.paneId) : undefined;
+		const opened = opening ? await opening : null;
+		if (opened === null) {
+			await this.setPaneView('terminal');
+			return;
+		}
+		if ('problem' in opened) {
+			new Notice(`Gjetr: ${opened.problem}`);
+			return;
+		}
+		if (opened.address !== identity.paneId || identity.mode !== 'control') {
+			this.updateToggleAction('control');
+			this.app.workspace.requestSaveLayout();
+			await this.setIdentity({ ...identity, paneId: opened.address, mode: 'control' });
+		}
+		await this.setPaneView('terminal');
+		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
 	}
 
 	/**

@@ -33,11 +33,16 @@ type Agents = () => HcManagedAgents | null;
 /** Codes a held queue row waits out rather than fails on (E7). */
 const HOLD_CODES = new Set(['not-owner', 'owner-unknown', 'send-pending']);
 
-/** Resolves for a receipt that says the agent took it; throws its words otherwise. */
-function settleReceipt(receipt: IntentReceipt, held: boolean): void {
+/**
+ * Resolves for a receipt that says the agent took it; throws its words
+ * otherwise. A refusal for not holding input says which surface has it, as
+ * the local copy last told (`reason`).
+ */
+function settleReceipt(receipt: IntentReceipt, held: boolean, reason: string | null = null): void {
 	if (receipt.status === 'accepted' || receipt.status === 'settled') return;
-	if (receipt.status === 'rejected' && held && HOLD_CODES.has(receipt.code)) throw new PromptHeldBack(receipt.message);
-	throw new Error(receipt.message);
+	const message = receipt.status === 'rejected' && receipt.code === 'not-owner' && reason ? reason : receipt.message;
+	if (receipt.status === 'rejected' && held && HOLD_CODES.has(receipt.code)) throw new PromptHeldBack(message);
+	throw new Error(message);
 }
 
 /** The prompt box's sender: a managed pane's by intent, every other pane's through `plain`. */
@@ -49,7 +54,7 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			if (!agent) return plain.send(paneId, text, images, options);
 			if (images?.length) throw new Error(MANAGED_NO_IMAGES);
 			const receipt = await agent.prompt(text, { steer: options === SEND_NOW });
-			settleReceipt(receipt, options?.held === true);
+			settleReceipt(receipt, options?.held === true, agents()?.blockedReason(paneId) ?? null);
 		},
 		imagesUnavailable: (paneId) => (agentAt(paneId) ? MANAGED_NO_IMAGES : (plain.imagesUnavailable?.(paneId) ?? null)),
 		interrupt: async (paneId) => {
@@ -65,7 +70,8 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			if (agent) return agent.canInterrupt();
 			return plain.interrupt ? (plain.canInterrupt?.(paneId) ?? true) : false;
 		},
-		blocked: (paneId) => (agentAt(paneId) ? null : (plain.blocked?.(paneId) ?? null)),
+		// The local copy's reason (§10.1): drawn only; every send still asks the core (E1, E2).
+		blocked: (paneId) => (agentAt(paneId) ? (agents()?.blockedReason(paneId) ?? null) : (plain.blocked?.(paneId) ?? null)),
 	};
 }
 

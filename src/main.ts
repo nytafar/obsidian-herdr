@@ -254,6 +254,7 @@ export default class HerdrPlugin extends Plugin {
 	readonly promptQueues = new PromptQueues({
 		models: this.sessionModels,
 		sender: (endpointId) => this.listRuntime.endpoints.controls(endpointId)?.prompt ?? null,
+		input: (endpointId) => this.listRuntime.endpoints.controls(endpointId)?.input ?? null,
 		notify: notice,
 	});
 	/**

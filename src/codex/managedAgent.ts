@@ -23,9 +23,9 @@
  * channel is the host's to open.
  */
 
-import { gjetrMessageId, IntentLedger, type IntentReceipt } from '../agentSession/intent';
-import type { InputLease } from '../agentSession/inputLease';
-import type { LeasePort } from '../agentSession/leaseProtocol';
+import { gjetrMessageId, IntentLedger, messageOrigin, type IntentReceipt } from '../agentSession/intent';
+import type { InputLease, OutsideInput } from '../agentSession/inputLease';
+import type { LeasePort, LeaseWrite } from '../agentSession/leaseProtocol';
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
@@ -37,7 +37,7 @@ import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding 
 import { RpcCallError } from './rpc';
 import { isOverloaded } from './retry';
 import { emptyThread, type ThreadState } from './threadReducer';
-import { ThreadConversation, threadKey, type ThreadConnect } from './threadConversation';
+import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
 import type { WireTurn } from './wire';
 import type { MessageChannel } from './wsClient';
 
@@ -51,7 +51,15 @@ export const FIRST_TURN_WAIT_MS = 5_000;
 export interface ManagedLease extends LeasePort {
 	/** The local copy, for drawing and matching evidence only (E1); null when unread or missing. */
 	lease(): InputLease | null;
+	/** E10: a user message from elsewhere moves the owner to the terminal, by a versioned write. */
+	yieldTo?(input: OutsideInput): Promise<LeaseWrite>;
 }
+
+/** What the strip says once a message typed in the terminal moved the input there (E10). */
+export const TYPED_IN_TERMINAL = 'Something was typed in the terminal. The terminal has input now.';
+
+/** What the strip says of a user message whose origin Codex did not say (§21.4): the owner stays. */
+export const UNKNOWN_ORIGIN = 'A message arrived that Gjetr cannot place. Input stays where it was.';
 
 /** The bootstrap's steps around the first message (§21.1), which the host runs over hc. */
 export interface ManagedFirstTurn {
@@ -131,6 +139,8 @@ export class ManagedAgent {
 	private readonly handles = new Set<AgentConversation>();
 	private lingerTimer: HostTimer | null = null;
 	private disposed = false;
+	/** What moved the input without this client asking, for the strip; null otherwise. */
+	private note: string | null = null;
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
@@ -159,6 +169,24 @@ export class ManagedAgent {
 	/** Why the view cannot show or send what it should, beside the thread's own problem. */
 	get problem(): string | null {
 		return this.problemText;
+	}
+
+	/** What moved the input without this client asking (E10), until this client takes it again. */
+	get inputNote(): string | null {
+		return this.note;
+	}
+
+	/** The user took input somewhere: what the strip said before is over. */
+	clearInputNote(): void {
+		if (this.note === null) return;
+		this.note = null;
+		this.host.changed?.();
+	}
+
+	private setNote(note: string): void {
+		if (this.note === note) return;
+		this.note = note;
+		this.host.changed?.();
 	}
 
 	// ------------------------------------------------------------ the conversation ---
@@ -233,6 +261,7 @@ export class ManagedAgent {
 			},
 		);
 		this.thread = thread;
+		thread.onEvidence((evidence) => this.onEvidence(thread, evidence));
 		const capabilities = (): { steer: boolean; interrupt: boolean } => codexCapabilities(thread.codexVersion());
 		this.control = new CodexControl({
 			clientId: this.host.clientId,
@@ -274,6 +303,37 @@ export class ManagedAgent {
 			{ channel, epoch: connect.epoch, target: { resume: connect.threadId }, clientVersion: this.host.clientVersion },
 			(delivery) => this.onDelivery(delivery, sink),
 		);
+	}
+
+	/** What the thread learns that the agent acts on itself: input typed elsewhere (E10). */
+	private onEvidence(thread: ThreadConversation<CodexLink>, evidence: ThreadEvidence): void {
+		if (evidence.type === 'userMessage') this.outsideInput(thread, evidence);
+	}
+
+	/**
+	 * E10 as §21.4 has it: a user message on the open epoch with a client id
+	 * that is not Gjetr's, while the native view owns input, moves the owner
+	 * to the terminal, if the core still has the term this client saw. A
+	 * message with no client id says nothing of where it came from: a note,
+	 * and the owner stays.
+	 */
+	private outsideInput(thread: ThreadConversation<CodexLink>, evidence: Extract<ThreadEvidence, { type: 'userMessage' }>): void {
+		if (!evidence.live || evidence.epoch !== thread.openEpoch()) return;
+		const origin = messageOrigin(evidence.clientId);
+		if (origin === 'gjetr') return;
+		const lease = this.host.lease.lease();
+		if (!lease || lease.owner !== 'native') return;
+		if (origin === 'unknown') {
+			this.setNote(UNKNOWN_ORIGIN);
+			return;
+		}
+		const current = evidence.generation === this.binding.session.generation && lease.generation === evidence.generation;
+		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term });
+		void moved
+			?.then((write) => {
+				if (write.status === 'written' && write.lease.owner === 'terminal') this.setNote(TYPED_IN_TERMINAL);
+			})
+			.catch(() => undefined);
 	}
 
 	/** Every delivery of the thread's links passes here first: what the agent itself must know of. */

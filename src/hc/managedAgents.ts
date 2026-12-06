@@ -25,6 +25,7 @@ import type { InputLease } from '../agentSession/inputLease';
 import {
 	MANAGED_UNAVAILABLE,
 	readCodexLabels,
+	TERMINAL_OPENS_LATER,
 	tuiTerminalName,
 	type ManagedBinding,
 } from '../codex/managed';
@@ -47,12 +48,17 @@ import {
 } from './managedCodex';
 import { agentKindOf, type HcTerminal } from './model';
 import type { IngestListener, ManagedRow } from './scope';
+import type { InputState } from '../native/agentControls';
+import { inputBlocked, inputStateOf, queuePausedBy, terminalInputOpen, INPUT_UNKNOWN } from './managedInput';
 
 /** A binding's row while its TUI is gone and its App Server runs (§7 rule 2). */
 export const TERMINAL_CLOSED = 'Terminal closed';
 
 /** A binding's row once its App Server ended (§8.3): no restart without the user. */
 export const SERVER_STOPPED = 'App Server stopped';
+
+/** Why "Open in terminal" starts no TUI while the App Server is down (§8.3). */
+export const SERVER_STOPPED_PROBLEM = "The App Server has stopped. Restart it to open the terminal.";
 
 /** Said for a Codex terminal that is no managed agent (§6.1, §11.1). */
 export const PLAIN_CODEX_REASON =
@@ -239,6 +245,86 @@ export class HcManagedAgents implements ConversationSource {
 		if (!pane) return null;
 		const lease = this.options.leases.lease(pane.agent.bindingId);
 		return { lease: lease.lease(), read: lease.read() };
+	}
+
+	// ------------------------------------------------------------ input (§10.1) ---
+
+	/** The pane's input state as the local copy has it; null for a pane that is no managed agent. */
+	inputState(address: string): InputState | null {
+		const pane = this.pane(address);
+		if (!pane) return null;
+		// An uncommitted start has no lease yet, and only this client knows it (§21.1).
+		if (pane.role === 'start') return { owner: 'native', mine: true, pending: false, note: null };
+		const lease = this.options.leases.lease(pane.agent.bindingId);
+		return inputStateOf(lease.lease(), lease.read(), this.options.leases.client, pane.agent.inputNote);
+	}
+
+	/** Why the prompt box sends nothing now, or null (§10.1). */
+	blockedReason(address: string): string | null {
+		const pane = this.pane(address);
+		if (!pane || pane.role === 'start') return null;
+		const lease = this.options.leases.lease(pane.agent.bindingId);
+		return inputBlocked(lease.lease(), lease.read(), this.options.leases.client);
+	}
+
+	/** Why the pane's queue waits (E7), or null. */
+	queuePaused(address: string): string | null {
+		const pane = this.pane(address);
+		if (!pane || pane.role === 'start') return null;
+		const lease = this.options.leases.lease(pane.agent.bindingId);
+		return queuePausedBy(lease.lease(), lease.read(), this.options.leases.client);
+	}
+
+	/**
+	 * E9: whether a Gjetr terminal tab's keystrokes reach `address`. Any
+	 * other terminal's always do; an App Server's never (nothing is typed
+	 * into it, §7 rule 2).
+	 */
+	terminalInputOpen(address: string): boolean {
+		const pane = this.pane(address);
+		if (!pane) return true;
+		if (pane.role !== 'tui') return false;
+		const lease = this.options.leases.lease(pane.agent.bindingId);
+		return terminalInputOpen(lease.lease(), lease.read());
+	}
+
+	/**
+	 * E6: this client's explicit switch to `surface`, one versioned write;
+	 * creates or repairs a missing entry (E8). Rejects with why the core did
+	 * not take it.
+	 */
+	async take(address: string, surface: 'native' | 'terminal'): Promise<void> {
+		const pane = this.pane(address);
+		if (!pane) return;
+		if (pane.role === 'start') {
+			if (surface === 'terminal') throw new Error(TERMINAL_OPENS_LATER);
+			return;
+		}
+		const agent = pane.agent;
+		const write = await this.options.leases.lease(agent.bindingId).take(surface, agent.binding.session.generation);
+		if (write.status === 'rejected') throw new Error(INPUT_UNKNOWN);
+		agent.clearInputNote();
+		this.changedBinding(agent.bindingId);
+	}
+
+	/**
+	 * "Open in terminal", steps 1 and 3 (§10.1): the input to the terminal,
+	 * then the binding's TUI, started on the same thread when it is missing.
+	 * Resolves with the TUI's address, or why there is none; null for a pane
+	 * that is no managed agent, which opens as any other.
+	 */
+	async openTerminal(address: string): Promise<{ address: string } | { problem: string } | null> {
+		const pane = this.pane(address);
+		if (!pane) return null;
+		if (pane.role === 'start') return { problem: TERMINAL_OPENS_LATER };
+		// Step 1: an unreachable core still switches the tab; E8 holds then.
+		await this.take(address, 'terminal').catch(() => undefined);
+		const binding = pane.agent.binding;
+		if (pane.collected && !pane.collected.serverRunning) return { problem: SERVER_STOPPED_PROBLEM };
+		if (binding.tui && this.options.scope.terminal(binding.tui)?.state !== 'finished') return { address: binding.tui };
+		const started = await this.options.bootstrap.startTui(binding, this.placementOf(binding));
+		this.sync();
+		return started.ok ? { address: started.address } : { problem: started.reason };
 	}
 
 	// ------------------------------------------------------------ the thread source ---

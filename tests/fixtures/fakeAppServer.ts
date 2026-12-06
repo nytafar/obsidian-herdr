@@ -50,7 +50,11 @@ export class FakeAppServer {
 	autoComplete = true;
 	/** An error the next request of a method answers with. */
 	readonly failNext = new Map<string, { code: number; message: string }>();
-	/** Methods whose answers are never sent (a lost reply). */
+	/** While true, requests are done but nothing reaches any client: no answer, no event. */
+	mute = false;
+	/** Methods whose requests are lost before the server reads them. */
+	readonly lose = new Set<string>();
+	/** Methods done as asked whose answers are never sent (a lost reply). */
 	readonly swallow = new Set<string>();
 	private n = 0;
 
@@ -69,6 +73,7 @@ export class FakeAppServer {
 			const method = message.method;
 			const params = message.params ?? {};
 			this.requests.push({ method, params });
+			if (this.lose.has(method)) return;
 			void Promise.resolve().then(() => this.answer(connection, id, method, params));
 		};
 		return Promise.resolve(channel);
@@ -89,6 +94,11 @@ export class FakeAppServer {
 	stop(): void {
 		this.listening = false;
 		for (const connection of this.connections) connection.server.end('server went away');
+	}
+
+	/** Every client's connection breaks; the server goes on listening. */
+	dropConnections(): void {
+		for (const connection of this.connections) connection.server.end('connection reset');
 	}
 
 	/** Something typed in the TUI: a turn with a user message no Gjetr client sent (E10). */
@@ -128,14 +138,15 @@ export class FakeAppServer {
 	// ---------------------------------------------------------------- the wire ---
 
 	private answer(connection: Connection, id: number | string, method: string, params: Json): void {
-		if (this.swallow.has(method)) return;
 		const failure = this.failNext.get(method);
 		if (failure) {
 			this.failNext.delete(method);
 			connection.server.send(JSON.stringify({ id, error: failure }));
 			return;
 		}
-		const reply = (result: unknown): void => connection.server.send(JSON.stringify({ id, result }));
+		const reply = (result: unknown): void => {
+			if (!this.swallow.has(method) && !this.mute) connection.server.send(JSON.stringify({ id, result }));
+		};
 		const refuse = (code: number, message: string): void => connection.server.send(JSON.stringify({ id, error: { code, message } }));
 		switch (method) {
 			case 'initialize':
@@ -240,6 +251,7 @@ export class FakeAppServer {
 	}
 
 	private notify(threadId: string, method: string, params: Json): void {
+		if (this.mute) return;
 		const text = JSON.stringify({ method, params });
 		for (const connection of this.connections) if (connection.threads.has(threadId)) connection.server.send(text);
 	}

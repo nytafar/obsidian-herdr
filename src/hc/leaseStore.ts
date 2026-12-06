@@ -101,6 +101,8 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 	private readonly held = new Map<string, Held>();
 	private readonly listeners = new Set<(bindingId: string) => void>();
 	private loaded = false;
+	/** The document as last read: what a port made later starts from. */
+	private lastValue: unknown = null;
 	private reading: Promise<void> | null = null;
 	private again = false;
 
@@ -152,7 +154,8 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 				write((lease) => (lease ? advanceGeneration(lease, generation, oldServerEnded) : 'owner-unknown')),
 		};
 		this.held.set(bindingId, { port, view });
-		if (this.loaded) void this.refresh();
+		// A port made after a read starts from it; doc events keep it fresh from here.
+		if (this.loaded) port.observe(this.lastValue);
 		return view;
 	}
 
@@ -181,6 +184,7 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 					return;
 				}
 				this.loaded = true;
+				this.lastValue = value;
 				for (const [bindingId, { port }] of this.held) {
 					const before = port.lease();
 					port.observe(value);

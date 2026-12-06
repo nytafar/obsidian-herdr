@@ -521,6 +521,13 @@ export interface RuntimeKindAdapter<
 	 */
 	paneViewChosen?(endpoint: Endpoint, paneId: string, view: 'native' | 'terminal'): void;
 	/**
+	 * "Open in terminal" on a pane whose agent has an input owner (spec
+	 * 0.12.0, §10.1): the input moved to the terminal, and the terminal to
+	 * attach, started when it was missing; why there is none; or null for a
+	 * pane that opens as any other.
+	 */
+	openInTerminal?(endpoint: Endpoint, paneId: string): Promise<{ address: string } | { problem: string } | null>;
+	/**
 	 * A terminal tab closed whose runtime is no longer in the registry, so no
 	 * endpoint names it: the `claude` kind ends a shell that is still its own
 	 * process. Called for every kind that has it.
