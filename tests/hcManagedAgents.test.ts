@@ -774,7 +774,7 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
 	});
 
-	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it', async () => {
+	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it; it lists it for Remove', async () => {
 		const rig = new ManagedRig();
 		const bindingId = rig.bindingId();
 		const threadId = 'thread-left';
@@ -806,8 +806,11 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(0);
 		expect(rig.labels(server)?.thread).toBeNull();
 		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(0);
-		expect(mac.agents.bindings().unfinished).toEqual([]);
+		expect(mac.agents.bindings().unfinished).toEqual([{ address: server, bindingId }]);
 		expect(woken).toEqual([]);
+		// Remove works from here: the server goes, and nothing was published.
+		expect(await mac.bootstrap.removeUnfinished(server)).toBe(true);
+		expect(rig.core.terminals.has(server)).toBe(false);
 	});
 
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {

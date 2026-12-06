@@ -134,7 +134,11 @@ export interface CollectedBindings {
 }
 
 export interface CollectOptions {
-	/** The platform rule's answer for this client (`managedPlatform`); a reason makes every binding unverified. */
+	/**
+	 * The platform rule's answer for this client (`managedPlatform`); a reason
+	 * makes every binding unverified, and lists unfinished starts for Remove
+	 * only: without their first thread, and with no grace to wake for.
+	 */
 	platformIssue?: string | null;
 	/** Starts this client holds and has not committed: not unfinished, only not visible yet. */
 	inFlight?: ReadonlySet<string>;
@@ -196,23 +200,26 @@ export function collectManagedBindings(
 			refuse('its App Server was started for another vault');
 			continue;
 		}
-		// The platform rule before anything else of the binding: a client it refuses recovers no start and wakes for no grace (§8.1).
-		if (options.platformIssue) {
-			refuse(options.platformIssue);
-			continue;
-		}
+		// A client the platform rule refuses recovers no start and wakes for no grace (§8.1): its unfinished starts are
+		// listed for Remove only, without the first message's thread anything could commit them from.
+		const platformIssue = options.platformIssue ?? null;
 		const thread = server.codex.thread;
 		if (!thread) {
 			const startedAt = server.codex.startedAt;
 			const young = options.now !== undefined && startedAt !== null && options.now - startedAt < UNFINISHED_GRACE_MS;
 			if (!options.inFlight?.has(bindingId)) {
 				if (!young) {
-					out.unfinished.push({ address: server.terminal.address, bindingId, ...(server.codex.first ? { first: server.codex.first } : {}) });
-				} else if (startedAt !== null) {
+					const first = platformIssue === null ? server.codex.first : null;
+					out.unfinished.push({ address: server.terminal.address, bindingId, ...(first ? { first } : {}) });
+				} else if (startedAt !== null && platformIssue === null) {
 					out.graceEnds = Math.min(out.graceEnds ?? Number.POSITIVE_INFINITY, startedAt + UNFINISHED_GRACE_MS);
 				}
 			}
-			refuse('its App Server has no thread yet');
+			refuse(platformIssue ?? 'its App Server has no thread yet');
+			continue;
+		}
+		if (platformIssue !== null) {
+			refuse(platformIssue);
 			continue;
 		}
 		const { generation, socket, bin, version } = server.codex;

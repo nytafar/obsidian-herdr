@@ -21,7 +21,7 @@ import {
 } from '../src/hc/managedCodex';
 import { toHcPaneState } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
-import { MANAGED_UNAVAILABLE, serverLabels, UNFINISHED_GRACE_MS, type ManagedBinding } from '../src/codex/managed';
+import { firstLabels, MANAGED_UNAVAILABLE, serverLabels, UNFINISHED_GRACE_MS, type ManagedBinding } from '../src/codex/managed';
 import type { PaneView } from '../src/native/renderMode';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
 import { AgentCatalogs } from '../src/agents/catalogs';
@@ -503,17 +503,25 @@ describe('bindings beside the scope filter (§7)', () => {
 		expect(refused.unverified.map((entry) => entry.reason)).toEqual(Array(4).fill(MANAGED_UNAVAILABLE));
 	});
 
-	it('collects no unfinished start, and no grace to wake for, where the platform rule says no', () => {
+	it('lists an unfinished start for Remove where the platform rule says no, with nothing to recover it from and no grace to wake for', () => {
 		const core = new FakeManagedCore();
-		const old = core.add({ labels: serverLabels({ bindingId: ID_A, scope: SPACE, generation: 1, socket: `${DIR}/${ID_A}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: 0 }) });
+		const old = core.add({
+			labels: {
+				...serverLabels({ bindingId: ID_A, scope: SPACE, generation: 1, socket: `${DIR}/${ID_A}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: 0 }),
+				...firstLabels('th-left'),
+			},
+		});
 		core.add({ labels: serverLabels({ bindingId: ID_B, scope: SPACE, generation: 1, socket: `${DIR}/${ID_B}.1.sock`, codex: { path: '/usr/bin/codex', version: '0.174.0' }, startedAt: UNFINISHED_GRACE_MS }) });
 		const now = UNFINISHED_GRACE_MS + 1;
 		const allowed = collectManagedBindings(core.list(), SPACE, 'local', { now });
 		expect(allowed.unfinished.map((entry) => entry.address)).toEqual([old.address]);
 		expect(allowed.graceEnds).toBe(2 * UNFINISHED_GRACE_MS);
+		expect(allowed.unfinished[0]?.first).toBe('th-left');
 		const refused = collectManagedBindings(core.list(), SPACE, 'local', { now, platformIssue: MANAGED_UNAVAILABLE });
-		expect(refused.unfinished).toEqual([]);
+		// Remove stays: a crashed client of another platform may have left it in this vault. Its first thread is not handed on.
+		expect(refused.unfinished).toEqual([{ address: old.address, bindingId: ID_A }]);
 		expect(refused.graceEnds).toBeUndefined();
+		expect(refused.bindings).toEqual([]);
 	});
 
 	it('takes the newest generation’s server while a restart’s ended one still stands beside it', () => {
