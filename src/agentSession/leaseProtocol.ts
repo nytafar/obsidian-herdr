@@ -186,6 +186,12 @@ export interface LeasePort {
 	 * intent, it goes back to `restore`, what the permit replaced (§21.2).
 	 */
 	withdraw(intentId: string, restore: PendingSend | null): Promise<void>;
+	/**
+	 * E3 on evidence about the `pending` the core holds now, read afresh:
+	 * cleared, by CAS on its intent id, when `gone` says the thread shows its
+	 * outcome. For a `pending` this client may never have held (§10.3).
+	 */
+	settleWhere(gone: (pending: PendingSend) => boolean): Promise<void>;
 	/** E5, read from the core now: null when this client may send Stop. */
 	stop(generation: number): Promise<RejectCode | null>;
 	/** The local copy's `pending`. */
@@ -240,6 +246,10 @@ export function leasePort(
 		settle: (intentId) => write(intentId, (lease) => settle(lease, intentId)),
 		unconfirm: (intentId) => write(intentId, (lease) => markUnconfirmed(lease, intentId)),
 		withdraw: (intentId, restore) => write(intentId, (lease) => withdraw(lease, intentId, restore)),
+		async settleWhere(gone) {
+			// Not owed when the core cannot be asked: the next snapshot is the same evidence again.
+			keep(await updateLease(doc, bindingId, (lease) => (lease?.pending && gone(lease.pending) ? settle(lease, lease.pending.intentId) : lease ?? 'owner-unknown')));
+		},
 		async stop(generation) {
 			const lease = await readLease(doc, bindingId);
 			if (lease === 'unreachable') return 'owner-unknown';

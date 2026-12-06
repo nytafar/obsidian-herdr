@@ -89,6 +89,13 @@ export interface ThreadConversationOptions<L extends ThreadLink = ThreadLink> {
 	checkingMs?: number;
 	/** Turns per earlier page. */
 	pageSize?: number;
+	/**
+	 * The next epoch's number; by default 1, 2, 3… per conversation. An owner
+	 * that opens a new conversation on a thread it read before passes its own
+	 * counter, so an epoch number is never used twice for one binding and an
+	 * answer recorded on an old one never matches a new one (§10.4).
+	 */
+	nextEpoch?: () => number;
 }
 
 /** Where a request stands (§9.3, §10.4). */
@@ -130,6 +137,8 @@ export type ThreadEvidence =
 	  }
 	| { type: 'requestDelivered'; key: RequestKey; epoch: number; replayed: boolean }
 	| { type: 'requestGone'; key: RequestKey; reason: GoneReason }
+	/** Items that ended and turns that got an outcome, held as requests or not: evidence for an answer this client never held (§9.3). */
+	| { type: 'ended'; items: string[]; turns: string[] }
 	| { type: 'snapshot'; epoch: number; generation: number }
 	| { type: 'linkEnded'; epoch: number; generation: number; reason: string }
 	/** Another thread started on the server; the owner decides whether the TUI switched (B25, §21.5). */
@@ -279,6 +288,8 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 
 	close(): void {
 		if (this.closed) return;
+		// The open epoch ends with it (§9.5): what was sent on it is not known to have arrived.
+		if (this.live) this.emit({ type: 'linkEnded', epoch: this.epoch, generation: this.generation, reason: 'closed' });
 		this.closed = true;
 		clearTimer(this.reconnectTimer);
 		clearTimer(this.checkingTimer);
@@ -337,6 +348,13 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 		return key.generation === this.generation && this.tombstones.has(requestKeyId(key));
 	}
 
+	/** Whether the fold shows the item ended or the turn with an outcome: evidence a request about them is gone (§9.3). */
+	ended(scope: { turnId: string | null; itemId: string | null }): boolean {
+		const { turnId, itemId } = scope;
+		if (itemId && this.state.items.get(itemId)?.ended) return true;
+		return !!turnId && this.state.turns.some((turn) => turn.id === turnId && turn.outcome);
+	}
+
 	/** The newest turn when it has no outcome: the turn running now, as far as the fold knows. */
 	runningTurnId(): string | null {
 		const last = this.state.turns[this.state.turns.length - 1];
@@ -374,7 +392,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 
 	private connect(): void {
 		if (this.closed) return;
-		const epoch = ++this.epoch;
+		const epoch = (this.epoch = this.options.nextEpoch ? this.options.nextEpoch() : this.epoch + 1);
 		const connect: ThreadConnect = { epoch, generation: this.generation, threadId: this.threadId };
 		let made: L | null | Promise<L | null>;
 		try {
@@ -519,10 +537,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 
 	/** Whether the fold already shows the request's turn with an outcome or its item ended. */
 	private goneByState(request: CodexServerRequest): boolean {
-		const { turnId, itemId } = requestScope(request);
-		if (itemId && this.state.items.get(itemId)?.ended) return true;
-		if (turnId && this.state.turns.some((turn) => turn.id === turnId && turn.outcome)) return true;
-		return false;
+		return this.ended(requestScope(request));
 	}
 
 	private drop(held: ThreadRequest, reason: GoneReason): void {
@@ -570,6 +585,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 		}
 		let gone = false;
 		if (result.endedItems.length || result.endedTurns.length) {
+			this.emit({ type: 'ended', items: [...result.endedItems], turns: [...result.endedTurns] });
 			const items = new Set(result.endedItems);
 			const turns = new Set(result.endedTurns);
 			for (const held of [...this.requests.values()]) {

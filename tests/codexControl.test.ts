@@ -15,7 +15,7 @@ import { IntentLedger, type AgentIntent } from '../src/agentSession/intent';
 import type { InputLease } from '../src/agentSession/inputLease';
 import { takeOver } from '../src/agentSession/inputLease';
 import { leasePort } from '../src/agentSession/leaseProtocol';
-import type { RequestKey } from '../src/agentSession/ref';
+import { requestKeyId, type RequestKey } from '../src/agentSession/ref';
 import { CODEX_VOCABULARY } from '../src/agents/codex/vocabulary';
 import { CodexControl, commandDecision, offeredAnswers } from '../src/codex/control';
 import { CodexLink } from '../src/codex/link';
@@ -758,6 +758,45 @@ describe('a lease write the core could not take is owed, not lost', () => {
 		r.doc.failGet = false;
 		expect(r.lease()?.pending).toMatchObject({ intentId: 'p1', state: 'sent' });
 		r.port?.observe(r.doc.value);
+		await flush();
+		expect(r.lease()?.pending).toBeNull();
+	});
+});
+
+describe('an answer from before Obsidian closed (§9.3, §21.2)', () => {
+	/** The lease as an earlier Obsidian process of this client left it: an answer to request 8 on t1/c1, its outcome never heard. */
+	const leftBehind = (state: 'sent' | 'unconfirmed' = 'sent'): InputLease => ({
+		...holderLease(),
+		pending: { intentId: 'a0', type: 'answer', by: A.clientId, session: 'proc-before', generation: 1, at: 0, state, request: requestKeyId(key(8)), turn: 't1', item: 'c1' },
+	});
+
+	it('the permit stores the request\'s turn and item', async () => {
+		const r = await rig();
+		r.app.ask(approvalJson(0));
+		await flush();
+		void r.control.send(answer('a1', 0));
+		await flush();
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1', type: 'answer', turn: 't1', item: 'c1' });
+	});
+
+	it('its item ended while Obsidian was closed: the snapshot settles it, though this client never held the request', async () => {
+		const r = await rig((app, doc) => {
+			app.turns[1] = turnJson('t1', 'completed', [userJson('u1', 'run it'), commandJson('c1', 'completed')]);
+			app.status = { type: 'idle' };
+			doc.put(leftBehind(), B);
+		});
+		await flush();
+		expect(r.lease()?.pending).toBeNull();
+	});
+
+	it('its item still runs: the block stays (absence is not evidence), and it goes when the item ends live', async () => {
+		const r = await rig((_app, doc) => {
+			doc.put(leftBehind('unconfirmed'), B);
+		});
+		await flush();
+		expect(r.lease()?.pending).toMatchObject({ intentId: 'a0' });
+		r.port?.observe(r.doc.value);
+		r.app.note('item/completed', { turnId: 't1', item: commandJson('c1', 'completed') });
 		await flush();
 		expect(r.lease()?.pending).toBeNull();
 	});

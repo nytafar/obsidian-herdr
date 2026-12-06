@@ -48,7 +48,7 @@ import {
 } from '../agentSession/intent';
 import type { PendingSend } from '../agentSession/inputLease';
 import type { LeasePort } from '../agentSession/leaseProtocol';
-import { requestKeyId, type RequestKey, type WireId } from '../agentSession/ref';
+import { parseRequestKeyId, requestKeyId, type RequestKey, type WireId } from '../agentSession/ref';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { TESTED_CODEX_VERSIONS } from './managed';
@@ -93,6 +93,8 @@ export interface ControlThread {
 	/** The request if held at all, delivered or carried. */
 	request(key: RequestKey): ControlRequest | null;
 	tombstoned(key: RequestKey): boolean;
+	/** Whether the item ended or the turn has an outcome, as the conversation knows it (§9.3). */
+	ended(scope: { turnId: string | null; itemId: string | null }): boolean;
 	/** The turn running now, as far as the conversation knows. */
 	runningTurnId(): string | null;
 	codexVersion(): string | null;
@@ -306,6 +308,9 @@ export class CodexControl {
 			type: 'answer',
 			generation: key.generation,
 			request: requestKeyId(key),
+			// What settles it in a client that never holds the request: their outcome in a snapshot (§9.3).
+			turn: held.request.turnId,
+			item: held.request.itemId,
 		});
 		if (!permit.granted) return rejected(permit.code);
 		// An earlier answer to the same request the permit took the place of may still arrive: its block comes back if this one goes nowhere (§21.2).
@@ -377,6 +382,27 @@ export class CodexControl {
 		wait.resolve(entry.receipt);
 	}
 
+	/**
+	 * §9.3 points 2 and 3 for a pending answer the conversation does not hold
+	 * as a request (sent before Obsidian or the tab was closed): its turn has
+	 * an outcome, or its item ended, so it is settled. On a snapshot the core
+	 * is read for it; on a live end, only when the local copy shows one.
+	 */
+	private settleByOutcome(read: boolean): void {
+		const { thread, lease, ledger } = this.options;
+		const gone = (pending: PendingSend): boolean =>
+			pending.type === 'answer' &&
+			pending.generation === thread.generation &&
+			thread.ended({ turnId: pending.turn ?? null, itemId: pending.item ?? null });
+		const local = lease.pending();
+		const known = local !== null && gone(local);
+		if (known && local.request !== undefined) {
+			const key = parseRequestKeyId(local.request);
+			if (key) ledger.resolved(key);
+		}
+		if (read || known) void lease.settleWhere(gone);
+	}
+
 	private onEvidence(evidence: ThreadEvidence): void {
 		const { ledger, lease } = this.options;
 		switch (evidence.type) {
@@ -396,6 +422,13 @@ export class CodexControl {
 				if (pending?.type === 'answer' && pending.request === requestKeyId(evidence.key)) void lease.settle(pending.intentId);
 				return;
 			}
+			case 'snapshot':
+				// A fresh look at the thread: the answer the core holds may have its outcome in it, read afresh from the core.
+				this.settleByOutcome(true);
+				return;
+			case 'ended':
+				this.settleByOutcome(false);
+				return;
 			case 'linkEnded':
 				for (const entry of ledger.broken(evidence.epoch, (entry) => (entry.intent.type === 'answer' ? UNCONFIRMED_ANSWER : UNCONFIRMED_PROMPT))) {
 					if (entry.intent.type !== 'interrupt') void lease.unconfirm(entry.intent.intentId);

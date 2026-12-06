@@ -163,6 +163,8 @@ export class ManagedAgent {
 	/** The TUI moved to another thread (B25): the view is paused on the binding's own. */
 	private switchedAway = false;
 	private readonly offLedger: () => void;
+	/** The last epoch any of this agent's conversations opened: one counter, so a reopened tab never reuses a number the ledger holds. */
+	private epochs = 0;
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
@@ -314,6 +316,7 @@ export class ManagedAgent {
 				answers: this.ledger.openAnswers(held.key),
 				lease,
 				clientId: this.host.clientId,
+				session: this.host.lease.client?.session ?? '',
 				serverVersion: thread.codexVersion(),
 			});
 			return { ...request, managed };
@@ -351,6 +354,7 @@ export class ManagedAgent {
 				connect: (connect, sink) => this.connect(connect, sink),
 				...(this.host.reconnectDelay ? { reconnectDelay: this.host.reconnectDelay } : {}),
 				...(this.host.checkingMs !== undefined ? { checkingMs: this.host.checkingMs } : {}),
+				nextEpoch: () => ++this.epochs,
 			},
 		);
 		this.thread = thread;
@@ -380,8 +384,9 @@ export class ManagedAgent {
 		const control = this.control;
 		this.thread = null;
 		this.control = null;
-		control?.dispose();
+		// The thread first: its open epoch ends, and control hears it (what was sent on it is unconfirmed, §9.5).
 		thread?.close();
+		control?.dispose();
 	}
 
 	/** One epoch's link: a channel to the binding's socket now, resuming the thread. */

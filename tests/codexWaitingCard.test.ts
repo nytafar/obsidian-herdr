@@ -74,6 +74,7 @@ function card(over: Partial<CardInput> = {}): ManagedRequestCard {
 		answers: [],
 		lease: lease(),
 		clientId: 'me',
+		session: 'now',
 		serverVersion: '0.174.0',
 		...over,
 	});
@@ -154,6 +155,30 @@ describe('§10.4 as a value: where the card stands', () => {
 		});
 		// A pending of another request still holds every answer back (E4).
 		expect(card({ answers: [answer(1, 'unconfirmed')], lease: lease({ pending: { ...pending, request: 'other' } }) }).answers).toEqual([]);
+	});
+
+	it('replayed after Obsidian restarted: the lease alone says an earlier answer may still arrive, and the same key may be answered again', () => {
+		const earlier = {
+			intentId: 'a0',
+			type: 'answer' as const,
+			by: 'me',
+			session: 'before',
+			generation: 1,
+			at: 0,
+			state: 'sent' as const,
+			request: requestKeyId(KEY),
+		};
+		// No local history: the ledger of this process holds nothing.
+		expect(card({ lease: lease({ pending: earlier }) })).toMatchObject({
+			state: 'open',
+			stillAsking: true,
+			answers: ['allow', 'deny', 'allow-session'],
+		});
+		// Marked unconfirmed by whoever: the same.
+		expect(card({ lease: lease({ pending: { ...earlier, by: 'other', state: 'unconfirmed' } }) })).toMatchObject({ stillAsking: true });
+		// This process's own answer still on its way, or another client's: no buttons.
+		expect(card({ lease: lease({ pending: { ...earlier, session: 'now' } }) }).answers).toEqual([]);
+		expect(card({ lease: lease({ pending: { ...earlier, by: 'other' } }) }).answers).toEqual([]);
 	});
 
 	it('a request the view cannot answer says what it asks, and never has buttons', () => {
@@ -259,6 +284,28 @@ describe('§10.4 end to end, against the fake App Server', () => {
 		await settle();
 		expect(model.request?.managed).toMatchObject({ state: 'open', answers: [] });
 		model.dispose();
+	});
+
+	it('the tab closed and opened again: the new conversation never reuses the answer\'s epoch, and the card asks again', async () => {
+		const { a, app, model, address, threadId } = await seeded({ answerConfirmMs: 60_000, lingerMs: 10 });
+		app.autoComplete = false;
+		app.resolveOnAnswer = false;
+		app.askApproval(threadId);
+		await settle();
+		const request = model.request as PendingRequest;
+		const sent = a.responder.respond(address, request.id, { type: 'allow' });
+		await settle();
+		expect(model.request?.managed?.state).toBe('sent');
+		// The only tab closes; the agent lets its link go after the linger.
+		model.dispose();
+		await wait(30);
+		await settle();
+		// The answer's link ended with it: it is not known to have arrived.
+		await sent;
+		const again = view(a, address);
+		await settle(12);
+		expect(again.request?.managed).toMatchObject({ state: 'open', stillAsking: true, answers: ['allow', 'deny', 'allow-session'] });
+		again.dispose();
 	});
 
 	it('a request the view cannot answer is shown, never answered (B20)', async () => {
