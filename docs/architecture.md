@@ -3238,7 +3238,11 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   generation's `pending` are read again on a timer, since a quiet core
   sends nothing then. Remove reads the server's labels from the core right
   before it kills it. The TUI carries binding, role `tui`, scope, thread
-  and generation.
+  and generation. Every call the bootstrap and the lease store make waits
+  15 s for its answer (the preflight's `machine.exec` its own 40 s on top),
+  then counts as a lost answer: a mark the core never answers ends the start
+  with "could not record the new thread", and a server whose cleanup failed
+  is listed as unfinished once its grace is over.
 - **Preflight.** One `sh` script once per connection, as it comes up, and
   again per start of a server or a TUI (only the connection's, from the
   vault's folder, decides whether "Codex (managed)" is offered; a start's

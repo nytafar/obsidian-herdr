@@ -659,6 +659,54 @@ describe('the first message is the start (§21.1)', () => {
 		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
 	});
 
+	it('a mark herdr-core never answers ends the start with FIRST_NOT_RECORDED, and a server a failed cleanup left is unfinished later', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		const never = new Promise<void>(() => undefined);
+		// The core goes on with its heartbeats but answers neither the mark nor the cleanup's kill.
+		app.onRequest = (method) => {
+			if (method === 'thread/start') {
+				rig.core.holdNext.set('terminal.label', [never]);
+				rig.core.holdNext.set('terminal.kill', [never]);
+			}
+		};
+		const sending = a.prompt.send(server, 'first words').then(
+			() => 'sent',
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		const outcome = await Promise.race([sending, wait(1_000).then(() => 'still starting')]);
+		expect(outcome).toBe(FIRST_NOT_RECORDED);
+		expect(a.agents.agent(started.binding).phase).toBe('aborted');
+		expect(app.requests.map((request) => request.method)).not.toContain('turn/start');
+		// The server stayed: it is no row anywhere, and once its grace is over every window lists it for Remove.
+		expect(rig.core.terminals.get(server)?.state).toBe('live');
+		const b = rig.client('b');
+		rig.now += UNFINISHED_GRACE_MS;
+		rig.sync();
+		await settle();
+		expect(a.agents.bindings().unfinished.map((start) => start.address)).toEqual([server]);
+		expect(b.agents.bindings().unfinished.map((start) => start.address)).toEqual([server]);
+	});
+
+	it('a permit write herdr-core never answers counts as a lost answer: read again, written again, and the first message goes once', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const app = rig.server(started.binding.socket);
+		rig.core.holdNext.set('doc.set', [new Promise<void>(() => undefined)]);
+		const sending = a.prompt.send(started.binding.server ?? '', 'first words').then(
+			() => 'sent',
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		expect(await Promise.race([sending, wait(1_000).then(() => 'still starting')])).toBe('sent');
+		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
+	});
+
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {
 		const rig = new ManagedRig();
 		const bindingId = rig.bindingId();

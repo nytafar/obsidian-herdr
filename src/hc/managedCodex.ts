@@ -62,6 +62,7 @@ import {
 	type PreflightResult,
 } from '../codex/managed';
 import { base64Bytes, utf8Text } from '../bytes';
+import { MANAGED_CALL_MS, withDeadline } from './callDeadline';
 import { HcError } from './connection';
 import { isFederated, LABEL_AGENT, LABEL_SEEN, LABEL_SPACE, parseTerminal, type HcTerminal } from './model';
 import { describeHcError } from './wire';
@@ -304,6 +305,8 @@ export interface HcManagedCodexOptions {
 	/** A fresh binding id; `newBindingId` when left out. */
 	newBindingId?: () => string;
 	serverWaitMs?: number;
+	/** How long each call to the core is waited for ({@link MANAGED_CALL_MS}); the preflight's gets its own timeout on top. */
+	callDeadlineMs?: number;
 }
 
 export interface ManagedStartRequest {
@@ -376,10 +379,12 @@ export class HcManagedCodex {
 		});
 	}
 
+	/** The connection's requester, every call with its deadline: an answer that never comes ends the step, not the start's wait (§21.1). */
 	private requester(): Requester {
 		const send = this.options.send();
 		if (!send) throw new Error('not connected to herdr-core');
-		return send;
+		const ms = this.options.callDeadlineMs ?? MANAGED_CALL_MS;
+		return withDeadline(send, (method) => (method === 'machine.exec' ? PREFLIGHT_TIMEOUT_S * 1000 + ms : ms));
 	}
 
 	/**
@@ -631,8 +636,7 @@ export class HcManagedCodex {
 	 */
 	async abort(binding: ManagedBinding, intentId: string | null = null): Promise<void> {
 		this.pending.delete(binding.session.bindingId);
-		const send = this.options.send();
-		if (send && binding.server) await this.killAndRemove(send, binding.server).catch(() => undefined);
+		if (binding.server && this.options.send()) await this.killAndRemove(this.requester(), binding.server).catch(() => undefined);
 		// The first message's permit, written before any byte went (E2): nothing it permitted ran. Only while the entry is still the start's.
 		await this.options.lease?.remove(binding, { intentId }).catch(() => undefined);
 	}

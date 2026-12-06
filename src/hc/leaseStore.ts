@@ -45,15 +45,17 @@ import {
 } from '../agentSession/leaseProtocol';
 import type { ManagedBinding } from '../codex/managed';
 import type { ManagedLease } from '../codex/managedAgent';
+import { MANAGED_CALL_MS, withDeadline } from './callDeadline';
 import { HcError } from './connection';
 import type { ManagedLeaseSeam } from './managedCodex';
 
 /** The lease document over one connection's requester, as the lease protocol wants it. */
-export function hcLeaseDoc(send: () => Requester | null): VersionedDocPort {
+export function hcLeaseDoc(send: () => Requester | null, deadlineMs: number = MANAGED_CALL_MS): VersionedDocPort {
+	// A call past its deadline is a lost answer, which the protocol settles by reading again (§21.2).
 	const requester = (): Requester => {
 		const current = send();
 		if (!current) throw new Error('not connected to herdr-core');
-		return current;
+		return withDeadline(current, () => deadlineMs);
 	};
 	return {
 		async get() {
@@ -107,6 +109,8 @@ export interface HcLeaseStoreOptions {
 	send(): Requester | null;
 	client: LeaseClient;
 	now?: () => number;
+	/** How long each call to the core is waited for ({@link MANAGED_CALL_MS}). */
+	callDeadlineMs?: number;
 }
 
 /** One connection's input leases (§10.1): ports per binding, kept fresh by doc events. */
@@ -121,7 +125,7 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 	private again = false;
 
 	constructor(private readonly options: HcLeaseStoreOptions) {
-		this.doc = hcLeaseDoc(() => options.send());
+		this.doc = hcLeaseDoc(() => options.send(), options.callDeadlineMs);
 	}
 
 	get client(): LeaseClient {
