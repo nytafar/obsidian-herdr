@@ -69,8 +69,18 @@ export interface SessionSettingsSender {
 	setModel(paneId: string, model: string, scope: SettingScope, ask?: (question: SettingQuestion) => Promise<boolean>): Promise<void>;
 	/** Sets the reasoning effort, in the agent's word (`AgentFormat.efforts`). */
 	setEffort(paneId: string, effort: string, scope: SettingScope): Promise<void>;
-	/** Sets the permission mode, in the agent's word (`AgentFormat.modes`). */
-	setMode(paneId: string, mode: string): Promise<void>;
+	/**
+	 * Sets the permission mode, in the agent's word (`AgentFormat.modes`).
+	 * `ask`, as for {@link setModel}, for a mode the agent asks about before
+	 * it is set (Codex's full access).
+	 */
+	setMode(paneId: string, mode: string, ask?: (question: SettingQuestion) => Promise<boolean>): Promise<void>;
+	/**
+	 * The values a picker offers on this pane, where the agent lists them
+	 * itself rather than its format (managed Codex: `model/list`, and each
+	 * model's own efforts); null for the format's.
+	 */
+	choices?(paneId: string, setting: SessionSetting): readonly SettingChoice[] | null;
 	/**
 	 * Reads the mode the agent shows now, where the runtime reports none
 	 * (Claude's footer on herdr and herdr-core, #170), or null when it cannot

@@ -29,7 +29,45 @@ export interface RawThread {
 	cwd: string;
 	turns: RawTurn[];
 	ephemeral: boolean;
+	/** What the thread runs with, as the parity recordings carry it; {@link DEFAULT_SETTINGS} until set. */
+	settings?: RawSettings;
 }
+
+/** A thread's settings, in `thread/settings/updated`'s shape. */
+export interface RawSettings {
+	model: string;
+	effort: string | null;
+	approvalPolicy: string;
+	approvalsReviewer: string;
+	sandboxPolicy: Json;
+}
+
+export const DEFAULT_SETTINGS: RawSettings = {
+	model: 'gpt-6.2-sol',
+	effort: 'low',
+	approvalPolicy: 'on-request',
+	approvalsReviewer: 'user',
+	sandboxPolicy: { type: 'workspaceWrite', writableRoots: [], networkAccess: false },
+};
+
+/** What the permissions profiles make of the sandbox (parity recordings). */
+const PROFILE_SANDBOX: Record<string, Json> = {
+	':read-only': { type: 'readOnly', networkAccess: false },
+	':workspace': { type: 'workspaceWrite', writableRoots: [], networkAccess: false },
+	':danger-full-access': { type: 'dangerFullAccess' },
+};
+
+/** `model/list`'s models, as the parity recordings have them (a few of them, and one hidden). */
+export const MODELS: Json[] = [
+	{ id: 'gpt-6.2-sol', model: 'gpt-6.2-sol', displayName: 'GPT-6.2-Sol', hidden: false, isDefault: true, defaultReasoningEffort: 'low', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+	{ id: 'gpt-6.1-terra', model: 'gpt-6.1-terra', displayName: 'GPT-6.1 Terra', hidden: false, isDefault: false, defaultReasoningEffort: 'low', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+	{ id: 'gpt-5.5', model: 'gpt-5.5', displayName: 'GPT-5.5', hidden: false, isDefault: false, defaultReasoningEffort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh'] },
+	{ id: 'codex-auto-review', model: 'codex-auto-review', displayName: 'Codex Auto Review', hidden: true, isDefault: false, defaultReasoningEffort: 'medium', efforts: ['medium'] },
+].map(({ efforts, ...model }) => ({
+	...model,
+	description: '',
+	supportedReasoningEfforts: efforts.map((reasoningEffort) => ({ reasoningEffort, description: '' })),
+}));
 
 interface Connection {
 	server: ChannelServer;
@@ -65,6 +103,8 @@ export class FakeAppServer {
 	readonly asking = new Map<number, { threadId: string; method: string; params: Json }>();
 	/** Every answer a client sent to a server request, in order. */
 	readonly answers: { id: number | string; result: unknown }[] = [];
+	/** What `model/list` answers. */
+	models: Json[] = MODELS;
 	/** Whether an answer resolves its request at once; false keeps the server asking (an answer not taken). */
 	resolveOnAnswer = true;
 	private n = 0;
@@ -195,6 +235,43 @@ export class FakeAppServer {
 		this.complete(thread, turn, 'completed');
 	}
 
+	/**
+	 * The thread's settings changed elsewhere (the TUI's `/model` or
+	 * `/permissions`): set them and say so to every client, as the server does.
+	 */
+	changeSettings(threadId: string, change: Partial<RawSettings>): void {
+		const thread = this.need(threadId);
+		thread.settings = { ...(thread.settings ?? DEFAULT_SETTINGS), ...change };
+		this.settingsChanged(threadId);
+	}
+
+	/** A model call's usage, as `thread/tokenUsage/updated` says it after each call. */
+	usage(threadId: string, last: { input: number; cached?: number; output: number }, window: number | null = 258400): void {
+		const breakdown = (input: number, cached: number, output: number) => ({
+			totalTokens: input + output,
+			inputTokens: input,
+			cachedInputTokens: cached,
+			cacheWriteInputTokens: 0,
+			outputTokens: output,
+			reasoningOutputTokens: 0,
+		});
+		const turnId = this.need(threadId).turns.at(-1)?.id ?? '';
+		this.notify(threadId, 'thread/tokenUsage/updated', {
+			threadId,
+			turnId,
+			tokenUsage: { total: breakdown(last.input * 2, 0, last.output * 2), last: breakdown(last.input, last.cached ?? 0, last.output), modelContextWindow: window },
+		});
+	}
+
+	private settingsChanged(threadId: string): void {
+		const thread = this.need(threadId);
+		const settings = thread.settings ?? DEFAULT_SETTINGS;
+		this.notify(threadId, 'thread/settings/updated', {
+			threadId,
+			threadSettings: { ...settings, cwd: thread.cwd, modelProvider: 'openai', activePermissionProfile: null, collaborationMode: { mode: 'default' } },
+		});
+	}
+
 	/** Any notification, as the server sends it to every client on the thread (`turn/plan/updated`, ...). */
 	announce(threadId: string, method: string, params: Json): void {
 		this.notify(threadId, method, params);
@@ -235,9 +312,17 @@ export class FakeAppServer {
 				if (!thread || thread.turns.length === 0) return refuse(-32600, `no rollout found for thread id ${String(params.threadId)}`);
 				connection.threads.add(thread.id);
 				const page = params.initialTurnsPage as { limit?: number } | undefined;
+				const settings = thread.settings ?? DEFAULT_SETTINGS;
 				reply({
 					thread: this.threadJson(thread, false),
 					...(page ? { initialTurnsPage: this.page(thread, null, page.limit ?? 20) } : {}),
+					model: settings.model,
+					modelProvider: 'openai',
+					reasoningEffort: settings.effort,
+					approvalPolicy: settings.approvalPolicy,
+					approvalsReviewer: settings.approvalsReviewer,
+					sandbox: settings.sandboxPolicy,
+					cwd: thread.cwd,
 				});
 				// The thread's pending requests, replayed to the client that resumed it, after the answer.
 				for (const [askId, asked] of this.asking) {
@@ -283,6 +368,22 @@ export class FakeAppServer {
 				if (params.expectedTurnId !== running.id) return refuse(-32600, 'expected turn is not the active turn');
 				reply({ turnId: running.id });
 				this.addItem(thread, running, this.userItem(inputText(params), typeof params.clientUserMessageId === 'string' ? params.clientUserMessageId : null));
+				return;
+			}
+			case 'model/list':
+				return reply({ data: this.models, nextCursor: null });
+			case 'thread/settings/update': {
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				const settings = { ...(thread.settings ?? DEFAULT_SETTINGS) };
+				if (typeof params.model === 'string') settings.model = params.model;
+				if (typeof params.effort === 'string') settings.effort = params.effort;
+				if (typeof params.approvalPolicy === 'string') settings.approvalPolicy = params.approvalPolicy;
+				if (typeof params.approvalsReviewer === 'string') settings.approvalsReviewer = params.approvalsReviewer;
+				if (typeof params.permissions === 'string') settings.sandboxPolicy = PROFILE_SANDBOX[params.permissions] ?? { type: 'externalSandbox' };
+				thread.settings = settings;
+				reply({});
+				this.settingsChanged(thread.id);
 				return;
 			}
 			case 'turn/interrupt': {

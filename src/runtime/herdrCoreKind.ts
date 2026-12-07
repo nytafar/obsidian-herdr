@@ -71,7 +71,7 @@ import { HcLeaseStore } from '../hc/leaseStore';
 import type { Requester } from '../actions';
 import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents, type ManagedOffer } from '../hc/managedAgents';
 import { managedSessionWatcher } from '../hc/managedWatcher';
-import { managedGuard, managedPromptSender, managedResponder } from '../hc/managedSenders';
+import { managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../hc/managedSenders';
 import { InputListeners, managedInputOwnership } from '../hc/managedInput';
 import { shellQuote, sshHost } from '../remoteLaunch';
 import { HC_SSH_OPTIONS } from '../hc/client';
@@ -630,11 +630,18 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				responder: managedResponder(protocolResponder(viaProtocol), codex),
 				// The breakdown by `get_context_usage` for a controlled agent; every
 				// other pane is sent the format's `/context`.
-				contextUsage: (paneId) => (isControlled(client, paneId) ? protocolContextUsage(viaProtocol) : null),
-				sessionSettings: (format, paneId) =>
-					paneId && isControlled(client, paneId)
-						? protocolSessionSettings(viaProtocol, hcStartDefaults(client), 'A controlled agent')
-						: (base.sessionSettings?.(format) ?? null),
+				// A managed Codex pane's pickers change its thread's settings, and its
+				// breakdown is its newest call's usage (§17).
+				...managedSettingsControls(
+					{
+						contextUsage: (paneId) => (isControlled(client, paneId) ? protocolContextUsage(viaProtocol) : null),
+						sessionSettings: (format, paneId) =>
+							paneId && isControlled(client, paneId)
+								? protocolSessionSettings(viaProtocol, hcStartDefaults(client), 'A controlled agent')
+								: (base.sessionSettings?.(format) ?? null),
+					},
+					codex,
+				),
 			};
 		},
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),

@@ -558,6 +558,20 @@ after the tab or Obsidian was closed. An answer whose command finished
 while Obsidian was closed is settled by what the thread shows when it opens
 again. Other requests are shown and answered in the terminal.
 
+**The session bar** shows and changes what the thread runs with, as Codex's
+own `/model` and `/permissions` do. The model picker lists the models Codex
+offers, by the names Codex shows; the effort picker lists the efforts of the
+thread's model; the mode picker has Codex's presets: **Ask for approval**,
+**Approve for me**, **Full access** (asked first, in Codex's words) and
+**Read only**. Settings no preset makes, such as an approval policy from
+`config.toml`, show in words and nothing is checked. A pick changes the
+thread for its next turns, in the terminal too, and shows once Codex says it
+changed; a change made in the terminal shows the same way. Only the window
+with input changes them, and only after the first message, when the thread
+exists. The readout is the context of Codex's latest model call against the
+model's window, what Codex's `/status` calls used; a click shows that call's
+input, cached input and output.
+
 **Recovery.** The agent outlives Obsidian; reopening reads the thread again.
 
 - **Terminal closed**: the App Server runs, the terminal does not. The

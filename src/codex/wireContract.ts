@@ -38,6 +38,8 @@ export const CODEX_METHOD = {
 	turnStart: 'turn/start',
 	turnSteer: 'turn/steer',
 	turnInterrupt: 'turn/interrupt',
+	modelList: 'model/list',
+	threadSettingsUpdate: 'thread/settings/update',
 	// Client notifications.
 	initialized: 'initialized',
 	// Server notifications.
@@ -53,6 +55,8 @@ export const CODEX_METHOD = {
 	serverRequestResolved: 'serverRequest/resolved',
 	turnPlanUpdated: 'turn/plan/updated',
 	turnDiffUpdated: 'turn/diff/updated',
+	threadSettingsUpdated: 'thread/settings/updated',
+	threadTokenUsageUpdated: 'thread/tokenUsage/updated',
 	// Server requests.
 	commandApproval: 'item/commandExecution/requestApproval',
 	fileChangeApproval: 'item/fileChange/requestApproval',
@@ -154,6 +158,18 @@ const TURNS_PAGE = (p: string): string[] => {
 	return [`${at}nextCursor`, `${at}backwardsCursor`, ...TURN(`${at}data[]`)];
 };
 
+/** A thread's settings as Gjetr reads them (§17), and the values its mode presets act on. */
+const SETTINGS = (p: { model: string; effort: string; approval: string; reviewer: string; sandbox: string }): string[] => [
+	p.model,
+	p.effort,
+	p.approval,
+	...['on-request', 'never'].map((policy) => `${p.approval}==${policy}`),
+	p.reviewer,
+	...['user', 'auto_review'].map((reviewer) => `${p.reviewer}==${reviewer}`),
+	`${p.sandbox}.type`,
+	...['readOnly', 'workspaceWrite', 'dangerFullAccess'].map((type) => `${p.sandbox}.type==${type}`),
+];
+
 const TEXT_INPUT = USER_INPUT('input[]').filter((path) => path.startsWith('input[].type') || path.includes('(type=text)'));
 
 export const WIRE_CONTRACT: readonly WireContractEntry[] = [
@@ -180,7 +196,11 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 			'initialTurnsPage.itemsView',
 			'initialTurnsPage.itemsView==full',
 		],
-		result: [...THREAD('thread'), ...TURNS_PAGE('initialTurnsPage')],
+		result: [
+			...THREAD('thread'),
+			...TURNS_PAGE('initialTurnsPage'),
+			...SETTINGS({ model: 'model', effort: 'reasoningEffort', approval: 'approvalPolicy', reviewer: 'approvalsReviewer', sandbox: 'sandbox' }),
+		],
 	},
 	{
 		kind: 'request',
@@ -226,6 +246,61 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 		method: CODEX_METHOD.turnInterrupt,
 		params: ['threadId', 'turnId'],
 		result: [],
+	},
+	{
+		kind: 'request',
+		method: CODEX_METHOD.modelList,
+		params: ['cursor'],
+		result: [
+			'data[].model',
+			'data[].displayName',
+			'data[].hidden',
+			'data[].supportedReasoningEfforts[].reasoningEffort',
+			'nextCursor',
+		],
+	},
+	{
+		kind: 'request',
+		method: CODEX_METHOD.threadSettingsUpdate,
+		params: [
+			'threadId',
+			'model',
+			'effort',
+			'approvalPolicy',
+			'approvalPolicy==on-request',
+			'approvalPolicy==never',
+			'approvalsReviewer',
+			'approvalsReviewer==user',
+			'approvalsReviewer==auto_review',
+			'permissions',
+		],
+		result: [],
+	},
+	{
+		kind: 'notification',
+		method: CODEX_METHOD.threadSettingsUpdated,
+		params: [
+			'threadId',
+			...SETTINGS({
+				model: 'threadSettings.model',
+				effort: 'threadSettings.effort',
+				approval: 'threadSettings.approvalPolicy',
+				reviewer: 'threadSettings.approvalsReviewer',
+				sandbox: 'threadSettings.sandboxPolicy',
+			}),
+		],
+	},
+	{
+		kind: 'notification',
+		method: CODEX_METHOD.threadTokenUsageUpdated,
+		params: [
+			'threadId',
+			'tokenUsage.last.totalTokens',
+			'tokenUsage.last.inputTokens',
+			'tokenUsage.last.cachedInputTokens',
+			'tokenUsage.last.outputTokens',
+			'tokenUsage.modelContextWindow',
+		],
 	},
 	{
 		kind: 'notification',

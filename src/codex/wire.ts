@@ -340,6 +340,35 @@ export interface ThreadResumeResult {
 	thread: WireThread;
 	/** The newest turns, when `initialTurnsPage` was asked for and the server gave it. */
 	page: WireTurnsPage | null;
+	/** What the thread runs with now (§17): the resume answer says, from 0.172.0 on (parity recordings). */
+	settings: WireThreadSettings;
+}
+
+/**
+ * What a thread's next turn runs with (§17, the session bar): its model,
+ * reasoning effort, approval policy and reviewer, and its sandbox's type.
+ * Each null where the server does not say, or says something Gjetr does not
+ * read (a granular approval policy).
+ */
+export interface WireThreadSettings {
+	model: string | null;
+	effort: string | null;
+	/** `untrusted`, `on-request`, `never`, …; null for a granular policy. */
+	approvalPolicy: string | null;
+	/** `user`, `auto_review`, …. */
+	approvalsReviewer: string | null;
+	/** The sandbox policy's `type`: `readOnly`, `workspaceWrite`, `dangerFullAccess`, …. */
+	sandbox: string | null;
+}
+
+function threadSettings(model: unknown, effort: unknown, approvalPolicy: unknown, reviewer: unknown, sandbox: unknown): WireThreadSettings {
+	return {
+		model: text(model),
+		effort: text(effort),
+		approvalPolicy: text(approvalPolicy),
+		approvalsReviewer: text(reviewer),
+		sandbox: text(record(sandbox)?.type),
+	};
 }
 
 export function parseThreadResult(value: unknown, method: string): WireThread {
@@ -347,10 +376,47 @@ export function parseThreadResult(value: unknown, method: string): WireThread {
 }
 
 export function parseThreadResumeResult(value: unknown): ThreadResumeResult {
+	const result = record(value);
 	return {
 		thread: parseThreadResult(value, CODEX_METHOD.threadResume),
-		page: turnsPage(record(value)?.initialTurnsPage),
+		page: turnsPage(result?.initialTurnsPage),
+		settings: threadSettings(result?.model, result?.reasoningEffort, result?.approvalPolicy, result?.approvalsReviewer, result?.sandbox),
 	};
+}
+
+/** One model `model/list` offers, as a picker shows it (§17). */
+export interface WireModel {
+	/** The name `turn/start` and `thread/settings/update` take. */
+	model: string;
+	displayName: string;
+	/** Hidden from the default picker list. */
+	hidden: boolean;
+	/** The reasoning efforts this model takes, in the server's order. */
+	efforts: string[];
+}
+
+export interface ModelListResult {
+	models: WireModel[];
+	nextCursor: string | null;
+}
+
+export function parseModelListResult(value: unknown): ModelListResult {
+	const result = need(record(value), CODEX_METHOD.modelList);
+	const models: WireModel[] = [];
+	for (const entry of list(result.data)) {
+		const model = record(entry);
+		const name = text(model?.model);
+		if (!model || name === null) continue;
+		models.push({
+			model: name,
+			displayName: text(model.displayName) ?? name,
+			hidden: model.hidden === true,
+			efforts: list(model.supportedReasoningEfforts)
+				.map((option) => text(record(option)?.reasoningEffort))
+				.filter((effort): effort is string => effort !== null),
+		});
+	}
+	return { models, nextCursor: text(result.nextCursor) };
 }
 
 export function parseTurnsPageResult(value: unknown): WireTurnsPage {
@@ -396,7 +462,21 @@ export type CodexEvent =
 	| { type: 'turnPlanUpdated'; threadId: string; turnId: string; explanation: string | null; plan: WirePlanStep[] }
 	/** The turn's aggregated diff, whole: each update replaces the last (§11.4). */
 	| { type: 'turnDiffUpdated'; threadId: string; turnId: string; diff: string }
-	| { type: 'error'; threadId: string; turnId: string; message: string; willRetry: boolean };
+	| { type: 'error'; threadId: string; turnId: string; message: string; willRetry: boolean }
+	/** The thread's settings changed, by any client (§17): what its next turn runs with, whole. */
+	| { type: 'settingsUpdated'; threadId: string; settings: WireThreadSettings }
+	/** The context after a model call (§17): the last call's tokens, and the model's window. */
+	| { type: 'tokenUsage'; threadId: string; usage: WireTokenUsage };
+
+/** `thread/tokenUsage/updated`'s `last`, as the readout counts it: what the TUI calls "used". */
+export interface WireTokenUsage {
+	total: number;
+	input: number;
+	cachedInput: number;
+	output: number;
+	/** Null when the server does not know it. */
+	contextWindow: number | null;
+}
 
 export interface WirePlanStep {
 	step: string;
@@ -480,6 +560,32 @@ export function parseNotification(method: string, params: unknown): CodexEvent |
 			const diff = text(p.diff);
 			if (threadId === null || turnId === null || diff === null) return null;
 			return { type: 'turnDiffUpdated', threadId, turnId, diff };
+		}
+		case CODEX_METHOD.threadSettingsUpdated: {
+			const settings = record(p.threadSettings);
+			if (threadId === null || !settings) return null;
+			return {
+				type: 'settingsUpdated',
+				threadId,
+				settings: threadSettings(settings.model, settings.effort, settings.approvalPolicy, settings.approvalsReviewer, settings.sandboxPolicy),
+			};
+		}
+		case CODEX_METHOD.threadTokenUsageUpdated: {
+			const usage = record(p.tokenUsage);
+			const last = record(usage?.last);
+			const total = int(last?.totalTokens);
+			if (threadId === null || !usage || !last || total === null) return null;
+			return {
+				type: 'tokenUsage',
+				threadId,
+				usage: {
+					total,
+					input: int(last.inputTokens) ?? 0,
+					cachedInput: int(last.cachedInputTokens) ?? 0,
+					output: int(last.outputTokens) ?? 0,
+					contextWindow: int(usage.modelContextWindow),
+				},
+			};
 		}
 		case CODEX_METHOD.error: {
 			const turnId = text(p.turnId);
@@ -649,6 +755,35 @@ export function turnStartParams(threadId: string, body: string, clientUserMessag
 
 export function turnSteerParams(threadId: string, expectedTurnId: string, body: string, clientUserMessageId: string): Json {
 	return { threadId, expectedTurnId, input: textInput(body), clientUserMessageId };
+}
+
+/** One page of `model/list`: the first without a cursor. */
+export function modelListParams(cursor: string | null): Json {
+	return cursor === null ? {} : { cursor };
+}
+
+/**
+ * A change to what the thread's next turns run with (§17), as the TUI makes
+ * it: a model, an effort, or a permission preset (approval policy, reviewer
+ * and a named permissions profile). Only what is set is sent.
+ */
+export interface ThreadSettingsChange {
+	model?: string;
+	effort?: string;
+	approvalPolicy?: string;
+	approvalsReviewer?: string;
+	/** A permissions profile id: `:read-only`, `:workspace`, `:danger-full-access`. */
+	permissions?: string;
+}
+
+/** `thread/settings/update` (experimental): applied at once, then `thread/settings/updated` (parity recordings). */
+export function threadSettingsUpdateParams(threadId: string, change: ThreadSettingsChange): Json {
+	const params: Json = { threadId };
+	for (const key of ['model', 'effort', 'approvalPolicy', 'approvalsReviewer', 'permissions'] as const) {
+		const value = change[key];
+		if (value !== undefined) params[key] = value;
+	}
+	return params;
 }
 
 export function turnInterruptParams(threadId: string, turnId: string): Json {

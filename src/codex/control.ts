@@ -146,6 +146,11 @@ const REJECT_TEXT: Record<RejectCode, string> = {
 export const UNCONFIRMED_PROMPT = 'Not confirmed as sent. Check the conversation before sending again.';
 const UNCONFIRMED_ANSWER = 'Sent. Waiting for Codex to confirm.';
 
+/** What a refusal says to the user, by its code. */
+export function rejectText(code: RejectCode): string {
+	return REJECT_TEXT[code];
+}
+
 function rejected(code: RejectCode, message = REJECT_TEXT[code]): IntentReceipt {
 	return { status: 'rejected', code, message };
 }

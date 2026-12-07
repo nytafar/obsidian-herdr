@@ -38,7 +38,7 @@ import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
 import type { WaitingAnswer } from '../native/pendingRequest';
-import { CodexControl, UNCONFIRMED_PROMPT } from './control';
+import { CodexControl, rejectText, UNCONFIRMED_PROMPT } from './control';
 import { managedRequestCard } from './requestCard';
 import { CodexLink, type LinkDelivery } from './link';
 import { compareVersions, MIN_CODEX_VERSION, NOT_CONFIRMED, type ManagedBinding } from './managed';
@@ -46,7 +46,7 @@ import { RpcCallError } from './rpc';
 import { isOverloaded } from './retry';
 import { emptyThread, type ThreadState } from './threadReducer';
 import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
-import { WireError, type WireTurn } from './wire';
+import { WireError, type ThreadSettingsChange, type WireModel, type WireTurn } from './wire';
 import { CODEX_METHOD } from './wireContract';
 import type { MessageChannel } from './wsClient';
 
@@ -71,6 +71,9 @@ export interface ManagedLease extends LeasePort {
 	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
 	take?(surface: 'native' | 'terminal', generation: number): Promise<LeaseWrite>;
 }
+
+/** Why the session bar's pickers wait before the first message (§17): there is no thread to change yet. */
+export const SETTINGS_AFTER_FIRST = 'After the first message.';
 
 /** The view while the App Server is down (§8.3): nothing restarts it but the user. */
 export const SERVER_STOPPED_TEXT = "Codex's App Server has stopped. Restart it, or terminate the agent.";
@@ -220,6 +223,9 @@ export class ManagedAgent {
 	private readonly offLedger: () => void;
 	/** The last epoch any of this agent's conversations opened: one counter, so a reopened tab never reuses a number the ledger holds. */
 	private epochs = 0;
+	/** The App Server's `model/list`, read once per agent after a snapshot (§17); null until it is. */
+	private modelList: WireModel[] | null = null;
+	private modelsAsked = false;
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
@@ -290,6 +296,8 @@ export class ManagedAgent {
 		this.stopped = false;
 		this.resumeRefused = null;
 		this.switchedAway = false;
+		// A new server may be another Codex: its models are read again.
+		this.modelsAsked = false;
 		this.thread?.setGeneration(this.binding.session.generation);
 		this.say({ type: 'facts' });
 		this.host.changed?.();
@@ -344,7 +352,7 @@ export class ManagedAgent {
 	facts(): ConversationFacts {
 		const problem = this.problem;
 		if (this.thread) {
-			const facts = this.cards(this.thread.facts());
+			const facts = this.named(this.cards(this.thread.facts()));
 			return problem ? { ...facts, problem } : facts;
 		}
 		return {
@@ -355,6 +363,14 @@ export class ManagedAgent {
 			requests: [],
 			waiting: null,
 		};
+	}
+
+	/** The thread's model under the name `model/list` gives it, as Codex's own pickers show it. */
+	private named(facts: ConversationFacts): ConversationFacts {
+		const model = facts.sessionInfo.model;
+		const listed = model ? this.modelList?.find((entry) => entry.model === model.id) : undefined;
+		if (!model || !listed || listed.displayName === model.label) return facts;
+		return { ...facts, sessionInfo: { ...facts.sessionInfo, model: { id: model.id, label: listed.displayName } } };
 	}
 
 	/** Each request with where its card stands (§10.4), from the conversation, the ledger and the lease's local copy. */
@@ -534,7 +550,75 @@ export class ManagedAgent {
 		// The link is live only once its snapshot has been handed over: the
 		// status the row shows from then on (§9.4) is told again after that,
 		// when the epoch no longer reads as closed.
-		if (delivery.type === 'snapshot') void Promise.resolve().then(() => this.host.changed?.());
+		// The models, once the link is live too.
+		if (delivery.type === 'snapshot')
+			void Promise.resolve().then(() => {
+				this.host.changed?.();
+				this.loadModels();
+			});
+	}
+
+	/** Reads the server's models once, for the pickers (§17); a failure is tried again on the next snapshot. */
+	private loadModels(): void {
+		const link = this.thread?.link();
+		if (this.modelsAsked || !link) return;
+		this.modelsAsked = true;
+		link.listModels().then(
+			(models) => {
+				if (this.disposed) return;
+				this.modelList = models;
+				this.say({ type: 'facts' });
+				this.host.changed?.();
+			},
+			() => {
+				this.modelsAsked = false;
+			},
+		);
+	}
+
+	// ------------------------------------------------------------ the session bar's settings (§17) ---
+
+	/** The models the server lists, as `model/list` gave them; null until it has. */
+	models(): readonly WireModel[] | null {
+		return this.modelList;
+	}
+
+	/** The model the thread runs with, as Codex last said; null until it has. */
+	currentModel(): string | null {
+		return this.thread?.settings()?.model ?? null;
+	}
+
+	/** Why the thread's settings cannot be changed from here now, or null. */
+	settingsUnavailable(): string | null {
+		if (this.phaseNow !== 'thread') return SETTINGS_AFTER_FIRST;
+		const problem = this.problem;
+		if (problem) return problem;
+		return this.thread?.link() ? null : rejectText('not-connected');
+	}
+
+	/**
+	 * Changes what the thread's next turns run with, as Codex's own pickers
+	 * do (`thread/settings/update`), after the stop check (E5): only the
+	 * window that has input changes it, and nothing is written. Nothing is
+	 * shown as changed here: `thread/settings/updated` says it is. Rejects
+	 * with the reason in words.
+	 */
+	async updateSettings(change: ThreadSettingsChange): Promise<void> {
+		const blocked = this.settingsUnavailable();
+		if (blocked) throw new Error(blocked);
+		const thread = this.thread;
+		if (!thread?.link()) throw new Error(rejectText('not-connected'));
+		const generation = thread.generation;
+		const refused = await this.host.lease.stop(generation);
+		if (refused) throw new Error(rejectText(refused));
+		const link = thread.link();
+		if (!link) throw new Error(rejectText('not-connected'));
+		if (thread.generation !== generation) throw new Error(rejectText('stale-generation'));
+		try {
+			await link.updateSettings(change);
+		} catch (error) {
+			throw new Error(error instanceof RpcCallError ? rpcWords(error) : rejectText('not-connected'));
+		}
 	}
 
 	// ------------------------------------------------------------ control ---

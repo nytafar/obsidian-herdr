@@ -14,12 +14,13 @@ import { readCodexLabels, serverLabels, commitLabels, tuiLabels, tuiTerminalName
 import { HcLeaseStore } from '../../src/hc/leaseStore';
 import { HcManagedAgents, type HcManagedAgentsOptions } from '../../src/hc/managedAgents';
 import { HcManagedCodex, hcScopeKey } from '../../src/hc/managedCodex';
-import { managedGuard, managedPromptSender, managedResponder } from '../../src/hc/managedSenders';
+import { managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../../src/hc/managedSenders';
 import { managedSessionWatcher } from '../../src/hc/managedWatcher';
 import { HcScope } from '../../src/hc/scope';
 import type { HcSpace } from '../../src/hc/model';
 import { hcSessionWatcher } from '../../src/hc/sessionWatcher';
 import type { PromptSender } from '../../src/native/promptSender';
+import type { AgentControls } from '../../src/native/agentControls';
 import type { SessionWatcher } from '../../src/native/sessionWatcher';
 import type { WaitingResponder } from '../../src/native/pendingRequest';
 import { FakeAppServer, type RawThread } from './fakeAppServer';
@@ -46,6 +47,8 @@ export interface RigClient {
 	watcher: SessionWatcher;
 	prompt: PromptSender;
 	responder: WaitingResponder;
+	/** The session bar's sender and the readout's breakdown, as `herdrCoreKind` composes them (no other kind's under them). */
+	settings: Required<Pick<AgentControls, 'sessionSettings' | 'contextUsage'>>;
 	/** What the plain sender under the managed one was asked: never a managed pane's. */
 	plain: string[];
 	requester: Requester;
@@ -166,6 +169,7 @@ export class ManagedRig {
 			watcher,
 			prompt: managedPromptSender(plainSender, () => agents),
 			responder: managedResponder(undefined, () => agents),
+			settings: managedSettingsControls({}, () => agents),
 			plain,
 			requester,
 			deaf: false,

@@ -40,7 +40,7 @@
 
 import type { AgentSessionRef, RequestKey } from '../agentSession/ref';
 import { findRequestKey, requestKeyId } from '../agentSession/ref';
-import { CODEX_TOOL_NAMES } from '../agents/codex/vocabulary';
+import { CODEX_TOOL_NAMES, codexMode } from '../agents/codex/vocabulary';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { SessionInfo } from '../native/conversation';
 import type {
@@ -54,7 +54,16 @@ import type { PendingRequest } from '../native/pendingRequest';
 import type { LinkDelivery, LinkSnapshot } from './link';
 import { reconnectDelayMs } from './retry';
 import { emptyThread, reduceEarlier, reduceEvent, reduceSnapshot, type ThreadReduceResult, type ThreadState } from './threadReducer';
-import type { CodexEvent, CodexServerRequest, TurnsListRequest, WireThread, WireThreadStatus, WireTurnsPage } from './wire';
+import type {
+	CodexEvent,
+	CodexServerRequest,
+	TurnsListRequest,
+	WireThread,
+	WireThreadSettings,
+	WireThreadStatus,
+	WireTokenUsage,
+	WireTurnsPage,
+} from './wire';
 
 /** What the conversation needs of one epoch's link; `CodexLink` is one. */
 export interface ThreadLink {
@@ -216,6 +225,10 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 	private checkingTimer: HostTimer | null = null;
 	private status: WireThreadStatus | null = null;
 	private serverVersion: string | null = null;
+	/** What the thread runs with, as the resume answer and `thread/settings/updated` last said (§17). */
+	private settingsNow: WireThreadSettings | null = null;
+	/** The newest model call's usage: the context readout (§17). Kept across epochs: it is the thread's. */
+	private usage: WireTokenUsage | null = null;
 	private nextCursor: string | null = null;
 	private loadedEarlier = false;
 	private earlier: ConversationFacts['earlier'] = 'none';
@@ -238,7 +251,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 			.filter((held) => held.state !== 'hidden')
 			.map((held) => pendingRequestOf(held.key, held.request));
 		const delivered = [...this.requests.values()].some((held) => held.state === 'open');
-		const info: SessionInfo = {};
+		const info = sessionInfoOf(this.settingsNow, this.usage);
 		if (this.serverVersion) info.agentVersion = this.serverVersion;
 		return {
 			loaded: this.loaded,
@@ -317,6 +330,11 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 	/** The thread's status as last heard: shown, never evidence (§21.3). */
 	threadStatus(): WireThreadStatus | null {
 		return this.status;
+	}
+
+	/** What the thread runs with, as Codex last said; null until it has. */
+	settings(): WireThreadSettings | null {
+		return this.settingsNow;
 	}
 
 	/** The server's Codex version, from the snapshot. */
@@ -458,6 +476,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 		this.problem = null;
 		this.status = snapshot.thread.status;
 		this.serverVersion = snapshot.server.serverVersion ?? this.serverVersion;
+		this.settingsNow = snapshot.settings ?? this.settingsNow;
 		if (!this.loadedEarlier) {
 			this.nextCursor = snapshot.page?.nextCursor ?? null;
 			this.earlier = this.nextCursor ? 'more' : 'none';
@@ -480,6 +499,14 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 			case 'threadStatusChanged':
 				this.status = event.status;
 				this.recheck();
+				this.say({ type: 'facts' });
+				return;
+			case 'settingsUpdated':
+				this.settingsNow = event.settings;
+				this.say({ type: 'facts' });
+				return;
+			case 'tokenUsage':
+				this.usage = event.usage;
 				this.say({ type: 'facts' });
 				return;
 			case 'serverRequestResolved': {
@@ -610,6 +637,25 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 		if (this.closed) return;
 		for (const listener of [...this.evidenceListeners]) listener(evidence);
 	}
+}
+
+/**
+ * The session bar's facts from the thread (§17): the model, effort and mode
+ * it runs with, and the newest call's context. The model's label is its id
+ * here; the agent puts `model/list`'s name over it.
+ */
+export function sessionInfoOf(settings: WireThreadSettings | null, usage: WireTokenUsage | null): SessionInfo {
+	const info: SessionInfo = {};
+	if (settings?.model) info.model = { id: settings.model, label: settings.model };
+	if (settings?.effort) info.effort = settings.effort;
+	const mode = codexMode(settings);
+	if (mode) info.permissionMode = mode;
+	if (usage) {
+		info.contextUsed = usage.total;
+		if (usage.contextWindow !== null && usage.contextWindow > 0) info.contextWindow = { tokens: usage.contextWindow, source: 'agent' };
+		info.usage = { input: usage.input, output: usage.output, cached: usage.cachedInput };
+	}
+	return info;
 }
 
 /** A source of thread conversations: what it opens is a {@link ThreadConversation}. */
