@@ -14,7 +14,8 @@ import { HcScope } from '../src/hc/scope';
 import type { HcClientState } from '../src/hc/client';
 import type { PendingRequest } from '../src/native/pendingRequest';
 import { mobileActionHost, mobileSettings } from '../src/mobile/agentMenus';
-import type { MobileConnection } from '../src/mobile/connection';
+import { MobileConnection } from '../src/mobile/connection';
+import { managedAgentsOf } from '../src/hc/managedAgents';
 import { managedCodexOffered, mobileManagedAgents } from '../src/mobile/managedCodex';
 import { connectionNative, connectionSenders } from '../src/mobile/nativeSurface';
 import { openInTerminalHere } from '../src/mobile/managedTerminal';
@@ -253,5 +254,25 @@ describe('managed Codex on the phone', () => {
 
 	it('says the platform rule for a phone without streams in the general words', () => {
 		expect(MANAGED_UNAVAILABLE).toContain('not available from this device');
+	});
+
+	it('is registered on every mobile connection, offered only where the connection is given an opener', () => {
+		const make = (streams: FakeRelayStreams | null) =>
+			new MobileConnection({
+				runtime,
+				url: 'wss://oma.example:18767/',
+				vaultName: 'hvelv',
+				onChange: () => undefined,
+				relay: { keys: { relayKey: new Uint8Array(32), device: {} as never, deviceName: 'Phone', client: 'gjetr test' }, hostLabel: 'oma' },
+				...(streams ? { appServerStreams: () => streams } : {}),
+			});
+		const without = make(null);
+		expect(managedAgentsOf(without.scope)).toBe(without.managed);
+		expect(without.managed.platformIssue()).toBe(MANAGED_UNAVAILABLE);
+		const rig = new ManagedRig();
+		const withOpener = make(new FakeRelayStreams(rig.core, (socket) => rig.server(socket)));
+		expect(withOpener.managed.platformIssue()).toBeNull();
+		without.dispose();
+		withOpener.dispose();
 	});
 });
