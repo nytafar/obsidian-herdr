@@ -162,6 +162,15 @@ describe('platform rule', () => {
 			expect(managedPlatform(query), JSON.stringify(query)).toBe(MANAGED_UNAVAILABLE);
 		}
 	});
+
+	it('offers it on a phone only where its transport carries App Server streams (§13.3)', () => {
+		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: true })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: true, hostOs: 'Darwin' })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: true, hostOs: 'Windows_NT' })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: false })).toBe(MANAGED_UNAVAILABLE);
+		// A desktop is not offered it by a stream.
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux', appServerStreams: true })).toBe(MANAGED_UNAVAILABLE);
+	});
 });
 
 describe('preflight answer', () => {

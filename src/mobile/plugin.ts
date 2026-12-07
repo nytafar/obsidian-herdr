@@ -49,6 +49,8 @@ import {
 	type SessionViewState,
 } from './sessionView';
 import { createTerminalSurface } from './lazyTerminal';
+import { managedAwareTerminal } from './managedTerminal';
+import { deviceClientId } from '../machineSettings';
 import { MobileToc } from './tocPane';
 import { sessionTitle } from './sessionTitle';
 import type { HerdrSettings } from '../settings';
@@ -342,7 +344,7 @@ export default class GjetrMobilePlugin extends Plugin {
 				new MobileSessionView(leaf, {
 					connection: () => this.connection,
 					onChange: (listener) => this.onChange(listener),
-					surfaces: { native: createNativeSurface, terminal: createTerminalSurface },
+					surfaces: { native: createNativeSurface, terminal: managedAwareTerminal(createTerminalSurface) },
 					showAgents: () => this.showAgents(),
 					conversationChanged: () => toc.changed(),
 					notConnected: () => this.notConnected(),
@@ -690,6 +692,12 @@ export default class GjetrMobilePlugin extends Plugin {
 				},
 				onPairingLost: (kind) => this.pairingLost(runtime.id, kind),
 				onRelayHello: (hello) => noteRelayVersion(this.app, runtime.id, hello.relay),
+				// Managed Codex (spec 0.12.0, §13.3): its messages name this vault on this device.
+				clientId: deviceClientId({
+					loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+					saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+				}),
+				clientVersion: this.manifest.version,
 				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
 				// Warn, never refuse (ADR-0005), as the desktop does.
 				onMismatch: (mismatch) => {
@@ -699,9 +707,23 @@ export default class GjetrMobilePlugin extends Plugin {
 				},
 			});
 			this.alerts.watch(this.connection.scope, runtime.id);
+			// A managed Codex agent's row moved (spec 0.12.0, §7 rule 8): its tabs follow, by binding.
+			const moving = this.connection;
+			moving.managed.onMoved((from, to) => this.retargetTabs(moving, from, to));
 			this.connection.start();
 		}
 		this.changed();
+	}
+
+	/** Points the session tabs of `from` on this connection's host at `to`, keeping their surface. */
+	private retargetTabs(connection: MobileConnection, from: string, to: string): void {
+		if (this.connection !== connection) return;
+		for (const leaf of this.app.workspace.getLeavesOfType(MOBILE_SESSION_VIEW_TYPE)) {
+			const state = leaf.getViewState();
+			const saved = state.state as Partial<SessionViewState> | undefined;
+			if (saved?.paneId !== from || !sameHost(saved.host, connection.hostId)) continue;
+			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), paneId: to, host: connection.hostId } });
+		}
 	}
 
 	/** Whether the voice service last heard of a connection: every scope event lands in {@link changed}. */

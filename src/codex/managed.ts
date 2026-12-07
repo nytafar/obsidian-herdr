@@ -288,7 +288,10 @@ export const MANAGED_UNAVAILABLE = 'managed Codex is not available from this dev
 export interface ManagedPlatformQuery {
 	/** How the client reaches the core: on this machine, over SSH, or into WSL. */
 	target: 'local' | 'ssh' | 'wsl';
-	/** A phone reaches it through the relay, and gets the terminal. */
+	/**
+	 * A phone reaches it through the relay: managed there only when the
+	 * relay carries an App Server's bytes ({@link appServerStreams}).
+	 */
 	device: 'desktop' | 'phone';
 	/** This machine's OS (`process.platform`); null when not known. */
 	clientOs: string | null;
@@ -300,6 +303,12 @@ export interface ManagedPlatformQuery {
 	 * test there (R4), before the table's row is turned on for everyone.
 	 */
 	preview?: boolean;
+	/**
+	 * A phone only: whether its transport to the host can carry a stream to a
+	 * managed agent's App Server socket (`./appServerStreams.ts`). Without
+	 * one a phone gets the TUI's terminal, as in 0.12.0's first cut (§13.3).
+	 */
+	appServerStreams?: boolean;
 }
 
 /**
@@ -307,13 +316,13 @@ export interface ManagedPlatformQuery {
  * offered only after its run has passed: a local Linux core from Linux once
  * phase S was green, and a local macOS core from macOS once phase S passed
  * there (2026-12-07); Linux over SSH waits for the main test over SSH, and a
- * Mac for the main test from a Mac. macOS or Windows as host, WSL and phones
- * are not offered in 0.12.0.
+ * Mac for the main test from a Mac. A phone is offered it where its relay
+ * carries App Server streams; Windows as host and WSL are not offered.
  */
 export const MANAGED_PLATFORMS: readonly {
 	host: 'Linux' | 'Darwin';
-	client: 'linux' | 'darwin';
-	path: 'socket' | 'ssh';
+	client: 'linux' | 'darwin' | 'phone';
+	path: 'socket' | 'ssh' | 'relay';
 	offered: boolean;
 }[] = [
 	{ host: 'Linux', client: 'linux', path: 'socket', offered: true },
@@ -321,11 +330,20 @@ export const MANAGED_PLATFORMS: readonly {
 	{ host: 'Darwin', client: 'darwin', path: 'socket', offered: true },
 	{ host: 'Linux', client: 'linux', path: 'ssh', offered: false },
 	{ host: 'Linux', client: 'darwin', path: 'ssh', offered: false },
+	// A phone through a relay that carries App Server streams (Lasse, 2026-12-07): the relay
+	// stands beside the socket on the host, as the desktop's own socket path does.
+	{ host: 'Linux', client: 'phone', path: 'relay', offered: true },
+	{ host: 'Darwin', client: 'phone', path: 'relay', offered: true },
 ];
 
 /** Null when managed Codex is offered for this combination, else the reason. */
 export function managedPlatform(query: ManagedPlatformQuery): string | null {
-	if (query.device !== 'desktop' || !query.clientOs) return MANAGED_UNAVAILABLE;
+	if (query.device === 'phone') {
+		if (query.appServerStreams !== true) return MANAGED_UNAVAILABLE;
+		const row = MANAGED_PLATFORMS.find((entry) => entry.host === (query.hostOs ?? 'Linux') && entry.client === 'phone');
+		return row?.offered ? null : MANAGED_UNAVAILABLE;
+	}
+	if (!query.clientOs) return MANAGED_UNAVAILABLE;
 	if (query.target === 'wsl') return MANAGED_UNAVAILABLE;
 	const path = query.target === 'local' ? 'socket' : 'ssh';
 	const local = query.clientOs === 'linux' ? 'Linux' : query.clientOs === 'darwin' ? 'Darwin' : query.clientOs;
