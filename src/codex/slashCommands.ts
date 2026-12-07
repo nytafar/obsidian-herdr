@@ -62,9 +62,14 @@ export function skillEntry(skill: WireSkill): CatalogEntry {
 	return { name: skill.name, scope: scopeOf(skill), kind: 'skill', description: skill.description, argumentHint: '', path: skill.path };
 }
 
-/** The `/` list for a thread whose App Server lists `skills`: the enabled ones and Codex's own commands, one per name. */
+/**
+ * The `/` list for a thread whose App Server lists `skills`: the enabled ones
+ * and Codex's own commands, one per name. A skill named `rename` is left out:
+ * `/rename` always names the thread and never becomes a model turn.
+ */
 export function codexCatalog(skills: readonly WireSkill[]): CatalogEntry[] {
-	return byPrecedence([...skills.filter((skill) => skill.enabled).map(skillEntry), ...CODEX_BUILTIN_COMMANDS]);
+	const enabled = skills.filter((skill) => skill.enabled && skill.name !== 'rename');
+	return byPrecedence([...enabled.map(skillEntry), ...CODEX_BUILTIN_COMMANDS]);
 }
 
 /** What a prompt that starts with `/` is to Codex. */

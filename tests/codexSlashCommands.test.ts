@@ -36,6 +36,12 @@ describe('the managed Codex `/` list', () => {
 		expect(entries.filter((entry) => entry.name === 'review').map((entry) => entry.kind)).toEqual(['skill']);
 		expect(codexSlash('/review now', entries)).toEqual({ type: 'skill', text: '$review now', skill: { name: 'review', path: '/w/.agents/skills/review/SKILL.md' } });
 	});
+
+	it('keeps /rename Codex’s own over a skill of that name, so it never becomes a model turn', () => {
+		const entries = codexCatalog([skill('rename', 'repo'), skill('rename', 'user')]);
+		expect(entries.filter((entry) => entry.name === 'rename').map((entry) => entry.kind)).toEqual(['builtin']);
+		expect(codexSlash('/rename Prosjektplan', entries)).toEqual({ type: 'rename', name: 'Prosjektplan' });
+	});
 });
 
 describe('a prompt read against it', () => {
