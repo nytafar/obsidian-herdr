@@ -43,6 +43,9 @@ type Device struct {
 	PairedAt  time.Time  `json:"paired_at"`
 	LastSeen  *time.Time `json:"last_seen"`
 	RevokedAt *time.Time `json:"revoked_at"`
+	// LastTS is the greatest protocol 2 hello `ts` accepted from the device
+	// (the counter that makes a message 1's early block run once).
+	LastTS int64 `json:"last_ts,omitempty"`
 }
 
 // Revoked reports whether the device is revoked.
@@ -60,6 +63,21 @@ type Store struct {
 	dir string
 	mu  sync.Mutex // serialises this process; the file lock serialises processes
 	Now func() time.Time
+
+	// FlushAfter is how long Seen and AcceptTS wait before writing; 2 s
+	// when zero.
+	FlushAfter time.Duration
+
+	pmu   sync.Mutex
+	high  map[string]int64    // greatest ts accepted per device id
+	pend  map[string]*pending // what Flush will write
+	timer *time.Timer
+}
+
+// pending is what is known about a device and not yet written.
+type pending struct {
+	seen *time.Time
+	ts   int64
 }
 
 // Open returns the store for dir. The file need not exist yet.
@@ -325,4 +343,108 @@ func (s *Store) Touch(id string) error {
 		f.Devices[i].LastSeen = &t
 		return true, nil
 	})
+}
+
+// Seen notes that the device was seen now. Unlike Touch it does not write
+// at once: a dial must not wait for an fsync. The file is written within
+// FlushAfter, and by Flush.
+func (s *Store) Seen(id string) {
+	t := s.now()
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	s.pending(id).seen = &t
+	s.arm()
+}
+
+// AcceptTS is the counter behind a protocol 2 message 1: it reports whether
+// ts is greater than every ts accepted from dev before, and takes it if so.
+// dev is the device as the handshake just read it, so a counter written by
+// an earlier run of the relay counts. The second result is the greatest ts
+// accepted, this one included. The new value is written like Seen's.
+func (s *Store) AcceptTS(dev Device, ts int64) (bool, int64) {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	if s.high == nil {
+		s.high = map[string]int64{}
+	}
+	high := max(s.high[dev.ID], dev.LastTS)
+	if ts <= high {
+		s.high[dev.ID] = high
+		return false, high
+	}
+	s.high[dev.ID] = ts
+	s.pending(dev.ID).ts = ts
+	s.arm()
+	return true, ts
+}
+
+// pending returns id's unwritten record. Caller holds s.pmu.
+func (s *Store) pending(id string) *pending {
+	if s.pend == nil {
+		s.pend = map[string]*pending{}
+	}
+	p := s.pend[id]
+	if p == nil {
+		p = &pending{}
+		s.pend[id] = p
+	}
+	return p
+}
+
+// arm starts the flush timer if it is not running. Caller holds s.pmu.
+func (s *Store) arm() {
+	if s.timer != nil {
+		return
+	}
+	d := s.FlushAfter
+	if d == 0 {
+		d = 2 * time.Second
+	}
+	s.timer = time.AfterFunc(d, func() { s.Flush() }) //nolint:errcheck // the next Seen tries again
+}
+
+// Flush writes what Seen and AcceptTS noted. A device that is gone from the
+// file is skipped. On an error the notes are kept for the next flush.
+func (s *Store) Flush() error {
+	s.pmu.Lock()
+	pend := s.pend
+	s.pend = nil
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	s.pmu.Unlock()
+	if len(pend) == 0 {
+		return nil
+	}
+	err := s.with(func(f *file) (bool, error) {
+		write := false
+		for id, p := range pend {
+			i := findID(f, id)
+			if i < 0 {
+				continue
+			}
+			if p.seen != nil {
+				f.Devices[i].LastSeen = p.seen
+				write = true
+			}
+			if p.ts > f.Devices[i].LastTS {
+				f.Devices[i].LastTS = p.ts
+				write = true
+			}
+		}
+		return write, nil
+	})
+	if err != nil {
+		s.pmu.Lock()
+		for id, p := range pend {
+			q := s.pending(id)
+			if q.seen == nil {
+				q.seen = p.seen
+			}
+			q.ts = max(q.ts, p.ts)
+		}
+		s.pmu.Unlock()
+	}
+	return err
 }

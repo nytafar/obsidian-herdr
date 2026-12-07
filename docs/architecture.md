@@ -3712,3 +3712,43 @@ and `TestWindowsServiceLive`)
   `devices.json` is written, flushed and scanned), past the handshake limit
   two tests had set for the step after it.
 
+
+## The phone relay, protocol 2: what hc was measured to do
+
+Protocol 2 of the relay (`gjetr-relay.2`: one socket, a control channel, up
+to four `hc connect` pipes, the relay's own read-only calls and transcript
+tails) is specified in `spec-relay-v2.md` in the docs root and decided in
+ADR-0019. The relay's side is `relay/internal/relay/session2.go`. It rests on
+these facts about `hc connect`, measured against hc 0.1.21 on this machine on
+2026-12-03 with 64 to 69 terminals and three federated machines:
+
+- **A frame may ride with `hello`.** `hello {generation: 1, framed: true}` and
+  the frames of the first calls (`server.status`, `events.subscribe`,
+  `doc.get`), written to `hc connect`'s stdin in one write, are all answered:
+  the hello reply comes as the plain line it always is, then the calls'
+  frames, then events. So the phone may send `pipe.open` and the pipe's first
+  bytes in one flight, and the relay hands them to the child as they come.
+  The relay's baseline run measured the same on 0.1.22.
+- **Spawn to ready.** From starting `hc connect` to its hello reply: 1.5 ms
+  median (1.4 to 4.1) with the core running. Starting a child ahead of the
+  phone's `pipe.open` would save nothing a phone can see, so the relay starts
+  each child when its pipe is opened.
+- **Plain mode serves the relay's own calls.** Without a hello, `hc connect`
+  answers JSON-RPC lines, one line each, in the order they were written. The
+  relay keeps one such child for `terminal.list`, `doc.get` and
+  `server.status` (`relay/internal/corecall`, one call at a time, 5 s limit,
+  started again when it dies). Five calls ran on one child; a `doc.get` of a
+  name that does not exist is a result, not an error. The live check is
+  `GJETR_LIVE_HC=~/.local/bin/hc go test ./internal/corecall -run TestLiveHC -v`.
+- **`terminal.list {all: true}` is the subscribe snapshot.** It returned the
+  same 64 terminals as `events.subscribe`'s reply, each with the same 28 keys;
+  `terminal.list {}` returned 53, without the finished ones. The result's
+  other keys are `hidden_finished` and `machines` where the snapshot has
+  `channel` and `seq`: the list has no sequence number, so a phone that shows
+  it first still takes `events.subscribe`'s snapshot as the truth when it
+  arrives. One call took about 20 ms on the idle machine and 40 to 140 ms
+  while it was busy.
+- **Sizes.** That list was 75,841 bytes as JSON and 10,191 deflated (80,916
+  bytes with 69 terminals); `doc.get {name: "herdr-app"}` 5.9 KB and 1.8 KB.
+  The relay deflates a body of 256 bytes or more when the phone named
+  `z.deflate-raw` and the result is smaller, each message on its own.

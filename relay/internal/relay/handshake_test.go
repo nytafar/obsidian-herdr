@@ -402,7 +402,7 @@ func TestReplayedMessage1StartsNothing(t *testing.T) {
 
 func TestWrongSubprotocolIsRefusedAtTheUpgrade(t *testing.T) {
 	e := start(t, hcEcho)
-	for _, offer := range [][]string{nil, {"gjetr-relay.2"}, {"gjetr-relay"}} {
+	for _, offer := range [][]string{nil, {"gjetr-relay.3"}, {"gjetr-relay"}} {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		ws, resp, err := websocket.Dial(ctx, e.url, &websocket.DialOptions{Subprotocols: offer})
 		cancel()
@@ -433,7 +433,7 @@ func TestRoutes(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || strings.TrimSpace(string(body)) != `{"relay":"gjetr-relay","version":"1.0.0-test","protocols":[1]}` {
+	if resp.StatusCode != 200 || strings.TrimSpace(string(body)) != `{"relay":"gjetr-relay","version":"1.0.0-test","protocols":[1,2]}` {
 		t.Fatalf("/status %d %s", resp.StatusCode, body)
 	}
 	for _, p := range []string{"/hc", "/status/x", "/other"} {

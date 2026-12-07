@@ -27,6 +27,38 @@ once. IK cannot tell a replayed first handshake message from a fresh one, so
 someone who replays a captured one gets an answer but cannot start hc: they
 have no keys to write that first message with.
 
+## Protocol 2: one socket for everything
+
+A phone running Gjetr 0.11 or later offers `gjetr-relay.2` beside
+`gjetr-relay.1`, and the relay picks 2. An older phone offers only 1 and is
+served exactly as before. The Noise prologue names the version, so neither
+side can be talked down to the other protocol after the upgrade. The wire is
+specified in `spec-relay-v2.md` in the project's docs; in short:
+
+- **One socket per device**, with a control channel and up to four pipes.
+  Each pipe is one `hc connect`, its bytes untouched, started when the phone
+  opens it. A pipe's end closes the pipe, not the socket.
+- **A newer socket replaces the device's older one**, which is closed with
+  4030, once the newer one has sent its first encrypted message. A phone that
+  froze with a socket open can never lock itself out.
+- **Pings.** The relay pings every socket of either protocol every 20 s and
+  drops one that has not answered within 10 s, so a phone that lost its
+  network stops holding hc.
+- **Reads the relay does itself.** Three core calls (`terminal.list`,
+  `doc.get`, `server.status`) on a connection to hc of the relay's own, and
+  agent transcripts, which it follows by byte offset and pushes as they grow.
+  Transcripts are served only from the transcript roots: the agents' own
+  session folders (`~/.claude/projects`, `~/.codex/sessions` and the like)
+  unless `transcript_roots` names others, `.jsonl` files only.
+- **Early reads.** The phone's first handshake message may ask for those
+  reads, and the answers follow the relay's reply before the phone has sent
+  anything more. That message can be replayed, so it carries a counter the
+  relay accepts once per device, and nothing in it has an effect beyond
+  reading; the answers are encrypted to the phone's keys either way. hc still
+  starts only for a phone that has proved it holds them.
+- **Deflate**, a message at a time and only for bodies it makes smaller,
+  when the phone asks for it.
+
 ## Install
 
 ```sh
@@ -161,7 +193,7 @@ stdout and exits 0. On failure it exits non-zero and prints
 | `version` | Version and protocols |
 
 `GET /status` on the listener returns
-`{"relay":"gjetr-relay","version":…,"protocols":[1]}` and no device or host
+`{"relay":"gjetr-relay","version":…,"protocols":[1,2]}` and no device or host
 names, because anyone on the tailnet can read it.
 
 ## Files
@@ -180,7 +212,7 @@ is set:
   again**: phones know the relay by its public key, and the relay never
   replaces a key file it cannot read.
 - `devices.json` lists each device's id, name, public key, paired-at,
-  last-seen and revoked-at. Revoked devices stay on the list, so you can see
+  last-seen, revoked-at and the counter of its last accepted early block. Revoked devices stay on the list, so you can see
   why a phone was refused. The daemon reads the file before every handshake.
 - `config.toml` is optional:
 
@@ -188,8 +220,12 @@ is set:
   port = 18765                 # loopback listener
   https_port = 18765           # tailscale serve port; defaults to port
   hc_path = "/path/to/hc"      # otherwise PATH, ~/.local/bin/hc, ~/.local/bin/herdr-core
-  max_sessions = 8
-  max_sessions_per_device = 4
+  max_sessions = 8             # sockets of either protocol
+  max_sessions_per_device = 4  # protocol 1; protocol 2 has one socket per device
+  # Protocol 2:
+  transcript_roots = ["/home/you/.claude/projects"]  # absolute; default: the agents' own folders
+  compression = true           # deflate bodies for phones that ask
+  early = true                 # run the reads a first handshake message asks for
   ```
 
 Invites live only in the running daemon's memory, so restarting the daemon
@@ -233,11 +269,16 @@ and revokes. They never record what passes through a session.
 | 4011 | hc not found or failed to start |
 | 4020 | Relay shutting down |
 | 4029 | Too many sessions (8 in all, 4 per device) |
+| 4030 | Replaced by a newer socket of the same device (protocol 2) |
 | 4400 | Protocol error (an empty or text message, a message that does not decrypt, a handshake that did not finish within 10 s) |
 | 1011 | The relay could not read its device list |
 
-A wrong subprotocol (anything but `gjetr-relay.1`) fails the WebSocket upgrade
-with HTTP 400.
+A request that offers neither `gjetr-relay.2` nor `gjetr-relay.1` fails the
+WebSocket upgrade with HTTP 400.
+
+Under protocol 2 a pipe has an end of its own, `pipe.closed` with one of
+these codes (1000, 4010, 4011, or 4029 for a pipe past the four), and the
+socket stays open.
 
 ## Residual risk
 
@@ -256,6 +297,11 @@ the job: stdin closes, and after 5 s the whole job is ended; when hc exits,
 anything it left in the job is ended with it. A process that leaves the job
 on purpose, as hc's core does when hc starts one, keeps running. Windows has
 no SIGTERM to send a program without a console of the relay's.
+
+A paired phone can read any `.jsonl` file under the transcript roots, and
+list their folders, without going through hc. That is less than it could
+already do (hc runs code as you), but it is a second way to files: keep
+`transcript_roots` to folders that hold transcripts.
 
 Revoking cuts the device's connections, not what it started. Terminals and
 agents a device ran through hc keep running in the hc server; end them with

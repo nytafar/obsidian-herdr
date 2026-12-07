@@ -1,0 +1,274 @@
+package tails
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"syscall"
+)
+
+// Errors a caller tells apart. Kind maps them to the wire's error kinds.
+var (
+	// ErrForbidden: the path is not a transcript under the roots, or what was
+	// opened is not one. Nothing about the file is revealed.
+	ErrForbidden = errors.New("tails: forbidden")
+	// ErrNotFound: the path is allowed but nothing is there.
+	ErrNotFound = errors.New("tails: not found")
+	// ErrGone: the file is no longer the one a page or read was made for
+	// (replaced, truncated or rotated). A tail itself restarts instead.
+	ErrGone = errors.New("tails: file changed")
+	// ErrBadOffset: an offset that is not a line start of the file as it is.
+	ErrBadOffset = errors.New("tails: not a line start")
+	// ErrTooLarge: a read longer than MaxRead.
+	ErrTooLarge = errors.New("tails: read too large")
+	// ErrClosed: the tail or the service is closed.
+	ErrClosed = errors.New("tails: closed")
+)
+
+// Kind names an error with the wire's kinds: "forbidden", "not_found",
+// "gone", "bad_offset", "too_large", "closed" or "io".
+func Kind(err error) string {
+	switch {
+	case errors.Is(err, ErrForbidden):
+		return "forbidden"
+	case errors.Is(err, ErrNotFound):
+		return "not_found"
+	case errors.Is(err, ErrGone):
+		return "gone"
+	case errors.Is(err, ErrBadOffset):
+		return "bad_offset"
+	case errors.Is(err, ErrTooLarge):
+		return "too_large"
+	case errors.Is(err, ErrClosed):
+		return "closed"
+	}
+	return "io"
+}
+
+var hostRules = rules{windows: runtime.GOOS == "windows"}
+
+// root is one transcript root.
+type root struct {
+	path string // as configured, absolute and clean
+}
+
+// roots is the allow-list.
+type roots struct {
+	dirs  []root
+	rules rules
+}
+
+func newRoots(paths []string, r rules) (roots, error) {
+	out := roots{rules: r}
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		c := filepath.Clean(p)
+		if !filepath.IsAbs(c) {
+			return roots{}, fmt.Errorf("tails: root %q is not absolute", p)
+		}
+		out.dirs = append(out.dirs, root{path: c})
+	}
+	return out, nil
+}
+
+// match finds the root a clean path lies under and the path below it. A root
+// matches in its configured spelling and in its resolved one (a phone may name
+// "~/.claude/..." where "~/.claude" is a symlink, or the target).
+func (rs roots) match(p string) (dir, rel string, ok bool) {
+	for _, r := range rs.dirs {
+		if rel, ok := rs.rules.within(p, r.path); ok {
+			return r.path, rel, true
+		}
+	}
+	for _, r := range rs.dirs {
+		real, err := filepath.EvalSymlinks(r.path)
+		if err != nil || real == r.path {
+			continue
+		}
+		if rel, ok := rs.rules.within(p, real); ok {
+			return r.path, rel, true
+		}
+	}
+	return "", "", false
+}
+
+// check is the lexical half of the path check: the path in its one spelling,
+// the root it is under and the path below that root. want is fileKind or
+// dirKind.
+func (rs roots) check(p string, want kind) (clean, dir, rel string, err error) {
+	clean, err = rs.rules.clean(p)
+	if err != nil {
+		return "", "", "", ErrForbidden
+	}
+	dir, rel, ok := rs.match(clean)
+	if !ok {
+		return "", "", "", ErrForbidden
+	}
+	if want == fileKind && (rel == "" || !isTranscriptName(clean, rs.rules)) {
+		return "", "", "", ErrForbidden
+	}
+	if rel == "" {
+		rel = "."
+	}
+	return clean, dir, rel, nil
+}
+
+type kind int
+
+const (
+	fileKind kind = iota
+	dirKind
+)
+
+// open is the whole path check. It opens first and verifies what was opened:
+//
+//  1. the lexical check (check);
+//  2. the open, through os.Root on the root directory, which follows
+//     symlinks but refuses any that lead out of the root, without a window
+//     between check and use (openat walk on Unix);
+//  3. on the handle: a regular file (or a directory for dirKind); on
+//     platforms that can name an open handle's path (Linux, Windows), that
+//     path lies under the root's own path, read the same way, and for a file
+//     ends in ".jsonl".
+//
+// The open never blocks on a FIFO (O_NONBLOCK) and never takes a terminal.
+func (rs roots) open(p string, want kind) (*os.File, string, error) {
+	clean, dir, rel, err := rs.check(p, want)
+	if err != nil {
+		return nil, "", err
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, "", classify(err)
+	}
+	f, err := r.OpenFile(rel, openFlags, 0)
+	r.Close()
+	if err != nil {
+		return nil, "", classify(err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, "", fmt.Errorf("tails: stat: %w", err)
+	}
+	if (want == fileKind && !fi.Mode().IsRegular()) || (want == dirKind && !fi.IsDir()) {
+		f.Close()
+		return nil, "", ErrForbidden
+	}
+	if err := verifyFinal(f, dir, want, rs.rules); err != nil {
+		f.Close()
+		return nil, "", err
+	}
+	return f, clean, nil
+}
+
+// list reads a folder under the roots. The folder is opened through os.Root
+// as files are, checked the same way, and each entry is looked at relative to
+// that opened folder, so nothing outside it is ever touched.
+func (rs roots) list(p string) ([]Entry, error) {
+	_, dir, rel, err := rs.check(p, dirKind)
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer r.Close()
+	sub, err := r.OpenRoot(rel)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer sub.Close()
+	f, err := sub.OpenFile(".", openFlags, 0)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("tails: stat: %w", err)
+	}
+	if !fi.IsDir() {
+		return nil, ErrForbidden
+	}
+	if err := verifyFinal(f, dir, dirKind, rs.rules); err != nil {
+		return nil, err
+	}
+	des, err := f.ReadDir(MaxList)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("tails: read folder: %w", err)
+	}
+	out := make([]Entry, 0, len(des))
+	for _, de := range des {
+		en := Entry{Name: de.Name(), Dir: de.IsDir()}
+		if li, err := sub.Lstat(de.Name()); err == nil {
+			en.Dir = li.IsDir()
+			if li.Mode().IsRegular() {
+				en.Size = li.Size()
+			}
+		}
+		out = append(out, en)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// verifyFinal checks the path the system gives for the open handle against
+// the root's, where the platform gives one.
+func verifyFinal(f *os.File, dir string, want kind, r rules) error {
+	got, ok, err := finalPath(f)
+	if !ok {
+		return nil
+	}
+	if err != nil {
+		return ErrForbidden
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return classify(err)
+	}
+	rootPath, _, err := finalPath(d)
+	d.Close()
+	if err != nil {
+		return ErrForbidden
+	}
+	rel, in := r.within(got, rootPath)
+	if !in {
+		return ErrForbidden
+	}
+	if want == fileKind && (rel == "" || !isTranscriptName(got, r)) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// classify maps an open error: missing is not_found, running out of
+// descriptors is io, and every other refusal (a symlink out of the root, a
+// socket, permissions) is forbidden.
+func classify(err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return ErrNotFound
+	case errors.Is(err, syscall.EMFILE), errors.Is(err, syscall.ENFILE):
+		return fmt.Errorf("tails: open: %w", err)
+	}
+	return ErrForbidden
+}
+
+// normalizeWindowsFinal turns GetFinalPathNameByHandle's "\\?\C:\x" into
+// "C:\x" and "\\?\UNC\srv\x" into "\\srv\x".
+func normalizeWindowsFinal(p string) string {
+	if rest, ok := strings.CutPrefix(p, `\\?\UNC\`); ok {
+		return `\\` + rest
+	}
+	return strings.TrimPrefix(p, `\\?\`)
+}

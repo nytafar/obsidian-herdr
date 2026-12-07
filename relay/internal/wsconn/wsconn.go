@@ -4,6 +4,7 @@ package wsconn
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/coder/websocket"
 
@@ -14,6 +15,15 @@ import (
 type Conn struct {
 	WS  *websocket.Conn
 	ctx context.Context
+
+	sent     atomic.Uint64
+	received atomic.Uint64
+}
+
+// Traffic returns how many bytes of messages the connection has taken for
+// sending and has received, since it was made.
+func (c *Conn) Traffic() (sent, received uint64) {
+	return c.sent.Load(), c.received.Load()
 }
 
 // New wraps ws. ctx bounds every read and write; cancelling it closes the
@@ -28,6 +38,7 @@ func (c *Conn) ReadMessage() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.received.Add(uint64(len(data)) + 1) // an empty message is traffic too
 	if typ != websocket.MessageBinary {
 		return nil, handshake.ErrNotBinary
 	}
@@ -36,5 +47,9 @@ func (c *Conn) ReadMessage() ([]byte, error) {
 
 // WriteMessage sends one binary message.
 func (c *Conn) WriteMessage(p []byte) error {
-	return c.WS.Write(c.ctx, websocket.MessageBinary, p)
+	if err := c.WS.Write(c.ctx, websocket.MessageBinary, p); err != nil {
+		return err
+	}
+	c.sent.Add(uint64(len(p)))
+	return nil
 }

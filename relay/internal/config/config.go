@@ -34,9 +34,23 @@ type Config struct {
 	MaxSessions          int    `toml:"max_sessions"`
 	MaxSessionsPerDevice int    `toml:"max_sessions_per_device"`
 
+	// Protocol 2 (the relay v2 spec, sections 5 and 6).
+	// TranscriptRoots are the folders the relay reads transcripts under;
+	// empty means the agents' own session folders.
+	TranscriptRoots []string `toml:"transcript_roots"`
+	// Compression and Early are on unless written false.
+	Compression *bool `toml:"compression"`
+	Early       *bool `toml:"early"`
+
 	// HTTPSPortSet: https_port was written, not taken from port.
 	HTTPSPortSet bool `toml:"-"`
 }
+
+// CompressionOn reports whether control bodies may be deflated.
+func (c Config) CompressionOn() bool { return c.Compression == nil || *c.Compression }
+
+// EarlyOn reports whether a message 1's early block is run.
+func (c Config) EarlyOn() bool { return c.Early == nil || *c.Early }
 
 // FileName is the config file's name in the directory.
 const FileName = "config.toml"
@@ -94,6 +108,11 @@ func (c *Config) validate() error {
 	}
 	if c.MaxSessions < 1 || c.MaxSessionsPerDevice < 1 {
 		return errors.New("session limits must be at least 1")
+	}
+	for _, r := range c.TranscriptRoots {
+		if !filepath.IsAbs(r) {
+			return fmt.Errorf("transcript_roots: %q is not an absolute path", r)
+		}
 	}
 	return nil
 }
