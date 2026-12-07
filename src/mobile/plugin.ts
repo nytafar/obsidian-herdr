@@ -365,7 +365,7 @@ export default class GjetrMobilePlugin extends Plugin {
 						const row = this.connection?.scope.get(paneId);
 						return row !== undefined && row.renamable !== false;
 					},
-					renameAgent: (paneId) => void this.agents.renameAgent(paneId),
+					renameAgent: (paneId, host) => void this.agents.renameAgent(paneId, host),
 				}),
 		);
 		// A tablet keeps the list in a sidebar, as the desktop does (ADR-0013); a phone may.
@@ -734,7 +734,9 @@ export default class GjetrMobilePlugin extends Plugin {
 			const state = leaf.getViewState();
 			const saved = state.state as Partial<SessionViewState> | undefined;
 			if (saved?.paneId !== from || !sameHost(saved.host, connection.hostId)) continue;
-			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), paneId: to, host: connection.hostId } });
+			// The same agent: a loaded tab keeps the prompt being written.
+			if (leaf.view instanceof MobileSessionView) leaf.view.showPane(to);
+			else void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), paneId: to, host: connection.hostId } });
 		}
 	}
 

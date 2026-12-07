@@ -4,7 +4,8 @@
  * have another agent at the same address. And the prompt being written
  * stays with the tab through a switch to the terminal and back.
  */
-import type { WorkspaceLeaf } from 'obsidian';
+import type { Menu as ObsidianMenu, WorkspaceLeaf } from 'obsidian';
+import { Menu } from './fixtures/obsidian';
 import { describe, expect, it } from 'vitest';
 import { FakeElement } from './fixtures/dom';
 import type { MobileConnection } from '../src/mobile/connection';
@@ -100,6 +101,24 @@ describe('a session tab keeps to its host', () => {
 		expect(r.mounted).toHaveLength(1);
 	});
 
+	it('offers Rename agent only on its own host, and names that host to the rename', async () => {
+		const renamed: [string, string][] = [];
+		const r = rig(A, { canRename: () => true, renameAgent: (paneId, host) => renamed.push([paneId, host]) });
+		await r.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		const titles = (): string[] => {
+			const menu = new Menu();
+			r.view.onPaneMenu(menu as unknown as ObsidianMenu, 'more-options');
+			menu.items.find((item) => item.title === 'Rename agent')?.click?.();
+			return menu.items.map((item) => item.title);
+		};
+		expect(titles()).toContain('Rename agent');
+		expect(renamed).toEqual([['t1', A.hostId]]);
+		// B's core has its own t1: this tab's menu must not reach it.
+		r.connectTo(B);
+		expect(titles()).not.toContain('Rename agent');
+		expect(renamed).toHaveLength(1);
+	});
+
 	it('matches a host: the same one, or a tab that names none', () => {
 		expect(sameHost(A.hostId, A.hostId)).toBe(true);
 		expect(sameHost('', A.hostId)).toBe(true);
@@ -119,6 +138,19 @@ describe('the prompt being written', () => {
 		expect(r.mounted.at(-1)?.kind).toBe('terminal');
 		r.view.switchTo('native');
 		expect(r.mounted.at(-1)?.kind).toBe('native');
+		expect(r.box.draft).toEqual(draft);
+	});
+
+	it('goes with the agent to its other terminal: a managed Codex TUI opened again from the terminal tab', async () => {
+		const r = rig(A);
+		await r.view.setState({ paneId: 't1', surface: 'native', host: A.hostId }, { history: false });
+		const draft: PromptDraft = { text: 'written while the TUI was closed', images: [] };
+		r.box.draft = draft;
+		r.view.switchTo('terminal');
+		// "Open in terminal" started the TUI at another address and shows it here.
+		r.view.showPane('t2', 'terminal');
+		r.view.switchTo('native');
+		expect(r.mounted.at(-1)).toEqual({ kind: 'native', paneId: 't2', host: A.hostId });
 		expect(r.box.draft).toEqual(draft);
 	});
 

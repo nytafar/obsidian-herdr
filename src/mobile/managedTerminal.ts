@@ -68,11 +68,17 @@ export class ManagedPlaceholderSurface implements SessionSurface {
 
 /**
  * The terminal surface for a pane: the placeholder for a managed agent's
- * App Server row, else `terminal`.
+ * App Server row, else `terminal`. A tab restored before the agent list was
+ * read cannot tell yet: its terminal is outdated once the pane turns out to
+ * be an App Server, and the tab builds the placeholder instead.
  */
 export function managedAwareTerminal(terminal: SessionSurfaceFactory): SessionSurfaceFactory {
 	return (context) => {
-		const placeholder = managedAgentsOf(context.connection.scope)?.terminalPlaceholder(context.paneId) ?? null;
-		return placeholder !== null ? new ManagedPlaceholderSurface(context, placeholder) : terminal(context);
+		const placeholder = (): string | null => managedAgentsOf(context.connection.scope)?.terminalPlaceholder(context.paneId) ?? null;
+		const text = placeholder();
+		if (text !== null) return new ManagedPlaceholderSurface(context, text);
+		const surface = terminal(context);
+		surface.outdated = () => placeholder() !== null;
+		return surface;
 	};
 }

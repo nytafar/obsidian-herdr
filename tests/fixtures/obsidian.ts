@@ -207,6 +207,8 @@ export class View extends Component {
 	setState(_state: unknown, _result: unknown): Promise<void> {
 		return Promise.resolve();
 	}
+
+	onPaneMenu(_menu: unknown, _source: string): void {}
 }
 
 export class ItemView extends View {

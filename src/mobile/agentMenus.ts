@@ -26,7 +26,7 @@ import type { MobileConnection } from './connection';
 import { controlledAccessFor } from './nativeSurface';
 import { managedCodexOffered } from './managedCodex';
 import { saveListOptions, storedListOptions } from './device';
-import { MOBILE_SESSION_VIEW_TYPE, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
+import { MOBILE_SESSION_VIEW_TYPE, MobileSessionView, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
 import {
 	folderMenuEntries,
 	inferHostVaultRoot,
@@ -357,12 +357,18 @@ export class MobileAgents {
 	/**
 	 * "Rename agent" (finding `agent-names`), from a row's menu or a session
 	 * tab's: names the agent's session as desktop's rename does, after the
-	 * same prompt. Nothing for an agent Gjetr cannot name.
+	 * same prompt. Nothing for an agent Gjetr cannot name, nor for a tab's
+	 * `host` that is not the one connected now: that core's agent at the same
+	 * address is another one.
 	 */
-	async renameAgent(paneId: string): Promise<void> {
+	async renameAgent(paneId: string, host?: string): Promise<void> {
 		const connection = this.host.connection();
 		const agent = connection?.scope.get(paneId);
 		if (!connection || !agent || agent.renamable === false) return;
+		if (!sameHost(host, connection.hostId)) {
+			new Notice(STALE_TARGET_NOTICE);
+			return;
+		}
 		const name = await new PromptModal(this.host.app, renamePrompt(menuRow(agent), HERDR_CORE_CAPABILITIES)).ask();
 		if (name === null) return;
 		// Another relay address or runtime in the meantime: that pane id may be another agent now.
@@ -376,6 +382,11 @@ export class MobileAgents {
 	/** Points this phone's tabs on `from` at `to`, on `surface`. */
 	private async retargetTabs(from: string, to: string, surface: SessionSurfaceKind): Promise<void> {
 		for (const leaf of this.sessionLeaves(from)) {
+			// The same agent: a loaded tab keeps the prompt being written.
+			if (leaf.view instanceof MobileSessionView) {
+				leaf.view.showPane(to, surface);
+				continue;
+			}
 			const state = leaf.getViewState();
 			await leaf.setViewState({ ...state, state: { ...(state.state ?? {}), paneId: to, surface } });
 		}

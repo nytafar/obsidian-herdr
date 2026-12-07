@@ -18,8 +18,9 @@ import { MobileConnection } from '../src/mobile/connection';
 import { managedAgentsOf } from '../src/hc/managedAgents';
 import { managedCodexOffered, mobileManagedAgents } from '../src/mobile/managedCodex';
 import { connectionNative, connectionSenders } from '../src/mobile/nativeSurface';
-import { openInTerminalHere } from '../src/mobile/managedTerminal';
-import { TERMINAL_CLOSED_PLACEHOLDER } from '../src/hc/managedAgents';
+import { managedAwareTerminal, openInTerminalHere } from '../src/mobile/managedTerminal';
+import { registerManagedAgents, TERMINAL_CLOSED_PLACEHOLDER, type HcManagedAgents } from '../src/hc/managedAgents';
+import type { SessionSurface, SessionSurfaceContext } from '../src/mobile/sessionView';
 import type { RuntimeConfig } from '../src/runtimes';
 import { FakeRelayStreams } from './fixtures/appServerStream';
 import { ManagedRig, settle, SOCKET_DIR, VAULT } from './fixtures/managedRig';
@@ -274,5 +275,21 @@ describe('managed Codex on the phone', () => {
 		expect(withOpener.managed.platformIssue()).toBeNull();
 		without.dispose();
 		withOpener.dispose();
+	});
+});
+
+describe('a terminal tab restored before the agent list was read', () => {
+	it('is outdated once its pane turns out to be an App Server row, and built again as the placeholder', () => {
+		const scope = {};
+		let server = false;
+		registerManagedAgents(scope, { terminalPlaceholder: () => (server ? TERMINAL_CLOSED_PLACEHOLDER : null) } as unknown as HcManagedAgents);
+		const plain: SessionSurface = { mount: () => undefined, unmount: () => undefined };
+		const context = { connection: { scope }, paneId: 't1' } as unknown as SessionSurfaceContext;
+		const surface = managedAwareTerminal(() => plain)(context);
+		expect(surface).toBe(plain);
+		expect(surface.outdated?.()).toBe(false);
+		server = true;
+		expect(surface.outdated?.()).toBe(true);
+		expect(managedAwareTerminal(() => plain)(context)).not.toBe(plain);
 	});
 });

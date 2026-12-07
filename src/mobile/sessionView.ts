@@ -83,6 +83,8 @@ export interface SessionSurface {
 	restoreReadingPosition?(position: ReadingPosition): void;
 	/** Adds the surface's own entries to the tab's menu, while it is mounted. */
 	onMenu?(menu: Menu): void;
+	/** True once the surface no longer fits its pane (its role became known), so the tab builds it again. */
+	outdated?(): boolean;
 	/** The prompt being written, where the surface has a prompt box; null when it is empty. */
 	draft?(): PromptDraft | null;
 	restoreDraft?(draft: PromptDraft): void;
@@ -170,8 +172,8 @@ export interface SessionViewHost {
 	switchControlled?(paneId: string, to: 'stream' | 'tui'): void;
 	/** Whether the agent's session can be named from here (finding `agent-names`). */
 	canRename?(paneId: string): boolean;
-	/** "Rename agent": the prompt, then the rename. */
-	renameAgent?(paneId: string): void;
+	/** "Rename agent": the prompt, then the rename, of the agent at `paneId` on `host` only. */
+	renameAgent?(paneId: string, host: string): void;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -291,7 +293,7 @@ export class MobileSessionView extends ItemView {
 		this.register(
 			this.host.onChange(() => {
 				// Nothing mounted yet: what the tab says may have moved on ("Connecting…").
-				if (this.host.connection() !== this.mountedOn || (!this.mountedOn && this.state.paneId)) this.remount();
+				if (this.host.connection() !== this.mountedOn || (!this.mountedOn && this.state.paneId) || this.surface?.outdated?.()) this.remount();
 				this.refreshTitle();
 			}),
 		);
@@ -366,13 +368,15 @@ export class MobileSessionView extends ItemView {
 		}
 		this.surface?.onMenu?.(menu);
 		const paneId = this.state.paneId;
-		if (paneId && this.host.renameAgent && this.host.canRename?.(paneId)) {
+		// Another host's core may have another agent at this address.
+		const host = this.state.host ?? '';
+		if (paneId && this.onCurrentHost() && this.host.renameAgent && this.host.canRename?.(paneId)) {
 			menu.addItem((item) =>
 				item
 					.setSection('herdr-agent')
 					.setTitle('Rename agent')
 					.setIcon('pencil')
-					.onClick(() => this.host.renameAgent?.(paneId)),
+					.onClick(() => this.host.renameAgent?.(paneId, host)),
 			);
 		}
 		menu.addItem((item) =>
@@ -456,9 +460,17 @@ export class MobileSessionView extends ItemView {
 		this.app.workspace.requestSaveLayout();
 	}
 
-	/** Shows `paneId` on `to` in this tab, on the same host, and keeps the choice. */
+	/**
+	 * Shows `paneId` on `to` in this tab, on the same host, and keeps the
+	 * choice. It is another terminal of the same agent (a managed Codex TUI, a
+	 * controlled agent's other face), so the prompt being written goes with it.
+	 */
 	showPane(paneId: string, to: SessionSurfaceKind = this.state.surface): void {
 		if (!paneId || (paneId === this.state.paneId && to === this.state.surface)) return;
+		const mounted = this.mountedAgent;
+		this.unmount();
+		const kept = this.keptDraft;
+		if (mounted && kept?.key === `${mounted.host}\n${mounted.paneId}`) this.keptDraft = { key: `${mounted.host}\n${paneId}`, draft: kept.draft };
 		this.state = { ...this.state, paneId, surface: to };
 		this.remount();
 		this.app.workspace.requestSaveLayout();
