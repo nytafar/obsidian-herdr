@@ -3755,9 +3755,13 @@ and `TestWindowsServiceLive`)
 ## The phone relay, protocol 2: what hc was measured to do
 
 Protocol 2 of the relay (`gjetr-relay.2`: one socket, a control channel, up
-to four `hc connect` pipes, the relay's own read-only calls and transcript
-tails) is specified in `spec-relay-v2.md` in the docs root and decided in
-ADR-0019. The relay's side is `relay/internal/relay/session2.go`. It rests on
+to four pipes, the relay's own read-only calls) is specified in
+`spec-relay-v2.md` in the docs root and decided in ADR-0019. As shipped in
+0.12.0 (Lasse, 2026-12-07) it carries pipes only: the relay reads no files
+for the phone (no `tail`, `file.read` or `file.list`; the transcript reader
+is not in the binary), and the phone sends no early block. A pipe is an
+`hc connect` (`pipe.open`) or, with the `codex` capability, a managed Codex
+App Server's socket (`codex.open`, below). The relay's side is `relay/internal/relay/session2.go`. It rests on
 these facts about `hc connect`, measured against hc 0.1.21 on this machine on
 2026-12-03 with 64 to 69 terminals and three federated machines:
 
@@ -3791,3 +3795,38 @@ these facts about `hc connect`, measured against hc 0.1.21 on this machine on
   bytes with 69 terminals); `doc.get {name: "herdr-app"}` 5.9 KB and 1.8 KB.
   The relay deflates a body of 256 bytes or more when the phone named
   `z.deflate-raw` and the result is smaller, each message on its own.
+
+### Codex pipes: the phone's way to a managed App Server
+
+The phone reaches a managed Codex agent's App Server (see "Codex: managed
+App Server") through a pipe on its protocol 2 socket whose far end is the
+App Server's Unix socket on the host. The phone names the agent by
+`{bindingId, generation}` only (`src/relay/codexStreams.ts`,
+`RelayMux.openCodex`); the relay finds the live, local, newest-generation
+server terminal of that binding with its own `terminal.list`, builds the
+path `<dir>/<binding>.<gen>.sock` from its own environment (`gjetr/codex`
+under `$XDG_RUNTIME_DIR`, `/run/user/<uid>` or `~/.cache`), requires the
+`gjetr.codex.sock` label to name it, checks ownership and permissions, and
+dials it in Go (`relay/internal/relay/codex.go`). The rules and refusal kinds
+are in `relay/README.md`, "Codex pipes". Dialling in Go, not a
+`codex app-server proxy --sock` child, keeps the relay free of the Codex
+binary and its PATH, and costs one file descriptor per pipe instead of a
+process.
+
+Verified on 2026-12-07 on this machine (Codex 0.174.0, an isolated
+herdr-core 0.1.23, the relay built from this branch on port 18799, the
+phone's own code bundled for Node):
+
+- **Codex makes the listen path a link.** `codex app-server --listen
+  unix://<dir>/<binding>.1.sock` leaves a symbolic link at that path to a
+  socket `/tmp/codex-daemon-<uid>/<64 hex>`, a folder of mode 0700. Node's
+  `net.connect` follows it, so the desktop never noticed. The relay follows
+  exactly one link, to a socket in a folder only the user can write.
+- **Through the relay.** `codex.open` to `pipe.opened` took 14 ms; the
+  WebSocket upgrade, `initialize`, `thread/start`, `turn/start` against the
+  Responses stub, `turn/completed` and `thread/read` (one turn, the
+  `userMessage` and the `agentMessage`) all went through the pipe unchanged.
+  An unknown binding was refused `not_found`, generation 2 of a binding at 1
+  `stale`, a terminal with the binding label but no server role
+  `not_found`. Closing the WebSocket ended the pipe and left the App Server
+  running.

@@ -106,8 +106,14 @@ phone (Gjetr)  ──wss, inside your tailnet──▶  tailscale serve on the h
                                                  hc connect ──▶ herdr-core
 ```
 
-The relay runs one `hc connect` per connection from the phone and passes the
-bytes through untouched; it never reads what you or the agent write. The
+The relay runs `hc connect` for the phone and passes the bytes through
+untouched; it never reads what you or the agent write. A phone and relay that
+both speak protocol 2 (Gjetr 0.12, `gjetr-relay` 1.1) share one connection
+for the agent list and every terminal; an older relay gets a connection per
+terminal, as before. Managed Codex agents ("Codex (managed)") need the 1.1
+relay: their native view on the phone talks to the agent's App Server
+through it, and the relay checks on the host that the agent is a managed one
+before it connects. With an older relay the phone shows them as terminals. The
 phone and the relay hold a key each from the pairing, and everything between
 them is encrypted with those keys, inside Tailscale's own encryption.
 

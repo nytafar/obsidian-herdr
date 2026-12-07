@@ -43,6 +43,13 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   runtime's status in the settings: offered with the Codex it runs, being
   checked, or the reason it is not (this device, or the check of Codex on
   the agent host and what it found).
+- **One relay connection for the phone, and managed Codex through it**
+  (`gjetr-relay` 1.1.0, relay protocol 2). The agent list and every terminal
+  tab share one connection to the relay, and a new connection from the same
+  phone replaces a stale one at once. The phone reaches a managed Codex
+  agent's App Server through the relay, which checks on the host that the
+  agent is a live managed one before it connects; the phone never names a
+  path. A phone with an older relay works as before, without managed Codex.
 
 Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
 Linux or macOS host, with Obsidian on that machine for now.

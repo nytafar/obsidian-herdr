@@ -29,7 +29,7 @@ have no keys to write that first message with.
 
 ## Protocol 2: one socket for everything
 
-A phone running Gjetr 0.11 or later offers `gjetr-relay.2` beside
+A phone running Gjetr 0.12 or later offers `gjetr-relay.2` beside
 `gjetr-relay.1`, and the relay picks 2. An older phone offers only 1 and is
 served exactly as before. The Noise prologue names the version, so neither
 side can be talked down to the other protocol after the upgrade. The wire is
@@ -45,19 +45,59 @@ specified in `spec-relay-v2.md` in the project's docs; in short:
   drops one that has not answered within 10 s, so a phone that lost its
   network stops holding hc.
 - **Reads the relay does itself.** Three core calls (`terminal.list`,
-  `doc.get`, `server.status`) on a connection to hc of the relay's own, and
-  agent transcripts, which it follows by byte offset and pushes as they grow.
-  Transcripts are served only from the transcript roots: the agents' own
-  session folders (`~/.claude/projects`, `~/.codex/sessions` and the like)
-  unless `transcript_roots` names others, `.jsonl` files only.
+  `doc.get`, `server.status`) on a connection to hc of the relay's own. The
+  relay reads no files for the phone: transcripts go through hc as under
+  protocol 1. (The wire has room for tails, `tail.*`, `file.read` and
+  `file.list`, behind the `tail` capability; this relay never offers it.)
 - **Early reads.** The phone's first handshake message may ask for those
-  reads, and the answers follow the relay's reply before the phone has sent
+  calls, and the answers follow the relay's reply before the phone has sent
   anything more. That message can be replayed, so it carries a counter the
   relay accepts once per device, and nothing in it has an effect beyond
   reading; the answers are encrypted to the phone's keys either way. hc still
-  starts only for a phone that has proved it holds them.
+  starts only for a phone that has proved it holds them. Gjetr 0.12 sends no
+  early block.
+- **Codex pipes** (capability `codex`, Linux and macOS hosts). A pipe whose
+  far end is the App Server of a managed Codex agent (Gjetr's "Codex
+  (managed)"), not an `hc connect`; see below.
 - **Deflate**, a message at a time and only for bodies it makes smaller,
   when the phone asks for it.
+
+### Codex pipes
+
+`{"t": "codex.open", "pipe": n, "binding": "<binding id>", "gen": <generation>}`
+asks for a pipe to the App Server socket of one managed Codex agent. The
+phone names the agent by its binding id and its App Server's generation,
+never by a path or a terminal. The relay then, off the socket's reader:
+
+1. asks its own core for `terminal.list {"all": true}` and takes the
+   terminals labelled `gjetr.codex = <binding>` and
+   `gjetr.codex.role = server`. One on another machine (`machine/t7`) does
+   not count: its socket is not here.
+2. requires `gen` to be the newest generation among them, exactly one of
+   them to carry it, and that one to be `live`;
+3. builds the socket path itself, `<dir>/<binding>.<gen>.sock`, where `<dir>`
+   is `gjetr/codex` under `$XDG_RUNTIME_DIR`, `/run/user/<uid>` (Linux) or
+   `~/.cache`, as the relay's own environment says (the plugin's preflight
+   picks one of these on the host), and requires the terminal's
+   `gjetr.codex.sock` label to name exactly that path;
+4. checks the folder is yours and nobody else can write to it, and that the
+   path is a socket of yours, or a link to one: Codex 0.174.0 makes the path
+   it listens on a link to a socket under `/tmp/codex-daemon-<uid>/`. One
+   link is followed, to an absolute path that is a socket, not another link,
+   in a folder of yours that nobody else can write to;
+5. dials that socket, with a 5 s limit, and answers `pipe.opened`.
+
+From there the pipe carries the socket's bytes both ways untouched: the
+phone speaks the WebSocket upgrade and the JSON-RPC itself, as it would
+through `codex app-server proxy`. A refusal is `pipe.closed` with code 4013
+and a `kind`: `bad_target` (the binding or generation is malformed),
+`not_found`, `remote`, `stale` (another generation is newest, or the App
+Server has ended), `not_managed` (the labels or the socket break a rule
+above), `unavailable` (the relay could not ask its core), `unreachable` (the
+socket is missing or does not answer). The App Server closing the connection
+or not reading it for 2 s closes the pipe with 4012. A Codex pipe counts
+toward the socket's four pipes, `pipe.close` and revoking end it as they end
+any pipe, and its bytes are never logged; the binding and generation are.
 
 ## Install
 
@@ -223,9 +263,9 @@ is set:
   max_sessions = 8             # sockets of either protocol
   max_sessions_per_device = 4  # protocol 1; protocol 2 has one socket per device
   # Protocol 2:
-  transcript_roots = ["/home/you/.claude/projects"]  # absolute; default: the agents' own folders
   compression = true           # deflate bodies for phones that ask
   early = true                 # run the reads a first handshake message asks for
+  codex = true                 # open Codex pipes to managed Codex App Servers
   ```
 
 Invites live only in the running daemon's memory, so restarting the daemon
@@ -277,8 +317,9 @@ A request that offers neither `gjetr-relay.2` nor `gjetr-relay.1` fails the
 WebSocket upgrade with HTTP 400.
 
 Under protocol 2 a pipe has an end of its own, `pipe.closed` with one of
-these codes (1000, 4010, 4011, or 4029 for a pipe past the four), and the
-socket stays open.
+these codes (1000, 4010, 4011, or 4029 for a pipe past the four; for a Codex
+pipe 4012, the App Server closed the connection, or 4013, refused, with a
+`kind`), and the socket stays open.
 
 ## Residual risk
 
@@ -298,10 +339,12 @@ anything it left in the job is ended with it. A process that leaves the job
 on purpose, as hc's core does when hc starts one, keeps running. Windows has
 no SIGTERM to send a program without a console of the relay's.
 
-A paired phone can read any `.jsonl` file under the transcript roots, and
-list their folders, without going through hc. That is less than it could
-already do (hc runs code as you), but it is a second way to files: keep
-`transcript_roots` to folders that hold transcripts.
+A Codex pipe gives a paired phone the bytes of one App Server socket that
+the relay found on its own core and checked itself. That is less than the
+phone could already do through hc, which runs any command as you, but it is
+a second way in: the path is never taken from the phone, the label only
+picks among the folders the relay derives, and the socket must be yours in a
+folder only you can write to. `codex = false` turns it off.
 
 Revoking cuts the device's connections, not what it started. Terminals and
 agents a device ran through hc keep running in the hc server; end them with

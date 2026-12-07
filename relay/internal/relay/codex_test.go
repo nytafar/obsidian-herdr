@@ -282,10 +282,45 @@ func TestACodexSocketThatIsNotAPrivateSocketIsRefused(t *testing.T) {
 	}
 	expect(wire.CodexNotManaged) // a regular file
 	os.Remove(gen2)
-	if err := os.Symlink(c.app.path, gen2); err != nil {
+	// Links, as Codex 0.174.0 makes the path: one hop, to a socket in a private folder.
+	link := func(target string) {
+		t.Helper()
+		os.Remove(gen2)
+		if err := os.Symlink(target, gen2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("relative.sock")
+	expect(wire.CodexNotManaged)
+	link(filepath.Join(c.app.dir, "plain"))
+	if err := os.WriteFile(filepath.Join(c.app.dir, "plain"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	expect(wire.CodexNotManaged) // a link to a socket
+	expect(wire.CodexNotManaged) // a link to a regular file
+	hop := filepath.Join(c.app.dir, "hop")
+	if err := os.Symlink(c.app.path, hop); err != nil {
+		t.Fatal(err)
+	}
+	link(hop)
+	expect(wire.CodexNotManaged) // a link to a link
+	open := filepath.Join(filepath.Dir(c.app.dir), "open")
+	if err := os.Mkdir(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(open, 0o777) //nolint:errcheck // past the umask
+	elsewhere, err := net.Listen("unix", filepath.Join(open, "s.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer elsewhere.Close()
+	link(filepath.Join(open, "s.sock"))
+	expect(wire.CodexNotManaged) // a link into a folder others can write to
+	link(c.app.path)
+	p.ctl(codexOpen(1, binding, 2))
+	p.got(wire.TPipeOpened, byPipe(1)) // a link to a socket in a private folder
+	waitFor(t, 3*time.Second, "the App Server dialled through the link", func() bool { return c.app.accepted() == 1 })
+	p.ctl(h(wire.TPipeClose, "pipe", 1))
+	p.got(wire.TPipeClosed, byPipe(1))
 	os.Remove(gen2)
 	ln, err := net.Listen("unix", gen2)
 	if err != nil {

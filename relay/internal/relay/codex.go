@@ -190,7 +190,8 @@ func (s *Server) dialCodex(binding string, gen int64) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkCodexSocket(path); err != nil {
+	path, err = checkCodexSocket(path)
+	if err != nil {
 		return nil, err
 	}
 	s.Log.Debug("codex socket", "path", path)

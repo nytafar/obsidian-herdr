@@ -5,6 +5,11 @@
  * - **Pipes** are `HcProcess`es, so the hc client and the terminal session
  *   ride them unchanged: a pipe is one `hc connect` on the host, its bytes
  *   untouched. Opening one costs no dial, and its end leaves the link up.
+ * - **Codex pipes** (capability `codex`) are pipes to a managed Codex App
+ *   Server's socket instead, named by binding and generation and checked by
+ *   the relay on its own core ({@link RelayMux.openCodex}); a `ByteDuplex`
+ *   once the relay says the pipe is open. Built in 0.12.0 without the
+ *   tails, file reads and early block below being used by the phone.
  * - **Requests** on the control channel (`tail.before`, `file.read`,
  *   `file.list`) are answered by `rid`, in one message or in several that
  *   each stand alone; the caller gets the whole.
