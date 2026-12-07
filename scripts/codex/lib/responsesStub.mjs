@@ -38,8 +38,17 @@ function textOf(item) {
 	return (c ?? []).map((p) => p.text ?? '').join('');
 }
 
+// With `stub.capture` set, each request also records the input items after the
+// last assistant message (the new turn as the model sees it), texts cut at 4000.
+const tailOf = (input) => {
+	let i = input.length;
+	while (i > 0 && !(input[i - 1].type === 'message' && input[i - 1].role === 'assistant')) i--;
+	return JSON.parse(JSON.stringify(input.slice(i), (k, v) => (typeof v === 'string' && v.length > 4000 ? `${v.slice(0, 4000)}…[${v.length}]` : v)));
+};
+
 export function startStub({ countFile, log = () => {} }) {
 	const requests = [];
+	const stub = { capture: false };
 	let seq = 0;
 	const server = createServer((req, res) => {
 		let body = '';
@@ -95,6 +104,7 @@ export function startStub({ countFile, log = () => {} }) {
 			const outputs = input.filter((i) => i.type === 'function_call_output').map((i) => i.call_id);
 			// What the model request asked for: whether a turn's model and effort overrides reached it.
 			const entry = { n, at: Date.now(), decision, lastUser: lastUser.slice(0, 80), outputs, model: json.model ?? null, reasoning: json.reasoning ?? null };
+			if (stub.capture) entry.inputTail = tailOf(input);
 			requests.push(entry);
 			log(`stub #${n} ${decision} (user: ${entry.lastUser.slice(0, 40)})`);
 			res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -129,7 +139,7 @@ export function startStub({ countFile, log = () => {} }) {
 	});
 	return new Promise((resolve) => {
 		server.listen(0, '127.0.0.1', () => {
-			resolve({ url: `http://127.0.0.1:${server.address().port}`, requests, close: () => server.close() });
+			resolve(Object.assign(stub, { url: `http://127.0.0.1:${server.address().port}`, requests, close: () => server.close() }));
 		});
 	});
 }
