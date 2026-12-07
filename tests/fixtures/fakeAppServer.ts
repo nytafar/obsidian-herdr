@@ -24,7 +24,7 @@
 import type { MessageChannel } from '../../src/codex/wsClient';
 import { memoryChannelPair, type ChannelServer } from './codexServer';
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 interface RawTurn {
 	id: string;
@@ -115,6 +115,8 @@ export class FakeAppServer {
 	readonly answers: { id: number | string; result: unknown }[] = [];
 	/** What `model/list` answers. */
 	models: Json[] = MODELS;
+	/** What `config/read` answers as the user's config: silent on everything unless a test sets it (pickers recordings). */
+	config: Json = { model: null, model_reasoning_effort: null, approval_policy: null, approvals_reviewer: null, sandbox_mode: null };
 	/** What `skills/list` answers per folder, in its own shape; a folder not here has none. */
 	skills = new Map<string, Json[]>();
 	/** Whether an answer resolves its request at once; false keeps the server asking (an answer not taken). */
@@ -386,6 +388,8 @@ export class FakeAppServer {
 			}
 			case 'model/list':
 				return reply({ data: this.models, nextCursor: null });
+			case 'config/read':
+				return reply({ config: this.config, origins: {} });
 			case 'skills/list': {
 				const cwds = Array.isArray(params.cwds) ? params.cwds.map(String) : [[...connection.threads].map((id) => this.threads.get(id)?.cwd ?? '/')[0] ?? '/'];
 				return reply({ data: cwds.map((cwd) => ({ cwd, errors: [], skills: this.skills.get(cwd) ?? [] })) });

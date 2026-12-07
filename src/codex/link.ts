@@ -38,6 +38,7 @@ import {
 	parseInitializeResult,
 	parseLoadedThreadsResult,
 	parseModelListResult,
+	parseConfigReadResult,
 	parseReviewStartResult,
 	parseSkillsListResult,
 	parseNotification,
@@ -48,6 +49,7 @@ import {
 	parseTurnStartResult,
 	parseTurnSteerResult,
 	modelListParams,
+	configReadParams,
 	reviewStartParams,
 	skillsListParams,
 	threadCompactStartParams,
@@ -66,6 +68,7 @@ import {
 	type InitializeResult,
 	type LoadedThreadsResult,
 	type ModelListResult,
+	type WireStartConfig,
 	type ReviewTarget,
 	type ThreadSettingsChange,
 	type TurnsListRequest,
@@ -405,6 +408,11 @@ export class CodexLink {
 			if (cursor === null) break;
 		}
 		return models;
+	}
+
+	/** `config/read` for `cwd`: what the user's config says a new thread runs with (pickers recordings); needs no thread. */
+	readConfig(cwd: string | null, options?: RequestOptions): Promise<WireStartConfig> {
+		return this.call(CODEX_METHOD.configRead, configReadParams(cwd), parseConfigReadResult, options);
 	}
 
 	/**

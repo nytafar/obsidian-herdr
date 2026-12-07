@@ -8,7 +8,11 @@
  *
  * - **Before the first message** the start is uncommitted (§21.1): the
  *   conversation is empty, and the first prompt sends the thread's start and
- *   its first turn on one link. Once
+ *   its first turn on one link. The session bar shows what the first turn
+ *   will run with (the user's Codex config and `model/list`, read on a link
+ *   of their own) and takes picks, which this client holds until the first
+ *   message and sends with `thread/settings/update` between the thread's
+ *   start and its first turn (pickers recordings). Once
  *   the turn has started (its answer, a `turn/started`, or a resume that
  *   finds it), the bootstrap commits (the thread label, the TUI) and the
  *   agent reads its thread like any other; a label the core did not take is
@@ -35,6 +39,7 @@ import { gjetrMessageId, IntentLedger, type IntentReceipt, type IntentSkill } fr
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+import type { SessionInfo } from '../native/conversation';
 import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { CATALOG_TTL_MS, type CatalogEntry } from '../native/commandCatalog';
@@ -47,7 +52,17 @@ import { RpcCallError } from './rpc';
 import { isOverloaded } from './retry';
 import { emptyThread, type ThreadState } from './threadReducer';
 import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
-import { WireError, type ReviewTarget, type ThreadSettingsChange, type WireModel, type WireSkill, type WireTurn } from './wire';
+import { sessionInfoOf } from './threadConversation';
+import {
+	WireError,
+	type ReviewTarget,
+	type ThreadSettingsChange,
+	type WireModel,
+	type WireSkill,
+	type WireStartConfig,
+	type WireThreadSettings,
+	type WireTurn,
+} from './wire';
 import { CODEX_METHOD } from './wireContract';
 import type { MessageChannel } from './wsClient';
 
@@ -57,8 +72,31 @@ export const LINGER_MS = 30_000;
 /** How long the first turn's `turn/started` is waited for after `turn/start` answered (§21.1). */
 export const FIRST_TURN_WAIT_MS = 5_000;
 
-/** Why the session bar's pickers wait before the first message (§17): there is no thread to change yet. */
+/** Why `/compact` and `/review` wait before the first message: there is no thread to run them on yet. */
 export const SETTINGS_AFTER_FIRST = 'After the first message.';
+
+/** Why the session bar's pickers wait while the first message is on its way: the picks it carries are already sent. */
+export const FIRST_STILL_SENDING = 'The first message is still being sent.';
+
+/** Said, with Codex's words, for a first message whose picked settings Codex refused: no turn went, and the draft stays. */
+export const SETTINGS_REFUSED = 'Codex refused the settings';
+
+/** How many times the settings before the first message are read before the next view that opens the agent tries again. */
+const START_READ_TRIES = 5;
+
+/** The sandbox a permissions profile makes, as the thread's settings name it (parity recordings). */
+const PROFILE_SANDBOX: Readonly<Record<string, string>> = {
+	':read-only': 'readOnly',
+	':workspace': 'workspaceWrite',
+	':danger-full-access': 'dangerFullAccess',
+};
+
+/** The sandbox a config's `sandbox_mode` makes, as the thread's settings name it (pickers recordings). */
+const CONFIG_SANDBOX: Readonly<Record<string, string>> = {
+	'read-only': 'readOnly',
+	'workspace-write': 'workspaceWrite',
+	'danger-full-access': 'dangerFullAccess',
+};
 
 /** The view while the App Server is down (§8.3): nothing restarts it but the user. */
 export const SERVER_STOPPED_TEXT = "Codex's App Server has stopped. Restart it, or terminate the agent.";
@@ -211,6 +249,13 @@ export class ManagedAgent {
 	/** The App Server's `model/list`, read once per agent after a snapshot (§17); null until it is. */
 	private modelList: WireModel[] | null = null;
 	private modelsAsked = false;
+	/** What the user's Codex config says a new thread runs with, read before the first message; null until it is. */
+	private startConfig: WireStartConfig | null = null;
+	/** A read of the settings before the first message is under way, or rests between tries. */
+	private startReading = false;
+	private startRetry: HostTimer | null = null;
+	/** This client's picks before the first message, held until it goes (§17); empty when none. */
+	private picked: ThreadSettingsChange = {};
 	/** The `/` list's skills per folder, as `skills/list` last gave them. */
 	private readonly skillReads = new Map<string, SkillsRead>();
 	/** The folder the `/` list was last asked for: what a prompt's `/name` is read against. */
@@ -301,6 +346,7 @@ export class ManagedAgent {
 		clearTimer(this.lingerTimer);
 		this.lingerTimer = null;
 		if (this.phaseNow === 'thread') this.ensureThread();
+		else this.readStart();
 		return handle;
 	}
 
@@ -329,19 +375,32 @@ export class ManagedAgent {
 		return {
 			loaded: this.phaseNow !== 'thread',
 			problem,
-			sessionInfo: {},
+			// Before the first message: what its turn will run with, the picks over the config's.
+			sessionInfo: this.phaseNow === 'uncommitted' || this.phaseNow === 'starting' ? this.namedInfo(sessionInfoOf(this.startSettings(), null)) : {},
 			earlier: 'none',
 			requests: [],
 			waiting: null,
 		};
 	}
 
-	/** The thread's model under the name `model/list` gives it, as Codex's own pickers show it. */
 	private named(facts: ConversationFacts): ConversationFacts {
-		const model = facts.sessionInfo.model;
+		const sessionInfo = this.namedInfo(facts.sessionInfo);
+		return sessionInfo === facts.sessionInfo ? facts : { ...facts, sessionInfo };
+	}
+
+	/**
+	 * The model under the name `model/list` gives it, as Codex's own pickers
+	 * show it, and with no effort named, the model's own default, which is
+	 * what Codex runs then (pickers recordings).
+	 */
+	private namedInfo(info: SessionInfo): SessionInfo {
+		const model = info.model;
 		const listed = model ? this.modelList?.find((entry) => entry.model === model.id) : undefined;
-		if (!model || !listed || listed.displayName === model.label) return facts;
-		return { ...facts, sessionInfo: { ...facts.sessionInfo, model: { id: model.id, label: listed.displayName } } };
+		if (!model || !listed) return info;
+		const label = listed.displayName === model.label ? null : listed.displayName;
+		const effort = info.effort ? null : listed.defaultEffort;
+		if (label === null && effort === null) return info;
+		return { ...info, ...(label !== null ? { model: { id: model.id, label } } : {}), ...(effort !== null ? { effort } : {}) };
 	}
 
 	/** Each request with where its card stands (§10.4), from the conversation and this client's ledger. */
@@ -521,15 +580,18 @@ export class ManagedAgent {
 		return this.modelList;
 	}
 
-	/** The model the thread runs with, as Codex last said; null until it has. */
+	/** The model the thread runs with, as Codex last said; before the first message, the one its turn will run with. Null until known. */
 	currentModel(): string | null {
+		if (this.phaseNow === 'uncommitted' || this.phaseNow === 'starting') return this.startSettings().model;
 		return this.thread?.settings()?.model ?? null;
 	}
 
 	/** Why the thread's settings cannot be changed from here now, or null. */
 	settingsUnavailable(): string | null {
-		if (this.phaseNow !== 'thread') return SETTINGS_AFTER_FIRST;
 		const problem = this.problem;
+		// Before the first message a pick is held here for the first turn: nothing to be connected for yet.
+		if (this.phaseNow === 'uncommitted') return problem;
+		if (this.phaseNow !== 'thread') return problem ?? FIRST_STILL_SENDING;
 		if (problem) return problem;
 		return this.thread?.link() ? null : rejectText('not-connected');
 	}
@@ -538,16 +600,112 @@ export class ManagedAgent {
 	 * Changes what the thread's next turns run with, as Codex's own pickers
 	 * do (`thread/settings/update`). Nothing is shown as changed here:
 	 * `thread/settings/updated` says it is. Rejects with the reason in words.
+	 * Before the first message the change is held, shown at once as what the
+	 * first turn will run with, and sent with the first message.
 	 */
 	async updateSettings(change: ThreadSettingsChange): Promise<void> {
 		const blocked = this.settingsUnavailable();
 		if (blocked) throw new Error(blocked);
+		if (this.phaseNow === 'uncommitted') {
+			this.picked = { ...this.picked, ...change };
+			this.say({ type: 'facts' });
+			this.host.changed?.();
+			return;
+		}
 		const link = this.thread?.link();
 		if (!link) throw new Error(rejectText('not-connected'));
 		try {
 			await link.updateSettings(change);
 		} catch (error) {
 			throw new Error(error instanceof RpcCallError ? rpcWords(error) : rejectText('not-connected'));
+		}
+	}
+
+	/**
+	 * What the first turn will run with: this client's picks over the user's
+	 * Codex config, over `model/list`'s default model (pickers recordings).
+	 * An effort left null is the model's own default ({@link namedInfo}); a
+	 * mode the config does not set is left unknown, since Codex's default for
+	 * it follows the folder's trust, which `config/read` does not declare.
+	 */
+	private startSettings(): WireThreadSettings {
+		const config = this.startConfig;
+		const picked = this.picked;
+		const model = picked.model ?? config?.model ?? this.modelList?.find((entry) => entry.isDefault)?.model ?? null;
+		const effort = picked.effort ?? config?.effort ?? null;
+		if (picked.approvalPolicy !== undefined || picked.permissions !== undefined) {
+			return {
+				model,
+				effort,
+				approvalPolicy: picked.approvalPolicy ?? null,
+				approvalsReviewer: picked.approvalsReviewer ?? 'user',
+				sandbox: picked.permissions !== undefined ? (PROFILE_SANDBOX[picked.permissions] ?? null) : null,
+			};
+		}
+		const sandbox = config?.sandboxMode ? (CONFIG_SANDBOX[config.sandboxMode] ?? null) : null;
+		return {
+			model,
+			effort,
+			// Codex's own policy when the config names a sandbox and no policy: on request.
+			approvalPolicy: config?.approvalPolicy ?? (sandbox ? 'on-request' : null),
+			approvalsReviewer: config?.approvalsReviewer ?? 'user',
+			sandbox,
+		};
+	}
+
+	/**
+	 * Reads, before the first message, what its turn will run with: the
+	 * user's config for the agent's folder, and the models, on a link of its
+	 * own (no thread is made). Tried again a few times while the App Server
+	 * comes up, then by the next view that opens the agent.
+	 */
+	private readStart(attempt = 0): void {
+		if (this.phaseNow !== 'uncommitted' || this.disposed || this.stopped || this.startReading) return;
+		if (this.startConfig && this.modelList) return;
+		this.startReading = true;
+		const known = this.modelList;
+		this.ownLink(async (link) => {
+			const [models, config] = await Promise.all([known ? Promise.resolve(known) : link.listModels(), link.readConfig(this.host.cwd ?? null)]);
+			return { models, config };
+		}).then(
+			({ models, config }) => {
+				this.startReading = false;
+				if (this.disposed) return;
+				this.modelList = models;
+				this.modelsAsked = true;
+				this.startConfig = config;
+				this.say({ type: 'facts' });
+				this.host.changed?.();
+			},
+			() => {
+				if (this.disposed || attempt + 1 >= START_READ_TRIES || this.handles.size === 0) {
+					this.startReading = false;
+					return;
+				}
+				clearTimer(this.startRetry);
+				this.startRetry = setTimer(
+					() => {
+						this.startRetry = null;
+						this.startReading = false;
+						this.readStart(attempt + 1);
+					},
+					this.host.reconnectDelay?.(attempt + 1) ?? 1_000 * (attempt + 1),
+				);
+			},
+		);
+	}
+
+	/** A link of its own on the binding's socket, for calls that need no thread: opened, asked, closed. */
+	private async ownLink<T>(ask: (link: CodexLink) => Promise<T>): Promise<T> {
+		const own = new CodexLink(
+			{ channel: await this.host.channel(this.binding), epoch: 0, target: { bare: this.binding.session.sessionId }, clientVersion: this.host.clientVersion },
+			() => {},
+		);
+		try {
+			await own.ready;
+			return await ask(own);
+		} finally {
+			own.close();
 		}
 	}
 
@@ -653,16 +811,7 @@ export class ManagedAgent {
 		const link = this.thread?.link();
 		if (link) return link.listSkills(cwd || null);
 		// Before the first message, or between connections: a link that only asks, on the binding's socket.
-		const own = new CodexLink(
-			{ channel: await this.host.channel(this.binding), epoch: 0, target: { bare: this.binding.session.sessionId }, clientVersion: this.host.clientVersion },
-			() => {},
-		);
-		try {
-			await own.ready;
-			return await own.listSkills(cwd || null);
-		} finally {
-			own.close();
-		}
+		return this.ownLink((own) => own.listSkills(cwd || null));
 	}
 
 	/** What a prompt that starts with `/` is, against the list of the folder last asked for; null for text. */
@@ -836,6 +985,17 @@ export class ManagedAgent {
 		} catch {
 			return this.abort(intentId);
 		}
+		// This client's picks, on the new thread before its first turn (pickers recordings). Refused, no turn goes: the
+		// start is uncommitted again with the picks kept, and the draft stays; the unused thread has no rollout.
+		if (Object.keys(this.picked).length > 0) {
+			try {
+				await link.updateSettings(this.picked);
+			} catch (error) {
+				link.close();
+				this.setPhase('uncommitted', null);
+				return error instanceof RpcCallError ? rejected(`${SETTINGS_REFUSED}: ${rpcWords(error)}`) : rejected(rejectText('not-connected'), 'not-connected');
+			}
+		}
 		// The thread in herdr-core before its first turn, never the commit point: what a later read commits from once
 		// this window is gone (§21.1). A core that did not take it gets no turn sent: a turn that ran while neither this
 		// mark nor the thread label could be written would be lost to every window once Obsidian closed.
@@ -904,6 +1064,8 @@ export class ManagedAgent {
 	/** The first turn is known to have started on `threadId`: the thread is the agent's, the commit point is written, and the view reads it. */
 	private async confirmed(threadId: string): Promise<void> {
 		this.binding.session.sessionId = threadId;
+		// The thread says from here what it runs with.
+		this.picked = {};
 		this.setPhase('thread', null);
 		await this.commit();
 		if (this.handles.size > 0) this.ensureThread();
@@ -1047,6 +1209,8 @@ export class ManagedAgent {
 		this.lingerTimer = null;
 		clearTimer(this.probeRest);
 		this.probeRest = null;
+		clearTimer(this.startRetry);
+		this.startRetry = null;
 		this.closeThread();
 		this.handles.clear();
 	}

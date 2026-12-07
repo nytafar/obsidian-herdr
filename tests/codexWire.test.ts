@@ -36,6 +36,8 @@ import {
 	threadStartParams,
 	threadTurnsListParams,
 	modelListParams,
+	configReadParams,
+	parseConfigReadResult,
 	reviewStartParams,
 	skillsListParams,
 	threadCompactStartParams,
@@ -60,6 +62,7 @@ import {
 	isRequest,
 	isResponse,
 	PARITY_RECORDINGS,
+	PICKERS_RECORDINGS,
 	RECORDED_VERSIONS,
 	SLASH_RECORDINGS,
 	recordedConnections,
@@ -332,6 +335,7 @@ const RESULT_PARSERS: Record<string, (result: unknown) => unknown> = {
 	[CODEX_METHOD.turnSteer]: parseTurnSteerResult,
 	[CODEX_METHOD.turnInterrupt]: () => undefined,
 	[CODEX_METHOD.modelList]: parseModelListResult,
+	[CODEX_METHOD.configRead]: parseConfigReadResult,
 	[CODEX_METHOD.threadSettingsUpdate]: () => undefined,
 	[CODEX_METHOD.skillsList]: parseSkillsListResult,
 	[CODEX_METHOD.threadCompactStart]: () => undefined,
@@ -354,6 +358,7 @@ const SENT: Record<string, unknown[]> = {
 	[CODEX_METHOD.turnSteer]: [turnSteerParams('t', 'turn-1', 'more', 'intent-2'), turnSteerParams('t', 'turn-1', '$s more', 'intent-4', [{ name: 's', path: '/w/s/SKILL.md' }])],
 	[CODEX_METHOD.turnInterrupt]: [turnInterruptParams('t', 'turn-1')],
 	[CODEX_METHOD.modelList]: [modelListParams(null), modelListParams('next')],
+	[CODEX_METHOD.configRead]: [configReadParams('/w'), configReadParams(null)],
 	[CODEX_METHOD.threadSettingsUpdate]: [
 		threadSettingsUpdateParams('t', { model: 'gpt-x', effort: 'high' }),
 		threadSettingsUpdateParams('t', { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', permissions: ':workspace' }),
@@ -386,7 +391,7 @@ function readAll(): Reads {
 	};
 	const known = new Set(WIRE_CONTRACT.map((e) => e.method as string));
 
-	for (const version of [...RECORDED_VERSIONS, ...PARITY_RECORDINGS, ...SLASH_RECORDINGS]) {
+	for (const version of [...RECORDED_VERSIONS, ...PARITY_RECORDINGS, ...SLASH_RECORDINGS, ...PICKERS_RECORDINGS]) {
 		for (const connection of recordedConnections(version)) {
 			const asked = new Map<string | number, string>();
 			for (const line of connection.lines) {
@@ -647,6 +652,8 @@ describe.each(PARITY_RECORDINGS)('the session bar’s facts in the %s recording 
 			displayName: 'GPT-6.2-Sol',
 			hidden: false,
 			efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+			isDefault: true,
+			defaultEffort: 'low',
 		});
 		expect(first?.models.find((model) => model.model === 'gpt-5.5')?.efforts).toEqual(['low', 'medium', 'high', 'xhigh']);
 		expect(first?.nextCursor).toBeNull();
@@ -723,5 +730,39 @@ describe.each(SLASH_RECORDINGS)('the `/` list’s facts in the %s recording', (v
 			'Code review started: Review the rig for problems.',
 			'Code review finished',
 		]);
+	});
+});
+
+describe.each(PICKERS_RECORDINGS)('what a new thread runs with in the %s recording (pickers)', (version) => {
+	/** Per connection: its config/read answer, model/list's default, and what its thread/start answered without overrides. */
+	const cases = recordedConnections(version).flatMap((connection) => {
+		const asked = new Map<string | number, { method: string; params: unknown }>();
+		const answers = new Map<string, { params: unknown; result: Record<string, unknown> }>();
+		for (const line of connection.lines) {
+			const msg = line.msg;
+			if (line.dir === 'out' && isRequest(msg)) asked.set(msg.id ?? '', { method: msg.method ?? '', params: msg.params });
+			const request = asked.get(msg.id ?? '');
+			if (line.dir === 'in' && isResponse(msg) && msg.result !== undefined && request && !answers.has(request.method)) {
+				answers.set(request.method, { params: request.params, result: msg.result as Record<string, unknown> });
+			}
+		}
+		const config = answers.get(CODEX_METHOD.configRead);
+		const start = answers.get(CODEX_METHOD.threadStart);
+		const models = answers.get(CODEX_METHOD.modelList);
+		if (!config || !start || !models || Object.keys(start.params as object).length > 1) return [];
+		return [{ config: parseConfigReadResult(config.result), start: start.result, fallback: parseModelListResult(models.result).models.find((m) => m.isDefault) }];
+	});
+
+	it('config/read says it, with model/list’s default for a config that names no model', () => {
+		expect(cases).toHaveLength(4);
+		for (const { config, start, fallback } of cases) {
+			expect(start.model).toBe(config.model ?? fallback?.model);
+			// A null effort runs the model's own default (the stub saw it); thread/start says null too.
+			expect(start.reasoningEffort ?? null).toBe(config.effort);
+			expect(start.approvalPolicy).toBe(config.approvalPolicy ?? 'on-request');
+			expect(start.approvalsReviewer).toBe(config.approvalsReviewer ?? 'user');
+		}
+		expect(cases.map(({ config }) => config.model)).toEqual(['mock-model', 'gpt-6.1-terra', null, null]);
+		expect(cases[0]?.fallback).toMatchObject({ model: 'gpt-6.2-sol', defaultEffort: 'low' });
 	});
 });
