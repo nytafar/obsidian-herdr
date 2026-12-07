@@ -63,6 +63,10 @@ export interface RowMenuRow {
 	serverStopped?: boolean;
 	/** A managed Codex agent whose App Server runs an older Codex than the installed one (§8.3): "Restart" is offered too. */
 	canRestart?: boolean;
+	/** False for an agent whose session Gjetr cannot name (herdr-core: one that is neither Claude nor Codex). */
+	renamable?: boolean;
+	/** The session name the agent owns (finding `agent-names`), a rename's starting value where a rename names the session. */
+	sessionName?: string;
 }
 
 /** One entry of the context menu. */
@@ -89,10 +93,16 @@ export interface GraduationTarget {
 
 /**
  * Which entries the row's runtime can back (ADR-0004). herdr has both;
- * herdr-core has no rename (ADR-0005). Pin is client-side and always there.
+ * herdr-core renames the agent's session, not its terminal (finding
+ * `agent-names`). Pin is client-side and always there.
  */
 export interface RowMenuCapabilities {
 	rename: boolean;
+	/**
+	 * A rename names the agent's session, through the agent (herdr-core and
+	 * the `claude` kind, finding `agent-names`), not a name of herdr's.
+	 */
+	renamesSession?: boolean;
 	close: boolean;
 	/** Rows are the plugin's own, resumable sessions (ADR-0007). */
 	resumable?: boolean;
@@ -119,7 +129,7 @@ export function rowMenuItems(
 			separatorBefore: false,
 		},
 	];
-	if (can.rename) {
+	if (can.rename && row.renamable !== false) {
 		items.push({
 			action: 'rename',
 			label: 'Rename agent',
@@ -256,7 +266,15 @@ export function continueConfirmation(row: RowMenuRow, target: GraduationTarget):
  * What the rename prompt says. The agent's own name is the starting value; an
  * agent herdr never named starts blank rather than with its title or pane id.
  */
-export function renamePrompt(row: RowMenuRow): RenamePromptText {
+export function renamePrompt(row: RowMenuRow, can: Pick<RowMenuCapabilities, 'renamesSession'> = {}): RenamePromptText {
+	if (can.renamesSession) {
+		return {
+			title: 'Rename agent',
+			label: 'Names the session: the name shows here, in Herdr and when the session is resumed. No message is sent to the model.',
+			initial: row.sessionName ?? row.displayName,
+			confirm: 'Rename',
+		};
+	}
 	return {
 		title: 'Rename agent',
 		label: 'Lowercase letters, digits, hyphen and underscore; herdr refuses anything else.',

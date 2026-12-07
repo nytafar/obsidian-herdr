@@ -151,7 +151,9 @@ export type ThreadEvidence =
 	| { type: 'snapshot'; epoch: number; generation: number }
 	| { type: 'linkEnded'; epoch: number; generation: number; reason: string }
 	/** Another thread started on the server; the owner decides whether the TUI switched (B25, §21.5). */
-	| { type: 'threadStarted'; thread: WireThread; epoch: number };
+	| { type: 'threadStarted'; thread: WireThread; epoch: number }
+	/** A thread was named, by any client: its new name, which the owner keeps for the row (finding agent-names). */
+	| { type: 'threadNamed'; threadId: string; name: string };
 
 export const NOT_CONNECTED = 'Not connected to Codex. Reconnecting…';
 const DEFAULT_CHECKING_MS = 5_000;
@@ -519,6 +521,9 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 			case 'settingsUpdated':
 				this.settingsNow = event.settings;
 				this.say({ type: 'facts' });
+				return;
+			case 'threadNamed':
+				this.emit({ type: 'threadNamed', threadId: event.threadId, name: event.name });
 				return;
 			case 'tokenUsage':
 				this.usage = event.usage;

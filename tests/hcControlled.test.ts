@@ -470,6 +470,26 @@ describe('the controlled agents after the review of #216', () => {
 	const initLine = (session: string, mode = 'default') =>
 		JSON.stringify({ type: 'system', subtype: 'init', session_id: session, cwd: CWD, permissionMode: mode, model: 'claude-haiku-5-5' });
 
+	it('renames with /rename as a stream-json message, and keeps the name the stream says on a label (agent-names)', async () => {
+		const writes: { address: string; labels: Record<string, string> }[] = [];
+		const t = setupWith(
+			{
+				localTranscripts: true,
+				writeLabels: (address, labels) => {
+					writes.push({ address, labels });
+					return Promise.resolve(null);
+				},
+			},
+			controlledRecord('t1'),
+		);
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([]);
+		expect(await t.agents.access().rename?.('t1', 'Plan the release')).toBeNull();
+		expect(t.child('t1').sent()).toEqual([{ type: 'user', message: { role: 'user', content: '/rename Plan the release' } }]);
+		t.child('t1').line(JSON.stringify({ type: 'system', subtype: 'session_title_changed', title: 'Plan the release', session_id: SESSION }));
+		expect(writes.at(-1)).toEqual({ address: 't1', labels: { 'gjetr.session.name': 'Plan the release' } });
+	});
+
 	it('keeps the stream label on the session a /clear moved to, and the mode label on the mode, once each', async () => {
 		const writes: { address: string; labels: Record<string, string> }[] = [];
 		const t = setupWith(

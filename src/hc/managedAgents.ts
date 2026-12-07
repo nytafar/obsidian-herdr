@@ -522,6 +522,21 @@ export class HcManagedAgents implements ConversationSource {
 	}
 
 	/**
+	 * "Rename agent" (finding `agent-names`): the App Server names the
+	 * binding's thread, then its name kept on the server for the row. Null
+	 * for a pane that is no managed agent; else why it failed, or null.
+	 */
+	renameAgent(address: string, name: string): Promise<string | null> | null {
+		const pane = this.pane(address);
+		if (!pane) return null;
+		const agent = pane.agent;
+		return agent.rename(name).then(
+			() => null,
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+	}
+
+	/**
 	 * "Terminate agent" (§8.3): Stop of a running turn, then the TUI and the
 	 * App Server. The thread stays in Codex's history. False for a pane that is no managed agent.
 	 */
@@ -595,6 +610,10 @@ export class HcManagedAgents implements ConversationSource {
 					}
 				: {}),
 			changed: () => this.changedBinding(bindingId),
+			threadNamed: (name) => {
+				const now = this.agents.get(bindingId)?.binding ?? binding;
+				void this.options.bootstrap.keepSessionName(now, name);
+			},
 			...this.options.agentOptions,
 		});
 		this.agents.set(bindingId, agent);

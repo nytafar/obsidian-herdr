@@ -67,7 +67,7 @@ export interface RowTarget {
 
 /** What the dispatcher needs of a pane: enough to name it and to rename it. */
 export type RowPane = Pick<PaneState, 'paneId' | 'name' | 'title'> &
-	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled' | 'serverStopped' | 'canRestart'>;
+	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled' | 'serverStopped' | 'canRestart' | 'renamable' | 'sessionName'>;
 
 /** The bit of a mouse event read here. Structural, so a test needs no DOM. */
 export interface RowPointerEvent {
@@ -228,6 +228,8 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 			...(pane.controlled ? { controlled: pane.controlled.view } : {}),
 			...(pane.serverStopped ? { serverStopped: true } : {}),
 			...(pane.canRestart ? { canRestart: true } : {}),
+			...(pane.renamable !== undefined ? { renamable: pane.renamable } : {}),
+			...(pane.sessionName ? { sessionName: pane.sessionName } : {}),
 		};
 		this.host.showRowMenu(event, rowMenuItems(row, this.can()), (item) => {
 			void this.runMenuItem(item, row, target);
@@ -251,7 +253,7 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 				return;
 			}
 			case 'rename': {
-				const name = await this.host.promptRename(renamePrompt(row));
+				const name = await this.host.promptRename(renamePrompt(row, this.can()));
 				if (name === null) return;
 				if (!this.stillCurrent(target)) return;
 				await this.host.renameAgent(ref, name);

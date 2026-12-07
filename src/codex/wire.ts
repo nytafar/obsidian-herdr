@@ -566,7 +566,9 @@ export type CodexEvent =
 	/** The thread's settings changed, by any client (§17): what its next turn runs with, whole. */
 	| { type: 'settingsUpdated'; threadId: string; settings: WireThreadSettings }
 	/** The context after a model call (§17): the last call's tokens, and the model's window. */
-	| { type: 'tokenUsage'; threadId: string; usage: WireTokenUsage };
+	| { type: 'tokenUsage'; threadId: string; usage: WireTokenUsage }
+	/** The thread was named, by any client (`/rename` in the TUI, `thread/name/set`). */
+	| { type: 'threadNamed'; threadId: string; name: string };
 
 /** `thread/tokenUsage/updated`'s `last`, as the readout counts it: what the TUI calls "used". */
 export interface WireTokenUsage {
@@ -669,6 +671,10 @@ export function parseNotification(method: string, params: unknown): CodexEvent |
 				threadId,
 				settings: threadSettings(settings.model, settings.effort, settings.approvalPolicy, settings.approvalsReviewer, settings.sandboxPolicy),
 			};
+		}
+		case CODEX_METHOD.threadNameUpdated: {
+			const name = text(p.threadName);
+			return threadId === null || name === null ? null : { type: 'threadNamed', threadId, name };
 		}
 		case CODEX_METHOD.threadTokenUsageUpdated: {
 			const usage = record(p.tokenUsage);
@@ -881,6 +887,11 @@ export function skillsListParams(cwd: string | null): Json {
 
 export function threadCompactStartParams(threadId: string): Json {
 	return { threadId };
+}
+
+/** `thread/name/set`: the thread's own name, which Codex's session list and every client's title show. */
+export function threadNameSetParams(threadId: string, name: string): Json {
+	return { threadId, name };
 }
 
 /** What a review looks at, as Codex's `/review` offers it: the working tree, or instructions of the user's own. */

@@ -597,6 +597,21 @@ export class HcManagedCodex {
 		return { ok: false, reason: `another terminal is called ${wanted}` };
 	}
 
+	/**
+	 * Keeps the thread's name on the binding's server ({@link LABEL_SESSION_NAME}),
+	 * for the row while no TUI titles it and for every other client. Written
+	 * only when it differs from what the core last reported; a failed write
+	 * changes nothing anyone relies on.
+	 */
+	async keepSessionName(binding: ManagedBinding, name: string): Promise<void> {
+		const server = binding.server;
+		const trimmed = name.trim();
+		if (!server || !trimmed) return;
+		const now = this.options.terminals().find((terminal) => terminal.address === server)?.labels[LABEL_SESSION_NAME];
+		if (now === trimmed) return;
+		await this.requester()('terminal.label', { terminal: server, labels: { [LABEL_SESSION_NAME]: trimmed } }).catch(() => undefined);
+	}
+
 	/** The TUI ran under another name than the binding's: the server's label says the one it has now. */
 	private async renamed(send: Requester, binding: ManagedBinding, name: string): Promise<void> {
 		binding.name = name;
@@ -877,4 +892,9 @@ export interface ManagedCodexAccess {
 	restartAgent?(address: string): Promise<string | null>;
 	/** "Terminate agent" (§8.3) when `address` is a managed agent's row: true once handled, false for any other pane. */
 	terminateAgent?(address: string): Promise<boolean>;
+	/**
+	 * "Rename agent" (finding `agent-names`): names the thread through its App Server.
+	 * Null for a pane that is no managed agent; else why it failed, or null.
+	 */
+	renameAgent?(address: string, name: string): Promise<string | null> | null;
 }

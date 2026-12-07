@@ -14,7 +14,9 @@
  *   is confirmed gone; the row stays held until it is forgotten or given back.
  * - **Open shell here:** a plain shell in the folder, in a terminal tab
  *   (ADR-0008), with an optional command run first; not a row.
- * - New tab, split, rename and focus have no meaning without a multiplexer:
+ * - **Rename** names the session, `/rename` over the agent's stream (finding
+ *   `agent-names`); the row shows the name Claude says it took.
+ * - New tab, split and focus have no meaning without a multiplexer:
  *   the capabilities hide them, and a call that slips through says so.
  *
  * No Obsidian import: everything arrives through the {@link ActionHost}.
@@ -67,8 +69,16 @@ export class ClaudeActions implements RuntimeActions {
 		return Promise.resolve(this.unsupported('splits'));
 	}
 
-	renameAgent(): Promise<null> {
-		return Promise.resolve(this.unsupported('renaming agents'));
+	/** "Rename agent" (finding `agent-names`): the session's name, by `/rename` over the agent's stream. */
+	async renameAgent(paneId: string, name: string): Promise<boolean> {
+		try {
+			await this.agents.rename(this.runtimeId, paneId, name);
+			return true;
+		} catch (error) {
+			const reason = describe(error);
+			this.host.notice(`Gjetr: could not rename the agent. ${reason.charAt(0).toUpperCase()}${reason.slice(1)}`);
+			return false;
+		}
 	}
 
 	focusPane(): Promise<boolean> {

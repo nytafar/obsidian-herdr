@@ -23,7 +23,7 @@ import { LocalDictation } from './runtime/localDictation';
 import { saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
 import { SettingsStore } from './settingsStore';
-import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
+import { ConfirmModal, PromptModal, RuntimeSuggestModal } from './views/modals';
 import { TransitionNotifier, sendOsNotification } from './notify';
 import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
 import { agentListHost, type AgentListHost } from './views/agentListHost';
@@ -682,6 +682,14 @@ export default class HerdrPlugin extends Plugin {
 			switchControlledView: async (paneId, endpointId, to) => {
 				if (endpointId !== this.listRuntime.endpoint.id) return false;
 				await this.listRuntime.actions.switchControlledView?.(paneId, endpointId, to);
+				return true;
+			},
+			renameCapabilities: (endpointId) =>
+				endpointId === this.listRuntime.endpoint.id ? this.listRuntime.capabilities() : null,
+			promptRename: (text) => new PromptModal(this.app, text).ask(),
+			renameAgent: async (paneId, endpointId, name) => {
+				if (endpointId !== this.listRuntime.endpoint.id) return false;
+				await this.listRuntime.actions.renameAgent(paneId, name);
 				return true;
 			},
 		};

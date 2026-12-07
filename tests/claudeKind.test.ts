@@ -773,6 +773,32 @@ describe('the claude kind over a fake claude', () => {
 		expect(h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.agentSession).toBe(after);
 	});
 
+	it('renames the session with /rename over the stream, no turn, and the row and data.json keep the name (agent-names)', async () => {
+		const h = harness();
+		const paneId = await started(h);
+		const terminalName = h.scope.get(paneId)?.name;
+		const actions = h.kind.createActions(actionHost(h));
+		expect(await actions.renameAgent(paneId, ' Plan\nthe release ')).toBe(true);
+		await waitFor(() => h.stored[h.runtimeId]?.[0]?.sessionName === 'Plan the release', 'the stored name');
+		expect(stdin(h.log).filter((line) => line.type === 'user').map((line) => (line.message as { content: unknown }).content)).toEqual([
+			'/rename Plan the release',
+		]);
+		await waitFor(() => status(h, paneId) === 'done', 'done');
+		expect(h.scope.get(paneId)).toMatchObject({ name: 'Plan the release', sessionName: 'Plan the release', terminalName });
+	});
+
+	it('refuses a rename mid-turn, and an empty name, and says why', async () => {
+		const h = harness();
+		const paneId = await started(h);
+		const actions = h.kind.createActions(actionHost(h));
+		expect(await actions.renameAgent(paneId, ' \n ')).toBe(false);
+		expect(h.notices.at(-1)).toBe('Gjetr: could not rename the agent. A name needs at least one letter');
+		await prompt(h, paneId, 'WRITE');
+		await waitFor(() => status(h, paneId) === 'blocked', 'blocked');
+		expect(await actions.renameAgent(paneId, 'x')).toBe(false);
+		expect(h.notices.at(-1)).toBe('Gjetr: could not rename the agent. The agent is working. Rename it once the turn has finished.');
+	});
+
 	it('shows is_error results with their terminal reason', async () => {
 		const h = harness();
 		const paneId = await started(h);
@@ -1230,7 +1256,8 @@ describe('the claude kind over a fake claude', () => {
 			tabs: false,
 			splits: false,
 			focus: false,
-			rename: false,
+			rename: true,
+			renamesSession: true,
 			resumable: true,
 			shells: true,
 			nativeView: true,

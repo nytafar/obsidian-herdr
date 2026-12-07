@@ -26,6 +26,7 @@ describe('the managed Codex `/` list', () => {
 			['b', 'user', 'skill'],
 			['c', 'plugin', 'skill'],
 			['compact', 'builtin', 'builtin'],
+			['rename', 'builtin', 'builtin'],
 			['review', 'builtin', 'builtin'],
 		]);
 	});
@@ -48,6 +49,11 @@ describe('a prompt read against it', () => {
 	it('is /compact alone, and text with words after it', () => {
 		expect(codexSlash('/compact', entries)).toEqual({ type: 'compact' });
 		expect(codexSlash('/compact please', entries)).toBeNull();
+	});
+
+	it('is /rename with the name after it, and an empty name for the agent to ask for', () => {
+		expect(codexSlash('/rename Parser work', entries)).toEqual({ type: 'rename', name: 'Parser work' });
+		expect(codexSlash('/rename', entries)).toEqual({ type: 'rename', name: '' });
 	});
 
 	it('is /review of the uncommitted changes alone, and of the words after it', () => {

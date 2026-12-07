@@ -51,7 +51,8 @@ import type { StatusLine } from '../settings';
 
 /**
  * What a runtime of a kind can do, as the UI asks it. herdr has all of it;
- * herdr-core has no tabs, splits, rename or pane focus (ADR-0005), and its
+ * herdr-core has no tabs, splits or pane focus (ADR-0005); its rename names
+ * the agent's session (finding `agent-names`), and its
  * native view needs the Claude session hook per terminal (ADR-0006).
  */
 export interface RuntimeCapabilities {
@@ -63,6 +64,12 @@ export interface RuntimeCapabilities {
 	startAgent: boolean;
 	/** "Rename agent" in the row menu. */
 	rename: boolean;
+	/**
+	 * The rename names the agent's session through the agent (finding
+	 * `agent-names`): herdr-core and the `claude` kind. Absent for herdr's
+	 * `agent.rename`.
+	 */
+	renamesSession?: boolean;
 	/** Focusing the pane in the runtime's own UI from a row. */
 	focus: boolean;
 	/** "Terminate agent" in the row menu. */
@@ -120,14 +127,17 @@ export const HERDR_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 });
 
 /**
- * ADR-0005's mapping: start and close exist, the rest has no hc method. The
- * native view follows the session label the Claude hook writes (ADR-0006).
+ * ADR-0005's mapping: start and close exist; rename names the agent's
+ * session through the agent (finding `agent-names`); the rest has no hc
+ * method. The native view follows the session label the Claude hook writes
+ * (ADR-0006).
  */
 export const HERDR_CORE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 	tabs: false,
 	splits: false,
 	startAgent: true,
-	rename: false,
+	rename: true,
+	renamesSession: true,
 	focus: false,
 	close: true,
 	sharedPins: true,
@@ -139,15 +149,16 @@ export const HERDR_CORE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.fre
 });
 
 /**
- * ADR-0007's `claude` kind: agents are started and stopped, nothing else. No
- * tabs, splits or focus exist without a multiplexer, and a rename would only
- * rename a stored row, so it is left out with the rest.
+ * ADR-0007's `claude` kind: agents are started, stopped and renamed, the
+ * rename naming the session over its stream (finding `agent-names`). No
+ * tabs, splits or focus exist without a multiplexer.
  */
 export const CLAUDE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 	tabs: false,
 	splits: false,
 	startAgent: true,
-	rename: false,
+	rename: true,
+	renamesSession: true,
 	focus: false,
 	close: true,
 	sharedPins: false,

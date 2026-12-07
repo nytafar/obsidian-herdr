@@ -405,6 +405,14 @@ export class FakeAppServer {
 				this.complete(thread, turn, 'completed');
 				return;
 			}
+			case 'thread/name/set': {
+				// Measured on 0.174.0: `{}`, then the new name to every client, and no turn.
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				reply({});
+				this.notify(thread.id, 'thread/name/updated', { threadId: thread.id, threadName: String(params.name) });
+				return;
+			}
 			case 'review/start': {
 				const thread = this.threads.get(String(params.threadId));
 				if (!thread) return refuse(-32600, 'thread not found');

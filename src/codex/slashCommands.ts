@@ -1,8 +1,9 @@
 /**
  * Managed Codex's `/` list (slash recordings, 0.172.0 and 0.174.0): the
- * thread's skills from its own App Server's `skills/list`, and the two of
+ * thread's skills from its own App Server's `skills/list`, and the three of
  * Codex's own commands that have a call of their own, `/compact`
- * (`thread/compact/start`) and `/review` (`review/start`). The TUI's other
+ * (`thread/compact/start`), `/rename` (`thread/name/set`) and `/review`
+ * (`review/start`). The TUI's other
  * slash commands are not text the model understands, and the model and
  * permissions are the session bar's pickers.
  *
@@ -10,8 +11,8 @@
  * sent is decided when the prompt goes ({@link codexSlash}): a skill is its
  * text with the slash made Codex's `$name`, sent with the skill as an input
  * item beside it, as Codex's own composer sends a skill (the model gets the
- * `SKILL.md` once, recordings); `/compact` and `/review` run their call and
- * send no text. Anything else, a `/word` that names nothing listed, goes as
+ * `SKILL.md` once, recordings); `/compact`, `/rename` and `/review` run their
+ * call and send no text. Anything else, a `/word` that names nothing listed, goes as
  * the text it is.
  *
  * Pure: the agent reads the list and runs the calls (`./managedAgent.ts`).
@@ -28,6 +29,14 @@ export const CODEX_BUILTIN_COMMANDS: readonly CatalogEntry[] = [
 		kind: 'builtin',
 		description: 'Summarize the conversation to free up context',
 		argumentHint: '',
+		path: null,
+	},
+	{
+		name: 'rename',
+		scope: 'builtin',
+		kind: 'builtin',
+		description: 'Name the thread',
+		argumentHint: '<name>',
 		path: null,
 	},
 	{
@@ -53,7 +62,7 @@ export function skillEntry(skill: WireSkill): CatalogEntry {
 	return { name: skill.name, scope: scopeOf(skill), kind: 'skill', description: skill.description, argumentHint: '', path: skill.path };
 }
 
-/** The `/` list for a thread whose App Server lists `skills`: the enabled ones and Codex's two commands, one per name. */
+/** The `/` list for a thread whose App Server lists `skills`: the enabled ones and Codex's own commands, one per name. */
 export function codexCatalog(skills: readonly WireSkill[]): CatalogEntry[] {
 	return byPrecedence([...skills.filter((skill) => skill.enabled).map(skillEntry), ...CODEX_BUILTIN_COMMANDS]);
 }
@@ -62,6 +71,8 @@ export function codexCatalog(skills: readonly WireSkill[]): CatalogEntry[] {
 export type CodexSlash =
 	| { type: 'compact' }
 	| { type: 'review'; target: ReviewTarget }
+	/** `/rename <name>`: `thread/name/set`, no turn (finding agent-names). */
+	| { type: 'rename'; name: string }
 	/** A skill: `text` is the prompt with `$name` for the slash, sent with the skill beside it. */
 	| { type: 'skill'; text: string; skill: { name: string; path: string } };
 
@@ -85,5 +96,7 @@ export function codexSlash(prompt: string, entries: readonly CatalogEntry[]): Co
 	if (entry.kind !== 'builtin') return null;
 	if (name === 'compact') return rest ? null : { type: 'compact' };
 	if (name === 'review') return { type: 'review', target: rest ? { type: 'custom', instructions: rest } : { type: 'uncommittedChanges' } };
+	// Without a name Codex's TUI asks for one; here nothing is sent as text either way.
+	if (name === 'rename') return { type: 'rename', name: rest };
 	return null;
 }

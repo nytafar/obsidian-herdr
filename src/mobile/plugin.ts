@@ -361,6 +361,11 @@ export default class GjetrMobilePlugin extends Plugin {
 					starting: () => this.connecting(),
 					memory: this.memory,
 					switchControlled: (paneId, to) => void this.agents.switchControlled(paneId, to),
+					canRename: (paneId) => {
+						const row = this.connection?.scope.get(paneId);
+						return row !== undefined && row.renamable !== false;
+					},
+					renameAgent: (paneId) => void this.agents.renameAgent(paneId),
 				}),
 		);
 		// A tablet keeps the list in a sidebar, as the desktop does (ADR-0013); a phone may.

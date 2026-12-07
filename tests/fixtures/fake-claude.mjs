@@ -27,6 +27,8 @@
  *   FAIL   `result` success with `is_error` (not logged in)
  *   HOOK   a control request of a subtype nobody declared (`hook_callback`)
  *   /clear rotates the session id
+ *   /rename <name> names the session: `session_title_changed`, a synthetic
+ *          reply and a result of no turns (measured on 2.1.337)
  *   anything else: one assistant text and `result` success
  *
  * A stdin line that is not JSON kills it with exit 1 and the CLI's stderr
@@ -172,6 +174,15 @@ function startTurn({ text, uuid }) {
 		send({ type: 'system', subtype: 'hook_response', hook_name: 'SessionStart:clear', output: '' });
 		init();
 		result({ result: '', num_turns: 0, total_cost_usd: 0 });
+		finishTurn();
+		return;
+	}
+	if (text.startsWith('/rename ')) {
+		const title = text.slice('/rename '.length).trim();
+		send({ type: 'system', subtype: 'session_title_changed', title, session_id: session });
+		init();
+		send({ type: 'assistant', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Session renamed to: ${title}` }] } });
+		result({ result: `Session renamed to: ${title}`, num_turns: 0, total_cost_usd: 0 });
 		finishTurn();
 		return;
 	}

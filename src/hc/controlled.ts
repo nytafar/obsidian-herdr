@@ -166,6 +166,12 @@ export interface ControlledAccess {
 	 * which leaves the kill to the caller.
 	 */
 	stop(address: string): Promise<boolean>;
+	/**
+	 * "Rename agent" on a stream face (finding `agent-names`): `/rename <name>`
+	 * as a stream-json user message, a local command with no turn (measured).
+	 * Why it was not sent, or null. Absent where it cannot be asked.
+	 */
+	rename?(address: string, name: string): Promise<string | null>;
 }
 
 /** How long a controlled row that went is waited for under another address. */

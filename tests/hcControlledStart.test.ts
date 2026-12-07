@@ -19,7 +19,7 @@ import {
 	FOLLOW_WINDOW_MS,
 	type ControlledAccess,
 } from '../src/hc/controlled';
-import { controlledOf, LABEL_STREAM, LABEL_STREAM_MODE, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
+import { controlledOf, LABEL_SESSION_NAME, LABEL_STREAM, LABEL_STREAM_MODE, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
 import type { PaneView } from '../src/native/renderMode';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
@@ -314,6 +314,22 @@ describe('the view switch', () => {
 		});
 		expect(retargeted).toEqual([{ from: 't20', to: 't21', endpointId: 'hc-local', view: 'native' }]);
 		expect(opened).toEqual([]);
+	});
+
+	it('carries the name the TUI titled its session with to the stream face, and not Claude Code', async () => {
+		const named = terminal({ title: '✳ Plan the release', labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' }, status: { app: 'claude-code', state: 'done' } });
+		const one = actionHost(core());
+		await new HcActions(one.host, scopeOf({}, [named])).switchControlledView('t20', 'hc-local', 'stream');
+		expect(one.calls[2]?.params.labels).toMatchObject({ [LABEL_SESSION_NAME]: 'Plan the release' });
+
+		const unnamed = terminal({
+			title: 'Claude Code',
+			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui', [LABEL_SESSION_NAME]: 'Kept before' },
+			status: { app: 'claude-code', state: 'done' },
+		});
+		const two = actionHost(core());
+		await new HcActions(two.host, scopeOf({}, [unnamed])).switchControlledView('t20', 'hc-local', 'stream');
+		expect(two.calls[2]?.params.labels).toMatchObject({ [LABEL_SESSION_NAME]: 'Kept before' });
 	});
 
 	it('runs the TUI through PowerShell on a Windows core', async () => {

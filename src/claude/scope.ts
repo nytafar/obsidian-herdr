@@ -28,6 +28,7 @@ import {
 	type Unsubscribe,
 } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
+import { resolveAgentName } from '../agentName';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { promptImages } from '../native/promptImages';
 import type { TabLabels } from '../tabLabels';
@@ -51,7 +52,10 @@ export function toClaudePaneState(agent: ClaudeAgentView, scopeId: string): Pane
 		workspaceId: scopeId,
 		tabId: '',
 		agent: 'claude',
-		name: agent.name,
+		// The session's name over the started-with name (finding agent-names); no Herdr tab here.
+		name: resolveAgentName({ sessionName: agent.sessionName, terminalName: agent.name }).name,
+		terminalName: agent.name,
+		...(agent.sessionName ? { sessionName: agent.sessionName } : {}),
 		agentStatus: paneStatusOf(agent.status),
 		title: '',
 		label: '',

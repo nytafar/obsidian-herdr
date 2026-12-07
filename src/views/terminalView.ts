@@ -96,6 +96,8 @@ import {
 	type TerminalEngine,
 } from './renderer/TerminalRenderer';
 import { agentDisplayName } from './rowModel';
+import { renamePrompt, type RenamePromptText, type RowMenuRow } from './rowMenu';
+import type { RuntimeCapabilities } from '../runtime/kind';
 import {
 	PaneTerminal,
 	SettingEffectQueue,
@@ -694,6 +696,12 @@ export interface TerminalViewHost extends Omit<PaneContextHost, 'endpoints' | 'n
 	 * the pane is on another runtime than the list's.
 	 */
 	switchControlledView(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<boolean>;
+	/** The list's runtime's capabilities when the tab's endpoint is the list's, else null: renames go through the list's actions. */
+	renameCapabilities(endpointId: string): Readonly<RuntimeCapabilities> | null;
+	/** The rename prompt; null when it was cancelled. */
+	promptRename(text: RenamePromptText): Promise<string | null>;
+	/** "Rename agent" by the list's runtime's actions (finding `agent-names`); false, and nothing done, on another runtime. */
+	renameAgent(paneId: string, endpointId: string, name: string): Promise<boolean>;
 }
 
 export class TerminalView extends ItemView {
@@ -1607,6 +1615,40 @@ export class TerminalView extends ItemView {
 		this.addRenderModeItems(menu);
 		this.addAttachItems(menu);
 		this.addControlledItems(menu);
+		this.addRenameItem(menu);
+	}
+
+	/**
+	 * "Rename agent" (finding `agent-names`), in the native view and the
+	 * terminal alike: the session's name, as the row menu renames it, where
+	 * the list's runtime renames and the agent is one it can name.
+	 */
+	private addRenameItem(menu: Menu): void {
+		const { paneId, endpointId } = this.terminal.identity;
+		const can = paneId ? this.host.renameCapabilities(endpointId) : null;
+		const pane = paneId ? this.endpointSession()?.scope.get(paneId) : undefined;
+		if (!can?.rename || !pane || pane.renamable === false) return;
+		const row: RowMenuRow = {
+			paneId,
+			displayName: agentDisplayName(pane),
+			pinned: false,
+			name: pane.name,
+			...(pane.sessionName ? { sessionName: pane.sessionName } : {}),
+		};
+		menu.addItem((item) => {
+			item.setSection('herdr-agent')
+				.setTitle('Rename agent')
+				.setIcon('pencil')
+				.onClick(() =>
+					this.detached('rename', async () => {
+						const name = await this.host.promptRename(renamePrompt(row, can));
+						if (name === null) return;
+						if (!(await this.host.renameAgent(paneId, endpointId, name))) {
+							new Notice("Gjetr: switch the agent list to this agent's runtime first.");
+						}
+					}),
+				);
+		});
 	}
 
 	/** A controlled agent's view switch (ADR-0021): to its TUI, or back. */

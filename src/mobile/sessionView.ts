@@ -168,6 +168,10 @@ export interface SessionViewHost {
 	memory?: PhoneMemory;
 	/** The view switch of a controlled Claude agent (ADR-0021), handed to each surface for its own pane. */
 	switchControlled?(paneId: string, to: 'stream' | 'tui'): void;
+	/** Whether the agent's session can be named from here (finding `agent-names`). */
+	canRename?(paneId: string): boolean;
+	/** "Rename agent": the prompt, then the rename. */
+	renameAgent?(paneId: string): void;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -361,6 +365,16 @@ export class MobileSessionView extends ItemView {
 			);
 		}
 		this.surface?.onMenu?.(menu);
+		const paneId = this.state.paneId;
+		if (paneId && this.host.renameAgent && this.host.canRename?.(paneId)) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-agent')
+					.setTitle('Rename agent')
+					.setIcon('pencil')
+					.onClick(() => this.host.renameAgent?.(paneId)),
+			);
+		}
 		menu.addItem((item) =>
 			item
 				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')

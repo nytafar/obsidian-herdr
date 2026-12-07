@@ -103,6 +103,12 @@ describe('the stream ledger', () => {
 		expect([...ledger.pending.keys()]).toEqual(['r2']);
 	});
 
+	it('keeps the newest session name the stream said', () => {
+		const titled = (title: string): string => JSON.stringify({ type: 'system', subtype: 'session_title_changed', title, session_id: SESSION });
+		expect(fold([init()]).title).toBe('');
+		expect(fold([init(), titled('First'), titled('Second')]).title).toBe('Second');
+	});
+
 	it('drops what a process before left waiting when the wrapper starts again, on the session it names', () => {
 		const ledger = fold([init(), canUse('r1', 'Write', 'tu1'), wrapperStart(CLEARED)]);
 		expect([...ledger.pending.keys()]).toEqual([]);

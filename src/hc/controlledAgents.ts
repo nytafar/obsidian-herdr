@@ -35,7 +35,8 @@ import { promptImages } from '../native/promptImages';
 import type { PromptClient } from '../native/promptSender';
 import type { Unsubscribe } from '../native/sessionWatcher';
 import type { HcTerminalLink } from './terminalLink';
-import { isStreamFace, LABEL_STREAM, LABEL_STREAM_MODE, streamWrapperRuns, type HcTerminal } from './model';
+import { renameCommand } from '../agentName';
+import { isStreamFace, LABEL_SESSION_NAME, LABEL_STREAM, LABEL_STREAM_MODE, streamWrapperRuns, type HcTerminal } from './model';
 import { SESSION_ID_RE } from '../claude/protocol';
 import { normalizePermissionMode } from '../runtimes';
 import type { ControlledAccess } from './controlled';
@@ -239,6 +240,18 @@ export class HcControlledAgents {
 				}
 				return path ? transcripts.exists(path) : null;
 			},
+			rename: async (address, name) => {
+				const hold = await this.holdWhenReady(address);
+				if (!hold) return NOT_ATTACHED;
+				try {
+					hold.agent.prompt(renameCommand(name));
+				} catch (error) {
+					return error instanceof Error ? error.message : String(error);
+				} finally {
+					hold.release();
+				}
+				return null;
+			},
 			stop: async (address) => {
 				const hold = this.hold(address);
 				if (!hold) return false;
@@ -372,6 +385,9 @@ export class HcControlledAgents {
 		const said = agent.info.permissionMode;
 		const mode = said ? normalizePermissionMode(said) : null;
 		if (mode && terminal.labels[LABEL_STREAM_MODE] !== mode) wanted[LABEL_STREAM_MODE] = mode;
+		// The session's name, which a stream face's title never carries (finding agent-names).
+		const title = agent.sessionTitle.trim();
+		if (title && terminal.labels[LABEL_SESSION_NAME] !== title) wanted[LABEL_SESSION_NAME] = title;
 		const before = this.written.get(address) ?? {};
 		const fresh = Object.entries(wanted).filter(([key, value]) => before[key] !== value);
 		if (fresh.length === 0) return;

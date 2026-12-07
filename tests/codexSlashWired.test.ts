@@ -146,13 +146,13 @@ async function send(el: FakeElement, text: string): Promise<void> {
 }
 
 describe('the `/` list of a managed Codex pane', () => {
-	it('lists the thread’s enabled skills from its own App Server, and compact and review', async () => {
+	it('lists the thread’s enabled skills from its own App Server, and compact, rename and review', async () => {
 		const { seed, model, surface, el, suggests } = await attached();
 		const suggest = suggests.at(-1);
 		if (!suggest) throw new Error('no popover attached');
 		const listed = await offered(suggest, inputOf(el), '/');
 		// Grouped by scope as Claude's are: the repo's, the user's, then Codex's own.
-		expect(names(listed)).toEqual(['rig-skill', 'rig-user-skill', 'compact', 'imagegen', 'review']);
+		expect(names(listed)).toEqual(['rig-skill', 'rig-user-skill', 'compact', 'imagegen', 'rename', 'review']);
 		const rows = listed.flatMap((s) => (s.kind === 'command' ? [[s.entry.kind, s.entry.scope, s.entry.description]] : []));
 		expect(rows).toContainEqual(['skill', 'project', 'Answers with the rig marker when asked to.']);
 		// The skill's interface line, as Codex's own picker shows it.
@@ -200,6 +200,36 @@ describe('the `/` list of a managed Codex pane', () => {
 		expect(seed.app.requests.find((request) => request.method === 'thread/compact/start')?.params).toEqual({ threadId: seed.threadId });
 		expect(inputOf(el).value).toBe('');
 		expect(el.find('herdr-native-compaction-summary').textContent).toBe('Context compacted');
+		await surface.detach();
+		model.dispose();
+	});
+
+	it('runs /rename as Codex’s call, sends no text, keeps the name on the server, and asks for a name when none came', async () => {
+		const { seed, a, model, surface, el } = await attached();
+		await send(el, '/rename Parser work');
+		const methods = seed.app.requests.map((request) => request.method);
+		expect(methods).not.toContain('turn/start');
+		expect(seed.app.requests.find((request) => request.method === 'thread/name/set')?.params).toEqual({ threadId: seed.threadId, name: 'Parser work' });
+		expect(inputOf(el).value).toBe('');
+		await settle(6);
+		const row = a.agents.rows().find((candidate) => candidate.address === seed.tui);
+		expect(row?.sessionName).toBe('Parser work');
+
+		await send(el, '/rename');
+		expect(seed.app.requests.filter((request) => request.method === 'thread/name/set')).toHaveLength(1);
+		expect(inputOf(el).value).toBe('/rename');
+		await surface.detach();
+		model.dispose();
+	});
+
+	it('names the thread from the row menu as /rename does, and no pane that is not managed', async () => {
+		const { seed, a, model, surface } = await attached();
+		expect(await a.agents.renameAgent(seed.tui ?? '', 'From the menu')).toBeNull();
+		expect(seed.app.requests.find((request) => request.method === 'thread/name/set')?.params).toEqual({ threadId: seed.threadId, name: 'From the menu' });
+		expect(seed.app.requests.some((request) => request.method === 'turn/start')).toBe(false);
+		await settle(6);
+		expect(a.agents.rows().find((row) => row.address === seed.tui)?.sessionName).toBe('From the menu');
+		expect(a.agents.renameAgent('t404', 'x')).toBeNull();
 		await surface.detach();
 		model.dispose();
 	});

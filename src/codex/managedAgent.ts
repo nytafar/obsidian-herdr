@@ -165,6 +165,8 @@ export interface ManagedAgentHost {
 	answerConfirmMs?: number;
 	/** The clock the `/` list's age is read by. */
 	now?: () => number;
+	/** The binding's thread was named, by any client: the row keeps the name (finding `agent-names`). */
+	threadNamed?(name: string): void;
 }
 
 /** What a `/` list read stands at for one folder. */
@@ -176,6 +178,12 @@ interface SkillsRead {
 	/** The read under way, one per folder. */
 	pending: Promise<WireSkill[] | null> | null;
 }
+
+/** Said for `/rename` with no name after it. */
+export const RENAME_NEEDS_NAME = 'Type the name after /rename.';
+
+/** Said for a rename before the first message: Codex has no thread to name yet. */
+export const RENAME_AFTER_FIRST = 'Codex has no thread to name before the first message.';
 
 /** Said when `/compact` or `/review` is sent while a turn runs. */
 export const COMMAND_WHILE_RUNNING = 'Wait for the turn to finish.';
@@ -517,6 +525,27 @@ export class ManagedAgent {
 	/** What the thread learns that the agent acts on itself: the TUI moving to another thread (B25). */
 	private onEvidence(thread: ThreadConversation<CodexLink>, evidence: ThreadEvidence): void {
 		if (evidence.type === 'threadStarted') this.threadStarted(thread, evidence);
+		if (evidence.type === 'threadNamed' && evidence.threadId === this.binding.session.sessionId) this.host.threadNamed?.(evidence.name);
+	}
+
+	/**
+	 * Names the thread (`thread/name/set`), as Codex's own `/rename` does:
+	 * a local change every client hears and the TUI titles itself with, no
+	 * turn. On the open thread's link, else on a link of its own. Rejects
+	 * with the reason in words; before the first message there is no thread
+	 * to name.
+	 */
+	async rename(name: string): Promise<void> {
+		const threadId = this.binding.session.sessionId;
+		if (this.phaseNow === 'uncommitted' || !threadId) throw new Error(RENAME_AFTER_FIRST);
+		const ask = (link: CodexLink): Promise<void> => link.setThreadName(name, threadId);
+		try {
+			const link = this.thread?.link();
+			await (link ? ask(link) : this.ownLink(ask));
+		} catch (error) {
+			throw new Error(error instanceof RpcCallError ? rpcWords(error) : rejectText('not-connected'));
+		}
+		this.host.threadNamed?.(name);
 	}
 
 	/**
@@ -829,6 +858,15 @@ export class ManagedAgent {
 	 */
 	private async runCommand(command: Exclude<CodexSlash, { type: 'skill' }>, options: { held?: boolean }): Promise<IntentReceipt> {
 		if (this.phaseNow !== 'thread') return rejected(SETTINGS_AFTER_FIRST, this.phaseNow === 'uncommitted' ? 'agent-refused' : 'send-pending');
+		if (command.type === 'rename') {
+			if (!command.name) return rejected(RENAME_NEEDS_NAME);
+			try {
+				await this.rename(command.name);
+				return { status: 'accepted' };
+			} catch (error) {
+				return rejected(error instanceof Error ? error.message : String(error), 'agent-refused');
+			}
+		}
 		const problem = this.problem;
 		if (problem) return rejected(problem, 'not-connected');
 		const link = this.thread?.link();

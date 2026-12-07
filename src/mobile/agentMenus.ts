@@ -18,9 +18,10 @@ import type { PaneView } from '../native/renderMode';
 import { startMenuItems } from '../views/startMenu';
 import { DEFAULT_SETTINGS, normalizeNotifications, withoutRemovedSettings, type HerdrSettings } from '../settings';
 import { storedContextReadout } from '../native/composerLook';
-import { closeConfirmation } from '../views/rowMenu';
+import { closeConfirmation, renamePrompt } from '../views/rowMenu';
+import { HERDR_CORE_CAPABILITIES } from '../runtime/kind';
 import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
-import { ConfirmModal } from '../views/modals';
+import { ConfirmModal, PromptModal } from '../views/modals';
 import type { MobileConnection } from './connection';
 import { controlledAccessFor } from './nativeSurface';
 import { managedCodexOffered } from './managedCodex';
@@ -355,6 +356,25 @@ export class MobileAgents {
 		await this.actions(connection).switchControlledView(paneId, connection.runtime.id, to);
 	}
 
+	/**
+	 * "Rename agent" (finding `agent-names`), from a row's menu or a session
+	 * tab's: names the agent's session as desktop's rename does, after the
+	 * same prompt. Nothing for an agent Gjetr cannot name.
+	 */
+	async renameAgent(paneId: string): Promise<void> {
+		const connection = this.host.connection();
+		const agent = connection?.scope.get(paneId);
+		if (!connection || !agent || agent.renamable === false) return;
+		const name = await new PromptModal(this.host.app, renamePrompt(menuRow(agent), HERDR_CORE_CAPABILITIES)).ask();
+		if (name === null) return;
+		// Another relay address or runtime in the meantime: that pane id may be another agent now.
+		if (this.host.connection() !== connection) {
+			new Notice(STALE_TARGET_NOTICE);
+			return;
+		}
+		await this.actions(connection).renameAgent(paneId, name);
+	}
+
 	/** Points this phone's tabs on `from` at `to`, on `surface`. */
 	private async retargetTabs(from: string, to: string, surface: SessionSurfaceKind): Promise<void> {
 		for (const leaf of this.sessionLeaves(from)) {
@@ -419,8 +439,12 @@ export class MobileAgents {
 				await this.actions(connection).closePane(paneId, connection.runtime.id);
 				return;
 			}
+			case 'rename':
+				closeSheet();
+				await this.renameAgent(paneId);
+				return;
 			default:
-				// Rename, forget and continue are not offered on herdr-core.
+				// Forget and continue are not offered on herdr-core.
 				return;
 		}
 	}

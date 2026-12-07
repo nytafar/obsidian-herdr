@@ -53,6 +53,7 @@ import {
 	reviewStartParams,
 	skillsListParams,
 	threadCompactStartParams,
+	threadNameSetParams,
 	threadLoadedListParams,
 	threadReadParams,
 	threadResumeParams,
@@ -390,6 +391,15 @@ export class CodexLink {
 	/** `thread/compact/start`: answered `{}`, then a turn of its own with a `contextCompaction` item (slash recordings). */
 	compactThread(options?: RequestOptions): Promise<void> {
 		return this.call(CODEX_METHOD.threadCompactStart, threadCompactStartParams(this.thread), () => undefined, options);
+	}
+
+	/**
+	 * `thread/name/set` on `threadId` (the link's own thread when left out, a
+	 * bare link needs it): answered `{}`, then `thread/name/updated` to every
+	 * client. A local change, no turn (measured on 0.174.0).
+	 */
+	setThreadName(name: string, threadId?: string, options?: RequestOptions): Promise<void> {
+		return this.call(CODEX_METHOD.threadNameSet, threadNameSetParams(threadId ?? this.thread, name), () => undefined, options);
 	}
 
 	/** `review/start`, inline: answers with the review's turn, whose items and outcome follow as events (slash recordings). */

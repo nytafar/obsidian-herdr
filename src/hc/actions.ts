@@ -12,7 +12,9 @@
  *   the one place tab names live ({@link withTabName}).
  * - Close: `terminal.kill`, then `terminal.rm`.
  * - Pin: the shared `herdr.pinned` label.
- * - New tab, split, rename and focus have no hc method: the capabilities hide
+ * - Rename names the agent's session through the agent ({@link HcActions.renameAgent});
+ *   the terminal's own name is fixed, as hc has no rename.
+ * - New tab, split and focus have no hc method: the capabilities hide
  *   them, and a call that slips through says so instead of sending anything.
  *
  * No Obsidian import: everything arrives through the same {@link ActionHost}
@@ -37,9 +39,11 @@ import { HcError } from './connection';
 import { describeHcError } from './wire';
 import {
 	controlledOf,
+	hcAgentStatus,
 	LABEL_AGENT,
 	LABEL_PINNED,
 	LABEL_SEEN,
+	LABEL_SESSION_NAME,
 	LABEL_SPACE,
 	LABEL_STREAM,
 	LABEL_STREAM_MODE,
@@ -62,6 +66,9 @@ import {
 import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
 import { managedPlatform } from '../codex/managed';
 import { hcScopeKey, type ManagedCodexAccess } from './managedCodex';
+import { renameTui } from './rename';
+import { cleanSessionName, renameCommand, RENAME_WHILE_WORKING, sessionNameFromTitle } from '../agentName';
+import { stripTitleSpinner } from '../herdr/scope';
 
 /** How long `terminal.rm` is retried while a killed terminal is still `live`. */
 export const RM_RETRY_MS = 2000;
@@ -272,8 +279,43 @@ export class HcActions implements RuntimeActions {
 		return Promise.resolve(this.unsupported('splits'));
 	}
 
-	renameAgent(): Promise<null> {
-		return Promise.resolve(this.unsupported('renaming agents'));
+	/**
+	 * "Rename agent" (finding `agent-names`): names the agent's session, the
+	 * layer every list, the Herdr app and a resume show, through the agent
+	 * itself and never with a model turn. Managed Codex: its App Server names the thread.
+	 * A controlled Claude's stream face: `/rename` as a stream-json message.
+	 * A Claude or Codex TUI: `/rename` typed, only into an input seen to be
+	 * empty ({@link renameTui}). The terminal's own name never changes: hc
+	 * has no rename. True once the name was sent.
+	 */
+	async renameAgent(paneId: string, name: string): Promise<boolean> {
+		const clean = cleanSessionName(name);
+		const refused = (reason: string): boolean => {
+			this.host.notice(`Gjetr: could not rename the agent. ${sentence(reason)}`);
+			return false;
+		};
+		if (!clean) return refused('a name needs at least one letter');
+		const send = this.host.connection();
+		if (!send) return refused('not connected to herdr-core');
+		const managed = this.managed()?.renameAgent?.(paneId, clean);
+		if (managed) {
+			const problem = await managed;
+			return problem ? refused(problem) : true;
+		}
+		const terminal = this.scope()?.terminal?.(paneId);
+		if (isStreamFace(terminal)) {
+			// A message written mid-turn would join the turn as text.
+			const status = terminal ? hcAgentStatus(terminal) : 'unknown';
+			if (status === 'working' || status === 'blocked') return refused(RENAME_WHILE_WORKING);
+			const controlled = this.controlled();
+			if (!controlled?.rename) return refused('Obsidian is not attached to this agent');
+			const problem = await controlled.rename(paneId, clean);
+			return problem ? refused(problem) : true;
+		}
+		const typed = await renameTui(send, paneId, clean, { sleep: (ms) => this.host.sleep(ms), now: () => this.host.now() });
+		if (!typed.ok) return refused(typed.reason);
+		if (!typed.confirmed) this.host.notice(`Gjetr: sent ${renameCommand(clean)} to the agent; its title has not changed yet.`);
+		return true;
 	}
 
 	focusPane(): Promise<boolean> {
@@ -594,7 +636,10 @@ export class HcActions implements RuntimeActions {
 		}
 		// The session hook's label names the old process's pid; the new one writes its own.
 		const { [SESSION_LABEL_KEY]: _hook, ...kept } = terminal.labels;
-		const labels = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
+		const labels: Record<string, string> = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
+		// The TUI's title is its session name (a `/rename` typed there included); the stream face shows it from the label.
+		const titled = to === 'stream' ? sessionNameFromTitle('claude', stripTitleSpinner(terminal.title ?? '')) : null;
+		if (titled) labels[LABEL_SESSION_NAME] = titled;
 		let address: string;
 		try {
 			const result = await send<unknown>('terminal.run', {

@@ -44,6 +44,7 @@ export const CODEX_METHOD = {
 	skillsList: 'skills/list',
 	threadCompactStart: 'thread/compact/start',
 	reviewStart: 'review/start',
+	threadNameSet: 'thread/name/set',
 	// Client notifications.
 	initialized: 'initialized',
 	// Server notifications.
@@ -61,6 +62,7 @@ export const CODEX_METHOD = {
 	turnDiffUpdated: 'turn/diff/updated',
 	threadSettingsUpdated: 'thread/settings/updated',
 	threadTokenUsageUpdated: 'thread/tokenUsage/updated',
+	threadNameUpdated: 'thread/name/updated',
 	// Server requests.
 	commandApproval: 'item/commandExecution/requestApproval',
 	fileChangeApproval: 'item/fileChange/requestApproval',
@@ -324,6 +326,9 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 		],
 	},
 	{ kind: 'request', method: CODEX_METHOD.threadCompactStart, params: ['threadId'], result: [] },
+	// Answered `{}`, then `thread/name/updated` to every client; a connected TUI titles itself with it at once (finding agent-names).
+	{ kind: 'request', method: CODEX_METHOD.threadNameSet, params: ['threadId', 'name'], result: [] },
+	{ kind: 'notification', method: CODEX_METHOD.threadNameUpdated, params: ['threadId', 'threadName'] },
 	{
 		kind: 'request',
 		method: CODEX_METHOD.reviewStart,

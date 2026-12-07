@@ -41,6 +41,7 @@ import {
 	reviewStartParams,
 	skillsListParams,
 	threadCompactStartParams,
+	threadNameSetParams,
 	threadSettingsUpdateParams,
 	turnInterruptParams,
 	turnStartParams,
@@ -254,6 +255,7 @@ const SYNTHETIC_RESULTS: Record<string, unknown[]> = {
 		},
 	],
 	[CODEX_METHOD.threadCompactStart]: [{}],
+	[CODEX_METHOD.threadNameSet]: [{}],
 	[CODEX_METHOD.reviewStart]: [{ turn: RICH_TURN, reviewThreadId: 'thread-1' }],
 };
 
@@ -271,6 +273,8 @@ const SYNTHETIC_NOTES: Record<string, unknown[]> = {
 	[CODEX_METHOD.agentMessageDelta]: [{ ...T, itemId: 'a1', delta: 'do' }],
 	[CODEX_METHOD.commandOutputDelta]: [{ ...T, itemId: 'c1', delta: 'a\n' }],
 	[CODEX_METHOD.serverRequestResolved]: [{ threadId: 'thread-1', requestId: 0 }],
+	// Measured on 0.174.0 (finding agent-names, run n5).
+	[CODEX_METHOD.threadNameUpdated]: [{ threadId: 'thread-1', threadName: 'navn-fra-server' }],
 	[CODEX_METHOD.turnPlanUpdated]: [
 		{
 			...T,
@@ -339,6 +343,7 @@ const RESULT_PARSERS: Record<string, (result: unknown) => unknown> = {
 	[CODEX_METHOD.threadSettingsUpdate]: () => undefined,
 	[CODEX_METHOD.skillsList]: parseSkillsListResult,
 	[CODEX_METHOD.threadCompactStart]: () => undefined,
+	[CODEX_METHOD.threadNameSet]: () => undefined,
 	[CODEX_METHOD.reviewStart]: parseReviewStartResult,
 };
 
@@ -366,6 +371,7 @@ const SENT: Record<string, unknown[]> = {
 	],
 	[CODEX_METHOD.skillsList]: [skillsListParams('/w'), skillsListParams(null)],
 	[CODEX_METHOD.threadCompactStart]: [threadCompactStartParams('t')],
+	[CODEX_METHOD.threadNameSet]: [threadNameSetParams('t', 'navn')],
 	[CODEX_METHOD.reviewStart]: [reviewStartParams('t', { type: 'uncommittedChanges' }), reviewStartParams('t', { type: 'custom', instructions: 'look' })],
 	[CODEX_METHOD.commandApproval]: [commandApprovalResult('accept')],
 	[CODEX_METHOD.fileChangeApproval]: [],
