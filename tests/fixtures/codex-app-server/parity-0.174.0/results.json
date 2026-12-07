@@ -1,0 +1,1040 @@
+{
+  "codex": {
+    "path": "/usr/bin/codex",
+    "version": "codex-cli 0.174.0"
+  },
+  "scenarios": {
+    "g1-reserve1-tui-after-first-turn": {
+      "socketUpMs": 405,
+      "threadId": "01a24df0-f55f-7b40-8077-e5511b2b9362",
+      "threadStartKeys": [
+        "thread",
+        "model",
+        "modelProvider",
+        "serviceTier",
+        "disabledPluginIds",
+        "cwd",
+        "runtimeWorkspaceRoots",
+        "instructionSources",
+        "approvalPolicy",
+        "approvalsReviewer",
+        "sandbox",
+        "activePermissionProfile",
+        "reasoningEffort",
+        "multiAgentMode"
+      ],
+      "serverPid": 3437736,
+      "loadedAfterStart": [
+        "01a24df0-f55f-7b40-8077-e5511b2b9362"
+      ],
+      "rolloutAtTurnStarted": 1,
+      "firstTurn": {
+        "turnId": "01a24df0-f56f-7350-aba9-7afa0928ed21",
+        "status": "completed"
+      },
+      "tui": {
+        "live": true,
+        "state": {
+          "state": "live",
+          "status": {
+            "app": "codex",
+            "state": "idle"
+          },
+          "pid": 3437841,
+          "exit": null,
+          "reason": null
+        },
+        "error": null
+      },
+      "tuiShowsReply": true,
+      "tuiPid": 3437841,
+      "clientIdEcho": [
+        "intent-53be4dc5-838f-497d-b973-5ec6b05e3e50"
+      ],
+      "clientIdMatches": true,
+      "tuiShowsSecond": true,
+      "loadedAfterTurns": [
+        "01a24df0-f55f-7b40-8077-e5511b2b9362"
+      ],
+      "rolloutsForThread": 1,
+      "oneThread": true,
+      "ok": true
+    },
+    "parity": {
+      "modelList": {
+        "keys": [
+          "data",
+          "nextCursor"
+        ],
+        "nextCursor": null,
+        "models": [
+          {
+            "id": "gpt-6.2-sol",
+            "model": "gpt-6.2-sol",
+            "displayName": "GPT-6.2-Sol",
+            "isDefault": true,
+            "hidden": false,
+            "defaultReasoningEffort": "low",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-6.2-astra",
+            "model": "gpt-6.2-astra",
+            "displayName": "GPT-6.2-Astra",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "low",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-6.1-terra",
+            "model": "gpt-6.1-terra",
+            "displayName": "GPT-6.1 Terra",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "low",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-6.1-sol",
+            "model": "gpt-6.1-sol",
+            "displayName": "GPT-6.1-Sol",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "low",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-6-astra",
+            "model": "gpt-6-astra",
+            "displayName": "GPT-6-Astra",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "low",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-6-sol",
+            "model": "gpt-6-sol",
+            "displayName": "GPT-6-Sol",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "medium",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-6-luna",
+            "model": "gpt-6-luna",
+            "displayName": "GPT-6-Luna",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "medium",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          {
+            "id": "gpt-5.6-sol",
+            "model": "gpt-5.6-sol",
+            "displayName": "GPT-5.6-Sol",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "low",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-5.6-terra",
+            "model": "gpt-5.6-terra",
+            "displayName": "GPT-5.6-Terra",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "medium",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
+          {
+            "id": "gpt-5.6-luna",
+            "model": "gpt-5.6-luna",
+            "displayName": "GPT-5.6-Luna",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "medium",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          {
+            "id": "gpt-5.5",
+            "model": "gpt-5.5",
+            "displayName": "GPT-5.5",
+            "isDefault": false,
+            "hidden": false,
+            "defaultReasoningEffort": "medium",
+            "supportedReasoningEfforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          }
+        ],
+        "first": {
+          "id": "gpt-6.2-sol",
+          "model": "gpt-6.2-sol",
+          "upgrade": null,
+          "upgradeInfo": null,
+          "availabilityNux": null,
+          "displayName": "GPT-6.2-Sol",
+          "description": "Fast, go-to model for coding and everyday work.",
+          "modelSpecialty": null,
+          "hidden": false,
+          "supportedReasoningEfforts": [
+            {
+              "reasoningEffort": "low",
+              "description": "Fast responses with lighter reasoning"
+            },
+            {
+              "reasoningEffort": "medium",
+              "description": "Balances speed and reasoning depth for everyday tasks"
+            },
+            {
+              "reasoningEffort": "high",
+              "description": "Greater reasoning depth for complex problems"
+            },
+            {
+              "reasoningEffort": "xhigh",
+              "description": "Extra high reasoning depth for complex problems"
+            },
+            {
+              "reasoningEffort": "max",
+              "description": "Maximum reasoning depth for the hardest problems"
+            },
+            {
+              "reasoningEffort": "ultra",
+              "description": "Maximum reasoning with automatic task delegation"
+            }
+          ],
+          "defaultReasoningEffort": "low",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "supportsPersonality": false,
+          "multiAgentVersion": "v2",
+          "additionalSpeedTiers": [
+            "fast"
+          ],
+          "serviceTiers": [
+            {
+              "id": "priority",
+              "name": "Fast",
+              "description": "2x speed, increased usage"
+            }
+          ],
+          "defaultServiceTier": null,
+          "availableAccessPrograms": null,
+          "isDefault": true
+        }
+      },
+      "modelListHiddenCount": 14,
+      "override": {
+        "model": "gpt-6.2-astra",
+        "effort": "ultra",
+        "approvalPolicy": "never",
+        "sandboxPolicy": {
+          "type": "readOnly"
+        }
+      },
+      "readBefore": {
+        "model": "mock-model",
+        "reasoningEffort": null
+      },
+      "tuiBefore": [
+        "  >_ OpenAI Codex (v0.174.0)",
+        "     /rig/work space",
+        "› hello first",
+        "• ok hello first",
+        "  Worked for <1s • 01:39",
+        "› hello second",
+        "• ok hello second",
+        "  Worked for <1s • 01:39",
+        "  >_ Session status                                                                                                                                                                           v0.174.0",
+        "   Overview   Configuration   Session",
+        "  Server:              unix:///rig/run/gjetr/codex/09a1bf18b51c4e2fbb165c2d86d00f0d.1.sock (v0.174.0)",
+        "  Model:               mock-model (reasoning none)",
+        "  Token usage:         22K total  (22K input + 24 output)",
+        "  Context window:      [████████████████████] 100% left (11K used / 258K)",
+        "  Limits:              data not available yet",
+        "  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close"
+      ],
+      "settingsUpdated": [
+        {
+          "model": "gpt-6.2-astra",
+          "effort": "ultra",
+          "approvalPolicy": "never",
+          "sandboxPolicy": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "collaborationMode": "default"
+        }
+      ],
+      "settingsUpdatedBeforeTurnStarted": true,
+      "tokenUsage": [
+        {
+          "total": {
+            "totalTokens": 40498,
+            "inputTokens": 40462,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 36,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 18460,
+            "inputTokens": 18448,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 12,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 258400
+        }
+      ],
+      "methodsSeen": [
+        "thread/settings/updated",
+        "thread/status/changed",
+        "turn/started",
+        "item/started",
+        "item/completed",
+        "thread/tokenUsage/updated",
+        "account/rateLimits/updated",
+        "thread/readState/changed",
+        "turn/completed"
+      ],
+      "settingsUpdatedOnPlainTurn": 0,
+      "stubRequests": [
+        {
+          "decision": "ok",
+          "lastUser": "hello parity1",
+          "model": "gpt-6.2-astra",
+          "reasoning": {
+            "effort": "xhigh",
+            "context": "all_turns"
+          }
+        },
+        {
+          "decision": "ok",
+          "lastUser": "hello parity2",
+          "model": "gpt-6.2-astra",
+          "reasoning": {
+            "effort": "xhigh",
+            "context": "all_turns"
+          }
+        }
+      ],
+      "readAfter": {
+        "model": "gpt-6.2-astra",
+        "reasoningEffort": "ultra"
+      },
+      "resumeAfter": {
+        "model": "gpt-6.2-astra",
+        "reasoningEffort": "ultra",
+        "approvalPolicy": "never",
+        "sandbox": {
+          "type": "readOnly",
+          "networkAccess": false
+        },
+        "approvalsReviewer": "user",
+        "threadModel": "gpt-6.2-astra",
+        "threadReasoningEffort": "ultra"
+      },
+      "resumeCarriesUsage": [],
+      "resumeWithOverride": {
+        "model": "gpt-6.2-astra",
+        "reasoningEffort": "ultra",
+        "approvalPolicy": "never",
+        "sandbox": {
+          "type": "readOnly",
+          "networkAccess": false
+        },
+        "approvalsReviewer": "user",
+        "threadModel": "gpt-6.2-astra",
+        "threadReasoningEffort": "ultra"
+      },
+      "settingsUpdatedAfterResumeOverride": [],
+      "resumeAfterOverride": {
+        "model": "gpt-6.2-astra",
+        "reasoningEffort": "ultra",
+        "approvalPolicy": "never",
+        "sandbox": {
+          "type": "readOnly",
+          "networkAccess": false
+        },
+        "approvalsReviewer": "user",
+        "threadModel": "gpt-6.2-astra",
+        "threadReasoningEffort": "ultra"
+      },
+      "tuiAfter": [
+        "  >_ OpenAI Codex (v0.174.0)",
+        "     /rig/work space",
+        "› hello first",
+        "• ok hello first",
+        "  Worked for <1s • 01:39",
+        "› hello second",
+        "• ok hello second",
+        "  Worked for <1s • 01:39",
+        "› hello parity1",
+        "• ok hello parity1",
+        "  Worked for <1s • 01:39",
+        "› hello parity2",
+        "• ok hello parity2",
+        "  Worked for <1s • 01:39",
+        "  >_ Session status                                                                                                                                                                           v0.174.0",
+        "   Overview   Configuration   Session",
+        "  Server:              unix:///rig/run/gjetr/codex/09a1bf18b51c4e2fbb165c2d86d00f0d.1.sock (v0.174.0)",
+        "  Model:               GPT-6.2-Astra (reasoning ultra)",
+        "  Token usage:         59K total  (59K input + 48 output)",
+        "  Context window:      [███████████████████░] 97% left (18.5K used / 258K)",
+        "  Limits:              data not available yet",
+        "  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close"
+      ],
+      "tuiPermissions": [
+        "  >_ OpenAI Codex (v0.174.0)",
+        "     /rig/work space",
+        "› hello first",
+        "• ok hello first",
+        "  Worked for <1s • 01:39",
+        "› hello second",
+        "• ok hello second",
+        "  Worked for <1s • 01:39",
+        "› hello parity1",
+        "• ok hello parity1",
+        "  Worked for <1s • 01:39",
+        "› hello parity2",
+        "• ok hello parity2",
+        "  Worked for <1s • 01:39",
+        "  Update Model Permissions",
+        "› 1. Ask for approval  Read and edit workspace files and run commands, with approval required for internet access or edits outside the workspace",
+        "  2. Approve for me    Only ask for actions detected as potentially unsafe",
+        "  3. Full Access       Use with caution: Codex can edit files outside this workspace and access the internet without approval",
+        "  4. Read Only         Read workspace files, with approval required for edits or internet access",
+        "  enter select · esc back"
+      ],
+      "tuiModel": [
+        "     /rig/work space",
+        "› hello first",
+        "• ok hello first",
+        "  Worked for <1s • 01:39",
+        "› hello second",
+        "• ok hello second",
+        "  Worked for <1s • 01:39",
+        "› hello parity1",
+        "• ok hello parity1",
+        "  Worked for <1s • 01:39",
+        "› hello parity2",
+        "• ok hello parity2",
+        "  Worked for <1s • 01:39",
+        "  Select Model and Effort",
+        "  1. GPT-6.2-Sol              Fast, go-to model for coding and everyday work.",
+        "› 2. GPT-6.2-Astra (current)  Our most capable model for complex coding and professional work.",
+        "  3. GPT-6.1 Terra            Efficient model that excels at visual understanding and computer use.",
+        "  4. GPT-6.1-Sol              Previous generation model for coding and everyday work.",
+        "  5. GPT-6-Astra              Previous generation model for complex coding and professional work.",
+        "  6. GPT-6-Sol                Legacy model for coding and everyday work.",
+        "  7. GPT-6-Luna               Fast and affordable model for easier tasks.",
+        "  8. GPT-5.6-Sol              Legacy model for coding and everyday work.",
+        "↓",
+        "  enter select · esc back"
+      ],
+      "presets": [
+        {
+          "index": 1,
+          "picked": "› 1. Ask for approval  Read and edit workspace files and run commands, with approval required for internet access or edits outside the workspace",
+          "afterPick": [
+            "  Worked for <1s • 01:39",
+            "› hello parity2",
+            "• ok hello parity2",
+            "  Worked for <1s • 01:39",
+            "• Permission selection requested: Ask for approval",
+            "» Ask Codex to do anything",
+            "  GPT-6.2-Astra ultra · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ],
+          "updatedBeforePrompt": true,
+          "settings": [
+            {
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": [],
+                "networkAccess": false,
+                "excludeTmpdirEnvVar": false,
+                "excludeSlashTmp": false
+              },
+              "activePermissionProfile": {
+                "id": ":workspace",
+                "extends": null
+              }
+            },
+            {
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": [],
+                "networkAccess": false,
+                "excludeTmpdirEnvVar": false,
+                "excludeSlashTmp": false
+              },
+              "activePermissionProfile": {
+                "id": ":workspace",
+                "extends": null
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "picked": "› 2. Approve for me              Only ask for actions detected as potentially unsafe",
+          "afterPick": [
+            "• Permission selection requested: Ask for approval",
+            "› hello preset1",
+            "• ok hello preset1",
+            "  Worked for <1s • 01:40",
+            "• Permission selection requested: Approve for me",
+            "» Ask Codex to do anything",
+            "  GPT-6.2-Astra ultra · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ],
+          "updatedBeforePrompt": true,
+          "settings": [
+            {
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "auto_review",
+              "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": [],
+                "networkAccess": false,
+                "excludeTmpdirEnvVar": false,
+                "excludeSlashTmp": false
+              },
+              "activePermissionProfile": {
+                "id": ":workspace",
+                "extends": null
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "picked": "› 4. Read Only                 Read workspace files, with approval required for edits or internet access",
+          "afterPick": [
+            "• Permission selection requested: Approve for me",
+            "› hello preset2",
+            "• ok hello preset2",
+            "  Worked for <1s • 01:40",
+            "• Permission selection requested: Read Only",
+            "» Ask Codex to do anything",
+            "  GPT-6.2-Astra ultra · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ],
+          "updatedBeforePrompt": true,
+          "settings": [
+            {
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "readOnly",
+                "networkAccess": false
+              },
+              "activePermissionProfile": {
+                "id": ":read-only",
+                "extends": null
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "picked": "› 3. Full Access          Use with caution: Codex can edit files outside this workspace and access the internet without approval",
+          "afterPick": [
+            "                                                                  Exercise caution when enabling full access. This significantly",
+            "› hello preset3                                                   increases the risk of data loss, leaks, or unexpected behavior.",
+            "• ok hello preset3                                              › 1. Yes, continue anyway  Apply full access for this session",
+            "                                                                  2. Cancel                Go back without enabling full access",
+            "  Worked for <1s • 01:40",
+            "                                                                  enter select · esc back",
+            "» Ask Codex to do anything",
+            "  GPT-6.2-Astra ultra · /rig/work space · hello second"
+          ],
+          "confirmed": [
+            "• Permission selection requested: Read Only",
+            "› hello preset3",
+            "• ok hello preset3",
+            "  Worked for <1s • 01:40",
+            "• Permission selection requested: Full Access",
+            "» Ask Codex to do anything",
+            "  GPT-6.2-Astra ultra · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ],
+          "updatedBeforePrompt": true,
+          "settings": [
+            {
+              "approvalPolicy": "never",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "dangerFullAccess"
+              },
+              "activePermissionProfile": {
+                "id": ":danger-full-access",
+                "extends": null
+              }
+            }
+          ]
+        }
+      ],
+      "settingsUpdate": [
+        {
+          "sent": {
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "approvalPolicy": "on-request",
+            "approvalsReviewer": "user",
+            "permissions": ":read-only"
+          },
+          "answer": {
+            "result": {}
+          },
+          "updated": [
+            {
+              "model": "gpt-6.2-sol",
+              "effort": "medium",
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "readOnly",
+                "networkAccess": false
+              },
+              "activePermissionProfile": {
+                "id": ":read-only",
+                "extends": null
+              }
+            }
+          ],
+          "tuiFooter": [
+            "› Ask Codex to do anything",
+            "  GPT-6.2-Sol medium · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        },
+        {
+          "sent": {
+            "approvalPolicy": "on-request",
+            "approvalsReviewer": "auto_review",
+            "permissions": ":workspace"
+          },
+          "answer": {
+            "result": {}
+          },
+          "updated": [
+            {
+              "model": "gpt-6.2-sol",
+              "effort": "medium",
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "auto_review",
+              "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": [],
+                "networkAccess": false,
+                "excludeTmpdirEnvVar": false,
+                "excludeSlashTmp": false
+              },
+              "activePermissionProfile": {
+                "id": ":workspace",
+                "extends": null
+              }
+            }
+          ],
+          "tuiFooter": [
+            "› Ask Codex to do anything",
+            "  GPT-6.2-Sol medium · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        },
+        {
+          "sent": {
+            "approvalPolicy": "never",
+            "approvalsReviewer": "user",
+            "permissions": ":danger-full-access"
+          },
+          "answer": {
+            "result": {}
+          },
+          "updated": [
+            {
+              "model": "gpt-6.2-sol",
+              "effort": "medium",
+              "approvalPolicy": "never",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "dangerFullAccess"
+              },
+              "activePermissionProfile": {
+                "id": ":danger-full-access",
+                "extends": null
+              }
+            }
+          ],
+          "tuiFooter": [
+            "› Ask Codex to do anything",
+            "  GPT-6.2-Sol medium · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        },
+        {
+          "sent": {
+            "approvalPolicy": "on-request",
+            "approvalsReviewer": "user",
+            "sandboxPolicy": {
+              "type": "workspaceWrite"
+            }
+          },
+          "answer": {
+            "result": {}
+          },
+          "updated": [
+            {
+              "model": "gpt-6.2-sol",
+              "effort": "medium",
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": [],
+                "networkAccess": false,
+                "excludeTmpdirEnvVar": false,
+                "excludeSlashTmp": false
+              },
+              "activePermissionProfile": null
+            }
+          ],
+          "tuiFooter": [
+            "› Ask Codex to do anything",
+            "  GPT-6.2-Sol medium · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        },
+        {
+          "sent": {
+            "model": "parity-unlisted-model"
+          },
+          "answer": {
+            "result": {}
+          },
+          "updated": [
+            {
+              "model": "parity-unlisted-model",
+              "effort": "medium",
+              "approvalPolicy": "on-request",
+              "approvalsReviewer": "user",
+              "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": [],
+                "networkAccess": false,
+                "excludeTmpdirEnvVar": false,
+                "excludeSlashTmp": false
+              },
+              "activePermissionProfile": null
+            }
+          ],
+          "tuiFooter": [
+            "› Ask Codex to do anything",
+            "  parity-unlisted-model medium · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        }
+      ],
+      "turnAfterSettingsUpdate": [
+        {
+          "lastUser": "hello parity3",
+          "model": "parity-unlisted-model",
+          "reasoning": {
+            "effort": "medium",
+            "summary": "auto"
+          }
+        }
+      ],
+      "tuiPermissionsAfterUpdate": [
+        "› hello preset1",
+        "• ok hello preset1",
+        "  Worked for <1s • 01:40",
+        "• Permission selection requested: Approve for me",
+        "› hello preset2",
+        "• ok hello preset2",
+        "  Worked for <1s • 01:40",
+        "• Permission selection requested: Read Only",
+        "› hello preset3",
+        "• ok hello preset3",
+        "  Worked for <1s • 01:40",
+        "• Permission selection requested: Full Access",
+        "› hello preset4",
+        "• ok hello preset4",
+        "  Worked for <1s • 01:40",
+        "› hello parity3",
+        "• ok hello parity3",
+        "  Worked for <1s • 01:40",
+        "  Update Model Permissions",
+        "› 1. Ask for approval (current)  Read and edit workspace files and run commands, with approval required for internet access or edits outside the workspace",
+        "  2. Approve for me              Only ask for actions detected as potentially unsafe",
+        "  3. Full Access                 Use with caution: Codex can edit files outside this workspace and access the internet without approval",
+        "  4. Read Only                   Read workspace files, with approval required for edits or internet access",
+        "  enter select · esc back"
+      ],
+      "tuiApprovals": [
+        "  Worked for <1s • 01:39",
+        "• Permission selection requested: Ask for approval",
+        "› hello preset1",
+        "• ok hello preset1",
+        "  Worked for <1s • 01:40",
+        "• Permission selection requested: Approve for me",
+        "› hello preset2",
+        "• ok hello preset2",
+        "  Worked for <1s • 01:40",
+        "• Permission selection requested: Read Only",
+        "› hello preset3",
+        "• ok hello preset3",
+        "  Worked for <1s • 01:40",
+        "• Permission selection requested: Full Access",
+        "› hello preset4",
+        "• ok hello preset4",
+        "  Worked for <1s • 01:40",
+        "› hello parity3",
+        "• ok hello parity3",
+        "  Worked for <1s • 01:40",
+        "• Unrecognized command '/approvals'. Type \"/\" for a list of supported commands.",
+        "› /approvals",
+        "  parity-unlisted-model medium · /rig/work space · hello second",
+        "                                                                                                                                                                              ⚠ 2 warnings · f2 to view"
+      ],
+      "persisted": true,
+      "ok": true
+    }
+  },
+  "counters": {
+    "restarts": 0,
+    "interrupts": 0,
+    "nativeAnswers": 0,
+    "keyAnswers": 0
+  },
+  "commit": "b9ac0669e59b38b3dec60b34572487f17dc79645",
+  "command": "scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /usr/bin/codex --only g1-reserve1-tui-after-first-turn,parity --out /rig/out --max-seconds 300",
+  "platform": {
+    "os": "linux",
+    "arch": "x64",
+    "node": "v26.13.0"
+  },
+  "isolation": "network namespace (loopback only), own hc session, scratch XDG paths and Codex home",
+  "core": {
+    "version": "0.1.23",
+    "pid": 3437724
+  },
+  "ephemeralThreads": [],
+  "ids": {
+    "bindingId": "09a1bf18b51c4e2fbb165c2d86d00f0d",
+    "threadId": "01a24df0-f55f-7b40-8077-e5511b2b9362",
+    "generation": 1,
+    "serverAddress": "t1",
+    "tuiAddress": "t2",
+    "serverPid": 3437736,
+    "tuiPid": 3437841
+  },
+  "totalExecutions": 0,
+  "stub": [
+    {
+      "n": 1,
+      "at": 1796603966927,
+      "decision": "ok",
+      "lastUser": "hello first",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      }
+    },
+    {
+      "n": 2,
+      "at": 1796603969959,
+      "decision": "ok",
+      "lastUser": "hello second",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      }
+    },
+    {
+      "n": 3,
+      "at": 1796603975994,
+      "decision": "title",
+      "lastUser": "Generate a concise, single-line task title of at most 36 characters and under fi",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      }
+    },
+    {
+      "n": 4,
+      "at": 1796603978047,
+      "decision": "ok",
+      "lastUser": "hello parity1",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 5,
+      "at": 1796603978569,
+      "decision": "ok",
+      "lastUser": "hello parity2",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 6,
+      "at": 1796604010068,
+      "decision": "ok",
+      "lastUser": "hello preset1",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 7,
+      "at": 1796604019174,
+      "decision": "ok",
+      "lastUser": "hello preset2",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 8,
+      "at": 1796604028311,
+      "decision": "ok",
+      "lastUser": "hello preset3",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 9,
+      "at": 1796604038520,
+      "decision": "ok",
+      "lastUser": "hello preset4",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 10,
+      "at": 1796604042367,
+      "decision": "ok",
+      "lastUser": "hello parity3",
+      "outputs": [],
+      "model": "parity-unlisted-model",
+      "reasoning": {
+        "effort": "medium",
+        "summary": "auto"
+      }
+    }
+  ],
+  "rollouts": [
+    "/sessions/2026/12/07/rollout-2026-12-07T01-39-26-01a24df0-f55f-7b40-8077-e5511b2b9362.jsonl"
+  ],
+  "executions": []
+}

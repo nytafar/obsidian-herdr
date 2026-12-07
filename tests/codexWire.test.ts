@@ -19,6 +19,7 @@ import {
 	parseInitializeResult,
 	parseItem,
 	parseLoadedThreadsResult,
+	parseModelListResult,
 	parseNotification,
 	parseServerRequest,
 	parseThreadResult,
@@ -32,6 +33,8 @@ import {
 	threadResumeParams,
 	threadStartParams,
 	threadTurnsListParams,
+	modelListParams,
+	threadSettingsUpdateParams,
 	turnInterruptParams,
 	turnStartParams,
 	turnSteerParams,
@@ -45,7 +48,15 @@ import {
 	type PathStep,
 	type WireContractEntry,
 } from '../src/codex/wireContract';
-import { isNotification, isRequest, isResponse, RECORDED_VERSIONS, recordedConnections } from './fixtures/codexRecording';
+import { codexMode } from '../src/agents/codex/vocabulary';
+import {
+	isNotification,
+	isRequest,
+	isResponse,
+	PARITY_RECORDINGS,
+	RECORDED_VERSIONS,
+	recordedConnections,
+} from './fixtures/codexRecording';
 
 // ---------------------------------------------------------------------------
 // Tracking what the parsers read
@@ -200,6 +211,23 @@ const SYNTHETIC_RESULTS: Record<string, unknown[]> = {
 	[CODEX_METHOD.turnStart]: [{ turn: RICH_TURN }],
 	[CODEX_METHOD.turnSteer]: [{ turnId: 'turn-1' }],
 	[CODEX_METHOD.turnInterrupt]: [{}],
+	[CODEX_METHOD.modelList]: [
+		{
+			data: [
+				{
+					id: 'm',
+					model: 'gpt-x',
+					displayName: 'GPT-X',
+					hidden: false,
+					isDefault: true,
+					defaultReasoningEffort: 'low',
+					supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Fast' }],
+				},
+			],
+			nextCursor: 'more',
+		},
+	],
+	[CODEX_METHOD.threadSettingsUpdate]: [{}],
 };
 
 const T = { threadId: 'thread-1', turnId: 'turn-1' };
@@ -228,6 +256,28 @@ const SYNTHETIC_NOTES: Record<string, unknown[]> = {
 		},
 	],
 	[CODEX_METHOD.turnDiffUpdated]: [{ ...T, diff: 'diff --git a/x b/x' }],
+	[CODEX_METHOD.threadSettingsUpdated]: [
+		{
+			threadId: 'thread-1',
+			threadSettings: {
+				model: 'gpt-x',
+				effort: 'high',
+				approvalPolicy: 'on-request',
+				approvalsReviewer: 'auto_review',
+				sandboxPolicy: { type: 'workspaceWrite', writableRoots: [] },
+			},
+		},
+	],
+	[CODEX_METHOD.threadTokenUsageUpdated]: [
+		{
+			...T,
+			tokenUsage: {
+				total: { totalTokens: 9, inputTokens: 8, cachedInputTokens: 0, outputTokens: 1, reasoningOutputTokens: 0 },
+				last: { totalTokens: 5, inputTokens: 4, cachedInputTokens: 2, outputTokens: 1, reasoningOutputTokens: 0 },
+				modelContextWindow: 1000,
+			},
+		},
+	],
 };
 
 const SYNTHETIC_REQUESTS: Record<string, unknown[]> = {
@@ -257,6 +307,8 @@ const RESULT_PARSERS: Record<string, (result: unknown) => unknown> = {
 	[CODEX_METHOD.turnStart]: parseTurnStartResult,
 	[CODEX_METHOD.turnSteer]: parseTurnSteerResult,
 	[CODEX_METHOD.turnInterrupt]: () => undefined,
+	[CODEX_METHOD.modelList]: parseModelListResult,
+	[CODEX_METHOD.threadSettingsUpdate]: () => undefined,
 };
 
 /** What each builder sends, by method; one call per shape. */
@@ -274,6 +326,12 @@ const SENT: Record<string, unknown[]> = {
 	[CODEX_METHOD.turnStart]: [turnStartParams('t', 'hi', 'intent-1')],
 	[CODEX_METHOD.turnSteer]: [turnSteerParams('t', 'turn-1', 'more', 'intent-2')],
 	[CODEX_METHOD.turnInterrupt]: [turnInterruptParams('t', 'turn-1')],
+	[CODEX_METHOD.modelList]: [modelListParams(null), modelListParams('next')],
+	[CODEX_METHOD.threadSettingsUpdate]: [
+		threadSettingsUpdateParams('t', { model: 'gpt-x', effort: 'high' }),
+		threadSettingsUpdateParams('t', { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', permissions: ':workspace' }),
+		threadSettingsUpdateParams('t', { approvalPolicy: 'never', approvalsReviewer: 'user', permissions: ':danger-full-access' }),
+	],
 	[CODEX_METHOD.commandApproval]: [commandApprovalResult('accept')],
 	[CODEX_METHOD.fileChangeApproval]: [],
 };
@@ -298,7 +356,7 @@ function readAll(): Reads {
 	};
 	const known = new Set(WIRE_CONTRACT.map((e) => e.method as string));
 
-	for (const version of RECORDED_VERSIONS) {
+	for (const version of [...RECORDED_VERSIONS, ...PARITY_RECORDINGS]) {
 		for (const connection of recordedConnections(version)) {
 			const asked = new Map<string | number, string>();
 			for (const line of connection.lines) {
@@ -528,5 +586,70 @@ describe('the parsers tolerate', () => {
 	it('the resume params ask for no turns on the thread, and a full first page', () => {
 		expect(threadResumeParams('t', { limit: 5 })).toEqual({ threadId: 't', excludeTurns: true, initialTurnsPage: { limit: 5, itemsView: 'full' } });
 		expect(threadResumeParams('t', null)).toEqual({ threadId: 't', excludeTurns: true });
+	});
+});
+
+/** The responses in a recording to requests of `method`, in order. */
+function answersTo(version: string, method: string): unknown[] {
+	const found: unknown[] = [];
+	for (const connection of recordedConnections(version)) {
+		const asked = new Map<string | number, string>();
+		for (const line of connection.lines) {
+			const msg = line.msg;
+			if (line.dir === 'out' && isRequest(msg)) asked.set(msg.id ?? '', msg.method ?? '');
+			if (line.dir === 'in' && isResponse(msg) && msg.result !== undefined && asked.get(msg.id ?? '') === method) found.push(msg.result);
+		}
+	}
+	return found;
+}
+
+describe.each(PARITY_RECORDINGS)('the session bar’s facts in the %s recording (§17)', (version) => {
+	const notes = recordedConnections(version)
+		.flatMap((c) => c.lines)
+		.filter((line) => line.dir === 'in' && isNotification(line.msg) && line.client === 'native')
+		.map((line) => parseNotification(line.msg.method ?? '', line.msg.params));
+
+	it('model/list gives every model with its own efforts', () => {
+		const [first] = answersTo(version, CODEX_METHOD.modelList).map(parseModelListResult);
+		expect(first?.models).toHaveLength(11);
+		expect(first?.models[0]).toEqual({
+			model: 'gpt-6.2-sol',
+			displayName: 'GPT-6.2-Sol',
+			hidden: false,
+			efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+		});
+		expect(first?.models.find((model) => model.model === 'gpt-5.5')?.efforts).toEqual(['low', 'medium', 'high', 'xhigh']);
+		expect(first?.nextCursor).toBeNull();
+	});
+
+	it('each /permissions preset picked in the TUI is the one the bar names, and an override stays on resume', () => {
+		const modes = notes.flatMap((event) => (event?.type === 'settingsUpdated' ? [codexMode(event.settings)] : []));
+		expect(modes).toEqual([
+			// A turn's override (never, read-only sandbox): no preset.
+			'Never ask, read only',
+			// Picked in the TUI: Ask for approval (said again with the next turn), Approve for me, Read Only, Full Access.
+			'ask',
+			'ask',
+			'auto-review',
+			'read-only',
+			'full-access',
+			// This client's own thread/settings/update calls: by profile, then by sandbox policy, then a model alone.
+			'read-only',
+			'auto-review',
+			'full-access',
+			'ask',
+			'ask',
+		]);
+		const resumed = answersTo(version, CODEX_METHOD.threadResume).map(parseThreadResumeResult);
+		expect(resumed.some((answer) => answer.settings.model === 'gpt-6.2-astra' && answer.settings.effort === 'ultra' && answer.settings.sandbox === 'readOnly')).toBe(true);
+	});
+
+	it('the usage after a call is the last call’s, against the window', () => {
+		const usage = notes.flatMap((event) => (event?.type === 'tokenUsage' ? [event.usage] : []));
+		expect(usage.length).toBeGreaterThan(0);
+		for (const one of usage) {
+			expect(one.contextWindow).toBe(258400);
+			expect(one.total).toBe(one.input + one.output);
+		}
 	});
 });

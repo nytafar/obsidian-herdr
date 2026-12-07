@@ -14,13 +14,21 @@
  *   (§21.5), is held back, not failed (E7).
  * - `prompt.interrupt`: Stop, behind the stop check (E5).
  * - `responder.respond`: the card's answer, by the request's opaque id.
+ * - the session bar (§17): the model, effort and mode pickers change the
+ *   thread's settings as Codex's own pickers do (`ManagedAgent.updateSettings`),
+ *   from the models the App Server lists with each model's own efforts, and
+ *   Codex's `/permissions` presets; the readout's breakdown is the newest
+ *   call's usage. Nothing is shown as changed until Codex says it is.
  */
 
+import { codexPreset } from '../agents/codex/vocabulary';
+import { contextTokens, type ContextBreakdown, type ContextUsageReader } from '../native/contextBreakdown';
 import { PromptHeldBack, PromptUnconfirmed, SEND_NOW, type KeySender, type PromptSender } from '../native/promptSender';
+import { effortText, type SessionSettingsSender, type SettingChoice } from '../native/sessionSettings';
 import type { IntentReceipt } from '../agentSession/intent';
 import type { WaitingResponder } from '../native/pendingRequest';
 import type { ScreenAccess } from '../native/screenAccess';
-import type { WireGuard } from '../native/agentControls';
+import type { AgentControls, WireGuard } from '../native/agentControls';
 import type { HcManagedAgents } from './managedAgents';
 
 /** Said when keys or the screen are asked of a managed agent's terminal from the native view. */
@@ -163,5 +171,105 @@ export function managedGuard(inner: WireGuard, agents: Agents): WireGuard {
 				},
 			};
 		},
+	};
+}
+
+/**
+ * The session bar's sender for a managed Codex pane (§17), or null for any
+ * other pane. Built per draw: it holds nothing but the pane.
+ */
+export function managedSessionSettings(agents: Agents, paneId: string): SessionSettingsSender | null {
+	if (!agents()?.pane(paneId)) return null;
+	const agentAt = (pane: string) => {
+		const agent = agents()?.pane(pane)?.agent;
+		if (!agent) throw new Error('this pane has no managed Codex agent');
+		return agent;
+	};
+	return {
+		// The thread's settings, for its next turns: Codex has no default to save from here.
+		scopes: ['session'],
+		settings: ['model', 'effort', 'mode'],
+		midTurn: false,
+		unavailable: (pane) => {
+			const agent = agents()?.pane(pane)?.agent;
+			if (!agent) return 'Not connected to Codex.';
+			return agent.settingsUnavailable() ?? agents()?.blockedReason(pane) ?? null;
+		},
+		choices: (pane, setting): SettingChoice[] | null => {
+			if (setting === 'mode') return null;
+			const agent = agents()?.pane(pane)?.agent;
+			const models = agent?.models() ?? [];
+			if (setting === 'model') return models.filter((model) => !model.hidden).map((model) => ({ value: model.model, label: model.displayName }));
+			// The efforts the thread's model takes; none for a model the server does not list.
+			const current = agent?.currentModel();
+			const model = models.find((entry) => entry.model === current);
+			return (model?.efforts ?? []).map((effort) => ({ value: effort, label: effortText(effort).full }));
+		},
+		setModel: (pane, model) => agentAt(pane).updateSettings({ model }),
+		setEffort: (pane, effort) => agentAt(pane).updateSettings({ effort }),
+		async setMode(pane, mode, ask) {
+			const preset = codexPreset(mode);
+			if (!preset) throw new Error(`Codex has no mode ${mode}`);
+			// As Codex's own picker asks before full access; a "no" changes nothing.
+			if (preset.confirm && ask && !(await ask(preset.confirm))) return;
+			await agentAt(pane).updateSettings({
+				approvalPolicy: preset.approvalPolicy,
+				approvalsReviewer: preset.approvalsReviewer,
+				permissions: preset.permissions,
+			});
+		},
+	};
+}
+
+/**
+ * The session bar's sender and the readout's breakdown for every pane: a
+ * managed Codex pane's from its agent, every other pane's from `inner`.
+ */
+export function managedSettingsControls(
+	inner: Pick<AgentControls, 'sessionSettings' | 'contextUsage'>,
+	agents: Agents,
+): Required<Pick<AgentControls, 'sessionSettings' | 'contextUsage'>> {
+	return {
+		sessionSettings: (format, paneId) =>
+			(paneId ? managedSessionSettings(agents, paneId) : null) ?? inner.sessionSettings?.(format, paneId) ?? null,
+		contextUsage: (paneId) => managedContextUsage(agents, paneId) ?? inner.contextUsage?.(paneId) ?? null,
+	};
+}
+
+/** The readout's breakdown for a managed Codex pane: the newest call's usage, as Codex's `/status` counts it; null for any other pane. */
+export function managedContextUsage(agents: Agents, paneId: string): ContextUsageReader | null {
+	if (!agents()?.pane(paneId)) return null;
+	return {
+		read: (pane) => {
+			const info = agents()?.pane(pane)?.agent.facts().sessionInfo;
+			if (!info || info.contextUsed === undefined) return Promise.reject(new Error('Codex has not reported usage yet'));
+			return Promise.resolve(usageBreakdown(info.contextUsed, info.contextWindow?.tokens ?? null, info.usage, info.model?.label ?? ''));
+		},
+	};
+}
+
+/** The breakdown of one call's tokens: input, cached input and output, each with its share of the window. */
+export function usageBreakdown(
+	used: number,
+	window: number | null,
+	usage: { input: number; output: number; cached?: number } | undefined,
+	model: string,
+): ContextBreakdown {
+	const share = (tokens: number): string => (window ? `${((tokens / window) * 100).toFixed(1)}%` : '');
+	const cached = usage?.cached ?? 0;
+	const rows: [string, number][] = usage
+		? [
+				['Input', Math.max(0, usage.input - cached)],
+				['Cached input', cached],
+				['Output', usage.output],
+			]
+		: [];
+	return {
+		id: `codex-usage-${used}`,
+		model,
+		used: contextTokens(used),
+		window: window ? contextTokens(window) : '',
+		percent: window ? `${Math.round((used / window) * 100)}%` : '',
+		categories: rows.map(([name, tokens]) => ({ name, tokens: contextTokens(tokens), share: share(tokens) })),
 	};
 }

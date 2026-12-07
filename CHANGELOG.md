@@ -13,6 +13,10 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   thread. Approvals are answered on the card through Codex's protocol, from
   either side. The first message you send starts the thread and opens the
   terminal. Plain Codex stays a terminal, as before.
+- **Model, effort and mode pickers and the context readout for managed
+  Codex**, as for Claude: the models and efforts Codex offers, Codex's
+  permission presets, and the context of its latest call. A change reaches
+  the terminal too, and one made there shows in the view.
 - **One input owner per managed agent**, kept in Herdr Core: the native view
   or the terminal, shown above the prompt box, with **Take over here**.
   Typing in the terminal moves input there. Two Obsidians never both send.

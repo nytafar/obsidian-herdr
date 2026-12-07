@@ -176,7 +176,7 @@ describe('§9.1: Codex items in the neutral model', () => {
 	});
 
 	it('the vocabulary is not a format: the native view is still not offered for Codex by kind', () => {
-		expect(CODEX_VOCABULARY).toMatchObject({ agent: 'codex', name: 'Codex', efforts: [], modes: [] });
+		expect(CODEX_VOCABULARY).toMatchObject({ agent: 'codex', name: 'Codex', efforts: [], modes: ['ask', 'auto-review', 'full-access', 'read-only'] });
 		expect(CODEX_VOCABULARY.commands.builtin()).toEqual([]);
 		for (const kind of ['herdr', 'herdr-core', 'claude'] as const) expect(offersNativeView(kind, 'codex')).toBe(false);
 	});

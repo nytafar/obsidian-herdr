@@ -296,8 +296,10 @@ export class SessionBar {
 		this.draw();
 	}
 
-	/** The values a picker offers, from the session's format. */
+	/** The values a picker offers: the kind's own list where it has one, else the session's format's. */
 	private choices(setting: SessionSetting): SettingChoice[] {
+		const own = this.options.sender()?.choices?.(this.options.paneId(), setting);
+		if (own) return [...own];
 		const format = this.state.format;
 		if (!format) return [];
 		if (setting === 'model') return [...(format.models ?? [])];
@@ -722,7 +724,7 @@ export class SessionBar {
 					? sender.setModel(paneId, value, scope, this.options.confirm)
 					: setting === 'effort'
 						? sender.setEffort(paneId, value, scope)
-						: sender.setMode(paneId, value);
+						: sender.setMode(paneId, value, this.options.confirm);
 			// A kind that changes one thing at a time says so now (`unavailable`).
 			this.draw();
 			await pending;

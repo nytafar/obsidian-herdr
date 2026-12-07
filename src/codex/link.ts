@@ -37,6 +37,7 @@ import {
 	initializeParams,
 	parseInitializeResult,
 	parseLoadedThreadsResult,
+	parseModelListResult,
 	parseNotification,
 	parseServerRequest,
 	parseThreadResult,
@@ -44,9 +45,11 @@ import {
 	parseTurnsPageResult,
 	parseTurnStartResult,
 	parseTurnSteerResult,
+	modelListParams,
 	threadLoadedListParams,
 	threadReadParams,
 	threadResumeParams,
+	threadSettingsUpdateParams,
 	threadStartParams,
 	threadTurnsListParams,
 	turnInterruptParams,
@@ -57,9 +60,13 @@ import {
 	type CommandDecision,
 	type InitializeResult,
 	type LoadedThreadsResult,
+	type ModelListResult,
+	type ThreadSettingsChange,
 	type TurnsListRequest,
 	type TurnsPageRequest,
+	type WireModel,
 	type WireThread,
+	type WireThreadSettings,
 	type WireTurn,
 	type WireTurnsPage,
 } from './wire';
@@ -100,6 +107,8 @@ export interface LinkSnapshot {
 	thread: WireThread;
 	/** The newest turns (resume with `initialTurnsPage`); null otherwise. */
 	page: WireTurnsPage | null;
+	/** What the thread runs with, from the resume answer; null for a start or a bare link. */
+	settings?: WireThreadSettings | null;
 }
 
 export type LinkDelivery =
@@ -119,6 +128,8 @@ export class LinkClosedError extends Error {
 }
 
 export const DEFAULT_INITIAL_TURNS = 20;
+/** How many pages of `model/list` are read: one has held every model so far. */
+const MAX_MODEL_PAGES = 5;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 20_000;
 
 export class CodexLink {
@@ -185,6 +196,7 @@ export class CodexLink {
 			this.peer.notify(CODEX_METHOD.initialized);
 			let thread: WireThread;
 			let page: WireTurnsPage | null = null;
+			let settings: WireThreadSettings | null = null;
 			if ('resume' in options.target) {
 				const pageRequest =
 					options.target.initialTurnsPage === undefined
@@ -195,6 +207,7 @@ export class CodexLink {
 				);
 				thread = result.thread;
 				page = result.page;
+				settings = result.settings;
 			} else if ('bare' in options.target) {
 				thread = {
 					id: options.target.bare,
@@ -215,7 +228,7 @@ export class CodexLink {
 			if (this.over) return;
 			clearTimer(this.handshakeTimer);
 			this.handshakeTimer = null;
-			const snapshot: LinkSnapshot = { epoch: this.epoch, server, thread, page };
+			const snapshot: LinkSnapshot = { epoch: this.epoch, server, thread, page, settings };
 			this.sink({ type: 'snapshot', snapshot });
 			this.live = true;
 			this.settleReady?.resolve(snapshot);
@@ -356,6 +369,28 @@ export class CodexLink {
 			parseTurnSteerResult,
 			options,
 		);
+	}
+
+	/** Every model `model/list` offers, page by page (a few pages at most). */
+	async listModels(options?: RequestOptions): Promise<WireModel[]> {
+		const models: WireModel[] = [];
+		let cursor: string | null = null;
+		for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+			const result: ModelListResult = await this.call(CODEX_METHOD.modelList, modelListParams(cursor), parseModelListResult, options);
+			models.push(...result.models);
+			cursor = result.nextCursor;
+			if (cursor === null) break;
+		}
+		return models;
+	}
+
+	/**
+	 * `thread/settings/update` (experimental, as the TUI changes them):
+	 * applied at once for the next turns, answered `{}`, and said to every
+	 * client by `thread/settings/updated` (parity recordings).
+	 */
+	updateSettings(change: ThreadSettingsChange, options?: RequestOptions): Promise<void> {
+		return this.call(CODEX_METHOD.threadSettingsUpdate, threadSettingsUpdateParams(this.thread, change), () => undefined, options);
 	}
 
 	/** `turn/interrupt`: answered `{}`, then `turn/completed` with `interrupted`. */
