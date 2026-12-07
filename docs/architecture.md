@@ -2784,6 +2784,24 @@ holds a screen to one release's indent and hints together
 (`PICKER_LAYOUTS` in `src/agents/claude/screenDialog.ts`), so a mix is no
 picker. Not measured at a narrow width.
 
+**Claude 2.1.337 reworded the model picker's hint** (measured 2026-12-07 over
+herdr 0.9.5 and hc 0.1.23, `oh-test-pick*`, fresh sessions before any prompt;
+fixtures in `tests/fixtures/screens/claude-2.1.337/`): it is now `↑/↓ to
+navigate · s to use this session only · Enter to save · Esc to cancel`.
+Everything else reads as 2.1.332 (indent, rows, `▸ More models`, the effort
+picker, the line under the echo). Without its own layout every model pick
+failed with "the model picker did not open after /model". With it, a model
+and an effort picked on a fresh session (herdr: Sonnet 5.5 and low; hc:
+Sonnet 5.5, low and plan) were the first turn's: the transcript's first reply
+was `claude-sonnet-5-5` with effort `low`. A fresh session needs nothing
+else: herdr reports `idle` and the `agent_session` at `agent start`, hc
+reports `idle` (OSC 7501) and the hook label at once, the input holds only
+Claude's suggestion (dim on herdr's styled read), and `/model` creates the
+transcript, so the session's own info names the model from then on. On hc
+0.1.23 with 2.1.337 the transcript's `permissionMode` read `default` on
+every prompt, in auto and in plan alike (a `plan_mode` attachment showed plan
+was on), where herdr's said `auto` and `plan`; not explained yet.
+
 Since the safety review of #169 and #170:
 
 - **The pane gate** (`src/native/paneGate.ts`). A change claims its pane for

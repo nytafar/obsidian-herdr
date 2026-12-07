@@ -51,6 +51,10 @@ Linux or macOS host, with Obsidian on that machine for now.
 - **Open as TUI on a controlled agent that has had no message yet** starts
   Claude on that session instead of failing with "No conversation found"
   and leaving a shell. The way back does the same.
+- **The model picker works again for Claude in a herdr or herdr-core
+  terminal on Claude Code 2.1.337**, before the first message and after:
+  Claude reworded its model picker's hint, and every pick ended in "the
+  model picker did not open after /model".
 
 ## 0.11.3 — 2026-12-06
 
