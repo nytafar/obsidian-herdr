@@ -481,7 +481,7 @@ export interface BuildCatalogInput {
 	/**
 	 * Whether this client can drive a controlled agent (ADR-0021), and so
 	 * offers "Claude Code (controlled)" on herdr-core beside Claude Code. Not
-	 * given reads as true; the phone passes false.
+	 * given reads as true.
 	 */
 	controlled?: boolean;
 	/**

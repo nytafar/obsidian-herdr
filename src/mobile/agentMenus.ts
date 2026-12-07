@@ -79,7 +79,8 @@ export function mobileActionHost(
 		settings(): HerdrSettings;
 		vaultName(): string;
 		notice(message: string): void;
-		openAgent(paneId: string): Promise<void>;
+		/** `surface` absent: what this phone opens agents in. */
+		openAgent(paneId: string, surface?: SessionSurfaceKind): Promise<void>;
 		closeTabs(paneId: string): void;
 		/** The runtime's default agent from its catalog; absent, Claude. */
 		defaultAgent?: () => Promise<AgentLaunch | null>;
@@ -101,7 +102,8 @@ export function mobileActionHost(
 		// gjetr-relay runs on macOS and Linux only, beside the core it reaches.
 		posixCore: true,
 		notice: (message) => deps.notice(message),
-		openTerminal: (paneId) => deps.openAgent(paneId),
+		// A view the action names (a controlled agent's native view, ADR-0021) is the surface it opens in.
+		openTerminal: (paneId, _cwd, view) => deps.openAgent(paneId, view),
 		detachTerminalLeaves: (paneId) => deps.closeTabs(paneId),
 		forgetPane: (paneId) => connection.scope.forget(paneId),
 		sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
@@ -132,7 +134,7 @@ export class MobileAgents {
 	catalog(connection: MobileConnection): Promise<CatalogEntry[]> {
 		const settings = this.host.settings();
 		const build = (probe: CatalogProbe | null): CatalogEntry[] =>
-			buildCatalog({ runtime: connection.runtime, settings, probe, controlled: false });
+			buildCatalog({ runtime: connection.runtime, settings, probe });
 		if (connection.state !== 'connected') return Promise.resolve(build(null));
 		const programs = programsToProbe('herdr-core', settings);
 		const key = JSON.stringify(programs);
@@ -317,7 +319,7 @@ export class MobileAgents {
 			notice: (message) => {
 				new Notice(message);
 			},
-			openAgent: (paneId) => this.host.openAgent(paneId, undefined, into),
+			openAgent: (paneId, surface) => this.host.openAgent(paneId, surface, into),
 			closeTabs: (paneId) => {
 				for (const leaf of this.sessionLeaves(paneId)) leaf.detach();
 			},

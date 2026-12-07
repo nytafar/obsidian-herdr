@@ -56,7 +56,9 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   hold to select text, then **Copy**. A prompt you were writing in the
   native view, images included, is still there when you switch back.
 - **Starting agents**: **New agent** in the sheet starts your default agent
-  at the vault root, and its chevron lists every agent CLI found on the host.
+  at the vault root, and its chevron lists every agent CLI found on the host,
+  with **Claude Code (controlled)** after Claude Code; it opens in the
+  native view.
   A long press on a note or folder offers **Gjetr: start agent here**, and
   the empty tab behind the navigation bar's **+** has **New agent** too.
 - **Notices**: while Obsidian is in front, an agent that becomes blocked or

@@ -425,6 +425,20 @@ describe('the mobile connection over a paired relay', () => {
 		await expect(link.open()).rejects.toThrow(/closed/);
 	});
 
+	it('keeps the core’s version from each hello in its scope, which a controlled start reads (ADR-0021)', () => {
+		const { connection } = connect();
+		let version = '0.1.22';
+		Object.defineProperty(connection.client, 'hello', { get: () => ({ version }) });
+		const emit = (connection.client as unknown as { emit(type: string): void }).emit.bind(connection.client);
+		emit('connected');
+		expect(connection.scope.coreVersion).toBe('0.1.22');
+		// A redial may reach an updated core.
+		version = '0.1.23';
+		emit('connected');
+		expect(connection.scope.coreVersion).toBe('0.1.23');
+		connection.dispose();
+	});
+
 	it('dispose closes every socket it opened: the event connection’s and the terminal link’s, open or still connecting', async () => {
 		const { connection, socket } = connect();
 		socket.emit('open');

@@ -282,6 +282,8 @@ export class MobileConnection {
 				.then(changed);
 		};
 		client.on('connected', () => {
+			// What a controlled agent's start reads (ADR-0021); a redial may reach an updated core.
+			scope.coreVersion = client.hello?.version || null;
 			this.connectedOnceValue = true;
 			this.previousClose = null;
 			this.lastCloseKind = null;

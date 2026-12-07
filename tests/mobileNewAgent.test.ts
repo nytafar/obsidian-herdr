@@ -10,6 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { utf8Bytes } from '../src/bytes';
 import { HcScope } from '../src/hc/scope';
 import type { PaneState } from '../src/herdr/scope';
+import { Menu } from './fixtures/obsidian';
+import { CONTROLLED_CLAUDE_ID } from '../src/agents/catalog';
+import { claudeWrapperArgv } from '../src/claude/streamWrapper';
 import { MobileAgents } from '../src/mobile/agentMenus';
 import type { MobileConnection } from '../src/mobile/connection';
 import { hostSpace, hostVaultFolder, saveHostSpace, saveHostVaultFolder, withHostSpace, withHostVaultFolder } from '../src/mobile/device';
@@ -107,6 +110,34 @@ describe('New agent from the sheet', () => {
 		settings = { ...DEFAULT_SETTINGS, defaultAgents: { 'device-relay': 'template:review' } };
 		expect((await agents.catalog(connection))[0]?.profile.id).toBe('template:review');
 		expect(calls.filter((call) => call.method === 'machine.exec')).toHaveLength(1);
+	});
+
+	it('offers Claude Code (controlled) after Claude Code, and starts it from the + menu in the native view', async () => {
+		const { agents, connection, calls, openAgent } = rig();
+		connection.scope.coreVersion = '0.1.23';
+		const ids = (await agents.catalog(connection)).map((entry) => entry.profile.id);
+		expect(ids.slice(0, 2)).toEqual(['claude', CONTROLLED_CLAUDE_ID]);
+		Menu.shown.length = 0;
+		let closed = false;
+		await agents.showStartMenu({ x: 1, y: 2 }, () => {
+			closed = true;
+		});
+		const item = Menu.shown[0]?.items.find((entry) => entry.title === 'Claude Code (controlled)');
+		expect(item?.disabled).toBe(false);
+		item?.click?.();
+		await vi.waitFor(() => expect(openAgent).toHaveBeenCalled());
+		expect(closed).toBe(true);
+		const run = calls.find((call) => call.method === 'terminal.run')?.params ?? {};
+		const labels = run.labels as Record<string, string>;
+		const session = labels['gjetr.stream'] ?? '';
+		expect(session).toMatch(/^[0-9a-f-]{36}$/);
+		expect(run).toMatchObject({
+			argv: claudeWrapperArgv({ binary: 'claude', sessionId: session, resume: false, permissionMode: 'manual', resumeReport: true }),
+			keep: true,
+			cwd: VAULT,
+			labels: { 'obsidian-herdr.agent': 'claude', 'gjetr.stream.view': 'stream', 'gjetr.stream.mode': 'manual' },
+		});
+		expect(openAgent).toHaveBeenCalledWith('t9', 'native', undefined);
 	});
 
 	it('starts nothing without a vault folder on the host', async () => {
