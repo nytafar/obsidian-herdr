@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -333,7 +334,12 @@ func TestAFloodingPipeDoesNotStarveAnother(t *testing.T) {
 	// Closing the flooding pipe drops what it still had to say.
 	p.ctl(h(wire.TPipeClose, "pipe", 1))
 	p.got(wire.TPipeClosed, byPipe(1))
-	waitFor(t, 3*time.Second, "the flooding hc gone", func() bool { return alive(pids[0]) != alive(pids[1]) })
+	// Windows has no SIGTERM: an hc that never reads its stdin ends at KillAfter (5 s), after drainWait.
+	gone := 3 * time.Second
+	if runtime.GOOS == "windows" {
+		gone = 9 * time.Second
+	}
+	waitFor(t, gone, "the flooding hc gone", func() bool { return alive(pids[0]) != alive(pids[1]) })
 	p.alive2()
 }
 
