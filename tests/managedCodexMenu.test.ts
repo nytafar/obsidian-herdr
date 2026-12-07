@@ -42,8 +42,10 @@ vi.mock('../src/herdr/binary', async (importOriginal) => {
 const { AgentCatalogs } = await import('../src/agents/catalogs');
 const { ListRuntime } = await import('../src/runtime/listRuntime');
 const { startMenuItems } = await import('../src/views/startMenu');
-const { PREFLIGHT_SCRIPT, serverLabels, commitLabels, tuiLabels } = await import('../src/codex/managed');
+const { PREFLIGHT_SCRIPT, serverLabels, commitLabels, tuiLabels, UNFINISHED_GRACE_MS } = await import('../src/codex/managed');
 const { managedAgentsOf } = await import('../src/hc/managedAgents');
+const { useHostTimers } = await import('../src/hostTimers');
+const { setTimer, clearTimer } = await import('../src/timers');
 const { PREFLIGHT_NOT_RUN } = await import('../src/hc/managedAgents');
 const { newRuntime, defaultLocalRuntime } = await import('../src/runtimes');
 const { DEFAULT_SETTINGS } = await import('../src/settings');
@@ -310,6 +312,49 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 		// What main.ts runs when data.json changed under it (onExternalSettingsChange).
 		r.runtime.settingsChanged();
 		expect(agents?.pane('t2')?.role).toBe('tui');
+	});
+
+	it('a start abandoned young on a client the platform rule refuses is offered for Remove once its grace ends, and the settings redraw (§8.2)', async () => {
+		// The plugin's timers are Node's own, out of a fake clock's reach: the wait for the grace is held here instead.
+		const graceWaits: (() => void)[] = [];
+		useHostTimers({
+			set: (handler, ms) => (ms === UNFINISHED_GRACE_MS ? (graceWaits.push(handler), { held: true }) : setTimer(handler, ms)),
+			clear: (timer) => {
+				if (!(timer as { held?: boolean }).held) clearTimer(timer as Parameters<typeof clearTimer>[0]);
+			},
+		});
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const bindingId = '0000000b-0000-4000-8000-000000000000';
+			const scope = 'space:s1';
+			const socket = '/run/user/1000/gjetr/codex/0000000b-1.sock';
+			const codex = { path: '/home/lasse/.local/bin/codex', version: '0.174.0' };
+			// Another window's start, just begun: no thread yet, and its window went.
+			const labels = serverLabels({ bindingId, scope, generation: 1, socket, codex, startedAt: Date.now() });
+			const server = { address: 't1', name: 'gjetr-codex-0000000b', state: 'live', cwd: '/home/lasse/hvelv', cols: 80, rows: 24, turn: 0, status: { state: 'idle' }, labels };
+			// A Mac without the preview: refused.
+			const r = rig(OMA, 'darwin', {}, [server]);
+			await connect(r);
+			// What the settings tab reads for its status lines, and hears change by (src/settingsTab/tab.ts).
+			const unfinished = (): string[] =>
+				managedAgentsOf(r.runtime.endpoints.session(OMA.id)?.scope)
+					?.unfinishedStarts()
+					.map((start) => start.address) ?? [];
+			let redraws = 0;
+			const off = r.runtime.statusSource().onChange(() => void redraws++);
+			expect(unfinished()).toEqual([]);
+			expect(graceWaits).toHaveLength(1);
+			// The grace ends on a quiet core: the settings read it as it is now, and the wake tells them.
+			vi.setSystemTime(Date.now() + UNFINISHED_GRACE_MS);
+			expect(unfinished()).toEqual(['t1']);
+			graceWaits[0]?.();
+			for (let tick = 0; tick < 4; tick++) await settle();
+			expect(redraws).toBeGreaterThan(0);
+			off();
+		} finally {
+			vi.useRealTimers();
+			useHostTimers({ set: (handler, ms) => setTimer(handler, ms), clear: (timer) => clearTimer(timer as Parameters<typeof clearTimer>[0]) });
+		}
 	});
 
 	it('the preview turned on while connected asks the preflight then, not only on the next connection', async () => {

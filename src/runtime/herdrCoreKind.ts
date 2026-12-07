@@ -440,6 +440,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					preflightCwd: agentsRoot,
 					live: () => client.state === 'connected',
 					offerChanged: () => host.managedCodexChanged?.(),
+					startsChanged: () => host.managedCodexChanged?.(),
 					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
 					bootstrap: new HcManagedCodex({
 						send,

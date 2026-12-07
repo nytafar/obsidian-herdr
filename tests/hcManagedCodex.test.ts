@@ -503,7 +503,7 @@ describe('bindings beside the scope filter (§7)', () => {
 		expect(refused.unverified.map((entry) => entry.reason)).toEqual(Array(4).fill(MANAGED_UNAVAILABLE));
 	});
 
-	it('lists an unfinished start for Remove where the platform rule says no, with nothing to recover it from and no grace to wake for', () => {
+	it('lists an unfinished start for Remove where the platform rule says no, with nothing to recover it from, and wakes for its grace like any client', () => {
 		const core = new FakeManagedCore();
 		const old = core.add({
 			labels: {
@@ -520,7 +520,8 @@ describe('bindings beside the scope filter (§7)', () => {
 		const refused = collectManagedBindings(core.list(), SPACE, 'local', { now, platformIssue: MANAGED_UNAVAILABLE });
 		// Remove stays: a crashed client of another platform may have left it in this vault. Its first thread is not handed on.
 		expect(refused.unfinished).toEqual([{ address: old.address, bindingId: ID_A }]);
-		expect(refused.graceEnds).toBeUndefined();
+		// The young one is read again when its grace ends, so Remove is offered for it then on a quiet core too.
+		expect(refused.graceEnds).toBe(2 * UNFINISHED_GRACE_MS);
 		expect(refused.bindings).toEqual([]);
 	});
 

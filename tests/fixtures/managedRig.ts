@@ -91,7 +91,7 @@ export class ManagedRig {
 			/** How long a call to the core is waited for, by the bootstrap and the leases. */
 			callDeadlineMs?: number;
 			/** The connection's own preflight wiring, as the herdr-core kind gives it. */
-			preflight?: Pick<HcManagedAgentsOptions, 'preflightCwd' | 'live' | 'offerChanged'>;
+			preflight?: Pick<HcManagedAgentsOptions, 'preflightCwd' | 'live' | 'offerChanged' | 'startsChanged'>;
 			/** The runtime's Herdr space setting, and the spaces the core's `herdr-app` document lists. */
 			space?: { setting: string; spaces: HcSpace[] };
 		} = {},

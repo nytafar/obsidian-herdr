@@ -864,7 +864,7 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
 	});
 
-	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it; it lists it for Remove', async () => {
+	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI; once the grace ends on a quiet core it lists it for Remove and tells the settings', async () => {
 		const rig = new ManagedRig();
 		const bindingId = rig.bindingId();
 		const threadId = 'thread-left';
@@ -882,25 +882,40 @@ describe('the first message is the start (§21.1)', () => {
 			},
 		}).address;
 		const woken: number[] = [];
+		let told = 0;
 		const mac = rig.client('mac', {
 			platformIssue: () => MANAGED_UNAVAILABLE,
 			wakeDelay: (ms) => (woken.push(ms), Math.min(ms, 5)),
+			preflight: { startsChanged: () => void told++ },
 		});
 		await settle();
-		// Inside the grace: no read of the core is set up for when it ends.
-		expect(woken).toEqual([]);
+		// Inside the grace: nothing for Remove yet, and a read of the core is set up for when it ends.
+		expect(mac.agents.bindings().unfinished).toEqual([]);
+		expect(mac.agents.unfinishedStarts()).toEqual([]);
+		// (The rig's clock stands still while the shortened wait passes, so the wake finds the grace running and asks again.)
+		expect(woken.length).toBeGreaterThan(0);
+		expect(new Set(woken)).toEqual(new Set([UNFINISHED_GRACE_MS]));
+		// The grace ends. The settings drawn before the wake read the list as it is now, not as last read.
 		rig.now += UNFINISHED_GRACE_MS;
-		rig.sync();
+		expect(mac.agents.unfinishedStarts()).toEqual([{ address: server, bindingId }]);
+		// The core stays quiet; the wake reads it, and the settings hear of it.
 		await wait(40);
 		await settle(20);
 		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(0);
 		expect(rig.labels(server)?.thread).toBeNull();
 		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(0);
 		expect(mac.agents.bindings().unfinished).toEqual([{ address: server, bindingId }]);
-		expect(woken).toEqual([]);
+		expect(told).toBe(1);
+		// No recovery means nothing more to wake for.
+		const wakes = woken.length;
+		await wait(40);
+		expect(woken).toHaveLength(wakes);
 		// Remove works from here: the server goes, and nothing was published.
 		expect(await mac.bootstrap.removeUnfinished(server)).toBe(true);
 		expect(rig.core.terminals.has(server)).toBe(false);
+		await settle(10);
+		expect(mac.agents.unfinishedStarts()).toEqual([]);
+		expect(told).toBe(2);
 	});
 
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {
