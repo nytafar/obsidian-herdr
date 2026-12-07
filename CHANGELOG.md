@@ -3,7 +3,13 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased (0.12.0, "the Codex release"; 0.12.0-beta.1 and beta.2 published 2026-12-07)
+## 0.12.0 — 2026-12-07 — "the Codex release"
+
+Codex gets first-class treatment. On herdr-core Gjetr runs Codex's App
+Server itself, so the native view drives a Codex thread directly, side by
+side with Codex's own terminal, and the conversational features to come can
+build on the same connection. The phone gets managed Codex and controlled
+Claude too, over relay protocol 2.
 
 ### Added
 
