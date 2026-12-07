@@ -39,6 +39,8 @@ import { isStreamFace, LABEL_STREAM, LABEL_STREAM_MODE, streamWrapperRuns, type 
 import { SESSION_ID_RE } from '../claude/protocol';
 import { normalizePermissionMode } from '../runtimes';
 import type { ControlledAccess } from './controlled';
+import type { ControlledTranscripts } from './controlledTranscript';
+import { sessionLabelOf } from '../sessionHook/label';
 
 /**
  * How long a prompt, an answer or a setting waits for a controlled terminal
@@ -100,6 +102,11 @@ export interface HcControlledAgentsOptions {
 	lingerMs?: number;
 	/** How a terminal is attached to; an {@link HcStreamChild} on the link when left out. */
 	attach?: (address: string, onResync: () => void) => ControlledChild;
+	/**
+	 * Where the agents' transcripts are on the core's machine, which no hook
+	 * label names (`./controlledTranscript.ts`); absent, only a label does.
+	 */
+	transcripts?: ControlledTranscripts;
 }
 
 /** A feed of changes to the scope's terminal records; returns the release. */
@@ -133,6 +140,24 @@ export class HcControlledAgents {
 		this.prefix = options.requestPrefix ?? controlPrefix();
 		this.terminalOf = options.terminal ?? null;
 		this.feed = options.onTerminals ?? null;
+	}
+
+	/** Where the agents' transcripts are on the core's machine, when this connection can ask. */
+	get transcripts(): ControlledTranscripts | null {
+		return this.options.transcripts ?? null;
+	}
+
+	/**
+	 * The transcript of a controlled terminal's `session`: the hook's label
+	 * when it names that session, else the one found on the core's machine;
+	 * null while neither is known.
+	 */
+	transcriptPath(address: string, session: string): string | null {
+		const terminal = this.terminal(address);
+		if (!terminal) return null;
+		const label = sessionLabelOf(terminal.labels);
+		if (label && label.sessionId === session) return label.transcriptPath;
+		return this.options.transcripts?.path(terminal.cwd, session) ?? null;
 	}
 
 	/** The scope's terminals, once the connection has one. */
@@ -202,6 +227,18 @@ export class HcControlledAgents {
 		return {
 			session: (address) => this.get(address)?.sessionId || null,
 			mode: (address) => this.get(address)?.info.permissionMode ?? null,
+			transcriptExists: async (address, session) => {
+				const terminal = this.terminal(address);
+				const transcripts = this.options.transcripts;
+				if (!terminal || !transcripts) return null;
+				const label = sessionLabelOf(terminal.labels);
+				let path = label && label.sessionId === session ? label.transcriptPath : null;
+				if (!path) {
+					const place = await transcripts.place(terminal.cwd);
+					path = place ? transcripts.path(terminal.cwd, session) : null;
+				}
+				return path ? transcripts.exists(path) : null;
+			},
 			stop: async (address) => {
 				const hold = this.hold(address);
 				if (!hold) return false;

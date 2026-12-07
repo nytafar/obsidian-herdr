@@ -221,8 +221,8 @@ export interface StartedHcAgent {
 }
 
 /** What starts a controlled agent's TUI after the view switch: Claude's own screen, in the user's shell as any agent. */
-function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode): { line: string } | { argv: string[] } {
-	const args = controlledTuiArgs(sessionId, mode);
+function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode, fresh: boolean): { line: string } | { argv: string[] } {
+	const args = controlledTuiArgs(sessionId, mode, fresh);
 	return windows ? { argv: windowsAgentArgv('claude', args) } : { line: agentLaunchLine('claude', args) };
 }
 
@@ -556,17 +556,19 @@ export class HcActions implements RuntimeActions {
 		}
 		const mode = controlledMode(terminal, live?.mode(paneId));
 		const cwd = terminal.cwd;
+		// A session with no prompt yet has no transcript, and is started rather than resumed.
+		const fresh = (await this.controlled()?.transcriptExists?.(paneId, session).catch(() => null)) === false;
 		let run: { line: string } | { argv: string[]; keep?: boolean };
 		try {
 			const windows = await this.coreIsWindows(send);
 			if (to === 'tui') {
-				run = controlledTuiRun(windows, session, mode);
+				run = controlledTuiRun(windows, session, mode, fresh);
 			} else {
 				const wrapper = controlledStreamRun({
 					windows,
 					coreVersion: scope?.coreVersion,
 					sessionId: session,
-					resume: true,
+					resume: !fresh,
 					cwd,
 					binary: CONTROLLED_CLAUDE_BINARY,
 					permissionMode: mode,

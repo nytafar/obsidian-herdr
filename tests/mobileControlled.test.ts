@@ -59,7 +59,10 @@ function tui(address: string): Record<string, unknown> {
 	};
 }
 
-function rig(records: Record<string, unknown>[]) {
+/** What the host's `machine.exec` answers for where a cwd's sessions are; null fails it, as a core with no sh. */
+type Place = { realCwd: string; configDir: string } | null;
+
+function rig(records: Record<string, unknown>[], place: Place = null) {
 	const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv', remoteVaultPath: '/home/lasse/hvelv' });
 	scope.setSpaces([]);
 	scope.reset(10, records);
@@ -74,6 +77,11 @@ function rig(records: Record<string, unknown>[]) {
 		on: (): (() => void) => () => undefined,
 		request: <T,>(method: string, params: unknown): Promise<T> => {
 			calls.push({ method, params: params as Record<string, unknown> });
+			if (method === 'machine.exec') {
+				if (!place) return Promise.reject(new Error('cannot start sh: program not found'));
+				const stdout = Buffer.from(`${place.realCwd}\n${place.configDir}\n`).toString('base64');
+				return Promise.resolve({ code: 0, stdout, stderr: '', truncated: false, timed_out: false } as T);
+			}
 			return Promise.resolve(null as T);
 		},
 	};
@@ -148,8 +156,18 @@ describe('a controlled agent on the phone', () => {
 		await expect(t.senders.responder.respond('t1', 'r-none', { type: 'allow' })).rejects.toThrow(/no longer waiting/);
 	});
 
-	it('shows the conversation only where the hook names the session: this device has no home for it', () => {
+	it('shows the conversation where the host or the hook names it: this device has no home for it', async () => {
+		// No hook labels a controlled terminal on a POSIX host: the host says where its sessions are.
+		const asked = rig([controlled('t1')], { realCwd: CWD, configDir: '/home/lasse/.claude' });
+		asked.native.watcher.unavailable?.('t1');
+		await flush();
+		expect(asked.native.watcher.unavailable?.('t1')).toBeNull();
+		expect(asked.native.watcher.snapshot('t1')?.transcriptPath).toBe(PATH);
+		expect(asked.calls.find((call) => call.method === 'machine.exec')?.params.argv).toEqual(expect.arrayContaining(['sh', CWD]));
+		// A host that cannot tell (no sh) leaves only the hook's label.
 		const t = rig([controlled('t1')]);
+		t.native.watcher.unavailable?.('t1');
+		await flush();
 		expect(t.native.watcher.unavailable?.('t1')).toBe(NATIVE_NO_LABEL_REASON);
 		const labelled = rig([
 			controlled('t1', {

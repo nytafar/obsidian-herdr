@@ -1210,7 +1210,14 @@ after; and on a tty through util-linux `script` in
   `obsidian-herdr.session` dropped (it names the old process's pid). The TUI
   runs as any agent start (`agentLaunchLine`, or `windowsAgentArgv` on
   Windows) with `claude --permission-mode <mode> --resume <id>`, no `keep`;
-  the way back is the wrapper with `--resume`, kept as at start. The session
+  the way back is the wrapper with `--resume`, kept as at start. A session
+  Claude has written no transcript for yet (no prompt sent) is started with
+  `--session-id <id>` in either direction instead: `--resume` of it prints
+  "No conversation found with session ID: <id>" and exits, which left the
+  TUI face a bare shell (seen on oma, 2026-12-07). Whether the file is there
+  is one `file.read` of line 1 (`not_found`, or not), at the hook label's
+  path when it names the session, else at the path the core's machine gives
+  (below); unknown keeps `--resume`. The session
   and mode are the conversation as it is now, not as it started
   (`currentControlledSession`, `controlledMode` in `src/hc/controlled.ts`):
   on the stream face the attached controller's own session and mode, else
@@ -1253,10 +1260,42 @@ after; and on a tty through util-linux `script` in
 - **Row Stop interrupts first.** `closePane` on a stream face asks the
   controller to stop (an `interrupt` control request, then stdin's end), and
   only then `terminal.kill` and `terminal.rm`.
-- **Another machine without the hook.** On a non-local runtime the native
-  view of a controlled agent needs the hook label naming its session (the
-  transcript path is the host's); without it the view gives
-  `NATIVE_NO_LABEL_REASON`, and becomes available when the label arrives.
+- **The hook never labels a POSIX controlled terminal.** The session hook
+  writes its label only for a Claude in the terminal's foreground process
+  group (`PGID == TPGID`), and the wrapper runs Claude in a session of its
+  own, with no controlling tty: measured on oma (hc 0.1.23, Claude Code
+  2.1.337), the stream Claude had pgrp = its pid and tpgid -1 while the
+  wrapper's `sh` and both `awk`s were the foreground group; `SessionStart`
+  fires at start, before any prompt (measured with `claude -p` and no
+  input: `hook_started`/`hook_response` lines, no transcript file), and the
+  hook exits without a label. The PowerShell wrapper does not detach, so a
+  Windows terminal does get the label.
+- **Another machine finds the transcript by asking it**
+  (`src/hc/controlledTranscript.ts`). A local runtime finds it under this
+  home from cwd and session (`localTranscripts`). On any other, and on the
+  phone over its relay (`src/mobile/nativeSurface.ts`), the snapshot
+  takes the hook label's path when it names the session, else one
+  `machine.exec` per cwd and connection, `sh -c 'cd -P -- "$1" && pwd -P;
+  printf … "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"'`, gives the cwd's real
+  path and Claude's config folder in the core's environment, and the path
+  is Claude's layout (`encodeProjectDir`). Only while neither is known (a
+  core with no `sh`, or the answer still on its way) does the view give
+  `NATIVE_NO_LABEL_REASON`. The tail kicks such a file on any agent's
+  status (no label names it), so a turn's end reads it; its working poll
+  keys on labelled terminals and does not run for it.
+- **Measured over SSH**, 2026-12-07: the real herdr-core kind (client,
+  link, watcher, transcript source, senders, actions) on oma dialled `ssh
+  -T … mac sh -c 'exec <hop> connect'`, the hop going back over SSH to an
+  isolated hc 0.1.23 on oma (own `HC_SESSION` and XDG dirs, real `HOME`);
+  Claude Code 2.1.337 on haiku, terminals `oh-test-ctl*`, removed after.
+  Before the fix: the started agent's labels had no `obsidian-herdr.session`,
+  `unavailable` was `NATIVE_NO_LABEL_REASON`; Open as TUI on a second
+  agent with no prompt ran `--resume`, its screen said "No conversation
+  found" and `bash -i` was in front. After: `unavailable` null, the
+  transcript path the core's machine gave, a prompt from the prompt box
+  answered "pong" in the model read over the connection; Open as TUI on the
+  agent with no prompt ran `--session-id` and `claude` stayed in front; on
+  the one with a turn it ran `--resume` and showed "pong".
 - **Measured** 2026-12-05 through the plugin's own `HcClient`, `HcScope` and
   `HcActions`, Claude Code 2.1.334 with `--model haiku`, terminals
   `oh-test-ctl*`, removed after. Local core 0.1.23: started kept with the
