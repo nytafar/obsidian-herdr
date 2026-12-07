@@ -530,9 +530,14 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   terminals: it labels only agents it starts.
   The scope stays unresolved until the document has been read once. Terminals
   addressed `machine/tN` (federated) are left out on both targets, and so are
-  finished ones. Rows group by `herdr.tab`, labelled with the space's tab
-  names, or the tab's 1-based position when unnamed, as herdr-app writes
-  `where` ("sysadmin / 1").
+  finished ones. Rows group by the tab that holds the terminal in
+  herdr-app's layout (`tabs[].root`, nested `children` down to
+  `content.terminal`), falling back to the `herdr.tab` label only for a
+  terminal the layout does not place: herdr-app writes no `herdr.tab` on the
+  terminals it places (measured on oma 2026-12-07, none of the terminals in
+  a space had it). Groups are labelled with the space's tab names, or the
+  tab's 1-based position when unnamed, as herdr-app writes `where`
+  ("sysadmin / 1").
 - **Agents and status.** A terminal is an agent when it reported `status.app`
   (`claude-code` is shown as `claude`) or its foreground program is a known
   agent, looking through `node`/`bun`/`python`/`env`. Measured on asher: `t7`
@@ -1184,7 +1189,9 @@ after; and on a tty through util-linux `script` in
 
 - **Start.** A catalog entry, "Claude Code (controlled)"
   (`claude-controlled`, `src/agents/catalog.ts`), listed on herdr-core right
-  after Claude Code wherever Claude Code was found, never on the phone. It is
+  after Claude Code wherever Claude Code was found, the phone's catalog
+  included (`src/mobile/agentMenus.ts`; the mobile connection keeps
+  `HcScope.coreVersion` from each `hello` as desktop's kind does). It is
   a start mode, not a kind: the + menu picks it per start and a runtime's
   default agent can be it. `HcActions.startAgentHere` runs the wrapper
   (`src/hc/controlled.ts`: the sh one, or the PowerShell one on a core
@@ -1210,7 +1217,14 @@ after; and on a tty through util-linux `script` in
   `obsidian-herdr.session` dropped (it names the old process's pid). The TUI
   runs as any agent start (`agentLaunchLine`, or `windowsAgentArgv` on
   Windows) with `claude --permission-mode <mode> --resume <id>`, no `keep`;
-  the way back is the wrapper with `--resume`, kept as at start. The session
+  the way back is the wrapper with `--resume`, kept as at start. A session
+  Claude has written no transcript for yet (no prompt sent) is started with
+  `--session-id <id>` in either direction instead: `--resume` of it prints
+  "No conversation found with session ID: <id>" and exits, which left the
+  TUI face a bare shell (seen on oma, 2026-12-07). Whether the file is there
+  is one `file.read` of line 1 (`not_found`, or not), at the hook label's
+  path when it names the session, else at the path the core's machine gives
+  (below); unknown keeps `--resume`. The session
   and mode are the conversation as it is now, not as it started
   (`currentControlledSession`, `controlledMode` in `src/hc/controlled.ts`):
   on the stream face the attached controller's own session and mode, else
@@ -1253,10 +1267,42 @@ after; and on a tty through util-linux `script` in
 - **Row Stop interrupts first.** `closePane` on a stream face asks the
   controller to stop (an `interrupt` control request, then stdin's end), and
   only then `terminal.kill` and `terminal.rm`.
-- **Another machine without the hook.** On a non-local runtime the native
-  view of a controlled agent needs the hook label naming its session (the
-  transcript path is the host's); without it the view gives
-  `NATIVE_NO_LABEL_REASON`, and becomes available when the label arrives.
+- **The hook never labels a POSIX controlled terminal.** The session hook
+  writes its label only for a Claude in the terminal's foreground process
+  group (`PGID == TPGID`), and the wrapper runs Claude in a session of its
+  own, with no controlling tty: measured on oma (hc 0.1.23, Claude Code
+  2.1.337), the stream Claude had pgrp = its pid and tpgid -1 while the
+  wrapper's `sh` and both `awk`s were the foreground group; `SessionStart`
+  fires at start, before any prompt (measured with `claude -p` and no
+  input: `hook_started`/`hook_response` lines, no transcript file), and the
+  hook exits without a label. The PowerShell wrapper does not detach, so a
+  Windows terminal does get the label.
+- **Another machine finds the transcript by asking it**
+  (`src/hc/controlledTranscript.ts`). A local runtime finds it under this
+  home from cwd and session (`localTranscripts`). On any other, and on the
+  phone over its relay (`src/mobile/nativeSurface.ts`), the snapshot
+  takes the hook label's path when it names the session, else one
+  `machine.exec` per cwd and connection, `sh -c 'cd -P -- "$1" && pwd -P;
+  printf … "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"'`, gives the cwd's real
+  path and Claude's config folder in the core's environment, and the path
+  is Claude's layout (`encodeProjectDir`). Only while neither is known (a
+  core with no `sh`, or the answer still on its way) does the view give
+  `NATIVE_NO_LABEL_REASON`. The tail kicks such a file on any agent's
+  status (no label names it), so a turn's end reads it; its working poll
+  keys on labelled terminals and does not run for it.
+- **Measured over SSH**, 2026-12-07: the real herdr-core kind (client,
+  link, watcher, transcript source, senders, actions) on oma dialled `ssh
+  -T … mac sh -c 'exec <hop> connect'`, the hop going back over SSH to an
+  isolated hc 0.1.23 on oma (own `HC_SESSION` and XDG dirs, real `HOME`);
+  Claude Code 2.1.337 on haiku, terminals `oh-test-ctl*`, removed after.
+  Before the fix: the started agent's labels had no `obsidian-herdr.session`,
+  `unavailable` was `NATIVE_NO_LABEL_REASON`; Open as TUI on a second
+  agent with no prompt ran `--resume`, its screen said "No conversation
+  found" and `bash -i` was in front. After: `unavailable` null, the
+  transcript path the core's machine gave, a prompt from the prompt box
+  answered "pong" in the model read over the connection; Open as TUI on the
+  agent with no prompt ran `--session-id` and `claude` stayed in front; on
+  the one with a turn it ran `--resume` and showed "pong".
 - **Measured** 2026-12-05 through the plugin's own `HcClient`, `HcScope` and
   `HcActions`, Claude Code 2.1.334 with `--model haiku`, terminals
   `oh-test-ctl*`, removed after. Local core 0.1.23: started kept with the
@@ -1667,6 +1713,79 @@ runtime was removed while the tab was open
 (`HerdrPlugin.terminalTabReleased`, deferred so a tab moved to another
 window keeps it). Measured: `echo hi` ran and printed `hi`, and a typed
 `echo typed-$((40+2))` printed `typed-42`. Shells are not stored.
+
+## Agent names and rename (finding `agent-names`, 0.12.0)
+
+What an agent is called is resolved in `src/agentName.ts`, the same for the
+desktop list, the phone list, the native view's header and the terminal tab
+(the resolved name is the row's `name`). The highest layer that exists wins:
+
+1. **The Herdr app tab's name**, only for an agent in a Herdr space that is
+   alone in its tab and whose tab the user named. Gjetr reads it from the
+   layout document and never writes it: it no longer names a tab after the
+   folder at start (#176's `nameAdoptedTab` is gone), because herdr-app
+   shows an unnamed tab with the agent's session name and stops following it
+   once the tab has a name.
+2. **The session name the agent owns**: Claude's `custom-title` or
+   `ai-title`, Codex's thread name. Read off the terminal title where the
+   agent's TUI sets it, else from the label `gjetr.session.name` that Gjetr
+   keeps where no title carries it (a controlled Claude's stream face, a
+   managed Codex App Server), or from `data.json` for the claude kind.
+3. **The terminal name** from the name pattern, fixed for the terminal's
+   life (herdr-core has no rename; `name` is set by `terminal.run`).
+
+Measured on oma, 2026-12-07 (Claude Code 2.1.337, Codex 0.174.0, hc 0.1.23,
+`oh-test-*` terminals and the isolated rig in `scripts/codex/`):
+
+- **Claude Code's TUI title** is `Claude Code` until the session has a
+  name, then the name: `ai-title` from Claude itself after a model turn, or
+  `custom-title` from `/rename`. `/rename <name>` typed into an idle TUI
+  answers "Session renamed to: <name>" locally (no model request), writes
+  `custom-title` and `agent-name` to the transcript, and the title follows
+  within 300 ms. hc counts it as a turn: `turn` went 0 to 1 and the status
+  went working then idle. A named session shows its name in the prompt's
+  top rule (`─── name ─`), which the screen parser takes as the prompt.
+  `claude --resume <id>` starts with the session's name as its title;
+  `--name <n>` on resume names the session as `/rename` does.
+- **`hc send` from inside an hc terminal** wraps the text as
+  `<hc from="tN">…</hc>`, which Claude takes as a message from another
+  agent: a model turn, not a command. Gjetr's own `terminal.send` from the
+  plugin carries no sender and arrives as typed.
+- **Headless Claude** (controlled, claude kind) names nothing by itself:
+  no `ai-title` 25 s after the first answer, and its terminal title is
+  empty. `/rename <name>` as a stream-json user message gives
+  `system/session_title_changed {title}`, a synthetic assistant reply
+  "Session renamed to: <name>" and a `result` of `num_turns: 0` and no
+  tokens; the transcript gets `custom-title`.
+- **Codex**: `thread/name/set {threadId, name}` answers `{}` and sends
+  `thread/name/updated {threadId, threadName}` to every client; a connected
+  TUI's title becomes `<name> | <folder>` within 5 ms and its status line
+  ends `· <name>`. The TUI's own `/rename <name>` reaches the App Server's
+  other clients as the same notification, makes no model request (the
+  Responses stub counted none), and a fresh TUI on the thread starts with
+  the name in its title. Before a name the title is the folder alone. An
+  App Server with no TUI does not name the thread after its first turn.
+- **Codex's composer** on screen: the last line starting `›`, followed by
+  the status line (`  model · folder[ · name]`). Empty it shows a grey
+  suggestion (`› Ask Codex to do anything`); a draft shows its text, and
+  `ctrl+u` clears it. A text read cannot tell the suggestion from the same
+  words typed (`src/agents/codex/composer.ts`).
+
+**Rename** writes layer 2 through the agent, never as a model turn:
+
+| Agent | How |
+| --- | --- |
+| Managed Codex | the App Server's thread name call; `/rename` in the native view does the same |
+| Controlled Claude (stream face), claude kind | `/rename <name>` as a stream-json user message, refused mid-turn |
+| Claude Code or plain Codex in an hc terminal | `/rename <name>` typed by `terminal.send` (with `if: idle` when idle), only when the status is idle or done and a fresh screen read shows the input empty or holding the suggestion; otherwise nothing is typed and the notice says to run `/rename` in the terminal |
+| herdr kind | `agent.rename`, as before |
+
+The claude kind refuses while the agent shows its TUI (the user runs
+`/rename` there). The TUI rename watches the title for 3 s and, when Claude
+counted the command as a turn the user had seen before, moves `herdr.seen`
+on so the row does not light up as done and unseen. On the view switch a
+controlled Claude's TUI title is carried to the stream face's
+`gjetr.session.name`.
 
 ## The settings tab
 
@@ -2745,6 +2864,45 @@ holds a screen to one release's indent and hints together
 (`PICKER_LAYOUTS` in `src/agents/claude/screenDialog.ts`), so a mix is no
 picker. Not measured at a narrow width.
 
+**Claude 2.1.337 reworded the model picker's hint** (measured 2026-12-07 over
+herdr 0.9.5 and hc 0.1.23, `oh-test-pick*`, fresh sessions before any prompt;
+fixtures in `tests/fixtures/screens/claude-2.1.337/`): it is now `↑/↓ to
+navigate · s to use this session only · Enter to save · Esc to cancel`.
+Everything else reads as 2.1.332 (indent, rows, `▸ More models`, the effort
+picker, the line under the echo). Without its own layout every model pick
+failed with "the model picker did not open after /model". With it, a model
+and an effort picked on a fresh session (herdr: Sonnet 5.5 and low; hc:
+Sonnet 5.5, low and plan) were the first turn's: the transcript's first reply
+was `claude-sonnet-5-5` with effort `low`. A fresh session needs nothing
+else: herdr reports `idle` and the `agent_session` at `agent start`, hc
+reports `idle` (OSC 7501) and the hook label at once, the input holds only
+Claude's suggestion (dim on herdr's styled read), and `/model` creates the
+transcript, so the session's own info names the model from then on. On hc
+0.1.23 with 2.1.337 the transcript's `permissionMode` read `default` on
+every prompt, in auto and in plan alike (a `plan_mode` attachment showed plan
+was on), where herdr's said `auto` and `plan`; not explained yet.
+
+**A pick before the first message (2026-12-07), on every kind.** The bar
+(`src/native/sessionBar.ts`) keeps what a sender took, per pane and session,
+and shows it where the session's own info states nothing for that field, over
+the start values and without "as the session started"; the session's own value
+replaces it field by field, as it replaces a start value. A refusal keeps
+nothing and is the usual notice, and a "no" to the agent's question on the way
+keeps nothing either. Status `unknown` (nothing heard yet) disables the
+pickers only for a sender that waits for idle or done (`midTurn: false`, the
+screen drivers); a sender that changes settings at any status (the `claude`
+kind's, a controlled agent's) takes the pick and refuses in its own words
+when it cannot. Over stream-json, measured on 2.1.337 with a `claude -p` that
+had no prompt yet: `set_model haiku` was answered at once, and the first
+turn's `system:init` and reply were `claude-haiku-5-5`; `set_permission_mode
+plan` with it made the init say `plan`, but Claude ran that plan-mode turn on
+`claude-sonnet-5-5` (Claude's own choice for Haiku in plan mode, not the
+plugin's). Not carried across a process restart before the first message: a
+new process (the view switch to the TUI and back) starts with the session's
+defaults again, with no `--model` or `--effort`, while an open bar still
+shows its picks until the first turn's `system:init` says otherwise. A
+reloaded view keeps no picks.
+
 Since the safety review of #169 and #170:
 
 - **The pane gate** (`src/native/paneGate.ts`). A change claims its pane for
@@ -3091,6 +3249,192 @@ and `tests/codexFixtures.test.ts` pins the facts below that rest on them.
   `item/tool/requestUserInput`); its `ThreadItem` statuses include
   `declined`, and `TurnStatus` is `completed|interrupted|failed|inProgress`.
   The app-server was read from its schema, not run.
+
+## Codex: managed App Server
+
+Measured on 2026-12-06 for 0.12.0, against Codex 0.172.0 and 0.174.0 in an
+isolated herdr-core 0.1.23 (its own `HC_SESSION` and XDG paths, loopback
+only, a stub model endpoint, a scratch `CODEX_HOME`), plus one real turn on
+the user's account beside the running `app-server --managed-daemon`. The
+rig and the recordings are in `scripts/codex/` and
+`tests/fixtures/codex-app-server/`. The discussion and the numbers are in
+the docs root, `findings/codex-app-server.md`; the decision is ADR-0022.
+Plain Codex (the section above) is unchanged: a terminal, never the native
+view.
+
+A managed Codex agent is one private App Server per agent, in a hidden hc
+terminal, and one thread. The official TUI and Gjetr's native view are two
+clients of that one thread.
+
+- **The server.** `sh -c 'umask 077; mkdir -p "$1" && exec "$2" app-server
+  --listen "unix://$1/$3"'` in an hc terminal named `gjetr-codex-<id8>`, or
+  `gjetr-codex-<id8>-g<gen>` from the second generation on: a restart runs
+  the new server before it removes the old, ended one, so a server that
+  does not start leaves the row and its Restart, and two restarts still
+  meet on `name_taken`. A restart ends only its own generation and older
+  ones: one that finds a newer generation once its preflight answered
+  stops nothing and follows it. The newest generation's server is the
+  binding's, and the old ones are removed once it runs (herdr-core can
+  answer `terminal.kill` after its timeout with the process still
+  running). No TUI of another generation is ever taken for this one. The
+  socket is
+  `<binding>.<generation>.sock` under
+  `${XDG_RUNTIME_DIR:-$HOME/.cache}/gjetr/codex`, and answered after
+  0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
+  `ws://`.
+- **The TUI.** `<codex> resume --remote unix://<socket> <thread>`, the same
+  absolute program path as the server, in a terminal named from the name
+  pattern as every other agent (`<folder>-n`), chosen at the first start and
+  kept as `gjetr.codex.name` on the server's terminal. hc's `name_taken`
+  keeps two clients from starting two: a TUI of the binding under the name
+  is the one; another terminal holding it moves the TUI to `<name>-2`,
+  `-3`, … (the same list on every client) and the label follows. A binding
+  from before has no label and keeps `gjetr-codex-<id8>-t`.
+- **The transport.** On the agent's machine, the Unix socket. From another
+  machine, `ssh -T -o BatchMode=yes <host> <codex> app-server proxy --sock
+  <path>` over child_process pipes, no shell and no PTY on the client side;
+  the proxy passes the socket's bytes, and the WebSocket upgrade runs through
+  it. From a Mac to `oma`: upgrade and `initialize` 285–360 ms, an RPC round
+  trip p50 13–14 ms. `ssh -L` is not needed. A Linux client over SSH was not
+  run.
+- **A thread with no turns cannot be resumed.** `codex resume --remote` on
+  it starts, then exits with code 1 once the first turn writes the rollout
+  ("no rollout found for thread id"). `thread/resume` from our own client
+  gives `-32600 no rollout found` until the first turn. A new connection can
+  `thread/read` it (0 turns) and can send `turn/start` without resuming, but
+  then gets no events. A `thread/start` with no turn leaves no rollout file.
+  So the first message is the start: `thread/start` and `turn/start` on one
+  connection, the TUI only after `turn/started`. Then both resume and the
+  TUI work.
+- **Ephemeral threads.** The App Server makes its own ephemeral thread for
+  the title call. It is listed by `thread/loaded/list`, and its
+  `thread/started` (`ephemeral: true`) reaches every client. A binding never
+  finds its thread through `thread/loaded/list`.
+- **Replay to our client.** After a break and a new `thread/resume`, a
+  pending server request is sent again with the same id and the same id type
+  (a number), 0.1–0.2 ms after the resume answer, with or without
+  `experimentalApi`. An answer from the new connection is taken: one run, and
+  the TUI's dialog closes. A request answered before the break is not
+  replayed.
+- **The snapshot.** `thread/resume` with `initialTurnsPage` (experimental)
+  answers with the newest turns and a `backwardsCursor`, which pages towards
+  newer turns; older turns come by the page's `nextCursor`. Snapshot plus the
+  epoch's events, merged monotonically, gives the same end state as a fresh
+  `thread/read`. An agent message still streaming is missing from the
+  snapshot, and the new connection gets its deltas but never its
+  `item/started`. What an in-progress item looks like in the snapshot
+  differs: 0.174.0 had `commandExecution:inProgress`, 0.172.0 only the
+  `userMessage`. `turn/completed` has `itemsView: "summary"`: it is not the
+  full item list.
+- **Answers from two clients.** With the TUI showing a command approval, an
+  answer from our client runs the command once (`accept`) or not at all
+  (`decline`, item `declined`), and the TUI's dialog closes on its own. The
+  server takes the first answer per id and drops the rest.
+  `availableDecisions` for a command was `accept`,
+  `acceptWithExecpolicyAmendment` and `cancel`: `decline` is not listed but
+  is taken, and `acceptForSession` was not offered. A file change asks with
+  `item/fileChange/requestApproval`; the change is on the `fileChange` item
+  and `turn/diff/updated` follows.
+- **Client message ids come back.** `turn/start` and `turn/steer` with
+  `clientUserMessageId` give a `userMessage` whose `clientId` is that id, in
+  `item/started` and `item/completed`. The thread's history keeps the
+  `clientId` of the first prompt only, so a steer's echo is evidence live
+  and not after a reconnect. A prompt typed in the TUI carries the TUI's own
+  UUID as `clientId`, never `null`.
+- **Turns.** `turn/start` while a turn runs starts no turn: it answers with
+  the running turn's id and the text joins it, as a steer would.
+  `turn/steer` answers `{turnId}`; after the turn ended it is `-32600 no
+  active turn to steer`. `turn/interrupt` answers `{}`, then
+  `turn/completed` with `interrupted`; a second interrupt is `-32600 no
+  active turn to interrupt`. `thread/status/changed` to `active` comes
+  before `turn/started`, and to `idle` before `turn/completed`
+  (`tests/fixtures/codex-app-server/0.174.0/messages.jsonl`), so neither the
+  status nor the newest turn alone says whether a turn runs.
+- **A thread switch in the TUI.** `/new` gives our client a `thread/started`
+  for a new thread with `ephemeral: false` and no `parentThreadId` or
+  `agentRole`; the server keeps both threads loaded. `/resume` and sub-agents
+  were not measured.
+- **A server restart.** A new server on a new socket
+  (`<binding>.2.sock`) resumes the same thread. Its first request has id 0
+  again: numeric ids are reused, so a request is named by binding,
+  generation and id.
+- **Beside the user's daemon.** A private server on the same `~/.codex`
+  answers `account/read` without a new sign-in, runs the user's hooks, and
+  makes the title call. The daemon kept its pid and start time.
+- **The input lease document** (measured for ADR-0022, unused since
+  ADR-0023). Herdr Core's `doc.set` at a version is the one arbiter between
+  Gjetr clients: 1000 of 1000 local races and 200 of 200
+  over SSH had exactly one winner. A `doc` event reaches the other client
+  p50 11 ms, p95 35 ms, max about 100 ms over SSH; it carries no value, so
+  the store reads the document again. Not measured: a core restart in the
+  middle of a write, a document that cannot be saved, more than two clients.
+
+Built on those facts (`src/codex/`, `src/agentSession/`,
+`src/hc/managedCodex.ts`, `managedAgents.ts`, `managedWatcher.ts`):
+
+- **Labels are the binding.** The server terminal carries `gjetr.codex`
+  (binding id), `gjetr.codex.role=server`, `.scope` (`space:<id>` or
+  `cwd:<root>`), `.gen`, `.sock`, `.bin`, `.ver` and `.started`, and no
+  `herdr.space`, so herdr-app leaves it out. `gjetr.codex.thread` is written
+  on it after `turn/started` of the first message: the commit point. Before
+  that only the starting client knows the start; another client lists a
+  server without a thread as an unfinished start only after two minutes.
+  Before the first `turn/start`, `gjetr.codex.first` names the thread it
+  goes to, and the turn is sent only once the core took it: a core outage
+  after `thread/start` then starts nothing, rather than a turn no window
+  could find once Obsidian closed. It is not the commit point: it is what a
+  later read commits from once the starting client is gone with the commit
+  it owed (Obsidian closed before the label landed). Any client that lists
+  the start as unfinished asks Codex with `thread/resume` and commits only
+  when it answers; a client the platform rule refuses lists none, and so
+  never publishes a binding or starts a TUI. A thread with no rollout is asked again 30 s later (the
+  first ask may have come between the mark and the turn), and stays
+  unfinished for Remove after the second. A first turn whose fate no probe
+  could tell is published nowhere, not even by the client that sent it,
+  until a probe finds the turn or another window commits it; the starting
+  client asks again every 15 s on its own timer, and at once on Try again.
+  A start still in its grace and a rest over are read again on a timer,
+  since a quiet core sends nothing then. Remove reads the server's labels from the core right
+  before it kills it. The TUI carries binding, role `tui`, scope, thread
+  and generation. Every call the bootstrap makes waits
+  15 s for its answer (the preflight's `machine.exec` its own 40 s on top),
+  then counts as a lost answer: a mark the core never answers ends the start
+  with "could not record the new thread", and a server whose cleanup failed
+  is listed as unfinished once its grace is over.
+- **Preflight.** One `sh` script once per connection, as it comes up, and
+  again per start of a server or a TUI (only the connection's, from the
+  vault's folder, decides whether "Codex (managed)" is offered; a start's
+  own check, in its own folder, refuses that start alone): Linux host,
+  the program resolved to one absolute path (a mise or asdf shim resolved
+  with `which`, never run), version at least 0.172.0, `app-server` takes
+  `unix://`, `resume` takes `--remote`, an absolute socket folder under 100
+  bytes. A version outside 0.172.0 and 0.174.0 starts with "not tested with
+  this Codex version".
+- **Where it is offered** is one table in `src/codex/managed.ts`: a local
+  core from a desktop on the same machine (Linux, macOS), a Linux host over
+  SSH from a Linux or macOS desktop (`codex app-server proxy`, on for
+  everyone since 0.12.0; the betas' hidden `codexManagedRemotePreview` is
+  gone and a stored value is dropped on load), and a phone whose relay
+  carries App Server streams. A Windows desktop, WSL and a Mac host over
+  SSH are not offered. The + menu offers "Codex (managed)" only once the
+  connection's preflight passed too; until it answered, and when it failed,
+  only plain Codex is there. An agent's own check of its program, for its
+  TUI or a restart, never stands for the connection's.
+- **No input owner** (ADR-0023, replacing ADR-0022's lease). The native
+  view, the TUI and every other Gjetr window are equal clients of the
+  thread: each prompts, steers, stops and answers whenever it is connected,
+  and Gjetr writes no hc document for it. A lost `turn/start` answer on the
+  first message counts a `turn/started` already seen, then a resume that
+  finds the turn, as proof; a resume Codex refuses with `-32600 no rollout
+  found` is the only "no turn", and any other refusal is unknown. A prompt
+  whose answer was lost is unconfirmed in the window that sent it only,
+  until a `userMessage` with its id shows in the thread. Two answers to one
+  request from two windows: Codex takes the first, and the other's card
+  closes on `serverRequest/resolved`. A queued prompt is held back while
+  the status is `active` or the newest turn has no outcome.
+- **Message ids** are `gjetr:<client>:<intent>`: the evidence a prompt or
+  steer arrived. A `userMessage` with another `clientId` is the TUI's, and
+  is conversation only.
 
 ## Windows, WSL and where programs are (issue #121)
 
@@ -3491,3 +3835,82 @@ and `TestWindowsServiceLive`)
   `devices.json` is written, flushed and scanned), past the handshake limit
   two tests had set for the step after it.
 
+
+## The phone relay, protocol 2: what hc was measured to do
+
+Protocol 2 of the relay (`gjetr-relay.2`: one socket, a control channel, up
+to four pipes, the relay's own read-only calls) is specified in
+`spec-relay-v2.md` in the docs root and decided in ADR-0019. As shipped in
+0.12.0 (Lasse, 2026-12-07) it carries pipes only: the relay reads no files
+for the phone (no `tail`, `file.read` or `file.list`; the transcript reader
+is not in the binary), and the phone sends no early block. A pipe is an
+`hc connect` (`pipe.open`) or, with the `codex` capability, a managed Codex
+App Server's socket (`codex.open`, below). The relay's side is `relay/internal/relay/session2.go`. It rests on
+these facts about `hc connect`, measured against hc 0.1.21 on this machine on
+2026-12-03 with 64 to 69 terminals and three federated machines:
+
+- **A frame may ride with `hello`.** `hello {generation: 1, framed: true}` and
+  the frames of the first calls (`server.status`, `events.subscribe`,
+  `doc.get`), written to `hc connect`'s stdin in one write, are all answered:
+  the hello reply comes as the plain line it always is, then the calls'
+  frames, then events. So the phone may send `pipe.open` and the pipe's first
+  bytes in one flight, and the relay hands them to the child as they come.
+  The relay's baseline run measured the same on 0.1.22.
+- **Spawn to ready.** From starting `hc connect` to its hello reply: 1.5 ms
+  median (1.4 to 4.1) with the core running. Starting a child ahead of the
+  phone's `pipe.open` would save nothing a phone can see, so the relay starts
+  each child when its pipe is opened.
+- **Plain mode serves the relay's own calls.** Without a hello, `hc connect`
+  answers JSON-RPC lines, one line each, in the order they were written. The
+  relay keeps one such child for `terminal.list`, `doc.get` and
+  `server.status` (`relay/internal/corecall`, one call at a time, 5 s limit,
+  started again when it dies). Five calls ran on one child; a `doc.get` of a
+  name that does not exist is a result, not an error. The live check is
+  `GJETR_LIVE_HC=~/.local/bin/hc go test ./internal/corecall -run TestLiveHC -v`.
+- **`terminal.list {all: true}` is the subscribe snapshot.** It returned the
+  same 64 terminals as `events.subscribe`'s reply, each with the same 28 keys;
+  `terminal.list {}` returned 53, without the finished ones. The result's
+  other keys are `hidden_finished` and `machines` where the snapshot has
+  `channel` and `seq`: the list has no sequence number, so a phone that shows
+  it first still takes `events.subscribe`'s snapshot as the truth when it
+  arrives. One call took about 20 ms on the idle machine and 40 to 140 ms
+  while it was busy.
+- **Sizes.** That list was 75,841 bytes as JSON and 10,191 deflated (80,916
+  bytes with 69 terminals); `doc.get {name: "herdr-app"}` 5.9 KB and 1.8 KB.
+  The relay deflates a body of 256 bytes or more when the phone named
+  `z.deflate-raw` and the result is smaller, each message on its own.
+
+### Codex pipes: the phone's way to a managed App Server
+
+The phone reaches a managed Codex agent's App Server (see "Codex: managed
+App Server") through a pipe on its protocol 2 socket whose far end is the
+App Server's Unix socket on the host. The phone names the agent by
+`{bindingId, generation}` only (`src/relay/codexStreams.ts`,
+`RelayMux.openCodex`); the relay finds the live, local, newest-generation
+server terminal of that binding with its own `terminal.list`, builds the
+path `<dir>/<binding>.<gen>.sock` from its own environment (`gjetr/codex`
+under `$XDG_RUNTIME_DIR`, `/run/user/<uid>` or `~/.cache`), requires the
+`gjetr.codex.sock` label to name it, checks ownership and permissions, and
+dials it in Go (`relay/internal/relay/codex.go`). The rules and refusal kinds
+are in `relay/README.md`, "Codex pipes". Dialling in Go, not a
+`codex app-server proxy --sock` child, keeps the relay free of the Codex
+binary and its PATH, and costs one file descriptor per pipe instead of a
+process.
+
+Verified on 2026-12-07 on this machine (Codex 0.174.0, an isolated
+herdr-core 0.1.23, the relay built from this branch on port 18799, the
+phone's own code bundled for Node):
+
+- **Codex makes the listen path a link.** `codex app-server --listen
+  unix://<dir>/<binding>.1.sock` leaves a symbolic link at that path to a
+  socket `/tmp/codex-daemon-<uid>/<64 hex>`, a folder of mode 0700. Node's
+  `net.connect` follows it, so the desktop never noticed. The relay follows
+  exactly one link, to a socket in a folder only the user can write.
+- **Through the relay.** `codex.open` to `pipe.opened` took 14 ms; the
+  WebSocket upgrade, `initialize`, `thread/start`, `turn/start` against the
+  Responses stub, `turn/completed` and `thread/read` (one turn, the
+  `userMessage` and the `agentMessage`) all went through the pipe unchanged.
+  An unknown binding was refused `not_found`, generation 2 of a binding at 1
+  `stale`, a terminal with the binding label but no server role
+  `not_found`. Closing the WebSocket ended the pipe and left the App Server
+  running.

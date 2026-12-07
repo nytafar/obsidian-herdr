@@ -503,6 +503,8 @@ export const REMOVED_SETTING_KEYS: readonly string[] = [
 	'workspaceId',
 	'remote',
 	'defaultAgentKind',
+	// The hidden managed Codex over SSH preview of the 0.12.0 betas: on for everyone since.
+	'codexManagedRemotePreview',
 ];
 
 /**

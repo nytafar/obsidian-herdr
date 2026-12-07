@@ -358,3 +358,29 @@ describe('Claude 2.1.332’s pickers', () => {
 		expect(parseClaudeSettingsScreen(ask.replace('  Enter to confirm · Esc to cancel', '  Enter to go')).kind).toBe('unknown');
 	});
 });
+
+/**
+ * Claude Code 2.1.337 (recorded 2026-12-07 over herdr 0.9.5, a fresh session
+ * before its first prompt): the model picker's hint starts with `↑/↓ to
+ * navigate · `; the indent, the rows and the effort picker are 2.1.332's.
+ * Without this layout no model pick took on 2.1.337, before the first
+ * message or after it ("the model picker did not open after /model").
+ */
+describe('Claude 2.1.337’s pickers', () => {
+	const DIR_337 = join(__dirname, 'fixtures', 'screens', 'claude-2.1.337');
+	const parse337 = (name: string): SettingsScreen => parseClaudeSettingsScreen(readFileSync(join(DIR_337, name), 'utf8'));
+
+	it('model-picker: the rows above "More models", under the navigate hint', () => {
+		const picker = parse337('herdr-model-picker.txt') as ModelPickerScreen;
+		expect(rowsOf(picker)).toEqual(['1 Default (recommended)', '2 Opus 5.5 *', '3 Fable 5.2', '4 Sonnet 5.5', '5 Haiku 5.5']);
+		expect(picker.cursor).toBe(2);
+	});
+
+	it('effort-picker: as 2.1.332 drew it', () => {
+		expect(parse337('herdr-effort-picker.txt')).toEqual<EffortPickerScreen>({
+			kind: 'effort-picker',
+			levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+			selected: 'high',
+		});
+	});
+});

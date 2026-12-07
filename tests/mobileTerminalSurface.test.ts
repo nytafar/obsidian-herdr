@@ -15,6 +15,7 @@ import {
 	COPY_REFUSED_MESSAGE,
 	HIDDEN_GRACE_MS,
 	MobileTerminalSurface,
+	MOBILE_CONTROLLED_STATUS,
 	RESUME_REATTACH_MS,
 	mobileStatus,
 	type SurfaceWindow,
@@ -200,7 +201,7 @@ const settle = async (): Promise<void> => {
 	for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-function setup(records?: Record<string, unknown>[]) {
+function setup(records?: Record<string, unknown>[], switchControlled?: (to: 'stream' | 'tui') => void) {
 	const win = fakeWindow();
 	const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv', remoteVaultPath: '/home/lasse/hvelv' });
 	scope.setSpaces([]);
@@ -274,7 +275,7 @@ function setup(records?: Record<string, unknown>[]) {
 			workspace: '',
 		},
 	} as unknown as MobileConnection;
-	const context = { app: { loadLocalStorage: () => null, saveLocalStorage: () => undefined }, paneId: 't9t', connection, owner: new Component() } as unknown as SessionSurfaceContext;
+	const context = { app: { loadLocalStorage: () => null, saveLocalStorage: () => undefined }, paneId: 't9t', connection, owner: new Component(), ...(switchControlled ? { switchControlled } : {}) } as unknown as SessionSurfaceContext;
 	const surface = new MobileTerminalSurface(context, deps);
 	const { el, host } = hostEl();
 	/** The terminal's own element, once mounted, with a box of `width` px. */
@@ -331,6 +332,19 @@ describe('the mobile terminal surface', () => {
 		await settle();
 		expect(t.sessions).toHaveLength(0);
 		expect(t.el.findAll('herdr-mobile-terminal-status')[0]?.textContent).toContain('Use the native view');
+	});
+
+	it("offers Open as TUI on a controlled agent's stream face, not Reconnect, and runs the switch", async () => {
+		const asked: string[] = [];
+		const t = setup([controlled('stream')], (to) => asked.push(to));
+		t.surface.mount(t.host);
+		await settle();
+		const strip = t.el.findAll('herdr-mobile-terminal-status')[0];
+		const buttons = strip?.findAll('herdr-mobile-terminal-reconnect') ?? [];
+		expect(buttons.map((button) => button.textContent)).toEqual(['Open as TUI']);
+		buttons[0]?.dispatch('click');
+		expect(asked).toEqual(['tui']);
+		expect(t.sessions).toHaveLength(0);
 	});
 
 	it('asks again once the relay lists the pane: a stream face found late is let go of', async () => {
@@ -493,6 +507,10 @@ describe('mobileStatus', () => {
 				detail: 'x',
 			}),
 		).toEqual({ text: 'Session closed: herdr-core closed the stream; trying again.', detail: 'x' });
+	});
+
+	it("keeps a controlled agent's switch as the strip's action", () => {
+		expect(mobileStatus(MOBILE_CONTROLLED_STATUS)).toMatchObject({ action: 'tui' });
 	});
 });
 

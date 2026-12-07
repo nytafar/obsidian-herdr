@@ -2,7 +2,7 @@
 
 Obsidian as an agentic workspace for knowledge work. Your agents work in your
 vault, next to your notes: open any one as a live terminal tab, or, for Claude
-Code, as a native view that renders the session as Markdown.
+Code and Codex, as a native view that renders the session as Markdown.
 
 The plugin doesn't own the harness. Agents run in
 [herdr-core](https://github.com/herdrdev/herdr-core) or
@@ -35,7 +35,8 @@ there. See the [remote guide](docs/runtimes.md#the-vault-must-exist-on-both-mach
   and plans from a card in the view. The prompt box has `/` and `@`
   completion, images, queued prompts you can send now, edit or discard, and
   model, effort and permission mode pickers with the context used beside
-  them.
+  them. Codex gets the same view on herdr-core: start it as **Codex
+  (managed)**, and the view and Codex's own terminal share the thread.
 
 ![An agent waiting on a question in the native view, beside the note it read: a trial plan comparing three candidate guilds by place, water, light, first harvest and labour. Under the session header and the prompt, a card headed "Claude asked a question" asks which guild should go first, offers three choices, each with a one-line trade-off, and has an answer of your own half typed in its field, with Send, Cancel and Open in terminal. In the agent list under the file tree, that agent's row is marked blocked.](images/desktop-3-question-card.webp)
 
@@ -72,8 +73,8 @@ stay on your machine with herdr-core; the phone is a window onto them.
   from the phone's picker, the pickers, queued prompts kept on the phone,
   and the waiting card that answers Claude's questions, permissions and
   plans.
-- **Terminal tabs** with a key bar for what a phone keyboard lacks, for
-  Codex, Pi or any agent that is not Claude Code.
+- **Terminal tabs** for any agent, with a key bar for what a phone keyboard
+  lacks: the way in for Pi, plain Codex or any agent without a native view.
 - **Starting agents** from the sheet or from a note's or folder's menu, and
   notices when an agent is blocked or done.
 - **Its own settings**, kept on the phone, over the desktop's when your vault
@@ -102,7 +103,8 @@ up.
 | herdr | over SSH | yes | no | yes | no |
 | Claude, run by Obsidian | this machine | Linux only | yes | no | no |
 
-The native view is for Claude Code; every other agent CLI gets the terminal.
+The native view is for Claude Code, and on herdr-core for Codex started as
+**Codex (managed)**; every other agent CLI gets the terminal.
 You can add several runtimes and switch between them; one is active at a time,
 and each device remembers its own.
 Details per runtime are in [docs/runtimes.md](docs/runtimes.md).

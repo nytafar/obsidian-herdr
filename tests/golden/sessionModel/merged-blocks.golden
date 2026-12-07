@@ -1,0 +1,879 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 4,
+   "caveat": null,
+   "floor": 0,
+   "last": "a5",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 0,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:04.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt.\n\nEverything after it belongs to that turn."
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_3",
+      "text": "A second message stays its own block."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1192,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      1192
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ef7dad327dd7950b","status":"working","turns":["u2"]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 4,
+   "caveat": null,
+   "floor": 0,
+   "last": "a5",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 0,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:04.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt.\n\nEverything after it belongs to that turn."
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_3",
+      "text": "A second message stays its own block."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1192,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      1192
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d390d5885e8fb463","status":"working","turns":["u2"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c5d1b3aadeec3860","status":"working","turns":["u2"]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 4,
+   "caveat": null,
+   "floor": 0,
+   "last": "a5",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 0,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:04.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt.\n\nEverything after it belongs to that turn."
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_3",
+      "text": "A second message stays its own block."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1192,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      1192
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0784975e68e88aab","status":"working","turns":["msg_2"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0784975e68e88aab","status":"working","turns":["msg_2"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"212f053dc0ed6aff","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 4,
+   "caveat": null,
+   "floor": 0,
+   "last": "a5",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 0,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:04.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt.\n\nEverything after it belongs to that turn."
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_3",
+      "text": "A second message stays its own block."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1192,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      1192
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"212f053dc0ed6aff","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 4,
+   "caveat": null,
+   "floor": 0,
+   "last": "a5",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 0,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:04.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt.\n\nEverything after it belongs to that turn."
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_3",
+      "text": "A second message stays its own block."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1192,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      1192
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d390d5885e8fb463","status":"working","turns":["u2"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d390d5885e8fb463","status":"idle","turns":["u2"]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"96911aac28e5f39b","status":"idle","turns":["u2"]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"idle","turns":["u2"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 4,
+   "caveat": null,
+   "floor": 0,
+   "last": "a5",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 1,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 2,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 0,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:04.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt.\n\nEverything after it belongs to that turn."
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_3",
+      "text": "A second message stays its own block."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1192,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      1192
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"c5d1b3aadeec3860","status":"working","turns":["u2"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b2916ec792790543","status":"working","turns":["u2"]}
+{"change":{"changedTurnIds":["u2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"380715a988f946a6","status":"working","turns":["u2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 6,
+   "caveat": null,
+   "floor": 0,
+   "last": "a3",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a2",
+       {
+        "answers": 5,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a3",
+       {
+        "answers": 6,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a4",
+       {
+        "answers": 3,
+        "turn": "u2"
+       }
+      ],
+      [
+       "a5",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ],
+      [
+       "u2",
+       {
+        "answers": 4,
+        "turn": "u2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:10:02.000Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_2",
+      "text": "weighing the rule"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_2",
+      "text": "A turn starts at a human prompt."
+     }
+    ],
+    "headings": [],
+    "id": "u2",
+    "prompt": "Explain the turn rule",
+    "ts": "2026-09-15T09:10:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 698,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u2",
+      698
+     ]
+    ]
+   }
+  }
+ }
+}

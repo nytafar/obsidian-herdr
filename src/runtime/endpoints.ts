@@ -35,6 +35,7 @@ import type { RuntimeConfig, RuntimeKind, RuntimeSettings } from '../runtimes';
 import type { TabLabels } from '../tabLabels';
 import type { CommandCatalogSource } from '../native/commandCatalog';
 import type { AgentControls } from '../native/agentControls';
+import type { ConversationSource } from '../native/conversationSource';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import { nativeAdapterFor, type NativeSessionAdapter, type RuntimeActions, type RuntimeKindAdapter } from './kind';
@@ -73,6 +74,9 @@ export interface EndpointResolverDeps {
  * the label event usually land within a round trip.
  */
 export const PIN_SETTLE_MS = 10_000;
+
+/** Why a runtime of a kind without managed agents offers no "Codex (managed)" (spec 0.12.0, §8.1). */
+export const MANAGED_CODEX_ELSEWHERE = 'managed Codex runs on herdr-core only';
 
 interface PendingPin {
 	pinned: boolean;
@@ -193,6 +197,27 @@ export class EndpointResolver {
 	}
 
 	/**
+	 * Whether this client may start Codex managed on a runtime: its kind's
+	 * platform rule, and the preflight of the runtime's connection passed
+	 * (spec 0.12.0, §8.1, §11.1).
+	 */
+	managedCodex(runtime: Readonly<RuntimeConfig>): boolean {
+		return this.managedCodexReason(runtime) === null;
+	}
+
+	/**
+	 * Why "Codex (managed)" is not offered on a runtime now, or null when it
+	 * is: its kind's answer, the platform rule and then the preflight of the
+	 * runtime's connection (spec 0.12.0, §8.1, §11.1).
+	 */
+	managedCodexReason(runtime: Readonly<RuntimeConfig>): string | null {
+		const kind = this.kindOf(runtime.kind);
+		if (kind.managedCodexStartIssue) return kind.managedCodexStartIssue(runtime);
+		if (kind.managedCodexIssue) return kind.managedCodexIssue(runtime);
+		return MANAGED_CODEX_ELSEWHERE;
+	}
+
+	/**
 	 * The native view's session watcher for panes on this runtime (ADR-0006),
 	 * or null while that runtime is not the published one or cannot back a
 	 * native view. Never the published runtime's on another's behalf.
@@ -201,6 +226,16 @@ export class EndpointResolver {
 		const connection = this.connection(endpointId);
 		if (!connection) return null;
 		return this.native(connection.endpoint)?.watcher(connection) ?? null;
+	}
+
+	/**
+	 * Where this runtime's managed threads are read (spec 0.12.0, §6.1), or
+	 * null while it is not the published one or has none.
+	 */
+	threads(endpointId: string): ConversationSource | null {
+		const connection = this.connection(endpointId);
+		if (!connection) return null;
+		return this.native(connection.endpoint)?.threads?.(connection) ?? null;
 	}
 
 	/** Where this runtime's transcripts are read, or null while they cannot be. */

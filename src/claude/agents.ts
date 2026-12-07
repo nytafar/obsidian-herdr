@@ -103,6 +103,8 @@ import type { PtyPlatform, PtySpawn, PtyTools } from './pty';
 import { SharedPty, type PtyAttachment, type PtyOpenHow, type PtyViewer } from './sharedPty';
 import { planViewSwitch, TUI_BUSY, type ClaudeProcessMode } from './viewSwitch';
 import { nodeCrypto, nodeOs, nodePath } from '../nodeOnDemand';
+import { cleanSessionName, renameCommand, RENAME_WHILE_WORKING, sessionNameFromTitle } from '../agentName';
+import { stripTitleSpinner } from '../herdr/scope';
 
 type PlatformPath = import('node:path').PlatformPath;
 
@@ -114,8 +116,14 @@ export interface StoredClaudeSession {
 	sessionId: string;
 	/** Where the agent runs, absolute. */
 	cwd: string;
-	/** The name the row shows. */
+	/** The name the agent was started with, from the name pattern: what the row shows until the session has a name. */
 	name: string;
+	/**
+	 * The session's own name, from Claude's `session_title_changed` after a
+	 * `/rename` (finding `agent-names`); the row shows it over {@link name}.
+	 * Absent while the session has none.
+	 */
+	sessionName?: string;
 	/**
 	 * The session has had a turn, so Claude has written its transcript and it
 	 * is continued with `--resume`. Absent until then, and on rows stored
@@ -180,6 +188,7 @@ export function normalizeClaudeSessions(
 				sessionId,
 				cwd,
 				name: typeof row.name === 'string' ? row.name : '',
+				...(typeof row.sessionName === 'string' && row.sessionName.trim() ? { sessionName: row.sessionName.trim() } : {}),
 				...(row.started === true ? { started: true } : {}),
 				...((CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(row.permissionMode)
 					? { permissionMode: row.permissionMode as ClaudePermissionMode }
@@ -202,6 +211,8 @@ export type ClaudeAgentStatus = 'stopped' | 'idle' | 'working' | 'blocked' | 'do
 export interface ClaudeAgentView {
 	id: string;
 	name: string;
+	/** The session's own name ({@link StoredClaudeSession.sessionName}); absent while it has none. */
+	sessionName?: string;
 	cwd: string;
 	sessionId: string;
 	status: ClaudeAgentStatus;
@@ -700,6 +711,27 @@ export class ClaudeAgents {
 		for (const prompt of record.queued.splice(0)) prompt.reject(new Error(reason));
 	}
 
+	/**
+	 * "Rename agent" (finding `agent-names`): `/rename <name>` as a stream-json
+	 * message, a local command with no turn (measured), which resumes a
+	 * stopped agent as a prompt does. Not while a turn runs, which the message
+	 * would join as text, nor while the agent is in its terminal view, where
+	 * the user runs it. The row takes the name when Claude says it changed.
+	 */
+	rename(runtimeId: string, agentId: string, name: string): Promise<void> {
+		try {
+			const record = this.record(runtimeId, agentId);
+			const clean = cleanSessionName(name);
+			if (!clean) throw new Error('a name needs at least one letter');
+			if (record.tui || record.switching) throw new Error(`the agent is in its terminal view; run ${renameCommand(clean)} there`);
+			const status = this.statusOf(record);
+			if (status === 'working' || status === 'blocked') throw new Error(RENAME_WHILE_WORKING);
+			return this.promptNow(runtimeId, agentId, { text: renameCommand(clean), images: [] });
+		} catch (error) {
+			return Promise.reject(asError(error));
+		}
+	}
+
 	/** The `interrupt` control request, while a turn runs; Esc for a TUI, which is Claude's own key for it. */
 	interrupt(runtimeId: string, agentId: string): void {
 		const record = this.record(runtimeId, agentId);
@@ -1138,11 +1170,20 @@ export class ClaudeAgents {
 				// transcript is written by then (measured 2026-11-06).
 				if (event.sessionId && SESSION_ID_RE.test(event.sessionId) && event.sessionId !== record.stored.sessionId) {
 					record.stored.sessionId = event.sessionId;
+					// The name was the old session's: a new one has none until it is named.
+					delete record.stored.sessionName;
 					this.persist(runtimeId);
 					moved = true;
 				}
 				this.markStarted(runtimeId, record);
 				if (moved) this.emit(runtimeId, record.stored.id, 'session');
+				return;
+			}
+			case 'title': {
+				if (record.stored.sessionName === event.title) return;
+				record.stored.sessionName = event.title;
+				this.persist(runtimeId);
+				this.emit(runtimeId, record.stored.id, 'status');
 				return;
 			}
 			case 'result': {
@@ -1517,6 +1558,13 @@ export class ClaudeAgents {
 		if (record.tui !== tui) return;
 		// Claude reports its status only to a terminal that says it can read it.
 		if (scan.probe) tui.write(PROGRAM_STATUS_REPLY);
+		// The TUI titles itself with the session's name, a `/rename` typed there included (finding agent-names).
+		const named = scan.title === undefined ? null : sessionNameFromTitle('claude', stripTitleSpinner(scan.title));
+		if (named && named !== record.stored.sessionName) {
+			record.stored.sessionName = named;
+			this.persist(runtimeId);
+			this.emit(runtimeId, record.stored.id, 'status');
+		}
 		const report = scan.reports.at(-1);
 		if (!report) return;
 		if (scan.reports.some((each) => each.state === 'working')) {

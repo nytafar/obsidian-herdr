@@ -105,6 +105,14 @@ export const ATTACH_TIMEOUT_MS = 15_000;
 const TRANSIENT_KINDS = new Set(['unavailable', 'unreachable', 'busy']);
 /** Input is sent in frames of at most this much. */
 const INPUT_CHUNK_BYTES = 64 * 1024;
+
+/**
+ * How much typing a control session keeps while it dials for its first
+ * attach, to send once the stream is there ("Open in terminal", spec 0.12.0,
+ * §10.1: the user's next keystroke reaches the TUI). More than this is not a
+ * person typing, and is dropped as before.
+ */
+const EARLY_INPUT_MAX_BYTES = 16 * 1024;
 /** Own sizes still in flight that a `size` event may echo. */
 const RECENT_SIZES = 4;
 
@@ -275,6 +283,9 @@ export class HcTerminalSession {
 	/** Ended for good: nothing to attach to any more. */
 	private ended = false;
 	private everAttached = false;
+	/** Keystrokes typed before the first attach answered, sent once it has ({@link EARLY_INPUT_MAX_BYTES}). */
+	private earlyInput: Uint8Array[] = [];
+	private earlyInputBytes = 0;
 	/** A `closed` is showing that a later attach has to take back. */
 	private closedShown: string | null = null;
 	/** The stream closed with a reason; a `restarted` attaches again. */
@@ -339,6 +350,11 @@ export class HcTerminalSession {
 		return { cols: this.lastCols, rows: this.lastRows };
 	}
 
+	/** Whether the stream is attached now; `attached` is said each time it becomes so. */
+	get attached(): boolean {
+		return this.stream !== null && !this.disposed;
+	}
+
 	/** Whether input would reach the program now. */
 	get writable(): boolean {
 		return this.options.mode === 'control' && this.stream !== null && !this.disposed;
@@ -380,12 +396,43 @@ export class HcTerminalSession {
 	/** Keystrokes and pastes: DATA, human activity. Control mode only; never into a controlled agent's stream face. */
 	input(data: string | Uint8Array): boolean {
 		const stream = this.stream;
-		if (!stream || this.options.mode !== 'control' || this.disposed || this.streamFace()) return false;
+		if (!stream) return this.keepEarly(data);
+		if (this.options.mode !== 'control' || this.disposed || this.streamFace()) return false;
 		const bytes = typeof data === 'string' ? utf8Bytes(data) : data;
 		for (let at = 0; at < bytes.length; at += INPUT_CHUNK_BYTES) {
 			stream.write(bytes.subarray(at, at + INPUT_CHUNK_BYTES));
 		}
 		return true;
+	}
+
+	/**
+	 * Typing while a control session dials for its first attach: kept, up to
+	 * {@link EARLY_INPUT_MAX_BYTES}, and sent through {@link input} once the
+	 * stream is there, so the first keystroke after "Open in terminal" is not
+	 * lost (spec 0.12.0, §10.1). Only before the first attach: a session that
+	 * attached once and dropped says so, and what is typed then is not sent
+	 * later to a program that may have moved on.
+	 */
+	private keepEarly(data: string | Uint8Array): boolean {
+		if (this.options.mode !== 'control' || this.disposed || this.ended || !this.started || this.everAttached) return false;
+		const bytes = typeof data === 'string' ? utf8Bytes(data) : data;
+		if (this.earlyInputBytes + bytes.length > EARLY_INPUT_MAX_BYTES) return false;
+		this.earlyInput.push(bytes);
+		this.earlyInputBytes += bytes.length;
+		return true;
+	}
+
+	private dropEarly(): void {
+		this.earlyInput = [];
+		this.earlyInputBytes = 0;
+	}
+
+	/** Sends what was typed before the first attach, each piece through the gate again. */
+	private sendEarly(): void {
+		const early = this.earlyInput;
+		this.earlyInput = [];
+		this.earlyInputBytes = 0;
+		for (const bytes of early) this.input(bytes);
 	}
 
 	/** Emulator replies: AUTOMATIC_INPUT when both ends support it, else DATA. */
@@ -619,6 +666,8 @@ export class HcTerminalSession {
 			this.closedShown = null;
 			this.emit('reopened');
 		}
+		this.sendEarly();
+		this.emit('attached');
 		if (!this.subscription) await this.subscribe(connection);
 	}
 
@@ -849,6 +898,8 @@ export class HcTerminalSession {
 	}
 
 	private showClosed(reason: string): void {
+		// Typed for an attach that did not come: not sent to a later one.
+		this.dropEarly();
 		if (this.closedShown === reason) return;
 		this.closedShown = reason;
 		this.emit('closed', reason);
@@ -884,6 +935,7 @@ export class HcTerminalSession {
 	}
 
 	private teardown(): void {
+		this.dropEarly();
 		if (this.retryTimer !== null) this.timers.clearTimeout(this.retryTimer);
 		this.retryTimer = null;
 		if (this.drainTimer !== null) this.timers.clearTimeout(this.drainTimer);

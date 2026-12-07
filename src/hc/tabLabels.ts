@@ -1,7 +1,7 @@
 /**
  * herdr-core's tab labels (ADR-0005): herdr-app keeps tabs in its document,
- * terminals carry `herdr.tab=<id>`, so grouping by tab reads the scope's
- * resolved space. Nothing is fetched here: the scope re-reads the document on
+ * where each tab's layout names its terminals (herdr-app sets no `herdr.tab`
+ * label on them), so grouping by tab reads the scope's resolved space. Nothing is fetched here: the scope re-reads the document on
  * its `doc` event and says when the names may have moved.
  */
 

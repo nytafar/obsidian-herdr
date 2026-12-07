@@ -477,3 +477,11 @@ describe('the session setting requests (#162)', () => {
 		});
 	});
 });
+
+describe('the session name (finding agent-names)', () => {
+	it('reads session_title_changed, as /rename sends it (measured on 2.1.337), and nothing from an empty title', () => {
+		const line = { type: 'system', subtype: 'session_title_changed', title: 'navnetest', uuid: 'u1', session_id: SESSION };
+		expect(parseStreamLine(JSON.stringify(line))).toEqual({ type: 'title', title: 'navnetest' });
+		expect(parseStreamLine(JSON.stringify({ ...line, title: '  ' }))).toEqual({ type: 'other' });
+	});
+});

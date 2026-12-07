@@ -15,6 +15,7 @@
  * chunks is held until its terminator arrives. Pure.
  */
 
+import { utf8Text } from '../bytes';
 import type { BlockKind } from '../native/sessionWatcher';
 
 /** What the plugin answers the probe with: the states and kinds it understands, as herdr-core does. */
@@ -36,11 +37,18 @@ export interface ProgramStatusScan {
 	/** The program asked whether the terminal understands OSC 7501. */
 	probe: boolean;
 	reports: ProgramStatusReport[];
+	/**
+	 * The newest window title the program set (OSC 0 or 2): Claude's session
+	 * name once it has one, "Claude Code" before (finding `agent-names`).
+	 * Absent when the bytes set none.
+	 */
+	title?: string;
 }
 
 // eslint-disable-next-line no-control-regex -- escape sequences are the point
-const SEQUENCE = /\x1b\]7501;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
-const START = '\x1b]7501;';
+const SEQUENCE = /\x1b\](7501|0|2);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+const STARTS = ['\x1b]7501;', '\x1b]0;', '\x1b]2;'];
+const LONGEST_START = Math.max(...STARTS.map((each) => each.length));
 /** A held, unterminated sequence longer than this is not one. */
 const MAX_HELD = 1024;
 
@@ -72,7 +80,12 @@ export class ProgramStatusScanner {
 		let end = 0;
 		for (const match of text.matchAll(SEQUENCE)) {
 			end = match.index + match[0].length;
-			const body = match[1] ?? '';
+			const body = match[2] ?? '';
+			if (match[1] !== '7501') {
+				// The text holds one byte per char: the title is UTF-8.
+				result.title = utf8Text(Uint8Array.from(body, (char) => char.charCodeAt(0)));
+				continue;
+			}
 			if (body === '?' || body.startsWith('?:')) {
 				result.probe = true;
 				continue;
@@ -81,12 +94,12 @@ export class ProgramStatusScanner {
 			if (report) result.reports.push(report);
 		}
 		// An unterminated sequence, or the first bytes of one, waits for the rest.
-		const start = text.lastIndexOf(START);
+		const start = Math.max(...STARTS.map((each) => text.lastIndexOf(each)));
 		if (start >= end && start >= 0) {
 			if (text.length - start <= MAX_HELD) this.held = text.slice(start);
 		} else {
-			for (let n = Math.min(START.length - 1, text.length - end); n > 0; n--) {
-				if (START.startsWith(text.slice(-n))) {
+			for (let n = Math.min(LONGEST_START - 1, text.length - end); n > 0; n--) {
+				if (STARTS.some((each) => each.startsWith(text.slice(-n)))) {
 					this.held = text.slice(-n);
 					break;
 				}

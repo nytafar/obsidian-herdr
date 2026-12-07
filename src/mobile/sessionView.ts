@@ -55,12 +55,19 @@ export interface SessionSurfaceContext {
 	onChange?: (listener: () => void) => () => void;
 	/** Shows the other surface in this tab, for a switch of the surface's own. */
 	switchSurface?: () => void;
+	/**
+	 * Shows another terminal of the same agent in this tab, on `surface`: a
+	 * managed Codex agent's TUI once "Open in terminal" started it.
+	 */
+	showPane?: (paneId: string, surface?: SessionSurfaceKind) => void;
 	/** This phone's settings as they are now (ADR-0015); absent, every one at its baseline (a test). */
 	phone?: () => PhoneSettings;
 	/** The conversation came up or went: {@link SessionSurface.toc} answers otherwise now. */
 	conversationChanged?: () => void;
 	/** What this phone kept from last time (`./phoneMemory.ts`); absent, nothing is kept. */
 	memory?: PhoneMemory;
+	/** Runs this tab's controlled Claude agent (ADR-0021) as its TUI or controlled again; absent in a test. */
+	switchControlled?: (to: 'stream' | 'tui') => void;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -76,6 +83,8 @@ export interface SessionSurface {
 	restoreReadingPosition?(position: ReadingPosition): void;
 	/** Adds the surface's own entries to the tab's menu, while it is mounted. */
 	onMenu?(menu: Menu): void;
+	/** True once the surface no longer fits its pane (its role became known), so the tab builds it again. */
+	outdated?(): boolean;
 	/** The prompt being written, where the surface has a prompt box; null when it is empty. */
 	draft?(): PromptDraft | null;
 	restoreDraft?(draft: PromptDraft): void;
@@ -159,6 +168,12 @@ export interface SessionViewHost {
 	starting?(): boolean;
 	/** What this phone kept from last time, handed to each surface. */
 	memory?: PhoneMemory;
+	/** The view switch of a controlled Claude agent (ADR-0021), handed to each surface for its own pane. */
+	switchControlled?(paneId: string, to: 'stream' | 'tui'): void;
+	/** Whether the agent's session can be named from here (finding `agent-names`). */
+	canRename?(paneId: string): boolean;
+	/** "Rename agent": the prompt, then the rename, of the agent at `paneId` on `host` only. */
+	renameAgent?(paneId: string, host: string): void;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -278,7 +293,7 @@ export class MobileSessionView extends ItemView {
 		this.register(
 			this.host.onChange(() => {
 				// Nothing mounted yet: what the tab says may have moved on ("Connecting…").
-				if (this.host.connection() !== this.mountedOn || (!this.mountedOn && this.state.paneId)) this.remount();
+				if (this.host.connection() !== this.mountedOn || (!this.mountedOn && this.state.paneId) || this.surface?.outdated?.()) this.remount();
 				this.refreshTitle();
 			}),
 		);
@@ -352,6 +367,18 @@ export class MobileSessionView extends ItemView {
 			);
 		}
 		this.surface?.onMenu?.(menu);
+		const paneId = this.state.paneId;
+		// Another host's core may have another agent at this address.
+		const host = this.state.host ?? '';
+		if (paneId && this.onCurrentHost() && this.host.renameAgent && this.host.canRename?.(paneId)) {
+			menu.addItem((item) =>
+				item
+					.setSection('herdr-agent')
+					.setTitle('Rename agent')
+					.setIcon('pencil')
+					.onClick(() => this.host.renameAgent?.(paneId, host)),
+			);
+		}
 		menu.addItem((item) =>
 			item
 				.setTitle(this.probeTimer === null ? 'Show layout numbers' : 'Hide layout numbers')
@@ -429,6 +456,22 @@ export class MobileSessionView extends ItemView {
 	switchTo(to: SessionSurfaceKind = otherSurface(this.state.surface)): void {
 		if (to === this.state.surface) return;
 		this.state = { ...this.state, surface: to };
+		this.remount();
+		this.app.workspace.requestSaveLayout();
+	}
+
+	/**
+	 * Shows `paneId` on `to` in this tab, on the same host, and keeps the
+	 * choice. It is another terminal of the same agent (a managed Codex TUI, a
+	 * controlled agent's other face), so the prompt being written goes with it.
+	 */
+	showPane(paneId: string, to: SessionSurfaceKind = this.state.surface): void {
+		if (!paneId || (paneId === this.state.paneId && to === this.state.surface)) return;
+		const mounted = this.mountedAgent;
+		this.unmount();
+		const kept = this.keptDraft;
+		if (mounted && kept?.key === `${mounted.host}\n${mounted.paneId}`) this.keptDraft = { key: `${mounted.host}\n${paneId}`, draft: kept.draft };
+		this.state = { ...this.state, paneId, surface: to };
 		this.remount();
 		this.app.workspace.requestSaveLayout();
 	}
@@ -546,9 +589,11 @@ export class MobileSessionView extends ItemView {
 			owner: this,
 			onChange: (listener) => this.host.onChange(listener),
 			switchSurface: () => this.switchTo(),
+			showPane: (pane, to) => this.showPane(pane, to),
 			conversationChanged: () => this.host.conversationChanged?.(),
 			...(this.host.phone ? { phone: this.host.phone } : {}),
 			...(this.host.memory ? { memory: this.host.memory } : {}),
+			...(this.host.switchControlled ? { switchControlled: (to: 'stream' | 'tui') => this.host.switchControlled?.(paneId, to) } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 		const key = `${connection.hostId}\n${paneId}`;

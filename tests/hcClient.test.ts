@@ -5,13 +5,14 @@
  * transport argv, the connection driven by the real coordinator, and the
  * action mapping.
  */
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HcClient, remoteConnectCommand, sshConnectArgv, STALL_MS, type HcTimers } from '../src/hc/client';
-import { HcActions, agentLaunchLine, hcCoreIsWindows, primeCoreIsWindows, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcTerminalName, TAB_NAME_WAIT_MS } from '../src/hc/actions';
+import { HcActions, agentLaunchLine, hcCoreIsWindows, primeCoreIsWindows, windowsAgentArgv, WINDOWS_PATH_PREFIX, hcTerminalName } from '../src/hc/actions';
 import { hcKeyName, hcKeySender, hcPromptSender } from '../src/hc/wire';
+import { parseTerminal } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
 import { ConnectionCoordinator, endpointOf, type Endpoint } from '../src/connection';
 import { HcError } from '../src/hc/connection';
@@ -799,86 +800,11 @@ describe('herdr-core actions', () => {
 		expect(calls[0]?.params.labels).toEqual({ 'herdr.seen': '0', 'obsidian-herdr.agent': 'claude' });
 	});
 
-	describe('names the tab herdr-app adopts the agent into after its folder (#176)', () => {
-		const tab = (id: string, name: string, terminal: string) => ({
-			id,
-			name,
-			extra: { kept: true },
-			root: { id, type: 'row', children: [{ id: `p-${id}`, type: 'block', content: { terminal } }] },
-		});
-		const docWith = (...tabs: ReturnType<typeof tab>[]) => ({
-			spaces: [{ id: 'sp1', name: 'hvelv', folder: '/v', tabs }],
-			other: 'kept',
-		});
-
-		it('waits for the adoption, then writes the name at the version read', async () => {
-			let reads = 0;
-			const { host, calls } = actionHost((method) => {
-				if (method === 'terminal.run') return { address: 't12' };
-				if (method === 'doc.get') {
-					reads++;
-					// Not adopted on the first read.
-					return reads === 1
-						? { value: docWith(tab('tb1', 'main', 't1')), version: 7 }
-						: { value: docWith(tab('tb1', 'main', 't1'), tab('tb2', '', 't12')), version: 8 };
-				}
-				return { version: 9 };
-			});
-			const actions = new HcActions(host, () => ({ space: { id: 'sp1', name: 'hvelv' } }));
-			await actions.startAgentHere('/home/lasse/hvelv/notes');
-			await actions.tabNamed;
-
-			const set = calls.filter((call) => call.method === 'doc.set');
-			expect(set).toHaveLength(1);
-			expect(set[0]?.params).toEqual({
-				name: 'herdr-app',
-				version: 8,
-				value: docWith(tab('tb1', 'main', 't1'), tab('tb2', 'notes', 't12')),
-			});
-		});
-
-		it('never renames a tab that has a name', async () => {
-			const { host, calls } = actionHost((method) =>
-				method === 'terminal.run' ? { address: 't12' } : { value: docWith(tab('tb2', 'mine', 't12')), version: 3 },
-			);
-			const actions = new HcActions(host, () => ({ space: { id: 'sp1', name: 'hvelv' } }));
-			await actions.startAgentHere('/home/lasse/hvelv/notes');
-			await actions.tabNamed;
-			expect(calls.some((call) => call.method === 'doc.set')).toBe(false);
-		});
-
-		it('reads again after a conflict', async () => {
-			const { HcError } = await import('../src/hc/connection');
-			let sets = 0;
-			let version = 4;
-			const { host, calls } = actionHost((method) => {
-				if (method === 'terminal.run') return { address: 't12' };
-				if (method === 'doc.get') return { value: docWith(tab('tb2', '', 't12')), version: version++ };
-				if (++sets === 1) throw new HcError('doc.set', { code: -32000, message: 'stale', data: { kind: 'conflict' } });
-				return { version: 99 };
-			});
-			const actions = new HcActions(host, () => ({ space: { id: 'sp1', name: 'hvelv' } }));
-			await actions.startAgentHere('/home/lasse/hvelv/notes');
-			await actions.tabNamed;
-			expect(calls.filter((call) => call.method === 'doc.set').map((call) => call.params.version)).toEqual([4, 5]);
-		});
-
-		it('gives up when no tab ever holds the agent, and touches nothing in cwd mode', async () => {
-			const { host, calls } = actionHost((method) =>
-				method === 'terminal.run' ? { address: 't12' } : { value: docWith(), version: 1 },
-			);
-			const actions = new HcActions(host, () => ({ space: { id: 'sp1', name: 'hvelv' } }));
-			await actions.startAgentHere('/home/lasse/hvelv/notes');
-			await actions.tabNamed;
-			expect(calls.some((call) => call.method === 'doc.set')).toBe(false);
-			expect(calls.filter((call) => call.method === 'doc.get').length).toBeLessThanOrEqual(TAB_NAME_WAIT_MS / 100 + 1);
-
-			const cwd = actionHost(() => ({ address: 't13' }));
-			const cwdActions = new HcActions(cwd.host, () => ({ space: null }));
-			await cwdActions.startAgentHere('/home/lasse/hvelv/inbox');
-			await cwdActions.tabNamed;
-			expect(cwd.calls.map((call) => call.method)).toEqual(['terminal.run']);
-		});
+	it('never names the tab herdr-app adopts the agent into, so the tab follows the session name (agent-names)', async () => {
+		const { host, calls } = actionHost((method) => (method === 'terminal.run' ? { address: 't12' } : { value: { spaces: [] }, version: 1 }));
+		const actions = new HcActions(host, () => ({ space: { id: 'sp1', name: 'hvelv' } }));
+		await actions.startAgentHere('/home/lasse/hvelv/notes');
+		expect(calls.map((call) => call.method)).toEqual(['terminal.run']);
 	});
 
 	it('closes with terminal.kill then terminal.rm, and drops the row', async () => {
@@ -914,10 +840,139 @@ describe('herdr-core actions', () => {
 		const { host, calls, notices } = actionHost(() => ({}));
 		const actions = new HcActions(host, () => null);
 		await actions.newTabHere();
-		await actions.renameAgent();
 		expect(await actions.focusPane()).toBe(false);
 		expect(calls).toEqual([]);
-		expect(notices).toHaveLength(3);
+		expect(notices).toHaveLength(2);
+	});
+
+	describe('renames the agent’s session, never with a turn (agent-names)', () => {
+		const SCREENS = join(__dirname, 'fixtures', 'screens');
+		const screen = (name: string): string => readFileSync(join(SCREENS, name), 'utf8');
+		const CLAUDE_EMPTY = screen('claude-2.1.337/hc-prompt-named.txt');
+		const CLAUDE_DRAFT = screen('claude-2.1.337/hc-prompt-named-draft.txt');
+		const CODEX_EMPTY = screen('codex-0.174.0/hc-composer-placeholder.txt');
+		const CODEX_DRAFT = screen('codex-0.174.0/hc-composer-draft.txt');
+		const claude = (overrides: Record<string, unknown> = {}) => ({
+			address: 't7',
+			name: 'hvelv-3',
+			state: 'live',
+			status: { app: 'claude-code', state: 'idle' },
+			labels: { 'herdr.seen': '0' },
+			turn: 0,
+			title: 'navn-fra-flagg',
+			...overrides,
+		});
+		const codex = (overrides: Record<string, unknown> = {}) =>
+			claude({ status: { app: 'codex', state: 'idle' }, title: 'work space', ...overrides });
+
+		/** A core whose terminal titles itself with the name once `/rename` is sent, and counts a turn for it. */
+		function tui(record: Record<string, unknown>, text: string, titleAfter?: string) {
+			let renamed = false;
+			return actionHost((method, params) => {
+				if (method === 'terminal.get') return renamed ? { ...record, turn: 1, title: titleAfter ?? record.title } : record;
+				if (method === 'terminal.read') return { text };
+				if (method === 'terminal.send') renamed = true;
+				return {};
+			});
+		}
+
+		it('types /rename into an idle Claude TUI whose input is empty, and keeps a seen turn seen', async () => {
+			const { host, calls, notices } = tui(claude(), CLAUDE_EMPTY, 'Mitt navn');
+			expect(await new HcActions(host, () => null).renameAgent('t7', ' Mitt\nnavn ')).toBe(true);
+			expect(calls.find((call) => call.method === 'terminal.send')?.params).toEqual({ terminal: 't7', text: '/rename Mitt navn', if: 'idle' });
+			expect(calls.find((call) => call.method === 'terminal.label')?.params).toEqual({ terminal: 't7', labels: { 'herdr.seen': '1' } });
+			expect(notices).toEqual([]);
+		});
+
+		it('types nothing into a Claude TUI holding a draft, and says to run /rename there', async () => {
+			const { host, calls, notices } = tui(claude(), CLAUDE_DRAFT);
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(false);
+			expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
+			expect(notices[0]).toContain('Run /rename navn in the terminal instead');
+		});
+
+		it('types nothing while the agent works', async () => {
+			const { host, calls, notices } = tui(claude({ status: { app: 'claude-code', state: 'working' } }), CLAUDE_EMPTY);
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(false);
+			expect(calls.map((call) => call.method)).toEqual(['terminal.get']);
+			expect(notices[0]).toContain('working');
+		});
+
+		it('types nothing into a TUI that never reported its state', async () => {
+			const { host, calls } = tui(claude({ status: null }), CLAUDE_EMPTY);
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(false);
+			expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		});
+
+		it('types /rename into a plain Codex TUI showing its suggestion, without if when it said done', async () => {
+			const { host, calls, notices } = tui(codex({ status: { app: 'codex', state: 'done' } }), CODEX_EMPTY, 'navn | work space');
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(true);
+			expect(calls.find((call) => call.method === 'terminal.send')?.params).toEqual({ terminal: 't7', text: '/rename navn' });
+			expect(notices).toEqual([]);
+		});
+
+		it('types nothing into a Codex composer with a draft', async () => {
+			const { host, calls } = tui(codex(), CODEX_DRAFT);
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(false);
+			expect(calls.some((call) => call.method === 'terminal.send')).toBe(false);
+		});
+
+		it('says so when the title does not follow', async () => {
+			const { host, notices } = tui(codex(), CODEX_EMPTY);
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(true);
+			expect(notices).toEqual(['Gjetr: sent /rename navn to the agent; its title has not changed yet.']);
+		});
+
+		it('renames no other agent', async () => {
+			const { host, calls } = tui(claude({ status: { app: 'pi', state: 'idle' } }), CLAUDE_EMPTY);
+			expect(await new HcActions(host, () => null).renameAgent('t7', 'navn')).toBe(false);
+			expect(calls.map((call) => call.method)).toEqual(['terminal.get']);
+		});
+
+		it('asks a managed Codex agent through its own access, and a stream face through the controlled one', async () => {
+			const { host, calls } = actionHost(() => ({}));
+			const asked: string[] = [];
+			const managed = {
+				start: () => Promise.reject(new Error('no')),
+				renameAgent: (address: string, name: string) => (address === 't9' ? (asked.push(`thread ${name}`), Promise.resolve(null)) : null),
+			};
+			const stream = {
+				address: 't8',
+				name: 'hvelv-4',
+				argv: [],
+				cwd: '/v',
+				state: 'live',
+				labels: { 'gjetr.stream': '344e3f73-7376-48ae-9ae1-b619713fe49d' },
+				foreground: null,
+				status: { state: 'idle', app: 'claude-code' },
+				reported: true,
+				turn: 1,
+				title: '',
+				parent: null,
+			};
+			const controlled = {
+				session: () => null,
+				mode: () => null,
+				stop: () => Promise.resolve(false),
+				rename: (address: string, name: string) => (asked.push(`stream ${address} ${name}`), Promise.resolve(null)),
+			};
+			const actions = new HcActions(host, () => ({ space: null, terminal: (address) => (address === 't8' ? stream : undefined) }), () => controlled, () => managed);
+			expect(await actions.renameAgent('t9', 'a')).toBe(true);
+			expect(await actions.renameAgent('t8', 'b')).toBe(true);
+			expect(asked).toEqual(['thread a', 'stream t8 b']);
+			expect(calls).toEqual([]);
+		});
+
+		it('refuses a stream face mid-turn, where the message would join the turn', async () => {
+			const { host, notices } = actionHost(() => ({}));
+			const stream = parseTerminal({ address: 't8', labels: { 'gjetr.stream': '344e3f73-7376-48ae-9ae1-b619713fe49d' }, status: { state: 'working', app: 'claude-code' } });
+			let asked = false;
+			const controlled = { session: () => null, mode: () => null, stop: () => Promise.resolve(false), rename: () => ((asked = true), Promise.resolve(null)) };
+			const actions = new HcActions(host, () => ({ space: null, terminal: () => stream ?? undefined }), () => controlled);
+			expect(await actions.renameAgent('t8', 'b')).toBe(false);
+			expect(asked).toBe(false);
+			expect(notices[0]).toContain('working');
+		});
 	});
 
 	it('sends prompts with terminal.send and keys with terminal.keys in hc’s names', async () => {

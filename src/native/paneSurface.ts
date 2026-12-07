@@ -42,8 +42,12 @@ export interface PaneSurface {
 	apply(effect: TerminalEffect): Promise<void>;
 }
 
-/** The two adapters a view can be drawn by. */
-export type PaneSurfaceKind = 'terminal' | 'native';
+/**
+ * The adapters a view can be drawn by: the terminal, the native view, and a
+ * placeholder the terminal view shows in place of a terminal it must not
+ * attach to (a managed Codex agent's App Server alone, spec 0.12.0 §7 rule 2).
+ */
+export type PaneSurfaceKind = 'terminal' | 'native' | 'placeholder';
 
 /**
  * Which adapter shows a pane in this view. The two vocabularies coincide

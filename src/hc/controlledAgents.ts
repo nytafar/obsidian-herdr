@@ -35,10 +35,13 @@ import { promptImages } from '../native/promptImages';
 import type { PromptClient } from '../native/promptSender';
 import type { Unsubscribe } from '../native/sessionWatcher';
 import type { HcTerminalLink } from './terminalLink';
-import { isStreamFace, LABEL_STREAM, LABEL_STREAM_MODE, streamWrapperRuns, type HcTerminal } from './model';
+import { renameCommand } from '../agentName';
+import { isStreamFace, LABEL_SESSION_NAME, LABEL_STREAM, LABEL_STREAM_MODE, streamWrapperRuns, type HcTerminal } from './model';
 import { SESSION_ID_RE } from '../claude/protocol';
 import { normalizePermissionMode } from '../runtimes';
 import type { ControlledAccess } from './controlled';
+import type { ControlledTranscripts } from './controlledTranscript';
+import { sessionLabelOf } from '../sessionHook/label';
 
 /**
  * How long a prompt, an answer or a setting waits for a controlled terminal
@@ -100,6 +103,11 @@ export interface HcControlledAgentsOptions {
 	lingerMs?: number;
 	/** How a terminal is attached to; an {@link HcStreamChild} on the link when left out. */
 	attach?: (address: string, onResync: () => void) => ControlledChild;
+	/**
+	 * Where the agents' transcripts are on the core's machine, which no hook
+	 * label names (`./controlledTranscript.ts`); absent, only a label does.
+	 */
+	transcripts?: ControlledTranscripts;
 }
 
 /** A feed of changes to the scope's terminal records; returns the release. */
@@ -119,6 +127,25 @@ interface Entry {
 
 type Listener = (address: string, change: ControlledChange) => void;
 
+/**
+ * {@link ControlledAccess.transcriptExists} for the agent on `terminal`: the
+ * hook's label names the transcript, else the core's machine says where it is.
+ */
+export async function controlledTranscriptExists(
+	terminal: HcTerminal | undefined,
+	session: string,
+	transcripts: ControlledTranscripts | undefined,
+): Promise<boolean | null> {
+	if (!terminal || !transcripts) return null;
+	const label = sessionLabelOf(terminal.labels);
+	let path = label && label.sessionId === session ? label.transcriptPath : null;
+	if (!path) {
+		const place = await transcripts.place(terminal.cwd);
+		path = place ? transcripts.path(terminal.cwd, session) : null;
+	}
+	return path ? transcripts.exists(path) : null;
+}
+
 export class HcControlledAgents {
 	private readonly entries = new Map<string, Entry>();
 	private readonly listeners = new Set<Listener>();
@@ -133,6 +160,24 @@ export class HcControlledAgents {
 		this.prefix = options.requestPrefix ?? controlPrefix();
 		this.terminalOf = options.terminal ?? null;
 		this.feed = options.onTerminals ?? null;
+	}
+
+	/** Where the agents' transcripts are on the core's machine, when this connection can ask. */
+	get transcripts(): ControlledTranscripts | null {
+		return this.options.transcripts ?? null;
+	}
+
+	/**
+	 * The transcript of a controlled terminal's `session`: the hook's label
+	 * when it names that session, else the one found on the core's machine;
+	 * null while neither is known.
+	 */
+	transcriptPath(address: string, session: string): string | null {
+		const terminal = this.terminal(address);
+		if (!terminal) return null;
+		const label = sessionLabelOf(terminal.labels);
+		if (label && label.sessionId === session) return label.transcriptPath;
+		return this.options.transcripts?.path(terminal.cwd, session) ?? null;
 	}
 
 	/** The scope's terminals, once the connection has one. */
@@ -202,6 +247,19 @@ export class HcControlledAgents {
 		return {
 			session: (address) => this.get(address)?.sessionId || null,
 			mode: (address) => this.get(address)?.info.permissionMode ?? null,
+			transcriptExists: (address, session) => controlledTranscriptExists(this.terminal(address), session, this.options.transcripts),
+			rename: async (address, name) => {
+				const hold = await this.holdWhenReady(address);
+				if (!hold) return NOT_ATTACHED;
+				try {
+					hold.agent.prompt(renameCommand(name));
+				} catch (error) {
+					return error instanceof Error ? error.message : String(error);
+				} finally {
+					hold.release();
+				}
+				return null;
+			},
 			stop: async (address) => {
 				const hold = this.hold(address);
 				if (!hold) return false;
@@ -335,6 +393,11 @@ export class HcControlledAgents {
 		const said = agent.info.permissionMode;
 		const mode = said ? normalizePermissionMode(said) : null;
 		if (mode && terminal.labels[LABEL_STREAM_MODE] !== mode) wanted[LABEL_STREAM_MODE] = mode;
+		// The session's name, which a stream face's title never carries (finding agent-names).
+		const title = agent.sessionTitle.trim();
+		if (title && terminal.labels[LABEL_SESSION_NAME] !== title) wanted[LABEL_SESSION_NAME] = title;
+		// A new session (`/clear`) has no name yet: the old one's goes with the label's session.
+		else if (!title && wanted[LABEL_STREAM] && terminal.labels[LABEL_SESSION_NAME]) wanted[LABEL_SESSION_NAME] = '';
 		const before = this.written.get(address) ?? {};
 		const fresh = Object.entries(wanted).filter(([key, value]) => before[key] !== value);
 		if (fresh.length === 0) return;

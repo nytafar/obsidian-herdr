@@ -60,6 +60,11 @@ export interface AgentCatalogsHost {
 	 * Not given reads as true.
 	 */
 	nativeReachable?(runtime: Readonly<RuntimeConfig>): boolean;
+	/**
+	 * Whether this client may start Codex managed on a runtime: its kind's
+	 * platform rule (`BuildCatalogInput.managedCodex`). Not given reads as false.
+	 */
+	managedCodex?(runtime: Readonly<RuntimeConfig>): boolean;
 	/** A probe of the published connection landed: repaint what shows it. */
 	changed?(): void;
 	/** Something the user should see, like a start waiting on a probe. */
@@ -203,6 +208,7 @@ export class AgentCatalogs {
 			settings: this.host.settings(),
 			probe: this.cachedProbe(),
 			nativeReachable: this.host.nativeReachable?.(runtime) ?? true,
+			managedCodex: this.host.managedCodex?.(runtime) === true,
 		});
 	}
 
@@ -228,6 +234,7 @@ export class AgentCatalogs {
 			settings: this.host.settings(),
 			probe,
 			nativeReachable: this.host.nativeReachable?.(runtime) ?? true,
+			managedCodex: this.host.managedCodex?.(runtime) === true,
 		});
 	}
 

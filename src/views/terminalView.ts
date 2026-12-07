@@ -96,6 +96,8 @@ import {
 	type TerminalEngine,
 } from './renderer/TerminalRenderer';
 import { agentDisplayName } from './rowModel';
+import { renamePrompt, type RenamePromptText, type RowMenuRow } from './rowMenu';
+import type { RuntimeCapabilities } from '../runtime/kind';
 import {
 	PaneTerminal,
 	SettingEffectQueue,
@@ -134,6 +136,7 @@ import {
 	type PaneWhere,
 } from '../native/paneSurface';
 import { NativePaneSurface } from '../native/surface';
+import { TerminalPlaceholder } from './terminalPlaceholder';
 import { attachPromptSuggest } from '../native/promptSuggest';
 
 /** How often a tab looks for its pane's trust prompt while the agent has no session (#167). */
@@ -150,6 +153,56 @@ export const CONTROLLED_SCREEN_STATUS: StatusLine = {
 	detail: null,
 	action: 'tui',
 };
+
+/** What "Open in terminal" does, as steps the view supplies (spec 0.12.0, §10.1). */
+export interface OpenInTerminalSteps {
+	/** Asks the kind: the address to attach to, why there is none, or null for a pane that only switches. */
+	open(): Promise<{ address: string } | { problem: string } | null>;
+	problem(text: string): void;
+	/** Attaches the tab to the address in control mode. */
+	attach(address: string): Promise<void>;
+	/** Shows the terminal. */
+	show(): Promise<void>;
+	/** Settles when a keystroke would reach the program: null, or why it would not. */
+	ready(): Promise<string | null>;
+	/** Shows again what the tab showed before. */
+	back(): Promise<void>;
+	focus(): void;
+}
+
+/** What "Open in terminal" says when the terminal cannot be typed in (spec 0.12.0, §10.1). */
+export function terminalRefusedText(reason: string): string {
+	return `The terminal cannot be typed in: ${reason}. The request stays here.`;
+}
+
+/**
+ * "Open in terminal": the kind starts the agent's TUI when it is missing,
+ * the tab attaches to it and shows it. The switch is done only when the
+ * control attach has answered: then the focus goes to the terminal;
+ * refused, the tab says so and goes back to what it showed, the card with it
+ * (§10.1, step 2). Any other pane is only switched, as the view switch
+ * does; a problem switches nothing.
+ */
+export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<void> {
+	const opened = await steps.open();
+	if (opened === null) {
+		await steps.show();
+		return;
+	}
+	if ('problem' in opened) {
+		steps.problem(opened.problem);
+		return;
+	}
+	await steps.attach(opened.address);
+	await steps.show();
+	const refused = await steps.ready();
+	if (refused !== null) {
+		steps.problem(terminalRefusedText(refused));
+		await steps.back();
+		return;
+	}
+	steps.focus();
+}
 
 /**
  * The strip for a pane: {@link CONTROLLED_SCREEN_STATUS} on a controlled
@@ -168,6 +221,13 @@ export function controlledAttachRefusal(
 	const view = face === undefined ? controlled?.view : face;
 	return view === 'stream' ? CONTROLLED_SCREEN_STATUS : null;
 }
+
+/** The strip's button for each way out of its state. */
+const STATUS_ACTION_TEXT: Record<NonNullable<StatusLine['action']>, string> = {
+	control: 'Take control',
+	tui: 'Open as TUI',
+	reconnect: 'Reconnect',
+};
 
 export const TERMINAL_VIEW_TYPE = 'herdr-terminal';
 
@@ -636,6 +696,12 @@ export interface TerminalViewHost extends Omit<PaneContextHost, 'endpoints' | 'n
 	 * the pane is on another runtime than the list's.
 	 */
 	switchControlledView(paneId: string, endpointId: string, to: 'stream' | 'tui'): Promise<boolean>;
+	/** The list's runtime's capabilities when the tab's endpoint is the list's, else null: renames go through the list's actions. */
+	renameCapabilities(endpointId: string): Readonly<RuntimeCapabilities> | null;
+	/** The rename prompt; null when it was cancelled. */
+	promptRename(text: RenamePromptText): Promise<string | null>;
+	/** "Rename agent" by the list's runtime's actions (finding `agent-names`); false, and nothing done, on another runtime. */
+	renameAgent(paneId: string, endpointId: string, name: string): Promise<boolean>;
 }
 
 export class TerminalView extends ItemView {
@@ -843,6 +909,14 @@ export class TerminalView extends ItemView {
 	/** The adapter for a kind: the tab's own lifecycle, or a fresh native view. */
 	private createSurface(kind: PaneSurfaceKind): PaneSurface {
 		if (kind === 'terminal') return this.terminal;
+		if (kind === 'placeholder') {
+			return new TerminalPlaceholder({
+				text: () => this.terminalPlaceholder() ?? '',
+				openInTerminal: () => {
+					this.detached('open in terminal', () => this.openInTerminal());
+				},
+			});
+		}
 		this.nativeBuiltFor = this.context.kind()?.kind ?? null;
 		return new NativePaneSurface({
 			...this.context.surfaceDependencies(),
@@ -854,7 +928,7 @@ export class TerminalView extends ItemView {
 			// "Open in terminal": the tab's own view switch (#92, #104), which is
 			// how a block this view must never press Enter on gets answered.
 			openInTerminal: () => {
-				this.detached('open in terminal', () => this.setPaneView('terminal'));
+				this.detached('open in terminal', () => this.openInTerminal());
 			},
 			onPromptInput: (inputEl) => attachPromptSuggest(inputEl, { app: this.app, ...this.context.promptSource() }),
 			// Links open beside this leaf, never in it (#114).
@@ -1125,11 +1199,20 @@ export class TerminalView extends ItemView {
 		// native view. The state's `setIdentity` shows the surface.
 		if (!this.terminal.identity.paneId) return;
 		const before = this.surfaces.kind;
-		await this.surfaces.show(surfaceKindFor(this.view()), host);
+		const kind = surfaceKindFor(this.view());
+		// A pane whose terminal is no conversation shows what to do instead (spec 0.12.0, §7 rule 2).
+		await this.surfaces.show(kind === 'terminal' && this.terminalPlaceholder() !== null ? 'placeholder' : kind, host);
 		this.updateLooking();
 		// A swap inside one leaf activates no leaf, so anything following the
 		// active native view has to be told (#100).
 		if (this.surfaces.kind !== before) this.host.paneViews.changed(this.leaf);
+	}
+
+	/** What the kind shows in place of this pane's terminal, or null to attach to it. */
+	private terminalPlaceholder(): string | null {
+		const paneId = this.terminal.identity.paneId;
+		const endpoint = this.context.endpoint();
+		return paneId && endpoint ? (this.context.kind()?.terminalPlaceholder?.(endpoint, paneId) ?? null) : null;
 	}
 
 	/**
@@ -1532,6 +1615,40 @@ export class TerminalView extends ItemView {
 		this.addRenderModeItems(menu);
 		this.addAttachItems(menu);
 		this.addControlledItems(menu);
+		this.addRenameItem(menu);
+	}
+
+	/**
+	 * "Rename agent" (finding `agent-names`), in the native view and the
+	 * terminal alike: the session's name, as the row menu renames it, where
+	 * the list's runtime renames and the agent is one it can name.
+	 */
+	private addRenameItem(menu: Menu): void {
+		const { paneId, endpointId } = this.terminal.identity;
+		const can = paneId ? this.host.renameCapabilities(endpointId) : null;
+		const pane = paneId ? this.endpointSession()?.scope.get(paneId) : undefined;
+		if (!can?.rename || !pane || pane.renamable === false) return;
+		const row: RowMenuRow = {
+			paneId,
+			displayName: agentDisplayName(pane),
+			pinned: false,
+			name: pane.name,
+			...(pane.sessionName ? { sessionName: pane.sessionName } : {}),
+		};
+		menu.addItem((item) => {
+			item.setSection('herdr-agent')
+				.setTitle('Rename agent')
+				.setIcon('pencil')
+				.onClick(() =>
+					this.detached('rename', async () => {
+						const name = await this.host.promptRename(renamePrompt(row, can));
+						if (name === null) return;
+						if (!(await this.host.renameAgent(paneId, endpointId, name))) {
+							new Notice("Gjetr: switch the agent list to this agent's runtime first.");
+						}
+					}),
+				);
+		});
 	}
 
 	/** A controlled agent's view switch (ADR-0021): to its TUI, or back. */
@@ -1637,6 +1754,37 @@ export class TerminalView extends ItemView {
 	}
 
 	/**
+	 * "Open in terminal" (spec 0.12.0, §10.1): a terminal that can be typed
+	 * in. For a managed agent's pane, the kind starts the agent's TUI when it
+	 * is missing; the tab
+	 * then attaches to it in control mode, whatever `defaultAttachMode` says,
+	 * shows the terminal and takes the focus. Any other pane only switches.
+	 */
+	private async openInTerminal(): Promise<void> {
+		const endpoint = this.context.endpoint();
+		const before = this.view();
+		await openInTerminalSteps({
+			open: () => {
+				const paneId = this.terminal.identity.paneId;
+				const opening = paneId && endpoint ? this.context.kind()?.openInTerminal?.(endpoint, paneId) : undefined;
+				return opening ?? Promise.resolve(null);
+			},
+			problem: (text) => void new Notice(`Gjetr: ${text}`),
+			attach: async (address) => {
+				const identity = this.terminal.identity;
+				if (address === identity.paneId && identity.mode === 'control') return;
+				this.updateToggleAction('control');
+				this.app.workspace.requestSaveLayout();
+				await this.setIdentity({ ...identity, paneId: address, mode: 'control' });
+			},
+			show: () => this.setPaneView('terminal'),
+			ready: () => this.terminal.whenWritable(),
+			back: () => this.setPaneView(before),
+			focus: () => this.app.workspace.setActiveLeaf(this.leaf, { focus: true }),
+		});
+	}
+
+	/**
 	 * Switches this tab's terminal engine and remembers it. Allowed while the
 	 * tab is in the native view (#104): the stored engine is what it comes back
 	 * to, and the native surface ignores the effect, so nothing is rebuilt until
@@ -1668,7 +1816,7 @@ export class TerminalView extends ItemView {
 		if (!action || (action !== 'tui' && this.attachButtons())) return;
 		const button = el.createEl('button', {
 			cls: 'herdr-terminal-status-action',
-			text: action === 'control' ? 'Take control' : action === 'tui' ? 'Open as TUI' : 'Reconnect',
+			text: STATUS_ACTION_TEXT[action],
 		});
 		button.addEventListener('click', () => {
 			if (action === 'control') this.detached('mode toggle', () => this.toggleMode());

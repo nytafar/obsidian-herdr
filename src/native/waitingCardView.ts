@@ -16,15 +16,20 @@ import { Component, setIcon } from 'obsidian';
 import type { AgentStatus } from '../herdr/types.gen';
 import type { KeySender } from './promptSender';
 import {
+	ANSWER_IN_TERMINAL,
+	cannotAnswerYet,
 	isTypedAnswerKey,
+	managedStateText,
+	MANAGED_WAITING_TITLE,
 	optionName,
 	questionAnswer,
+	stillAsking,
 	waitingCard,
 	type WaitingCardModel,
 } from './waitingCard';
 import { joinWrapped, type ScreenDialog } from '../agents/screenDialog';
 import { defaultAgentFormat } from '../agents/catalog';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import type { ScreenAnswer } from './screenAnswer';
 import type { ScreenAnswering } from './screenAnswerers';
 import { outcomeView, permissionOption2, planAgrees } from './screenCard';
@@ -245,8 +250,26 @@ export const AWAITING_REQUEST_TITLE = 'Claude is waiting';
 /** What that card says. */
 export const AWAITING_REQUEST_TEXT = 'Waiting for the request. It shows here as soon as it arrives.';
 
+/**
+ * Whether two reads of the request on the card are the same card: the same
+ * object, or for a managed agent's request (spec 0.12.0, §10.4), which is
+ * read anew on every draw, the same request in the same state.
+ */
+export function sameCard(a: PendingRequest | null, b: PendingRequest | null): boolean {
+	if (a === b) return true;
+	if (!a?.managed || !b?.managed || a.id !== b.id) return false;
+	return JSON.stringify(a.managed) === JSON.stringify(b.managed);
+}
+
+/** The answers a managed card offers, as its buttons say them (spec 0.12.0, §11.3). */
+const MANAGED_BUTTONS: Record<'allow' | 'deny' | 'allow-session', { text: string; cls: string[] }> = {
+	allow: { text: 'Allow', cls: ['mod-cta', 'herdr-native-waiting-allow'] },
+	deny: { text: 'Deny', cls: ['herdr-native-waiting-deny'] },
+	'allow-session': { text: 'Allow for this session', cls: ['herdr-native-waiting-session'] },
+};
+
 /** The format a model's session is read with: absent is the default agent's (ADR-0010). */
-function modelFormat(model: SessionModelView | null): AgentFormat | null {
+function modelFormat(model: SessionModelView | null): AgentVocabulary | null {
 	return model?.format === undefined ? defaultAgentFormat() : model.format;
 }
 
@@ -317,6 +340,15 @@ export class WaitingCardView {
 		// A controlled agent's screen is its protocol (ADR-0021): never read or
 		// answered, and no trust keys either.
 		const protocolOnly = model?.answeredByProtocol === true;
+		// A managed agent's thread says it waits on something it sent no request for (spec 0.12.0, §11.3):
+		// nothing is read off its screen, and the terminal is where it is answered.
+		const sourceWaiting = model?.sourceWaiting ?? null;
+		if (!request && sourceWaiting) {
+			this.dropScreen('the card changed');
+			this.renderSourceWaiting(root);
+			this.options.setPromptHidden(true);
+			return;
+		}
 		const screen = request || protocolOnly ? null : (this.options.screen?.() ?? null);
 		if (screen && this.updateScreen(root, model, screen)) return;
 		this.dropScreen('the card changed');
@@ -326,7 +358,7 @@ export class WaitingCardView {
 			return;
 		}
 		// The same request still waiting: the card on screen is already it.
-		if (request && request === this.waitingRequest && this.waitingEl) {
+		if (request && sameCard(request, this.waitingRequest) && this.waitingEl) {
 			this.options.setPromptHidden(true);
 			return;
 		}
@@ -455,6 +487,83 @@ export class WaitingCardView {
 	}
 
 	/**
+	 * The card while a managed agent's thread says it waits and no request the
+	 * view knows came with it (spec 0.12.0, §11.3): where it is answered, and
+	 * the way there. Kept, not drawn again, while it stays.
+	 */
+	private renderSourceWaiting(root: HTMLElement): void {
+		if (this.waitingEl?.hasClass('herdr-native-waiting-source') && this.waitingEl.parentElement === root) return;
+		this.clear();
+		const component = new Component();
+		component.load();
+		this.waitingComponent = component;
+		const el = root.createDiv({
+			cls: ['herdr-native-waiting', 'herdr-native-sizer', 'herdr-native-waiting-source'],
+			attr: { role: 'region', 'aria-label': MANAGED_WAITING_TITLE },
+		});
+		this.waitingEl = el;
+		el.createDiv({ cls: 'herdr-native-waiting-head' }).createDiv({ cls: 'herdr-native-waiting-title', text: MANAGED_WAITING_TITLE });
+		const content = el.createDiv({ cls: 'herdr-native-waiting-content' });
+		content.createDiv({ cls: 'herdr-native-waiting-hint', text: ANSWER_IN_TERMINAL });
+		this.terminalButton(content.createDiv({ cls: 'herdr-native-waiting-actions' }), component);
+	}
+
+	/** "Open in terminal": the tab's own switch to the terminal, where every block can be answered. */
+	private terminalButton(actions: HTMLElement, component: Component): HTMLButtonElement {
+		const terminalEl = actions.createEl('button', {
+			cls: ['herdr-native-waiting-action', 'herdr-native-waiting-terminal'],
+			text: 'Open in terminal',
+		});
+		component.registerDomEvent(terminalEl, 'click', () => this.options.openInTerminal());
+		return terminalEl;
+	}
+
+	/**
+	 * A managed agent's request (spec 0.12.0, §10.4, §11.3): what it asks,
+	 * where its card stands, and the answers it may take now. Buttons only
+	 * while the card is open and the agent says which answers it takes; in
+	 * every other state the card says what it waits for. "Open in terminal"
+	 * in every state: the terminal answers whatever the view cannot.
+	 */
+	private renderManagedRequest(
+		el: HTMLElement,
+		card: WaitingCardModel,
+		request: PendingRequest,
+		managed: NonNullable<PendingRequest['managed']>,
+		component: Component,
+		feedback: CardFeedback,
+	): void {
+		const agent = modelFormat(this.options.model())?.name ?? 'The agent';
+		if (!managed.supported) {
+			el.createDiv({ cls: 'herdr-native-waiting-body', text: cannotAnswerYet(agent) });
+			if (managed.asking) el.createDiv({ cls: 'herdr-native-waiting-reason', text: `It asks for ${managed.asking}.` });
+		} else {
+			if (card.body) el.createDiv({ cls: ['herdr-native-waiting-body', 'herdr-native-waiting-command'], text: card.body });
+			const cwd = request.input.cwd;
+			if (typeof cwd === 'string' && cwd) el.createDiv({ cls: 'herdr-native-waiting-cwd', text: `In ${cwd}` });
+			if (request.reason) el.createDiv({ cls: 'herdr-native-waiting-reason', text: request.reason });
+		}
+		if (managed.state === 'open' && managed.stillAsking) {
+			// An answer on an earlier connection is not confirmed: it may still arrive, and a new one is fine (§21.2).
+			if (this.answeredRequest === request.id) this.answeredRequest = '';
+			el.createDiv({ cls: 'herdr-native-waiting-hint', text: stillAsking(agent) });
+		}
+		const state = managedStateText(managed, agent);
+		if (state) el.createDiv({ cls: 'herdr-native-waiting-hint', text: state, attr: { role: 'status' } });
+		const actions = el.createDiv({ cls: 'herdr-native-waiting-actions' });
+		const controls: Control[] = [];
+		for (const type of managed.state === 'open' ? managed.answers : []) {
+			const look = MANAGED_BUTTONS[type];
+			const buttonEl = actions.createEl('button', { cls: ['herdr-native-waiting-action', ...look.cls], text: look.text });
+			controls.push(buttonEl);
+			component.registerDomEvent(buttonEl, 'click', () => {
+				void this.answer(request, { type }, { controls, refresh: () => {}, feedback });
+			});
+		}
+		this.terminalButton(actions, component);
+	}
+
+	/**
 	 * The card's status line and error line, after what folds. The status line
 	 * is there from the first draw (see {@link CardFeedback}); the error line
 	 * comes when there is an error and goes with the next answer.
@@ -506,6 +615,11 @@ export class WaitingCardView {
 		const { screen } = this;
 		if (screen?.card === card) {
 			this.renderScreen(el, screen.request, card, component, feedback);
+			return;
+		}
+		if (card.request?.managed && this.options.responder) {
+			this.waitingRequest = card.request;
+			this.renderManagedRequest(el, card, card.request, card.request.managed, component, feedback);
 			return;
 		}
 		if (card.request && this.options.responder) {

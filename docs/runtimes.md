@@ -347,8 +347,9 @@ the same way as for herdr.
   or the native view, marks it seen in herdr-app's shared `herdr.seen` label,
   so its "done" clears here, in herdr-app and on the phone.
 
-herdr-core has no tabs, splits, rename or pane focus, so those are left out
-rather than offered and refused.
+herdr-core has no tabs, splits or pane focus, so those are left out rather
+than offered and refused. Rename names the agent's session rather than the
+terminal, whose name is fixed ([usage.md](usage.md#agent-names)).
 
 - **The native view** works on herdr-core, on this machine and over SSH,
   for a Claude whose terminal carries the session hook's label (below). It
@@ -367,6 +368,39 @@ rather than offered and refused.
   earlier Claude left behind. Start Claude with `exec` in the wrapper. When
   Claude exits, or hands the terminal to an editor, the tab shows the
   terminal again.
+
+### Codex (managed)
+
+On a herdr-core runtime the + menu offers Codex twice:
+
+- **Codex** is plain Codex in a terminal, as before. Gjetr reads its status
+  but has no native view for it.
+- **Codex (managed)** starts a private Codex App Server for the agent in a
+  hidden terminal, and Codex's own TUI as a client of it. The native view is
+  a second client of the same thread, so you can switch between them and
+  answer from either. See [native-view.md](native-view.md#codex-managed)
+  for shared input and recovery.
+
+Managed Codex needs Codex 0.172.0 or newer found in the agent's folder (a
+mise or asdf shim is resolved to the program it runs), and one of: Obsidian
+on the same machine as the core (Linux or macOS), a Linux host reached over
+SSH from Obsidian on Linux or macOS, or a phone through a `gjetr-relay` on a
+Linux or macOS host that carries the App Server (see
+[mobile.md](mobile.md)). Every other combination, Windows and WSL included,
+says "managed Codex is not available from this device yet". A
+check runs on the host before each start, and a failed check says why in the
+agent table and on the refused start.
+
+The agent shows as one row. While its terminal is closed the row is the App
+Server ("Terminal closed"); once the server has ended it says "App Server
+stopped", and **Restart** in the row's menu starts a new one on the same
+thread. A start another Obsidian began but never finished appears after two
+minutes as "Unfinished managed start" in the settings, with **Remove**.
+**Terminate agent** ends both terminals; the thread stays in Codex's history.
+
+Nobody owns the input: the native view and the terminal are equal clients of
+the thread, in every Obsidian connected to the core, and either can send at
+any time.
 
 ### The Claude session hook
 
@@ -582,8 +616,10 @@ run and how many are stopped.
   does not stop them: their rows come back live when you switch back, and an
   agent left waiting on a permission waits for you.
 - **This machine only.** Over SSH, use herdr or herdr-core.
-- **No tabs, splits, focus or rename.** The row name is the folder's, made
-  unique like herdr's agent names.
+- **No tabs, splits or focus.** The row name is the folder's, made unique
+  like herdr's agent names, until the session has a name: **Rename agent**
+  sends Claude `/rename` (not while it works, and not while it shows its
+  terminal view, where you run `/rename` yourself).
 - **"Always allow in this project"** writes to the `.claude/settings.local.json`
   of the agent's git repository, not of its folder: in a vault that is a git
   repository, that is the vault's root, and the rule applies to every agent

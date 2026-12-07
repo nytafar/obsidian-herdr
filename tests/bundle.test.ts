@@ -48,6 +48,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.wasm');
 
 /**
+ * `main.js` on 2026-12-06 with managed Codex's start (spec 0.12.0, B-5): the
+ * App Server probe pulls in the Codex WebSocket client, its SHA-1 and the
+ * socket duplex, which nothing imported before, besides the bootstrap and
+ * its preflight (about 21 KB), 1,804,250 bytes up from 1,782,999, which was
+ * within 1 KB of the old ceiling. Before that,
  * `main.js` on 2026-12-02 with voice input (#193, #195): the recorder, the
  * OpenAI-compatible backend and its retry and warmup, the profiles and their
  * settings, the mic and its recording bar, and the microphone test (about
@@ -82,7 +87,7 @@ const GHOSTTY_WASM = path.join(ROOT, 'node_modules/ghostty-web/dist/ghostty-vt.w
  * after #63 (Brotli-compressing the inlined ghostty wasm) landed: the bundle we
  * actually intend to ship, not the pre-#63 one (issue #64).
  */
-const MAIN_JS_BASELINE_BYTES = 1_551_221;
+const MAIN_JS_BASELINE_BYTES = 1_804_250;
 
 /**
  * About 15% above the baseline, rounded. Leaves room for ordinary feature
@@ -90,7 +95,7 @@ const MAIN_JS_BASELINE_BYTES = 1_551_221;
  * accidental second copy of something already embedded, or a base64 fallback
  * creeping back in.
  */
-const MAIN_JS_CEILING_BYTES = 1_784_000;
+const MAIN_JS_CEILING_BYTES = 2_075_000;
 
 /** The base64 of the wasm magic number `\0asm\1\0\0\0`, i.e. an unencoded wasm. */
 const WASM_BASE64_HEAD = 'AGFzbQEAAAA';
@@ -144,7 +149,7 @@ describe('the production bundle', () => {
 		expect(
 			size,
 			`main.js is ${size} bytes, over the ${MAIN_JS_CEILING_BYTES} byte ceiling ` +
-				`(baseline ${MAIN_JS_BASELINE_BYTES}, set 2026-09-06 after #63). If this ` +
+				`(baseline ${MAIN_JS_BASELINE_BYTES}, set 2026-12-06 with managed Codex). If this ` +
 				'growth is a deliberate size change, update MAIN_JS_BASELINE_BYTES and ' +
 				'MAIN_JS_CEILING_BYTES together in tests/bundle.test.ts, in the same commit.',
 		).toBeLessThanOrEqual(MAIN_JS_CEILING_BYTES);

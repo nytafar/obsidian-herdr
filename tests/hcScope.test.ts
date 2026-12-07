@@ -405,3 +405,77 @@ describe('HcScope', () => {
 		labels.dispose();
 	});
 });
+
+describe('agent names (finding agent-names, 2026-12-07)', () => {
+	const block = (terminal: string) => ({ id: `p-${terminal}`, type: 'block', content: { terminal } });
+	const doc = (tabs: { id: string; name: string; terminals: string[] }[]) => ({
+		spaces: [
+			{
+				id: SPACE,
+				name: 'hvelv',
+				folder: '/home/lasse/hvelv',
+				tabs: tabs.map((tab) => ({ id: tab.id, name: tab.name, root: { id: tab.id, type: 'row', children: tab.terminals.map(block) } })),
+			},
+		],
+	});
+	// herdr-app sets no herdr.tab on the terminals it places: the tab comes from the layout.
+	const placed = (overrides: Record<string, unknown> = {}) =>
+		record({ labels: { 'herdr.seen': '7', 'herdr.space': SPACE }, name: 'hvelv-3', ...overrides });
+
+	it('reads a terminal’s tab from the layout, never needing the herdr.tab label', () => {
+		const { s } = scope();
+		s.reset(1, [placed()]);
+		s.setSpaces(parseSpaces(doc([{ id: 'tb9', name: '', terminals: ['t2'] }])));
+		expect(s.get('t2')?.tabId).toBe('tb9');
+	});
+
+	it('shows the terminal name until the session has a name, then the session name', () => {
+		const { s, events } = scope();
+		s.reset(1, [placed({ title: '✳ Claude Code' })]);
+		s.setSpaces(parseSpaces(doc([{ id: 'tb9', name: '', terminals: ['t2'] }])));
+		expect(s.get('t2')).toMatchObject({ name: 'hvelv-3', terminalName: 'hvelv-3', renamable: true });
+		expect(s.get('t2')?.sessionName).toBeUndefined();
+		s.ingest({ seq: 2, type: 'title', terminal: 't2', data: { title: '✳ navn-n2' } });
+		expect(s.get('t2')).toMatchObject({ name: 'navn-n2', sessionName: 'navn-n2', terminalName: 'hvelv-3', title: 'navn-n2' });
+		expect(events.at(-1)).toBe('changed t2 idle');
+	});
+
+	it('takes a Codex thread name off its title without the folder, and not the folder alone', () => {
+		const { s } = scope();
+		const codex = { status: { app: 'codex', state: 'idle' }, foreground: { name: 'codex', argv: ['codex'], cwd: '/home/lasse/hvelv', pid: 3 } };
+		s.reset(1, [placed({ ...codex, title: 'hvelv' }), placed({ ...codex, address: 't3', name: 'hvelv-4', title: 'Svar på hilsen | hvelv' })]);
+		s.setSpaces(parseSpaces(doc([])));
+		expect(s.get('t2')).toMatchObject({ name: 'hvelv-3', title: 'hvelv' });
+		expect(s.get('t3')).toMatchObject({ name: 'Svar på hilsen', sessionName: 'Svar på hilsen', title: 'Svar på hilsen' });
+	});
+
+	it('lets a tab name the user gave win, only while the agent is alone in that tab', () => {
+		const { s } = scope();
+		s.reset(1, [placed({ title: 'navn-n2' }), placed({ address: 't3', name: 'hvelv-4', title: 'other' })]);
+		s.setSpaces(parseSpaces(doc([{ id: 'tb1', name: 'Mine', terminals: ['t2'] }])));
+		expect(s.get('t2')).toMatchObject({ name: 'Mine', sessionName: 'navn-n2', terminalName: 'hvelv-3' });
+		s.setSpaces(parseSpaces(doc([{ id: 'tb1', name: 'Mine', terminals: ['t2', 't3'] }])));
+		expect(s.get('t2')?.name).toBe('navn-n2');
+		expect(s.get('t3')?.name).toBe('other');
+	});
+
+	it('reads a stream face’s session name from its label, where its title says nothing', () => {
+		const { s } = scope();
+		s.reset(1, [
+			placed({
+				title: '',
+				labels: { 'herdr.space': SPACE, 'gjetr.stream': '344e3f73-7376-48ae-9ae1-b619713fe49d', 'gjetr.session.name': 'navnetest' },
+				foreground: { name: 'sh', argv: ['sh'], cwd: '/home/lasse/hvelv', pid: 4 },
+			}),
+		]);
+		s.setSpaces(parseSpaces(doc([])));
+		expect(s.get('t2')).toMatchObject({ name: 'navnetest', sessionName: 'navnetest', terminalName: 'hvelv-3' });
+	});
+
+	it('offers no rename for an agent whose session Gjetr cannot name', () => {
+		const { s } = scope();
+		s.reset(1, [placed({ status: { app: 'pi', state: 'idle' }, title: 'pi work' })]);
+		s.setSpaces(parseSpaces(doc([])));
+		expect(s.get('t2')).toMatchObject({ name: 'hvelv-3', renamable: false });
+	});
+});

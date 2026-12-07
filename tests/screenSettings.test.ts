@@ -875,3 +875,109 @@ describe('the kinds (#169, #170)', () => {
 		await expect(sender?.setMode('w1:p1', 'plan')).rejects.toThrow('not connected');
 	});
 });
+
+/**
+ * Before the first message, on Claude 2.1.337 (Lasse, 2026-12-07: "before the
+ * first turn is the smartest time to change model"): a fresh session's
+ * screens as recorded over hc 0.1.23 and herdr 0.9.5 before any prompt (the
+ * input holds Claude's suggestion, the footer `· ← for agents`), through
+ * each kind's own sender and prompt path on a fake runtime. 2.1.337's model
+ * picker hint starts with `↑/↓ to navigate`, which no layout read, so every
+ * model pick failed with "the model picker did not open". Measured live the
+ * same day: the first prompt after the pick ran on Sonnet 5.5 on both.
+ */
+describe('a model picked before the first message (Claude 2.1.337)', () => {
+	const DIR_337 = join(__dirname, 'fixtures', 'screens', 'claude-2.1.337');
+	const screen337 = (name: string): string => readFileSync(join(DIR_337, name), 'utf8');
+
+	/** A fresh Claude on herdr's or hc's wire: its screens, the model it runs, the prompts it took. */
+	class FreshRuntime {
+		view: 'prompt' | 'model' | 'done' = 'prompt';
+		cursor = 2;
+		model = 'Opus 5.5';
+		/** Each prompt that went in, with the model it ran on. */
+		readonly turns: string[] = [];
+
+		screen(): string {
+			if (this.view === 'prompt') return screen337('hc-fresh-session.txt');
+			if (this.view === 'done') return screen337('hc-model-done.txt');
+			return screen337('herdr-model-picker.txt')
+				.replace('  ❯ 2.  Opus 5.5 ✔', '    2.  Opus 5.5 ✔')
+				.replace(new RegExp(`^ {4}${this.cursor}\\. `, 'm'), `  ❯ ${this.cursor}. `);
+		}
+
+		key(key: string): void {
+			if (this.view !== 'model') return;
+			if (key === 'down') this.cursor = Math.min(5, this.cursor + 1);
+			if (key === 'up') this.cursor = Math.max(1, this.cursor - 1);
+			if (key === 's' && this.cursor === 4) {
+				this.model = 'Sonnet 5.5';
+				this.view = 'done';
+			}
+		}
+
+		text(text: string): void {
+			if (text === '/model' && this.view !== 'model') this.view = 'model';
+			else if (this.view !== 'model') this.turns.push(`${text} on ${this.model}`);
+		}
+
+		request = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+			switch (method) {
+				case 'pane.read':
+					// herdr's styled read draws the suggestion dim, as recorded (`herdr-prompt-placeholder.ansi`).
+					return {
+						type: 'pane_read',
+						read: {
+							text:
+								params.format === 'ansi'
+									? this.screen().replace(/❯\u00a0(Try ".*")/, '❯\u00a0\u001b[0m\u001b[2m$1\u001b[0m')
+									: this.screen(),
+						},
+					};
+				case 'terminal.read':
+					return { text: this.screen() };
+				case 'pane.get':
+					return { pane: { agent: 'claude', agent_status: 'idle' } };
+				case 'terminal.get':
+					return { address: 't1', state: 'live', status: { app: 'claude-code', state: 'idle' } };
+				case 'agent.send_keys':
+				case 'terminal.keys':
+					for (const key of params.keys as string[]) this.key(key);
+					return null;
+				case 'agent.prompt':
+					this.text(String(params.prompt ?? params.text));
+					return null;
+				case 'terminal.send':
+					this.text(String(params.text));
+					return null;
+				default:
+					throw new Error(`unexpected ${method}`);
+			}
+		};
+	}
+
+	for (const kind of ['herdr', 'herdr-core'] as const) {
+		it(`${kind}: the bar's pick goes through on the fresh screen, and the first prompt runs on it`, async () => {
+			const runtime = new FreshRuntime();
+			const created =
+				kind === 'herdr'
+					? createHerdrKind({ extraPath: () => '', vaultPath: () => '/v', onUnsupportedMethod: () => undefined, isPublished: () => true })
+					: createHerdrCoreKind({
+							extraPath: () => '',
+							spawnEnv: () => ({}),
+							vaultPath: () => '/v',
+							vaultName: () => 'v',
+							onMismatch: () => undefined,
+							currentScope: () => null,
+						});
+			const client = { request: runtime.request } as never;
+			const controls = created.controls(LOCAL, () => client);
+			const sender = controls.sessionSettings?.(CLAUDE_FORMAT);
+			if (!sender) throw new Error('no sender');
+			await sender.setModel('t1', 'sonnet', 'session');
+			expect(runtime.view).toBe('done');
+			await controls.prompt.send('t1', 'Say ok.');
+			expect(runtime.turns).toEqual(['Say ok. on Sonnet 5.5']);
+		}, 20000);
+	}
+});

@@ -100,7 +100,7 @@ import {
 	promptBoxStyleClass,
 	type PromptBoxStyle,
 } from './composerLook';
-import { imagesUnavailable, type PromptSender } from './promptSender';
+import { imagesUnavailable, PromptUnconfirmed, SEND_TWICE_WARNING, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
@@ -410,6 +410,11 @@ export function sendButtonLabel(
 	return alwaysIcons || iconsOnly(style) ? words : null;
 }
 
+export { SEND_TWICE_WARNING };
+
+/** What the line says once a prompt that was not confirmed turns out delivered (spec 0.12.0, §10.3). */
+export const PROMPT_DELIVERED = 'This message was delivered.';
+
 /** What a failed send says, with herdr's own message in the tail. */
 export function sendFailureMessage(error: unknown): string {
 	const reason = error instanceof Error ? error.message : String(error);
@@ -444,6 +449,8 @@ export class PromptBox {
 	private placedRounded: boolean | null = null;
 	/** Lets the card fold again after a press in the toolbar ({@link HELD_AFTER_PRESS_MS}). */
 	private releaseTimer: HostTimer | null = null;
+	/** Held unfolded by the session bar while its context breakdown is asked for or open ({@link keepOpen}). */
+	private keptOpen = false;
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
 	private barSlotEl: HTMLElement | null = null;
 	/** True while the waiting card stands in for the box. */
@@ -455,6 +462,20 @@ export class PromptBox {
 	private images: PromptImage[] = [];
 	/** The strip that shows them, above the text area. */
 	private imagesEl: HTMLElement | null = null;
+	/**
+	 * What became of the last send, over the box (spec 0.12.0, §10.3,
+	 * §21.5): "Added to the running turn", or a prompt not confirmed as sent
+	 * with "Try again" and "Send anyway". Hidden while there is nothing to say.
+	 */
+	private receiptEl: HTMLElement | null = null;
+	/** The receipt's own listeners, gone with the line. */
+	private receiptComponent: Component | null = null;
+	/** The intent "Send anyway" on the receipt is for; null when the line offers none. */
+	private receiptAnyway: string | null = null;
+	/** Whether the line came from the sender's own record ({@link PromptSender.unconfirmed}), which a redraw keeps in step. */
+	private receiptFromSender = false;
+	/** Whether the line offers "Send anyway" for {@link receiptAnyway}. */
+	private receiptOffers = false;
 	/** The strip's remove buttons' listeners, replaced on every draw. */
 	private imagesComponent: Component | null = null;
 	private status: AgentStatus = 'unknown';
@@ -479,6 +500,7 @@ export class PromptBox {
 		const root = parentEl.createDiv({
 			cls: ['herdr-native-prompt-box', 'herdr-native-sizer', promptBoxStyleClass(this.boxStyle)],
 		});
+		this.receiptEl = root.createDiv({ cls: ['herdr-native-prompt-receipt', 'herdr-is-hidden'], attr: { role: 'status' } });
 		// One box (#173): what is typed, then the strip, inside one border.
 		const card = root.createDiv({ cls: 'herdr-native-prompt-card' });
 		// Images waiting to be sent (#144), above the text they go with.
@@ -553,7 +575,7 @@ export class PromptBox {
 			clearTimer(this.releaseTimer);
 			this.releaseTimer = setTimer(() => {
 				this.releaseTimer = null;
-				card.removeClass('herdr-is-held');
+				if (!this.keptOpen) card.removeClass('herdr-is-held');
 			}, HELD_AFTER_PRESS_MS);
 		};
 		this.component.registerDomEvent(toolbar, 'pointerup', release);
@@ -740,6 +762,17 @@ export class PromptBox {
 		menu.showAtPosition(at);
 	}
 
+	/**
+	 * Keeps the rounded box unfolded while `open`, as a press in its toolbar
+	 * does: the session bar's context breakdown sits in the box and would fold
+	 * away with it once the focus leaves (styles.css, `herdr-is-held`).
+	 */
+	keepOpen(open: boolean): void {
+		this.keptOpen = open;
+		if (open) this.cardEl?.addClass('herdr-is-held');
+		else if (this.releaseTimer === null) this.cardEl?.removeClass('herdr-is-held');
+	}
+
 	/** Drops the box and every listener on it. Idempotent. */
 	destroy(): void {
 		clearTimer(this.releaseTimer);
@@ -754,6 +787,9 @@ export class PromptBox {
 		this.imagesComponent = null;
 		this.imagesEl = null;
 		this.images = [];
+		this.receiptComponent?.unload();
+		this.receiptComponent = null;
+		this.receiptEl = null;
 		this.component.unload();
 		this.rootEl?.remove();
 		this.rootEl = null;
@@ -1018,18 +1054,29 @@ export class PromptBox {
 	 * with a notice saying what herdr said. The prompt shows as a pending row
 	 * from the moment it goes ({@link PromptBoxOptions.pending}).
 	 */
-	async send(): Promise<void> {
+	async send(anyway?: { sendAnyway: string }): Promise<void> {
 		const inputEl = this.inputEl;
 		if (!inputEl || this.sending) return;
 		// Send while a take runs: transcribe it, then send with its words (#195).
-		if (this.voiceInput?.stopAndSend()) return;
+		if (!anyway && this.voiceInput?.stopAndSend()) return;
 		if (!promptBoxState(this.status).enabled) return;
+		// A prompt found delivered since the last draw clears its unchanged draft first: Enter never sends it again (§10.3).
+		if (!anyway) this.syncUnconfirmed();
 		const text = inputEl.value;
 		// A picture may go alone (#144); nothing at all is no prompt.
 		const images = this.images;
 		if (text.trim() === '' && !images.length) return;
+		// "Send anyway" only for a prompt the sender still holds unconfirmed: one found delivered since is not sent again.
+		const record = anyway && this.options.sender.unconfirmed ? this.options.sender.unconfirmed(this.options.paneId()) : undefined;
+		if (anyway && record !== undefined && (record?.intentId !== anyway.sendAnyway || record.sendAnyway === false)) {
+			this.render();
+			return;
+		}
 		const queue = this.options.queue?.() ?? null;
-		if (queue?.holds(this.status)) {
+		// "Send anyway" is the user's own act on an unconfirmed prompt (§10.3): it
+		// goes now, past the queue and the pane gate.
+		if (!anyway && queue?.holds(this.status)) {
+			this.showReceipt(null);
 			// Held, not sent (#159): the row is the copy now, so the box empties.
 			queue.add(text, images);
 			inputEl.value = '';
@@ -1041,20 +1088,27 @@ export class PromptBox {
 		// The pane gate (review of #169): while the session bar drives one of
 		// Claude's pickers, or one may still be open, nothing is typed into
 		// the pane. The text stays; the bar says why.
-		const blocked = this.blocked();
+		const blocked = anyway ? null : this.blocked();
 		if (blocked) {
 			this.notify(sendFailureMessage(new Error(blocked)));
 			return;
 		}
+		// What the last send said is over once the next one goes; a barred one leaves it standing.
+		this.showReceipt(null);
 		this.sending = true;
 		this.render();
 		// Shown at once as a row that is not the transcript yet; the turn
 		// itself is drawn when the transcript says it opened (ADR-0003).
 		const pending = this.options.pending?.(text, images.length) ?? null;
 		try {
-			if (images.length) await this.options.sender.send(this.options.paneId(), text, images);
-			else await this.options.sender.send(this.options.paneId(), text);
+			const paneId = this.options.paneId();
+			const sent = anyway
+				? await this.options.sender.send(paneId, text, images.length ? images : undefined, anyway)
+				: images.length
+					? await this.options.sender.send(paneId, text, images)
+					: await this.options.sender.send(paneId, text);
 			pending?.sent();
+			if (sent?.note) this.showReceipt({ text: sent.note });
 			// Only what went out is taken out of the box: typing stays enabled
 			// during the request, so anything composed meanwhile is the user's
 			// next prompt, not this one.
@@ -1070,11 +1124,58 @@ export class PromptBox {
 			}
 		} catch (error) {
 			pending?.failed();
-			this.notify(sendFailureMessage(error));
+			// Not known to have arrived (§10.3): the text stays, and only the user sends it again.
+			if (error instanceof PromptUnconfirmed) {
+				this.showReceipt({ text: error.message, anyway: error.intentId, offer: error.sendAnyway });
+				// Where the sender keeps the record (§10.3), the line follows it: proof of delivery later takes Send anyway away.
+				this.receiptFromSender = this.options.sender.unconfirmed !== undefined;
+			} else this.notify(sendFailureMessage(error));
 		} finally {
 			this.sending = false;
 			this.render();
 		}
+	}
+
+	/**
+	 * Says what became of the last send over the box, or nothing for null.
+	 * With `anyway`, the prompt is not confirmed as sent: "Send anyway" sends
+	 * the box's text again, saying in so many words that it may arrive twice.
+	 */
+	private showReceipt(receipt: { text: string; anyway?: string; offer?: boolean } | null): void {
+		const el = this.receiptEl;
+		if (!el) return;
+		this.receiptComponent?.unload();
+		this.receiptComponent = null;
+		this.receiptAnyway = receipt?.anyway ?? null;
+		this.receiptOffers = receipt?.anyway !== undefined && receipt.offer !== false;
+		this.receiptFromSender = false;
+		el.empty();
+		el.toggleClass('herdr-is-hidden', receipt === null);
+		if (!receipt) return;
+		el.createSpan({ cls: 'herdr-native-prompt-receipt-text', text: receipt.text });
+		const intentId = receipt.anyway;
+		if (intentId === undefined) return;
+		const component = new Component();
+		component.load();
+		this.receiptComponent = component;
+		// "Try again": the agent is asked whether it has the prompt; one found clears the line on the next draw.
+		const sender = this.options.sender;
+		if (sender.recheck) {
+			const againEl = el.createEl('button', { cls: 'herdr-native-prompt-try-again', text: 'Try again' });
+			component.registerDomEvent(againEl, 'click', () => {
+				void (sender.recheck?.(this.options.paneId(), intentId) ?? Promise.resolve(false)).then(
+					() => this.render(),
+					() => this.render(),
+				);
+			});
+		}
+		// Not offered where the agent takes no "Send anyway" now (a first message only Codex settles, §21.1).
+		if (receipt.offer === false) return;
+		el.createSpan({ cls: 'herdr-native-prompt-receipt-warning', text: SEND_TWICE_WARNING });
+		const buttonEl = el.createEl('button', { cls: 'herdr-native-prompt-send-anyway', text: 'Send anyway' });
+		component.registerDomEvent(buttonEl, 'click', () => {
+			void this.send({ sendAnyway: intentId });
+		});
 	}
 
 	/**
@@ -1100,6 +1201,41 @@ export class PromptBox {
 	/** Draws the button again: the pane gate opened or shut (review of #169). */
 	refresh(): void {
 		this.render();
+	}
+
+	/**
+	 * Keeps "Send anyway" in step with the sender's record of an unconfirmed
+	 * prompt (spec 0.12.0, §10.3): a box mounted after the loss shows it, and
+	 * a line the record put up, or a send of this box to a sender that keeps
+	 * one, goes once the record has none. Where the sender says that prompt
+	 * was delivered after all (§10.3), the line says so instead, and a draft
+	 * still the same as the prompt is cleared. A sender with no record leaves
+	 * a send's line until the next send, as it always did.
+	 */
+	private syncUnconfirmed(): void {
+		const sender = this.options.sender;
+		if (!sender.unconfirmed || this.sending || !this.receiptEl) return;
+		const now = sender.unconfirmed(this.options.paneId());
+		if (now) {
+			const offer = now.sendAnyway !== false;
+			if (this.receiptAnyway === now.intentId && this.receiptOffers === offer) return;
+			this.showReceipt({ text: now.message, anyway: now.intentId, offer });
+			this.receiptFromSender = true;
+		} else if (this.receiptFromSender) {
+			const intentId = this.receiptAnyway;
+			const delivered = intentId !== null ? (sender.delivered?.(this.options.paneId(), intentId) ?? null) : null;
+			if (!delivered) {
+				this.showReceipt(null);
+				return;
+			}
+			const inputEl = this.inputEl;
+			if (inputEl && inputEl.value.trim() === delivered.text.trim()) {
+				inputEl.value = '';
+				this.dropManualHeight();
+				this.markEmpty();
+			}
+			this.showReceipt({ text: PROMPT_DELIVERED });
+		}
 	}
 
 	/** Why nothing may be typed into the pane now, from the sender; null when it may. */
@@ -1135,6 +1271,7 @@ export class PromptBox {
 		const root = this.rootEl;
 		if (!root) return;
 		const state = promptBoxState(this.status);
+		this.syncUnconfirmed();
 		// Only a running turn has anything to stop.
 		const stopEl = this.stopEl;
 		if (stopEl) {

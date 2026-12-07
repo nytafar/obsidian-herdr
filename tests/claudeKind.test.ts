@@ -549,6 +549,28 @@ describe('the claude kind over a fake claude', () => {
 			expect(await settings(auto).readStart?.(await started(auto))).toEqual({ permissionMode: 'auto' });
 		});
 
+		it('runs the first turn with a model, effort and mode picked before the first message (Lasse, 2026-12-07)', async () => {
+			const h = harness();
+			const paneId = await started(h);
+			// No prompt yet: the process idles, and the pickers may be used.
+			expect(status(h, paneId)).toBe('idle');
+			await settings(h).setModel(paneId, 'sonnet', 'session');
+			await settings(h).setEffort(paneId, 'low', 'session');
+			await settings(h).setMode(paneId, 'plan');
+			await prompt(h, paneId, 'hello');
+			await waitFor(() => status(h, paneId) === 'done', 'done');
+			// The controls went before the prompt, on the same process.
+			const order = stdin(h.log).map((message) =>
+				message.type === 'control_request' ? (message.request as { subtype: string }).subtype : message.type,
+			);
+			expect(order).toEqual(['set_model', 'apply_flag_settings', 'set_permission_mode', 'user']);
+			expect(starts(h.log)).toHaveLength(1);
+			// The first turn's own init says it ran on them.
+			expect(info(h, paneId)?.model?.id).toBe('claude-sonnet-5-5');
+			expect(info(h, paneId)?.permissionMode).toBe('plan');
+			expect(info(h, paneId)?.effort).toBe('low');
+		});
+
 		it('says what it can: every setting, this session only, mid-turn too', () => {
 			const sender = settings(harness());
 			expect(sender.scopes).toEqual(['session']);
@@ -749,6 +771,47 @@ describe('the claude kind over a fake claude', () => {
 		expect(after).not.toBe(before);
 		expect(sessions).toEqual([after]);
 		expect(h.kind.native?.watcher(h.connection)?.snapshot(paneId)?.agentSession).toBe(after);
+	});
+
+	it('renames the session with /rename over the stream, no turn, and the row and data.json keep the name (agent-names)', async () => {
+		const h = harness();
+		const paneId = await started(h);
+		const terminalName = h.scope.get(paneId)?.name;
+		const actions = h.kind.createActions(actionHost(h));
+		expect(await actions.renameAgent(paneId, ' Plan\nthe release ')).toBe(true);
+		await waitFor(() => h.stored[h.runtimeId]?.[0]?.sessionName === 'Plan the release', 'the stored name');
+		expect(stdin(h.log).filter((line) => line.type === 'user').map((line) => (line.message as { content: unknown }).content)).toEqual([
+			'/rename Plan the release',
+		]);
+		await waitFor(() => status(h, paneId) === 'done', 'done');
+		expect(h.scope.get(paneId)).toMatchObject({ name: 'Plan the release', sessionName: 'Plan the release', terminalName });
+	});
+
+	it('lets a new session after /clear go without the old one’s name', async () => {
+		const h = harness();
+		const paneId = await started(h);
+		const terminalName = h.scope.get(paneId)?.name;
+		const actions = h.kind.createActions(actionHost(h));
+		expect(await actions.renameAgent(paneId, 'Plan the release')).toBe(true);
+		await waitFor(() => h.stored[h.runtimeId]?.[0]?.sessionName === 'Plan the release', 'the stored name');
+		await waitFor(() => status(h, paneId) === 'done', 'done');
+		const before = h.stored[h.runtimeId]?.[0]?.sessionId;
+		await prompt(h, paneId, '/clear');
+		await waitFor(() => h.stored[h.runtimeId]?.[0]?.sessionId !== before, 'the rotation');
+		expect(h.stored[h.runtimeId]?.[0]?.sessionName).toBeUndefined();
+		expect(h.scope.get(paneId)?.name).toBe(terminalName);
+	});
+
+	it('refuses a rename mid-turn, and an empty name, and says why', async () => {
+		const h = harness();
+		const paneId = await started(h);
+		const actions = h.kind.createActions(actionHost(h));
+		expect(await actions.renameAgent(paneId, ' \n ')).toBe(false);
+		expect(h.notices.at(-1)).toBe('Gjetr: could not rename the agent. A name needs at least one letter');
+		await prompt(h, paneId, 'WRITE');
+		await waitFor(() => status(h, paneId) === 'blocked', 'blocked');
+		expect(await actions.renameAgent(paneId, 'x')).toBe(false);
+		expect(h.notices.at(-1)).toBe('Gjetr: could not rename the agent. The agent is working. Rename it once the turn has finished.');
 	});
 
 	it('shows is_error results with their terminal reason', async () => {
@@ -1208,7 +1271,8 @@ describe('the claude kind over a fake claude', () => {
 			tabs: false,
 			splits: false,
 			focus: false,
-			rename: false,
+			rename: true,
+			renamesSession: true,
 			resumable: true,
 			shells: true,
 			nativeView: true,

@@ -134,8 +134,8 @@ func Run(args []string, env Env) int {
 	cmd, args := rest[0], rest[1:]
 	switch cmd {
 	case "version", "--version", "-v":
-		return o.emit(relay.StatusBody{Relay: "gjetr-relay", Version: env.Version, Protocols: []int{wire.ProtocolVersion}}, func(w io.Writer) {
-			fmt.Fprintf(w, "gjetr-relay %s (protocol %d)\n", env.Version, wire.ProtocolVersion)
+		return o.emit(relay.StatusBody{Relay: "gjetr-relay", Version: env.Version, Protocols: wire.Protocols}, func(w io.Writer) {
+			fmt.Fprintf(w, "gjetr-relay %s (protocols 1 and 2)\n", env.Version)
 		})
 	case "serve":
 		return serve(o, args)
@@ -236,14 +236,18 @@ func serve(o out, args []string) int {
 		return o.fail("control_socket", err.Error())
 	}
 	srv := &relay.Server{
-		Static:      static,
-		Devices:     devices.Open(dir),
-		Invites:     invites.NewBook(),
-		Version:     o.env.Version,
-		Port:        cfg.Port,
-		MaxSessions: cfg.MaxSessions,
-		MaxPerDev:   cfg.MaxSessionsPerDevice,
-		Log:         log,
+		Static:        static,
+		Devices:       devices.Open(dir),
+		Invites:       invites.NewBook(),
+		Version:       o.env.Version,
+		Port:          cfg.Port,
+		MaxSessions:   cfg.MaxSessions,
+		MaxPerDev:     cfg.MaxSessionsPerDevice,
+		NoCompression: !cfg.CompressionOn(),
+		NoEarly:       !cfg.EarlyOn(),
+		CodexDirs:     relay.CodexDirs(o.env.Home, os.Getenv),
+		NoCodex:       !cfg.CodexOn(),
+		Log:           log,
 		FindHC: func() (string, error) {
 			return hcfind.Find(cfg.HCPath, exec.LookPath, o.env.Home)
 		},

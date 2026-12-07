@@ -18,11 +18,12 @@ import type { EndpointResolver } from './runtime/endpoints';
 import { ListRuntime, type ListRuntimeHooks } from './runtime/listRuntime';
 import { shellTabTarget } from './runtime/shellTabs';
 import type { PluginEnv } from './pluginEnv';
+import { deviceClientId } from './machineSettings';
 import { LocalDictation } from './runtime/localDictation';
 import { saveDeviceActiveRuntime } from './deviceState';
 import { Graduation } from './graduation';
 import { SettingsStore } from './settingsStore';
-import { ConfirmModal, RuntimeSuggestModal } from './views/modals';
+import { ConfirmModal, PromptModal, RuntimeSuggestModal } from './views/modals';
 import { TransitionNotifier, sendOsNotification } from './notify';
 import { AGENT_LIST_VIEW_TYPE, AgentListView } from './views/agentListView';
 import { agentListHost, type AgentListHost } from './views/agentListHost';
@@ -43,6 +44,7 @@ import type { TerminalSetting } from './views/paneTerminal';
 import { prependPath } from './platform';
 import { TerminalTabs } from './views/terminalTabs';
 import { ControlledFollower, controlledTabView } from './hc/controlled';
+import { managedAgentsOf } from './hc/managedAgents';
 import { SessionModelRegistry } from './native/sessionModel';
 import { PromptQueues } from './native/promptQueue';
 import { ExplorerFolderButtons } from './explorerButtons';
@@ -99,6 +101,12 @@ export default class HerdrPlugin extends Plugin {
 		spawnEnv: () => prependPath(process.env, process.platform, this.settings.extraPath),
 		notice,
 		confirm: (question) => new ConfirmModal(this.app, question).ask(),
+		clientId: () =>
+			deviceClientId({
+				loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+				saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+			}),
+		pluginVersion: () => this.manifest.version,
 	};
 	/**
 	 * The runtime the agent list points at (`runtime/listRuntime.ts`): the
@@ -128,6 +136,7 @@ export default class HerdrPlugin extends Plugin {
 		probe: (connection, programs) =>
 			this.listRuntime.endpoints.kindOf(connection.endpoint.runtime.kind).probeAgents?.(connection, programs) ?? null,
 		nativeReachable: (runtime) => this.listRuntime.endpoints.nativeReachable(runtime),
+		managedCodex: (runtime) => this.listRuntime.endpoints.managedCodex(runtime),
 		changed: () => this.refreshAgentList(),
 		notice: notice,
 	});
@@ -238,6 +247,7 @@ export default class HerdrPlugin extends Plugin {
 	readonly sessionModels = new SessionModelRegistry({
 		watcher: (endpointId) => this.listRuntime.endpoints.watcher(endpointId),
 		source: (endpointId) => this.listRuntime.endpoints.transcripts(endpointId),
+		threads: (endpointId) => this.listRuntime.endpoints.threads(endpointId),
 	});
 	/**
 	 * Prompts held while a pane's agent works (#159), per runtime and pane,
@@ -669,6 +679,14 @@ export default class HerdrPlugin extends Plugin {
 				await this.listRuntime.actions.switchControlledView?.(paneId, endpointId, to);
 				return true;
 			},
+			renameCapabilities: (endpointId) =>
+				endpointId === this.listRuntime.endpoint.id ? this.listRuntime.capabilities() : null,
+			promptRename: (text) => new PromptModal(this.app, text).ask(),
+			renameAgent: async (paneId, endpointId, name) => {
+				if (endpointId !== this.listRuntime.endpoint.id) return false;
+				await this.listRuntime.actions.renameAgent(paneId, name);
+				return true;
+			},
 		};
 	}
 
@@ -921,6 +939,11 @@ export default class HerdrPlugin extends Plugin {
 		scope.on('added', (pane) => {
 			const from = follower.added(pane, Date.now());
 			if (from && pane.controlled) void this.terminals.retarget(from, pane.paneId, endpoint.id, controlledTabView(pane.controlled.view));
+		});
+		// A managed Codex agent's row moved (spec 0.12.0, §7 rule 8): its tabs and queued prompts follow, by binding.
+		managedAgentsOf(scope)?.onMoved((from, to) => {
+			void this.terminals.retarget(from, to, endpoint.id);
+			this.promptQueues.move(endpoint.id, from, to);
 		});
 		scope.on('removed', (pane) => {
 			follower.removed(pane, Date.now());

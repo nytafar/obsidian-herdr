@@ -111,9 +111,9 @@ describe('inferHostVaultRoot', () => {
 });
 
 describe('sheetRowMenu', () => {
-	it('opens the agent either way, then pins and terminates as herdr-core can; no rename', () => {
+	it('opens the agent either way, then pins, renames and terminates as herdr-core can', () => {
 		const items = sheetRowMenu(menuRow(agent('a')));
-		expect(items.map((item) => item.action)).toEqual(['open-native', 'open-terminal', 'pin', 'close']);
+		expect(items.map((item) => item.action)).toEqual(['open-native', 'open-terminal', 'pin', 'rename', 'close']);
 		expect(items[2]?.separatorBefore).toBe(true);
 		expect(items.find((item) => item.action === 'close')).toMatchObject({ label: 'Terminate agent', warning: true });
 	});

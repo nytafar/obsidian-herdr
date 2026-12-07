@@ -42,11 +42,11 @@
  * answered automatically; a guessed one still gets the button.
  */
 
-import type { PendingQuestionOption, PendingRequest } from './pendingRequest';
+import type { ManagedRequestCard, PendingQuestionOption, PendingRequest } from './pendingRequest';
 import type { ToolEntry, Turn } from './conversation';
 import type { BlockKind } from './sessionWatcher';
 import { toolDetail } from './toolCalls';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import { defaultAgentFormat } from '../agents/catalog';
 
 /** The blocks a session can be sitting in, as the card tells them apart. */
@@ -114,12 +114,12 @@ export function danglingToolUse(turns: readonly Turn[]): ToolEntry | null {
  * a caller that names no agent, read as the default agent's, as before agents
  * had formats; null is an agent with no format, which has nothing to read.
  */
-function formatOf(format: AgentFormat | null | undefined): AgentFormat | null {
+function formatOf(format: AgentVocabulary | null | undefined): AgentVocabulary | null {
 	return format === undefined ? defaultAgentFormat() : format;
 }
 
 /** What the card calls the agent: its format's name, else "The agent". */
-function nameOf(format: AgentFormat | null | undefined): string {
+function nameOf(format: AgentVocabulary | null | undefined): string {
 	return formatOf(format)?.name ?? 'The agent';
 }
 
@@ -146,9 +146,22 @@ function startupCard(reported: boolean, agent: string): WaitingCardModel {
 export function requestCard(
 	request: PendingRequest,
 	vaultPath: string,
-	format?: AgentFormat | null,
+	format?: AgentVocabulary | null,
 ): WaitingCardModel {
 	const agent = nameOf(format);
+	if (request.managed) {
+		// A managed agent's request (spec 0.12.0, §11.3): one title for all of them, the command as its body.
+		const command = request.input.command;
+		return {
+			kind: 'permission',
+			title: MANAGED_WAITING_TITLE,
+			body: typeof command === 'string' ? command : '',
+			options: [],
+			toolUseId: request.toolUseId,
+			reported: true,
+			request,
+		};
+	}
 	if (request.kind === 'question') {
 		const first = request.questions[0];
 		return {
@@ -222,7 +235,7 @@ export function waitingCard(input: {
 	 * The format of the pane's agent: absent is the default agent's, null an
 	 * agent with no format (no name, no call to read).
 	 */
-	format?: AgentFormat | null;
+	format?: AgentVocabulary | null;
 }): WaitingCardModel {
 	const format = formatOf(input.format);
 	const agent = nameOf(format);
@@ -318,6 +331,30 @@ export function waitingCard(input: {
 		reported,
 		request: null,
 	};
+}
+
+/** The title of every card of a managed agent's request (spec 0.12.0, §11.3). */
+export const MANAGED_WAITING_TITLE = 'Waiting for you';
+
+/** What the thread's waiting flag says when no request the view knows came with it (§11.3). */
+export const ANSWER_IN_TERMINAL = 'Answer in the terminal.';
+
+/** What a request the view cannot answer says (§11.3). */
+export function cannotAnswerYet(agent: string): string {
+	return `${agent} is asking something this view cannot answer yet.`;
+}
+
+/** What a request delivered again after an answer that is not confirmed says (§21.2). */
+export function stillAsking(agent: string): string {
+	return `${agent} is still asking. Your earlier answer may still arrive.`;
+}
+
+/** What a managed request's card says of its state (§10.4); empty for an open card. */
+export function managedStateText(card: ManagedRequestCard, agent: string): string {
+	if (card.state === 'sent') return 'Sending…';
+	if (card.state === 'uncertain') return `Sent. Waiting for ${agent} to confirm.`;
+	if (card.state === 'carried') return card.waiting ? 'Waiting for you. Answer in the terminal.' : 'Checking…';
+	return '';
 }
 
 /** Claude's own mark on the option it recommends: a suffix on the label. */

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActionHost } from '../src/actions';
 import { claudeWrapperArgv } from '../src/claude/streamWrapper';
 import { HcError } from '../src/hc/connection';
-import { agentLaunchLine, HcActions, windowsAgentArgv, type HcActionScope } from '../src/hc/actions';
+import { agentLaunchLine, HcActions, TUI_NEEDS_HOOK, windowsAgentArgv, type HcActionScope } from '../src/hc/actions';
 import {
 	ControlledFollower,
 	controlledStreamRun,
@@ -19,7 +19,7 @@ import {
 	FOLLOW_WINDOW_MS,
 	type ControlledAccess,
 } from '../src/hc/controlled';
-import { controlledOf, LABEL_STREAM, LABEL_STREAM_MODE, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
+import { controlledOf, LABEL_SESSION_NAME, LABEL_STREAM, LABEL_STREAM_MODE, LABEL_STREAM_VIEW, parseTerminal, toHcPaneState, type HcTerminal } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
 import type { PaneView } from '../src/native/renderMode';
 import { newRuntime, type RuntimeConfig } from '../src/runtimes';
@@ -316,11 +316,39 @@ describe('the view switch', () => {
 		expect(opened).toEqual([]);
 	});
 
+	it('carries the name the TUI titled its session with to the stream face, and not Claude Code', async () => {
+		const named = terminal({ title: '✳ Plan the release', labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui' }, status: { app: 'claude-code', state: 'done' } });
+		const one = actionHost(core());
+		await new HcActions(one.host, scopeOf({}, [named])).switchControlledView('t20', 'hc-local', 'stream');
+		expect(one.calls[2]?.params.labels).toMatchObject({ [LABEL_SESSION_NAME]: 'Plan the release' });
+
+		const unnamed = terminal({
+			title: 'Claude Code',
+			labels: { [LABEL_STREAM]: SESSION, [LABEL_STREAM_VIEW]: 'tui', [LABEL_SESSION_NAME]: 'Kept before' },
+			status: { app: 'claude-code', state: 'done' },
+		});
+		const two = actionHost(core());
+		await new HcActions(two.host, scopeOf({}, [unnamed])).switchControlledView('t20', 'hc-local', 'stream');
+		expect(two.calls[2]?.params.labels).toMatchObject({ [LABEL_SESSION_NAME]: 'Kept before' });
+	});
+
 	it('runs the TUI through PowerShell on a Windows core', async () => {
 		const { host, calls } = actionHost(core());
-		const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]));
+		const written: ControlledAccess = { session: () => null, mode: () => null, stop: () => Promise.resolve(false), transcriptExists: () => Promise.resolve(true) };
+		const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]), () => written);
 		await actions.switchControlledView('t20', 'hc-local', 'tui');
 		expect(calls[2]?.params.argv).toEqual(windowsAgentArgv('claude', ['--permission-mode', 'manual', '--resume', SESSION]));
+	});
+
+	it('leaves the agent alone on a Windows core that cannot tell whether the session has a transcript, and says why', async () => {
+		const { host, calls, notices } = actionHost(core());
+		const unknown: ControlledAccess = { session: () => null, mode: () => null, stop: () => Promise.resolve(false), transcriptExists: () => Promise.resolve(null) };
+		for (const controlled of [() => unknown, () => null]) {
+			const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]), controlled);
+			expect(await actions.switchControlledView('t20', 'hc-local', 'tui')).toBeNull();
+		}
+		expect(calls).toEqual([]);
+		expect(notices).toEqual([`Gjetr: ${TUI_NEEDS_HOOK}`, `Gjetr: ${TUI_NEEDS_HOOK}`]);
 	});
 
 	it('touches nothing mid-turn, and says why', async () => {

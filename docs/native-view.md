@@ -1,7 +1,7 @@
 # The native view
 
-The native view shows a Claude Code session as Obsidian Markdown instead of a
-terminal screen. It is the default view for every tab since 0.4.0, and the
+The native view shows a Claude Code session, or a managed Codex thread
+([below](#codex-managed)), as Obsidian Markdown instead of a terminal screen. It is the default view for every tab since 0.4.0, and the
 plugin's answer to a simple observation: an agent doing knowledge work in a
 vault writes prose, links and callouts, and a terminal is the wrong place to
 read those. Coding work keeps the terminal; it is one click away on every tab.
@@ -327,7 +327,10 @@ follows whichever native view is active, and a click scrolls to that heading.
 Each tab shows either the native view or a terminal, and remembers its choice.
 
 - The **header button** on a tab toggles between the two. The tab menu offers
-  the same, plus the terminal engine.
+  the same, plus the terminal engine, and **Rename agent**, which names the
+  session without a message to the model
+  ([usage.md](usage.md#agent-names)). The header shows the same name as the
+  agent list.
 - **Gjetr: Switch render mode** in the command palette does it for the active
   tab.
 - **Settings → Gjetr → Views → Default view** sets what a tab shows until it chooses
@@ -487,6 +490,130 @@ second for the switch, then a few more while Claude draws its screen.
 Hook output and banners in Claude's stream are never shown, since content
 comes from the transcript.
 
+## Codex (managed)
+
+On a herdr-core runtime the + menu has **Codex (managed)**. Gjetr starts a
+private Codex App Server for the agent, and the native view and Codex's own
+terminal are two windows on one thread. Plain **Codex** is unchanged: it runs
+in a terminal, and the view switch says "this pane runs Codex outside managed
+mode; start it as Codex (managed) for the native view".
+
+**The first message is the start.** The tab opens in the native view with an
+empty conversation. Nothing exists in Codex yet, and the terminal says "The
+terminal opens when the first message is sent". When you send the first
+message, the thread is made, Gjetr records it in Herdr Core, then the message
+runs and the terminal opens. If Herdr Core cannot record the thread, nothing
+is sent and nothing is started. If Codex refuses
+the thread or says it has no turn, you read "Codex did not confirm the new
+thread. Nothing was started." and your draft stays. If the answer was lost
+and Codex cannot be asked, the agent is kept and the message is "Not
+confirmed as sent", as below. Until Codex says the thread has the message,
+no other window sees the agent and the terminal does not open; Gjetr asks
+Codex again as Herdr Core reports changes. If Obsidian closes before Herdr
+Core recorded the new agent, the next Gjetr that lists it as an unfinished
+start asks Codex, and records it once Codex shows the turn.
+
+**Shared input.** Nobody owns the input. The native view, the terminal and
+any other Obsidian on the same agent are equal clients of one thread, as the
+native view and the terminal are for Claude: each one sends, steers, stops
+and answers whenever it is connected, and Codex orders the turns. Typing in
+the terminal is just conversation; the view shows it and goes on sending.
+Two prompts sent at the same moment from two places both run, in the order
+Codex receives them.
+
+A prompt sent while a turn runs joins that turn: the box says "Added to the
+running turn". A queued prompt never does: if a turn starts in the terminal
+just as it is about to go, it waits for the next one.
+
+**Nothing is sent twice by itself.** A message whose answer was lost is "Not
+confirmed as sent. Check the conversation before sending again." in the
+window that sent it, with **Try again** and **Send anyway**. It is confirmed
+when Codex shows it in the thread, and the line goes then. **Try again**
+asks Codex now, connecting again first if the connection is down. **Send
+anyway** sends what is in the box again and says "This may send the message
+twice."; the line goes once it is sent. The line is this window's own:
+other windows never see it, and it blocks nothing. A first message Codex
+could not be asked about offers no Send anyway; Gjetr asks Codex until it
+answers. A steer is confirmed only while the connection that sent it is
+open: after a reconnect it stays unconfirmed.
+
+**The waiting card** answers command approvals through Codex's protocol,
+never by keys on the screen. **Deny** is offered on the tested versions
+(0.172.0 and 0.174.0) or when Codex lists it. When the connection drops after
+an answer and Codex asks again, the card reads "Codex is still asking. Your
+earlier answer may still arrive.", and you can answer again; the same holds
+after the tab was closed. The answer buttons show in every window: the first
+answer wins, and Codex closes the card in the others. An answer whose command finished
+while Obsidian was closed is settled by what the thread shows when it opens
+again. Other requests are shown and answered in the terminal.
+
+**The session bar** shows and changes what the thread runs with, as Codex's
+own `/model` and `/permissions` do. The model picker lists the models Codex
+offers, by the names Codex shows; the effort picker lists the efforts of the
+thread's model; the mode picker has Codex's presets: **Ask for approval**,
+**Approve for me**, **Full access** (asked first, in Codex's words) and
+**Read only**. Settings no preset makes, such as an approval policy from
+`config.toml`, show in words and nothing is checked. A pick changes the
+thread for its next turns, in the terminal too, and shows once Codex says it
+changed; a change made in the terminal shows the same way. Any window
+changes them, though not while a turn runs. They work before the first
+message too: the bar shows what the first turn will run with, from your
+picks over Codex's own config, and the first message starts the thread with
+them. The readout is the context of Codex's latest model call against the
+model's window, what Codex's `/status` calls used; a click shows that call's
+input, cached input and output. Codex reports usage only after a model call,
+so Gjetr remembers each thread's last one while Obsidian runs: a tab closed
+and opened again shows it at once. Nothing of it is written to disk, and
+after Obsidian starts the readout waits for the next call.
+
+**Typing `/`** lists the thread's skills, read from the agent's own App Server
+for its folder (Codex's `skills/list`: the repository's, your own in the
+Codex home, and the ones Codex bundles; turned-off skills are left out), and
+three of Codex's commands, **/compact**, **/rename** and **/review**.
+Ranking and the use counts are as for Claude. A skill is sent the way Codex's own composer sends
+one picked with `$`: `/name rest` goes as `$name rest` with the skill beside
+the text, and Codex gives the model the skill's `SKILL.md`. **/compact** and
+**/review** send no text: they run Codex's own calls, and the conversation
+shows what Codex makes of them, "Context compacted", or "Code review started:
+…", the review and "Code review finished". `/review` alone reviews the
+uncommitted changes; with words after it, it reviews what they ask. Both wait
+for a running turn to end and the first message to have started the thread.
+**/rename** names the thread, as Rename agent does, and never reaches the
+model, even where a skill has that name.
+Codex's other slash commands are its terminal's: the model and the
+permissions are the session bar's. Plain Codex has no `/` list.
+
+**Recovery.** The agent outlives Obsidian; reopening reads the thread again.
+
+- **Terminal closed**: the App Server runs, the terminal does not. The
+  native view keeps working, and **Open in terminal** starts the terminal
+  again on the same thread. The agent list cannot see into the App Server
+  without the terminal, so its row reads idle even while Codex waits for
+  an approval; the native view shows the card.
+- **App Server stopped**: "Codex's App Server has stopped. Restart it, or
+  terminate the agent." **Restart** starts a new server on the same thread
+  and a new terminal; Gjetr never restarts it without you. Answers and
+  sends from before the restart are ended, not resent.
+- **Codex updated** under a running server: the terminal does not open until
+  you restart the App Server; from then on the row's menu offers **Restart**
+  while the old server still runs.
+- "Codex could not reopen this thread": Gjetr never starts a new thread in
+  its place.
+- "The terminal moved to another thread. This view shows the thread the
+  agent was started with." Measured for `/new` only; `/resume` and
+  sub-agents in the terminal are not detected yet.
+- **Terminate agent** stops a running turn and ends the terminal and the App
+  Server. The thread stays in Codex's history.
+
+**Where.** A local herdr-core on Linux or macOS, from Obsidian on the same
+machine; a Linux host over SSH from Obsidian on Linux or macOS (Codex's
+`app-server proxy` carries the connection); and a phone through a relay
+that carries managed Codex ([mobile.md](mobile.md)). From Windows, in WSL
+or to a Mac over SSH, managed Codex is "not available from this device
+yet"; plain Codex still runs there. Codex 0.172.0 or newer;
+another version than the two tested starts with "not tested with this Codex
+version".
+
 ## Switching runtimes
 
 A native tab belongs to the runtime it was opened on. When you switch the
@@ -511,8 +638,8 @@ to it** ([mobile.md](mobile.md#limits-to-know-about)).
   for its `/` list, as the session hook does.
 - **A prompt to a herdr-core terminal less than 10 seconds old** may be
   refused while its screen is still settling; send it again.
-- **Claude Code only** for now. Other agent kinds show a terminal. The
-  normalized event model is what a second backend would map into.
+- **Claude Code and managed Codex only.** Other agent kinds, plain Codex
+  included, show a terminal.
 - On herdr and herdr-core the card answers by reading the terminal screen
   and pressing keys (ADR-0009), and refuses when the screen is not the
   dialog the card shows: **Open in terminal** is then the way. Claude run by

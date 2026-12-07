@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-herdr",
-	"version": "0.11.3",
+	"version": "0.12.0",
 	"description": "Herdr agents and terminals inside Obsidian",
 	"main": "main.js",
 	"type": "module",
@@ -12,6 +12,7 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"gen:types": "node scripts/gen-types.mjs",
+		"codex:schema-check": "node scripts/codex-schema-check.mjs",
 		"install-dev": "node scripts/install-dev.mjs",
 		"record-screens": "node scripts/record-screens.mjs",
 		"screenshots": "node scripts/screenshots/run.mjs"

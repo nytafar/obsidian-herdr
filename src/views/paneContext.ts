@@ -25,7 +25,7 @@ import type { Endpoint } from '../connection';
 import { normalizeTerminalPlacement, type HerdrSettings } from '../settings';
 import { nativeViewBlock, type RuntimeKindAdapter } from '../runtime/kind';
 import type { EndpointResolver } from '../runtime/endpoints';
-import { agentFormat, type AgentFormat } from '../agents/format';
+import { agentFormat, type AgentVocabulary } from '../agents/format';
 import { runningFormat } from '../agents/catalog';
 import { isRemoteTarget, runtimeVaultPath } from '../runtimes';
 import type { PaneWhere } from '../native/paneSurface';
@@ -108,7 +108,7 @@ export type PaneSurfaceDependencies = Pick<
 export interface PanePromptSource {
 	cwd: () => string;
 	catalog: (agent: string) => CommandCatalogSource | null;
-	format: () => AgentFormat | null | undefined;
+	format: () => AgentVocabulary | null | undefined;
 	paneId: () => string;
 	usage: () => ReturnType<typeof normalizeCommandUsage>;
 	onCommandUsed: (name: string) => void;
@@ -299,6 +299,11 @@ export class PaneContext {
 				// The pane gate (review of #169): nothing typed into a picker the
 				// session bar opened, nor one that may still be open.
 				blocked: (paneId) => prompts().blocked?.(paneId) ?? null,
+				// The kind's record of an unconfirmed prompt, for "Send anyway", and of one
+				// delivered since, so the box never sends it again (spec 0.12.0, §10.3, §21.2).
+				// Only managed Codex keeps one; for any other kind there is none.
+				unconfirmed: (paneId) => prompts().unconfirmed?.(paneId) ?? null,
+				delivered: (paneId, intentId) => prompts().delivered?.(paneId, intentId) ?? null,
 				// Stop, for a kind with a real interrupt (ADR-0007).
 				...(prompts().interrupt
 					? {
@@ -370,9 +375,12 @@ export class PaneContext {
 			// connection for herdr-core over SSH (ADR-0006).
 			catalog: (agent) => host.endpoints.commandCatalog(this.identity().endpointId, agent),
 			// The catalogue of the agent the pane runs (ADR-0010): none named is
-			// the default agent's, one without a format has none.
+			// the default agent's, one without a format has none. A managed
+			// agent's thread is shown in its own vocabulary, and so is its `/` list.
 			format: () => {
-				const agent = this.snapshot()?.agent;
+				const snapshot = this.snapshot();
+				if (snapshot?.thread) return snapshot.thread.vocabulary;
+				const agent = snapshot?.agent;
 				return agent ? agentFormat(agent) : undefined;
 			},
 			paneId: () => this.identity().paneId,

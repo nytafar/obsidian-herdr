@@ -125,6 +125,32 @@ export interface PendingRequest {
 	 * so and takes no answer. Absent or false otherwise.
 	 */
 	stopping?: boolean;
+	/**
+	 * Where a request an agent's App Server holds stands, by the evidence
+	 * rules of spec 0.12.0 (§9.3, §10.4, §11.3): managed Codex. Absent for
+	 * every other request, whose card answers as before.
+	 */
+	managed?: ManagedRequestCard;
+}
+
+/** A managed agent's request as its card draws it (spec 0.12.0, §10.4, §11.3). */
+export interface ManagedRequestCard {
+	/**
+	 * The card's state: `open` delivered on the open connection, `sent` an
+	 * answer is on its way, `uncertain` one went and nothing confirmed it,
+	 * `carried` known from a connection that ended.
+	 */
+	state: 'open' | 'sent' | 'uncertain' | 'carried';
+	/** A carried request the thread says it still waits on: answer in the terminal. */
+	waiting: boolean;
+	/** Delivered again after an answer that is not confirmed (§21.2): "Codex is still asking". */
+	stillAsking: boolean;
+	/** The answers the card offers now; none when it offers no buttons. */
+	answers: ('allow' | 'deny' | 'allow-session')[];
+	/** Whether the view can answer this kind of request at all. */
+	supported: boolean;
+	/** What an unsupported request asks for, in plain words, when known; null otherwise. */
+	asking: string | null;
 }
 
 /** What the user chose on the card. */

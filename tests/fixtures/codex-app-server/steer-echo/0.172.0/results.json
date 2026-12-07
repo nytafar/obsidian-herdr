@@ -1,0 +1,173 @@
+{
+  "codex": {
+    "path": "/home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex",
+    "version": "codex-cli 0.172.0"
+  },
+  "scenarios": {
+    "g1-reserve1-tui-after-first-turn": {
+      "socketUpMs": 505,
+      "threadId": "01a24cdf-019c-72f0-b712-b9e9d004fd4a",
+      "threadStartKeys": [
+        "thread",
+        "model",
+        "modelProvider",
+        "serviceTier",
+        "disabledPluginIds",
+        "cwd",
+        "runtimeWorkspaceRoots",
+        "instructionSources",
+        "approvalPolicy",
+        "approvalsReviewer",
+        "sandbox",
+        "activePermissionProfile",
+        "reasoningEffort",
+        "multiAgentMode"
+      ],
+      "serverPid": 1273255,
+      "loadedAfterStart": [
+        "01a24cdf-019c-72f0-b712-b9e9d004fd4a"
+      ],
+      "rolloutAtTurnStarted": 1,
+      "firstTurn": {
+        "turnId": "01a24cdf-01ae-7922-aced-f1880c49ce73",
+        "status": "completed"
+      },
+      "tui": {
+        "live": true,
+        "state": {
+          "state": "live",
+          "status": {
+            "app": "codex",
+            "state": "idle"
+          },
+          "pid": 1273406,
+          "exit": null,
+          "reason": null
+        },
+        "error": null
+      },
+      "tuiShowsReply": true,
+      "tuiPid": 1273406,
+      "clientIdEcho": [
+        "intent-a955d194-9071-4291-9f27-4a2d2b22d1aa"
+      ],
+      "clientIdMatches": true,
+      "tuiShowsSecond": true,
+      "loadedAfterTurns": [
+        "01a24cdf-019c-72f0-b712-b9e9d004fd4a"
+      ],
+      "rolloutsForThread": 1,
+      "oneThread": true,
+      "ok": true
+    },
+    "steer": {
+      "steer": {
+        "result": {
+          "turnId": "01a24cdf-0e93-7273-9748-7303e95af571"
+        }
+      },
+      "turnStatus": "completed",
+      "userMessagesInTurn": 2,
+      "steerMessageId": "gjetr:rig:steer-97755f04-5e85-4542-bd1e-b700c65e08f0",
+      "userMessageClientIds": [
+        {
+          "method": "item/started",
+          "id": "01a24cdf-0e99-7a10-91be-32f86feee3e2",
+          "clientId": "intent-b746752d-fcc2-4e3c-af6e-a728b0f11387"
+        },
+        {
+          "method": "item/completed",
+          "id": "01a24cdf-0e99-7a10-91be-32f86feee3e2",
+          "clientId": "intent-b746752d-fcc2-4e3c-af6e-a728b0f11387"
+        },
+        {
+          "method": "item/started",
+          "id": "01a24cdf-0f6e-7de1-8546-bc65dadb02b1",
+          "clientId": "gjetr:rig:steer-97755f04-5e85-4542-bd1e-b700c65e08f0"
+        },
+        {
+          "method": "item/completed",
+          "id": "01a24cdf-0f6e-7de1-8546-bc65dadb02b1",
+          "clientId": "gjetr:rig:steer-97755f04-5e85-4542-bd1e-b700c65e08f0"
+        }
+      ],
+      "steerEchoesClientId": true,
+      "snapshotUserClientIds": [
+        "intent-b746752d-fcc2-4e3c-af6e-a728b0f11387"
+      ],
+      "steerAfterEnd": {
+        "error": {
+          "code": -32600,
+          "message": "no active turn to steer"
+        }
+      },
+      "ok": true
+    }
+  },
+  "counters": {
+    "restarts": 0,
+    "interrupts": 0,
+    "nativeAnswers": 0,
+    "keyAnswers": 0
+  },
+  "commit": "b5811ac3eaf28f132872c6b1bfc10199434e91b2",
+  "command": "scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --only g1-reserve1-tui-after-first-turn,steer --out /rig/out --max-seconds 240",
+  "core": {
+    "version": "0.1.23",
+    "pid": 1273243
+  },
+  "ephemeralThreads": [
+    "01a24cdf-0de8-7651-a336-e520d2909afd"
+  ],
+  "ids": {
+    "bindingId": "18b2c95a2e0b48a694e4db5372f08097",
+    "threadId": "01a24cdf-019c-72f0-b712-b9e9d004fd4a",
+    "generation": 1,
+    "serverAddress": "t1",
+    "tuiAddress": "t2",
+    "serverPid": 1273255,
+    "tuiPid": 1273406
+  },
+  "totalExecutions": 0,
+  "stub": [
+    {
+      "n": 1,
+      "at": 1796586013206,
+      "decision": "ok",
+      "lastUser": "hello first",
+      "outputs": []
+    },
+    {
+      "n": 2,
+      "at": 1796586016237,
+      "decision": "ok",
+      "lastUser": "hello second",
+      "outputs": []
+    },
+    {
+      "n": 3,
+      "at": 1796586016266,
+      "decision": "title",
+      "lastUser": "Generate a concise, single-line task title of at most 36 characters and under fi",
+      "outputs": []
+    },
+    {
+      "n": 4,
+      "at": 1796586016418,
+      "decision": "slow:s2",
+      "lastUser": "slow s2",
+      "outputs": []
+    },
+    {
+      "n": 5,
+      "at": 1796586016632,
+      "decision": "ok",
+      "lastUser": "steered text",
+      "outputs": []
+    }
+  ],
+  "rollouts": [
+    "/sessions/2026/12/06/rollout-2026-12-06T20-40-13-01a24cdf-019c-72f0-b712-b9e9d004fd4a.jsonl"
+  ],
+  "executions": []
+}

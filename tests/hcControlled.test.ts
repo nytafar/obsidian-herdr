@@ -404,6 +404,29 @@ describe('the controlled client and senders', () => {
 		expect(t.agents.get('t1')).toBeNull();
 	});
 
+	it('sends a model picked before the first message ahead of that message, so the first turn runs on it (Lasse, 2026-12-07)', async () => {
+		// A fresh agent: the wrapper reports idle, Claude has said nothing yet (no init).
+		const t = setup(controlledRecord('t1'));
+		expect(t.watcher.snapshot('t1')?.agentStatus).toBe('idle');
+		const client = controlledClient(t.agents);
+		const settings = protocolSessionSettings(() => client, () => Promise.resolve(null), 'A controlled agent');
+		const model = settings.setModel('t1', 'sonnet', 'session');
+		await settle();
+		const set = t.child('t1').sent()[0] as { request_id: string; request: unknown };
+		expect(set.request).toEqual({ subtype: 'set_model', model: 'sonnet' });
+		t.child('t1').line(
+			JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: set.request_id, response: { model: 'claude-sonnet-5-5' } } }),
+		);
+		await model;
+		// The bar shows it from the answer, before any turn.
+		expect(t.agents.get('t1')?.info.model?.id).toBe('claude-sonnet-5-5');
+		await protocolPromptSender(() => client).send('t1', 'hello');
+		expect(t.child('t1').sent()[1]).toEqual({ type: 'user', message: { role: 'user', content: 'hello' } });
+		// The first turn's init names the model it runs on.
+		t.child('t1').line(JSON.stringify({ type: 'system', subtype: 'init', session_id: SESSION, cwd: CWD, permissionMode: 'default', model: 'claude-sonnet-5-5' }));
+		expect(t.agents.get('t1')?.info.model?.id).toBe('claude-sonnet-5-5');
+	});
+
 	it('refuses a terminal that is no controlled agent', async () => {
 		const t = setup(tuiRecord('t2'));
 		await expect(controlledClient(t.agents).request('agent.prompt', { target: 't2', text: 'x' })).rejects.toThrow(/not attached/);
@@ -446,6 +469,45 @@ describe('the controlled client and senders', () => {
 describe('the controlled agents after the review of #216', () => {
 	const initLine = (session: string, mode = 'default') =>
 		JSON.stringify({ type: 'system', subtype: 'init', session_id: session, cwd: CWD, permissionMode: mode, model: 'claude-haiku-5-5' });
+
+	it('renames with /rename as a stream-json message, and keeps the name the stream says on a label (agent-names)', async () => {
+		const writes: { address: string; labels: Record<string, string> }[] = [];
+		const t = setupWith(
+			{
+				localTranscripts: true,
+				writeLabels: (address, labels) => {
+					writes.push({ address, labels });
+					return Promise.resolve(null);
+				},
+			},
+			controlledRecord('t1'),
+		);
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([]);
+		expect(await t.agents.access().rename?.('t1', 'Plan the release')).toBeNull();
+		expect(t.child('t1').sent()).toEqual([{ type: 'user', message: { role: 'user', content: '/rename Plan the release' } }]);
+		t.child('t1').line(JSON.stringify({ type: 'system', subtype: 'session_title_changed', title: 'Plan the release', session_id: SESSION }));
+		expect(writes.at(-1)).toEqual({ address: 't1', labels: { 'gjetr.session.name': 'Plan the release' } });
+	});
+
+	it('takes the old session’s name off the label when a /clear moves to a new session', async () => {
+		const writes: { address: string; labels: Record<string, string> }[] = [];
+		const t = setupWith(
+			{
+				localTranscripts: true,
+				writeLabels: (address, labels) => {
+					writes.push({ address, labels });
+					return Promise.resolve(null);
+				},
+			},
+			controlledRecord('t1', { labels: { [LABEL_STREAM]: SESSION, 'gjetr.session.name': 'Plan the release' } }),
+		);
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([initLine(SESSION)]);
+		expect(writes.some((write) => 'gjetr.session.name' in write.labels)).toBe(false);
+		t.child('t1').line(initLine(CLEARED));
+		expect(writes.at(-1)).toEqual({ address: 't1', labels: { [LABEL_STREAM]: CLEARED, 'gjetr.session.name': '' } });
+	});
 
 	it('keeps the stream label on the session a /clear moved to, and the mode label on the mode, once each', async () => {
 		const writes: { address: string; labels: Record<string, string> }[] = [];

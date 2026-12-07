@@ -14,16 +14,19 @@ import type { ActionHost, Requester } from '../actions';
 import { buildCatalog, defaultEntry, launchOf, programsToProbe, type AgentLaunch, type CatalogEntry } from '../agents/catalog';
 import { probeOverHc, readHcTemplates } from '../agents/hcProbe';
 import { HcActions } from '../hc/actions';
+import type { PaneView } from '../native/renderMode';
 import { startMenuItems } from '../views/startMenu';
 import { DEFAULT_SETTINGS, normalizeNotifications, withoutRemovedSettings, type HerdrSettings } from '../settings';
 import { storedContextReadout } from '../native/composerLook';
-import { closeConfirmation } from '../views/rowMenu';
+import { closeConfirmation, renamePrompt } from '../views/rowMenu';
+import { HERDR_CORE_CAPABILITIES } from '../runtime/kind';
 import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
-import { ConfirmModal } from '../views/modals';
+import { ConfirmModal, PromptModal } from '../views/modals';
 import type { MobileConnection } from './connection';
 import { controlledAccessFor } from './nativeSurface';
+import { managedCodexOffered } from './managedCodex';
 import { saveListOptions, storedListOptions } from './device';
-import { MOBILE_SESSION_VIEW_TYPE, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
+import { MOBILE_SESSION_VIEW_TYPE, MobileSessionView, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
 import {
 	folderMenuEntries,
 	inferHostVaultRoot,
@@ -79,13 +82,17 @@ export function mobileActionHost(
 		settings(): HerdrSettings;
 		vaultName(): string;
 		notice(message: string): void;
-		openAgent(paneId: string): Promise<void>;
+		/** `surface` absent: what this phone opens agents in. */
+		openAgent(paneId: string, surface?: SessionSurfaceKind): Promise<void>;
 		closeTabs(paneId: string): void;
+		/** Points the tabs on `from` at `to` on `surface`: a controlled agent's view switch (ADR-0021). */
+		retargetTabs?: (from: string, to: string, surface: SessionSurfaceKind) => Promise<void>;
 		/** The runtime's default agent from its catalog; absent, Claude. */
 		defaultAgent?: () => Promise<AgentLaunch | null>;
 	},
 ): ActionHost {
 	const defaultAgent = deps.defaultAgent;
+	const retargetTabs = deps.retargetTabs;
 	const request: Requester = (method, params) => connection.client.request(method, params);
 	return {
 		// A started agent opens in the session tab, which is what a phone is for.
@@ -98,11 +105,14 @@ export function mobileActionHost(
 		takenAgentNames: () => connection.scope.agentNames(),
 		agentPanes: () => connection.scope.list(),
 		vaultName: () => deps.vaultName(),
-		// gjetr-relay runs on macOS and Linux only, beside the core it reaches.
-		posixCore: true,
 		notice: (message) => deps.notice(message),
-		openTerminal: (paneId) => deps.openAgent(paneId),
+		// A view the action names (a controlled agent's native view, ADR-0021) is the surface it opens in.
+		openTerminal: (paneId, _cwd, view) => deps.openAgent(paneId, view),
 		detachTerminalLeaves: (paneId) => deps.closeTabs(paneId),
+		...(retargetTabs
+			? { retargetTerminalLeaves: (from: string, to: string, _endpointId: string, view?: PaneView) =>
+					retargetTabs(from, to, view === 'terminal' ? 'terminal' : 'native') }
+			: {}),
 		forgetPane: (paneId) => connection.scope.forget(paneId),
 		sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
 		now: () => Date.now(),
@@ -132,7 +142,8 @@ export class MobileAgents {
 	catalog(connection: MobileConnection): Promise<CatalogEntry[]> {
 		const settings = this.host.settings();
 		const build = (probe: CatalogProbe | null): CatalogEntry[] =>
-			buildCatalog({ runtime: connection.runtime, settings, probe, controlled: false });
+			// "Codex (managed)" once the connection may start one (spec 0.12.0, §13.3): its stream and its preflight.
+			buildCatalog({ runtime: connection.runtime, settings, probe, managedCodex: managedCodexOffered(connection) });
 		if (connection.state !== 'connected') return Promise.resolve(build(null));
 		const programs = programsToProbe('herdr-core', settings);
 		const key = JSON.stringify(programs);
@@ -231,7 +242,9 @@ export class MobileAgents {
 		const connection = this.host.connection();
 		const agent = connection?.scope.get(paneId);
 		if (!connection || !agent) return;
-		const row = menuRow(agent);
+		const face = connection.scope.controlledFace(paneId);
+		// A controlled agent's row offers the switch to its other face, as desktop's does.
+		const row = { ...menuRow(agent), ...(face ? { controlled: face } : {}) };
 		const menu = new Menu();
 		for (const item of sheetRowMenu(row)) {
 			if (item.separatorBefore) menu.addSeparator();
@@ -317,13 +330,66 @@ export class MobileAgents {
 			notice: (message) => {
 				new Notice(message);
 			},
-			openAgent: (paneId) => this.host.openAgent(paneId, undefined, into),
+			openAgent: (paneId, surface) => this.host.openAgent(paneId, surface, into),
 			closeTabs: (paneId) => {
 				for (const leaf of this.sessionLeaves(paneId)) leaf.detach();
 			},
+			retargetTabs: (from, to, surface) => this.retargetTabs(from, to, surface),
 			defaultAgent: () => this.defaultLaunch(connection),
 		});
-		return new HcActions(host, () => connection.scope, () => controlledAccessFor(connection));
+		return new HcActions(host, () => connection.scope, () => controlledAccessFor(connection), () => connection.managed);
+	}
+
+	/**
+	 * Runs a controlled Claude agent (ADR-0021) as its TUI, or controlled
+	 * again, as desktop's "Open as TUI" does: the shared switch, with this
+	 * phone's tabs on the old address moved to the new one.
+	 */
+	async switchControlled(paneId: string, to: 'stream' | 'tui'): Promise<void> {
+		const connection = this.host.connection();
+		if (!connection) {
+			new Notice('Gjetr: not connected.');
+			return;
+		}
+		await this.actions(connection).switchControlledView(paneId, connection.runtime.id, to);
+	}
+
+	/**
+	 * "Rename agent" (finding `agent-names`), from a row's menu or a session
+	 * tab's: names the agent's session as desktop's rename does, after the
+	 * same prompt. Nothing for an agent Gjetr cannot name, nor for a tab's
+	 * `host` that is not the one connected now: that core's agent at the same
+	 * address is another one.
+	 */
+	async renameAgent(paneId: string, host?: string): Promise<void> {
+		const connection = this.host.connection();
+		const agent = connection?.scope.get(paneId);
+		if (!connection || !agent || agent.renamable === false) return;
+		if (!sameHost(host, connection.hostId)) {
+			new Notice(STALE_TARGET_NOTICE);
+			return;
+		}
+		const name = await new PromptModal(this.host.app, renamePrompt(menuRow(agent), HERDR_CORE_CAPABILITIES)).ask();
+		if (name === null) return;
+		// Another relay address or runtime in the meantime: that pane id may be another agent now.
+		if (this.host.connection() !== connection) {
+			new Notice(STALE_TARGET_NOTICE);
+			return;
+		}
+		await this.actions(connection).renameAgent(paneId, name);
+	}
+
+	/** Points this phone's tabs on `from` at `to`, on `surface`. */
+	private async retargetTabs(from: string, to: string, surface: SessionSurfaceKind): Promise<void> {
+		for (const leaf of this.sessionLeaves(from)) {
+			// The same agent: a loaded tab keeps the prompt being written.
+			if (leaf.view instanceof MobileSessionView) {
+				leaf.view.showPane(to, surface);
+				continue;
+			}
+			const state = leaf.getViewState();
+			await leaf.setViewState({ ...state, state: { ...(state.state ?? {}), paneId: to, surface } });
+		}
 	}
 
 	/** The tabs showing `paneId` on the host connected now; another host's tab of that address is another agent. */
@@ -355,6 +421,15 @@ export class MobileAgents {
 				}
 				return;
 			}
+			case 'open-tui':
+			case 'run-controlled':
+				closeSheet();
+				if (this.host.connection() !== connection) {
+					new Notice(STALE_TARGET_NOTICE);
+					return;
+				}
+				await this.switchControlled(paneId, item.action === 'open-tui' ? 'tui' : 'stream');
+				return;
 			case 'pin':
 			case 'unpin':
 				await this.actions(connection).setPinned(paneId, item.action === 'pin');
@@ -373,8 +448,12 @@ export class MobileAgents {
 				await this.actions(connection).closePane(paneId, connection.runtime.id);
 				return;
 			}
+			case 'rename':
+				closeSheet();
+				await this.renameAgent(paneId);
+				return;
 			default:
-				// Rename, forget and continue are not offered on herdr-core.
+				// Forget and continue are not offered on herdr-core.
 				return;
 		}
 	}

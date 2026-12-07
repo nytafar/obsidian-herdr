@@ -358,6 +358,27 @@ describe('the row menu', () => {
 		expect(effects(world)).toEqual(['showRowMenu']);
 	});
 
+	it('restarts a managed agent whose App Server stopped, without asking first (spec 0.12.0 §8.3)', async () => {
+		const world = fake({ panes: [pane({ serverStopped: true })] });
+		const restarted: PaneRef[] = [];
+		world.host.restartAgent = (ref) => {
+			restarted.push(ref);
+			return Promise.resolve();
+		};
+		world.dispatch.contextMenu(event(row('w4:p3').text));
+		expect(world.menus[0]?.items.map((item) => item.action)).toEqual(['pin', 'rename', 'restart', 'close']);
+		expect(world.menus[0]?.items.find((item) => item.action === 'restart')?.label).toBe('Restart');
+		await choose(world, 'restart');
+		expect(restarted).toEqual([{ endpointId: LOCAL, paneId: 'w4:p3' }]);
+		expect(effects(world)).toEqual(['showRowMenu']);
+	});
+
+	it('offers no restart for a managed agent whose App Server runs', () => {
+		const world = fake();
+		world.dispatch.contextMenu(event(row('w4:p3').text));
+		expect(world.menus[0]?.items.map((item) => item.action)).not.toContain('restart');
+	});
+
 	it('offers unpin for a row pinned on this endpoint', () => {
 		const world = fake({ pins: [`${LOCAL}|w4:p3`] });
 		world.dispatch.contextMenu(event(row('w4:p3').text));

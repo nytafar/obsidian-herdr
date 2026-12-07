@@ -285,11 +285,12 @@ describe('a kind this build cannot run yet', () => {
 		);
 	});
 
-	it('leaves out tabs, splits, rename and focus, and has no native adapter to show anything with', () => {
+	it('leaves out tabs, splits and focus, and has no native adapter to show anything with', () => {
 		expect(core.capabilities).toMatchObject({
 			tabs: false,
 			splits: false,
-			rename: false,
+			rename: true,
+			renamesSession: true,
 			focus: false,
 			startAgent: true,
 			close: true,

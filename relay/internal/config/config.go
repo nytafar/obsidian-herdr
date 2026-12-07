@@ -34,9 +34,25 @@ type Config struct {
 	MaxSessions          int    `toml:"max_sessions"`
 	MaxSessionsPerDevice int    `toml:"max_sessions_per_device"`
 
+	// Protocol 2 (the relay v2 spec, sections 5 and 6).
+	// Compression and Early are on unless written false.
+	Compression *bool `toml:"compression"`
+	Early       *bool `toml:"early"`
+	// Codex is on unless written false: pipes to managed Codex App Servers.
+	Codex *bool `toml:"codex"`
+
 	// HTTPSPortSet: https_port was written, not taken from port.
 	HTTPSPortSet bool `toml:"-"`
 }
+
+// CompressionOn reports whether control bodies may be deflated.
+func (c Config) CompressionOn() bool { return c.Compression == nil || *c.Compression }
+
+// EarlyOn reports whether a message 1's early block is run.
+func (c Config) EarlyOn() bool { return c.Early == nil || *c.Early }
+
+// CodexOn reports whether pipes to managed Codex App Servers are offered.
+func (c Config) CodexOn() bool { return c.Codex == nil || *c.Codex }
 
 // FileName is the config file's name in the directory.
 const FileName = "config.toml"

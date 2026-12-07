@@ -3,6 +3,127 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.12.0 — 2026-12-07 — "the Codex release"
+
+Codex gets first-class treatment. On herdr-core Gjetr runs Codex's App
+Server itself, so the native view drives a Codex thread directly, side by
+side with Codex's own terminal, and the conversational features to come can
+build on the same connection. The phone gets managed Codex and controlled
+Claude too, over relay protocol 2.
+
+### Added
+
+- **Codex in the native view.** On a herdr-core runtime the + menu has
+  **Codex (managed)**: Gjetr runs a private Codex App Server for the agent,
+  and the native view and Codex's own terminal show and drive the same
+  thread. Approvals are answered on the card through Codex's protocol, from
+  either side. The first message you send starts the thread and opens the
+  terminal. Plain Codex stays a terminal, as before.
+- **Model, effort and mode pickers and the context readout for managed
+  Codex**, as for Claude: the models and efforts Codex offers, Codex's
+  permission presets, and the context of its latest call. A change reaches
+  the terminal too, and one made there shows in the view. They work before
+  the first message too: the bar shows what the first turn will run with,
+  from your Codex config, and what you pick goes with the first message. If
+  Codex refuses the picked settings, nothing is sent and the draft stays.
+- **The `/` list for managed Codex.** Typing `/` offers the thread's skills,
+  read from the agent's own Codex, and `/compact` and `/review`. A skill goes
+  as Codex sends one picked with `$`; `/compact` and `/review` run Codex's
+  own calls, and the conversation shows the compaction and the review.
+- **The context readout of a reopened Codex tab** shows the thread's last
+  usage at once, remembered while Obsidian runs, instead of waiting for the
+  next model call.
+- **Shared input, as for Claude.** The native view, the terminal and any
+  other Obsidian on the agent are equal: each sends, steers, stops and
+  answers whenever it is connected, and Codex orders the turns.
+- **Nothing is sent twice on its own.** A message whose delivery is not
+  confirmed says so in the window that sent it, with **Try again** and
+  **Send anyway**, until it shows up in the thread. It blocks nothing.
+- **Recovery.** A managed agent outlives Obsidian. A closed terminal opens
+  again on the same thread; a stopped App Server is restarted only when you
+  choose **Restart**, never as a new thread.
+- **Start Claude Code (controlled) from the phone.** The phone's agent
+  menus offer it on a herdr-core runtime as desktop's + menu does, and it
+  opens in the native view.
+- **Open as TUI from the phone.** A controlled Claude agent's terminal tab
+  on the phone has an "Open as TUI" button, and its row menu offers "Open
+  as TUI" and "Run controlled again", as desktop does; the phone's tabs
+  follow the agent to its new terminal.
+- **Why Codex (managed) is or is not offered** shows in the herdr-core
+  runtime's status in the settings: offered with the Codex it runs, being
+  checked, or the reason it is not (this device, or the check of Codex on
+  the agent host and what it found).
+- **One relay connection for the phone, and managed Codex through it**
+  (`gjetr-relay` 1.1.0, relay protocol 2). The agent list and every terminal
+  tab share one connection to the relay, and a new connection from the same
+  phone replaces a stale one at once. The phone reaches a managed Codex
+  agent's App Server through the relay, which checks on the host that the
+  agent is a live managed one before it connects; the phone never names a
+  path. A phone with an older relay works as before, without managed Codex.
+
+- **Agents show the best name they have**, the same in the list, on the
+  phone, in the native view and on the terminal tab: the name you gave the
+  agent's tab in the Herdr app when it is alone there, else the name of the
+  session (what Claude or Codex named it, or you did), else the name it
+  started with from the name pattern.
+- **Rename agent names the session** on herdr-core and Claude run by
+  Obsidian, from the row menu on desktop and phone, the native view's and
+  the terminal's tab menu, so the name follows the session into Claude's and
+  Codex's own session lists, a resume, and the Herdr app wherever the agent's
+  own screen titles its terminal (a controlled Claude shows it there once
+  opened as a TUI). It never sends the model a message: managed Codex names
+  its thread (also with `/rename` in the native view, even where a skill is
+  called `rename`), a Claude that Gjetr runs gets `/rename`, and a Claude or
+  Codex in its own terminal gets `/rename` typed only while it is idle with
+  an empty input; otherwise the notice says to run it there. A `/rename`
+  typed in Claude's own terminal shows in Gjetr too, and a new session after
+  `/clear` starts without the old one's name.
+
+Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0), on
+a Linux or macOS host with Obsidian on that machine, or on a Linux host over
+SSH from Obsidian on Linux or macOS. The betas' hidden
+`codexManagedRemotePreview` setting is gone; over SSH is on for everyone.
+
+### Changed
+
+- **Gjetr no longer names Herdr tabs.** A tab Gjetr made for an agent was
+  named after its folder, so the Herdr app stopped showing the session's
+  name on it. Tabs you named are read, never written.
+- **A managed Codex agent's terminal is named from the name pattern** like
+  every other agent, instead of `gjetr-codex-…-t`. Agents started before
+  keep their old name.
+- **Agents in the list are grouped by the Herdr tab they are in** as the
+  Herdr app lays them out; terminals the app placed were not grouped before.
+
+### Fixed
+
+- **Claude Code (controlled) works on a herdr-core reached over SSH.** Its
+  native view said "no Claude session label" and never opened, so nothing
+  could be sent: Claude's session hook does not label a controlled
+  terminal on Linux or macOS. Gjetr now asks the agent's machine where the
+  conversation is kept. The same holds on the phone.
+- **Open as TUI on a controlled agent that has had no message yet** starts
+  Claude on that session instead of failing with "No conversation found"
+  and leaving a shell, from the phone's agent list too. The way back does
+  the same. On Windows, where only the Claude session hook tells, Gjetr
+  says so instead of switching an agent it cannot check.
+- **The phone starts agents on a Windows host with Windows' own command.**
+  It took every host for macOS or Linux, so an agent started, or opened as
+  a TUI, from the phone on a Windows host did not start. It now asks the
+  host, as the desktop does over SSH.
+- **A prompt being written on the phone stays** when the tab moves to the
+  agent's other terminal, such as a controlled Claude opened as a TUI and
+  back.
+- **The model picker works again for Claude in a herdr or herdr-core
+  terminal on Claude Code 2.1.337**, before the first message and after:
+  Claude reworded its model picker's hint, and every pick ended in "the
+  model picker did not open after /model".
+- **A model, effort or mode picked before the first message shows at once**
+  as what the first turn runs with, until the agent says its own. Where
+  Gjetr talks to Claude over its protocol (Claude run by Obsidian, Claude
+  Code controlled), the pickers no longer wait for a first status from the
+  agent.
+
 ## 0.11.3 — 2026-12-06
 
 ### Fixed

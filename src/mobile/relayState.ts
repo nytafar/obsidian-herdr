@@ -11,6 +11,8 @@
  * | 4011 hc missing | slowly | herdr-core is not running |
  * | 4020 relay restarting | at once, then backoff | |
  * | 4029 too many | in 10 s | too many open sessions |
+ * | 4030 replaced, by another connection with this phone's key | never by itself | "Reconnect" |
+ * | moved: this phone opened a newer socket in its place | at once | nothing |
  * | 4400 protocol | once, at once; then waits for the user | logged |
  */
 import type { RelayCloseKind } from '../relay/protocol';
@@ -41,6 +43,12 @@ export function relayRetryDelay(
 		case 'revoked':
 		case 'invite-invalid':
 			return null;
+		// Two connections that each redial would take the relay from each other for ever.
+		case 'replaced':
+			return null;
+		// The new socket is already up: the pipe opens on it.
+		case 'moved':
+			return 0;
 		case 'hc-missing':
 			return Math.max(backoffMs, HC_MISSING_RETRY_MS);
 		case 'too-many':
@@ -77,6 +85,8 @@ export function relayIssueLine(kind: RelayCloseKind | null, host: string, stoppe
 			return { text: `herdr-core is not running on ${where}.`, pairAgain: false, reconnect: true };
 		case 'too-many':
 			return { text: 'Too many open sessions. Trying again in 10 seconds.', pairAgain: false, reconnect: false };
+		case 'replaced':
+			return { text: `Another connection from this phone took over on ${where}.`, pairAgain: false, reconnect: true };
 		case 'protocol-error':
 			return stopped
 				? { text: `The relay on ${where} did not answer as expected.`, pairAgain: false, reconnect: true }
@@ -101,6 +111,11 @@ export function terminalRetry(kind: RelayCloseKind | null, host: string): { dela
 			return { delayMs: HC_MISSING_RETRY_MS, message: `${relayIssueLine(kind, host, false)?.text ?? ''} Trying again in a minute.` };
 		case 'shutting-down':
 			return { delayMs: 1000, message: 'The relay is restarting; trying again.' };
+		case 'moved':
+			return { delayMs: 0, message: 'Reconnecting.' };
+		// The session dials for nobody but the event connection until the person reconnects.
+		case 'replaced':
+			return { delayMs: TOO_MANY_RETRY_MS, message: relayIssueLine(kind, host, false)?.text ?? '' };
 		default:
 			return null;
 	}

@@ -48,6 +48,7 @@ import type { PromptImage } from './promptImages';
 import {
 	NO_CONNECTION_MESSAGE,
 	PromptHeldBack,
+	PromptUnconfirmed,
 	SEND_NOW,
 	type PromptSender,
 	type PromptSendOptions,
@@ -65,6 +66,13 @@ export interface QueuedPrompt {
 	readonly sending: boolean;
 	/** Why the last hand-over failed; such a row waits for the user. Null otherwise. */
 	readonly error: string | null;
+	/**
+	 * The intent of a hand-over not known to have arrived (spec 0.12.0,
+	 * §10.3), whose `error` says so: the row waits for the user, leaves once
+	 * the agent knows it delivered ({@link PaneQueue.recheck}), and its Send
+	 * now is "Send anyway" for this intent (§21.2).
+	 */
+	readonly unconfirmed?: string;
 }
 
 /** A row as a {@link QueueStore} keeps it. */
@@ -73,6 +81,8 @@ export interface StoredPrompt {
 	images: readonly PromptImage[];
 	/** Why it waits for the user, or null for a row that goes in order. */
 	error: string | null;
+	/** {@link QueuedPrompt.unconfirmed}, carried when rows move to another queue. */
+	unconfirmed?: string;
 }
 
 /**
@@ -88,6 +98,12 @@ export interface QueueStore {
 /** What a restored row that was on its way says: it may have arrived. */
 export const RESTORED_IN_FLIGHT =
 	'It was being sent when Obsidian closed, so Claude may have it already. Check the conversation, then send it now or discard it';
+
+/**
+ * Why rows wait at an address their agent left, when they could not follow
+ * it cleanly (spec 0.12.0, §7 rule 8): the user sends or discards them.
+ */
+export const QUEUE_MOVED = "Paused: this agent's terminal changed.";
 
 /** How long a handed-over row waits for its turn to start before the next may go. */
 export const TURN_GRACE_MS = 10_000;
@@ -112,6 +128,12 @@ export interface PaneQueueOptions {
 	onHolding?: (holding: boolean) => void;
 	timers?: QueueTimers;
 	turnGraceMs?: number;
+	/**
+	 * Whether a hand-over that was not confirmed is known to have arrived
+	 * since (`PromptSender.delivered`, spec 0.12.0, §10.3). Asked on every
+	 * change of the pane's session.
+	 */
+	delivered?(intentId: string): boolean;
 }
 
 /** Whether the agent is at rest, which is when held rows go out. */
@@ -123,6 +145,11 @@ function atRest(status: AgentStatus): boolean {
 export function queueFailureMessage(error: unknown): string {
 	const reason = error instanceof Error ? error.message : String(error);
 	return `Gjetr: could not send the queued prompt (${reason})`;
+}
+
+/** What a hand-over not known to have arrived says (spec 0.12.0, §10.3). */
+export function queueUnconfirmedMessage(error: Error): string {
+	return `Gjetr: the queued prompt may not have arrived (${error.message})`;
 }
 
 /** One pane's held prompts, and when they go. */
@@ -138,6 +165,8 @@ export class PaneQueue {
 	private suspended = 0;
 	/** {@link retry} was asked while a row was on its way. */
 	private retryAfter = false;
+	/** Why the rows wait whatever else holds, until they are gone ({@link holdFor}). */
+	private heldFor: string | null = null;
 	private nextId = 1;
 	private readonly listeners = new Set<() => void>();
 
@@ -148,6 +177,58 @@ export class PaneQueue {
 	/** The held rows, oldest first. */
 	get rows(): readonly QueuedPrompt[] {
 		return this.list;
+	}
+
+	/** Why the rows wait (§7 rule 8): shown above them; null while they go as usual. */
+	get pausedReason(): string | null {
+		return this.heldFor;
+	}
+
+	/** Whether a row is on its way to the runtime now. */
+	get busy(): boolean {
+		return this.delivering || this.list.some((row) => row.sending);
+	}
+
+	/** Holds every row with `reason` until the user has sent or discarded them all. */
+	holdFor(reason: string): void {
+		this.heldFor = reason;
+		this.changed();
+	}
+
+	/**
+	 * Takes every row out, as a {@link QueueStore} keeps them, for another
+	 * queue to {@link restore}: nothing while one is on its way.
+	 */
+	takeAll(): StoredPrompt[] {
+		if (this.busy || this.list.length === 0) return [];
+		const rows = this.list.map(
+			(row): StoredPrompt => ({
+				text: row.text,
+				images: [...row.images],
+				error: row.error,
+				...(row.unconfirmed !== undefined ? { unconfirmed: row.unconfirmed } : {}),
+			}),
+		);
+		this.list = [];
+		this.awaitingTurn = false;
+		this.clearGrace();
+		this.heldFor = null;
+		this.agentStatus = 'unknown';
+		this.options.onHolding?.(false);
+		this.changed();
+		return rows;
+	}
+
+	/**
+	 * Takes out every row whose hand-over was not confirmed and that the
+	 * agent now knows was delivered (spec 0.12.0, §10.3): it went, and is
+	 * never sent again, as the prompt box clears its draft.
+	 */
+	recheck(): void {
+		if (!this.options.delivered) return;
+		for (const row of this.list) {
+			if (row.unconfirmed !== undefined && !row.sending && this.options.delivered(row.unconfirmed)) this.remove(row.id, false);
+		}
 	}
 
 	/** The status the queue last heard; `unknown` while it holds nothing. */
@@ -201,6 +282,7 @@ export class PaneQueue {
 				images: [...row.images],
 				sending: false,
 				error: row.error,
+				...(row.unconfirmed !== undefined ? { unconfirmed: row.unconfirmed } : {}),
 			}),
 		);
 		this.list = [...this.list, ...restored];
@@ -225,12 +307,15 @@ export class PaneQueue {
 	 * the queue once the runtime has it; on a failure it stays with the error.
 	 */
 	async sendNow(id: string): Promise<void> {
+		// One delivered since is not sent again (§10.3).
+		this.recheck();
 		const row = this.list.find((candidate) => candidate.id === id);
 		if (!row || row.sending || !this.canSendNow(this.agentStatus)) return;
 		const startsTurn = atRest(this.agentStatus);
 		this.update(row.id, { sending: true, error: null });
 		try {
-			await this.options.send(row.text, row.images, SEND_NOW);
+			// Not confirmed: the user's own "Send anyway" for that intent, which may arrive twice (§21.2).
+			await this.options.send(row.text, row.images, row.unconfirmed !== undefined ? { sendAnyway: row.unconfirmed } : SEND_NOW);
 		} catch (error) {
 			this.fail(row.id, error);
 			return;
@@ -290,6 +375,7 @@ export class PaneQueue {
 	private pump(): void {
 		if (this.delivering || this.awaitingTurn || this.suspended > 0) return;
 		if (!atRest(this.agentStatus)) return;
+		if (this.pausedReason !== null) return;
 		const row = this.list.find((candidate) => !candidate.sending && candidate.error === null);
 		if (!row) return;
 		void this.deliver(row);
@@ -343,11 +429,18 @@ export class PaneQueue {
 
 	private fail(id: string, error: unknown): void {
 		const message = error instanceof Error ? error.message : String(error);
+		// Not known to have arrived (§10.3): waits for the user as a failed row does, saying so, never "not sent".
+		if (error instanceof PromptUnconfirmed) {
+			this.update(id, { sending: false, error: message, unconfirmed: error.intentId });
+			this.options.notify?.(queueUnconfirmedMessage(error));
+			return;
+		}
+		// A row not confirmed before stays so: this failure says nothing of whether it arrived.
 		this.update(id, { sending: false, error: message });
 		this.options.notify?.(queueFailureMessage(error));
 	}
 
-	private update(id: string, patch: Partial<Pick<QueuedPrompt, 'sending' | 'error'>>): void {
+	private update(id: string, patch: Partial<Pick<QueuedPrompt, 'sending' | 'error' | 'unconfirmed'>>): void {
 		this.list = this.list.map((row) => (row.id === id ? { ...row, ...patch } : row));
 		this.changed();
 	}
@@ -359,6 +452,7 @@ export class PaneQueue {
 		this.list = this.list.filter((candidate) => candidate.id !== id);
 		if (this.list.length === 0) {
 			this.awaitingTurn = this.awaitingTurn && sent;
+			this.heldFor = null;
 			// Nothing is heard while nothing is held: the next hold reads afresh.
 			this.agentStatus = 'unknown';
 			this.options.onHolding?.(false);
@@ -434,6 +528,8 @@ export class PromptQueues implements PromptQueueSource {
 			notify: this.options.notify,
 			timers: this.options.timers,
 			turnGraceMs: this.options.turnGraceMs,
+			// The agent's own ledger, as the prompt box reads it (§10.3).
+			delivered: (intentId) => (this.options.sender(endpointId)?.delivered?.(paneId, intentId) ?? null) !== null,
 			onHolding: (holding) => {
 				if (!holding) release();
 				else if (!hold) hold = new Hold(this.options.models.acquire(endpointId, paneId), queue);
@@ -450,6 +546,25 @@ export class PromptQueues implements PromptQueueSource {
 			queue.restore(store.load(endpointId, paneId));
 		}
 		return queue;
+	}
+
+	/**
+	 * A managed agent's row moved to a new address (spec 0.12.0, §7 rule 8):
+	 * its rows go to the queue there. Where that queue has rows already, or
+	 * a row is on its way, they stay where they were, paused with {@link
+	 * QUEUE_MOVED}: nothing is sent to another address by itself, and nothing
+	 * is lost.
+	 */
+	move(endpointId: string, from: string, to: string): void {
+		if (from === to) return;
+		const source = this.queues.get(queueKey(endpointId, from))?.queue;
+		if (!source || source.rows.length === 0) return;
+		const target = this.queues.get(queueKey(endpointId, to))?.queue;
+		if ((target && target.rows.length > 0) || source.busy) {
+			source.holdFor(QUEUE_MOVED);
+			return;
+		}
+		this.queue(endpointId, to).restore(source.takeAll());
 	}
 
 	/** Drops every queue and lets every model go. `onunload` only. */
@@ -474,7 +589,11 @@ class Hold {
 		const model = handle.model;
 		// Every change, deduplicated by value in `setStatus`: the status is
 		// what moved, and a model says so on its own emit.
-		this.off = model.on(() => queue.setStatus(model.agentStatus));
+		this.off = model.on(() => {
+			// The conversation may show a row that was not confirmed delivered (§10.3).
+			queue.recheck();
+			queue.setStatus(model.agentStatus);
+		});
 		queue.setStatus(model.agentStatus);
 	}
 

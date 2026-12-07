@@ -1,0 +1,2072 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 9,
+   "caveat": null,
+   "floor": 0,
+   "last": "f029d21a-010f-4497-9dff-0f904ff30b66",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 2,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 0,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 1,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmwFbsRtsHaFHxuvZxos"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 10128,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      10128
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1077f32a13e444c7","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c91e3055f7cebca3","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4bc9e84835eaad5e","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4faa6c9c6351423e","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"98b6f9cb38f95572","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 9,
+   "caveat": null,
+   "floor": 0,
+   "last": "f029d21a-010f-4497-9dff-0f904ff30b66",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 2,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 0,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 1,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmwFbsRtsHaFHxuvZxos"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 10128,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      10128
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5ebdd729ed8af525","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c91e3055f7cebca3","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 9,
+   "caveat": null,
+   "floor": 0,
+   "last": "f029d21a-010f-4497-9dff-0f904ff30b66",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 2,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 0,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 1,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmwFbsRtsHaFHxuvZxos"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 10128,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      10128
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_011CgmwF73qAR2fUL6zeTGbj"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"615373663b04b3ec","status":"working","turns":["msg_011CgmwF73qAR2fUL6zeTGbj"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"615373663b04b3ec","status":"working","turns":["msg_011CgmwF73qAR2fUL6zeTGbj"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5de1a1b0313af5fb","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 9,
+   "caveat": null,
+   "floor": 0,
+   "last": "f029d21a-010f-4497-9dff-0f904ff30b66",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 2,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 0,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 1,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmwFbsRtsHaFHxuvZxos"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 10128,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      10128
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bcfc20f4c4b414bf","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2b016364de647f21","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8617d6239872a9f","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5de1a1b0313af5fb","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 9,
+   "caveat": null,
+   "floor": 0,
+   "last": "f029d21a-010f-4497-9dff-0f904ff30b66",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 2,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 0,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 1,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmwFbsRtsHaFHxuvZxos"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 10128,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      10128
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5ebdd729ed8af525","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5ebdd729ed8af525","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6ae9bc88303db13b","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6878132154f39c3f","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4d3d5887258fe66c","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4faa6c9c6351423e","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"02a92fbe78b6aa9b","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3254345fdde723b3","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"98b6f9cb38f95572","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-haiku-5-5",
+   "label": "claude-haiku-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 9,
+   "caveat": null,
+   "floor": 0,
+   "last": "f029d21a-010f-4497-9dff-0f904ff30b66",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 2,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 0,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 1,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-haiku-5-5",
+    "label": "claude-haiku-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": "msg_011CgmwFbsRtsHaFHxuvZxos"
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 10128,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      10128
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"20f79a2a5e49f597","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a87e40d510ab1cd8","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2","183668fd-8b4e-4bf0-b132-7850188948d2"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {
+  "agentVersion": "2.1.318",
+  "cwd": "/home/user/project",
+  "model": {
+   "id": "claude-sonnet-5-5",
+   "label": "claude-sonnet-5-5"
+  },
+  "permissionMode": "plan"
+ },
+ "state": {
+  "branch": {
+   "answers": 11,
+   "caveat": null,
+   "floor": 0,
+   "last": "17b687f4-8494-4428-b7b3-414ed81f2c85",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "7ddadd88-3e83-4f57-87f1-845353733357",
+    "turnId": "183668fd-8b4e-4bf0-b132-7850188948d2"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "1299cdb3-e49b-40f5-95df-53f6d37abef8",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "17b687f4-8494-4428-b7b3-414ed81f2c85",
+       {
+        "answers": 11,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "183668fd-8b4e-4bf0-b132-7850188948d2",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "26146fb8-3b41-4b7e-b0af-7fdda2c343c7",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2c9361a5-f31c-43c3-8262-dbcd0ca0d64a",
+       {
+        "answers": 8,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "2dbb2c13-4eab-44b8-ab8f-3088602d2df2",
+       {
+        "answers": 10,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "30978e8a-03e6-428b-abdb-8e42fa79ab59",
+       {
+        "answers": 6,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "328ef8fd-bc17-43e6-9de6-9442d1daa46a",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "66a3a437-4c04-464a-88a9-0bf3b7755abf",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "7f6b8c88-0d5c-4b68-a97a-8fa157134360",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "87e3838b-9ba0-41d2-978e-27295a880020",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8bda0ab0-210d-4c5d-82fb-68f8bb2cb56c",
+       {
+        "answers": 5,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "8d259738-6b93-445a-8c59-be77f801e43f",
+       {
+        "answers": 3,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "a692d2ff-a989-4aae-99e4-536ab56a3f91",
+       {
+        "answers": 4,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "d9351d6c-b825-42d1-9f4c-8573e0479dfb",
+       {
+        "answers": 7,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ],
+      [
+       "f029d21a-010f-4497-9dff-0f904ff30b66",
+       {
+        "answers": 9,
+        "turn": "183668fd-8b4e-4bf0-b132-7850188948d2"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {
+   "agentVersion": "2.1.318",
+   "cwd": "/home/user/project",
+   "model": {
+    "id": "claude-sonnet-5-5",
+    "label": "claude-sonnet-5-5"
+   },
+   "permissionMode": "plan"
+  },
+  "pendingQueue": [],
+  "raw": {
+   "system": 1
+  },
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-11-06T15:47:29.200Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
+      "input": {
+       "max_results": 1,
+       "query": "select:ExitPlanMode"
+      },
+      "kind": "tool",
+      "name": "ToolSearch",
+      "notification": null,
+      "report": null,
+      "result": "",
+      "status": "done"
+     },
+     {
+      "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
+      "input": {
+       "plan": "Create c.txt.\n",
+       "planFilePath": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "ExitPlanMode",
+      "notification": null,
+      "report": null,
+      "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwF73qAR2fUL6zeTGbj",
+      "text": ""
+     },
+     {
+      "id": "toolu_01XmSJztxKhdohYZh63ryere",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwFMjd1eY7aYxfsGbHv",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
+      "input": {
+       "file_path": "/home/user/project/c.txt"
+      },
+      "kind": "tool",
+      "name": "Read",
+      "notification": null,
+      "report": null,
+      "result": "scrubbed output",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_011CgmwFbsRtsHaFHxuvZxos",
+      "text": "Done: the file holds the word twice."
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   },
+   {
+    "endTs": "2026-11-06T15:47:12.662Z",
+    "entries": [
+     {
+      "kind": "thinking",
+      "messageId": "msg_011CgmwELYuKLwjHe11ca76W",
+      "text": ""
+     },
+     {
+      "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
+      "input": {
+       "content": "scrubbed",
+       "file_path": "/home/user/.claude/plans/plan-a-one-step-change-quirky-cosmos.md"
+      },
+      "kind": "tool",
+      "name": "Write",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "prompt": "Plan a one-step change and ask me to approve it.",
+    "ts": "2026-11-06T15:47:10.689Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 12005,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "183668fd-8b4e-4bf0-b132-7850188948d2",
+      12005
+     ]
+    ]
+   }
+  }
+ }
+}

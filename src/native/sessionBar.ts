@@ -40,7 +40,7 @@
  */
 
 import { Component, Menu, Notice, setIcon } from 'obsidian';
-import type { AgentFormat } from '../agents/format';
+import type { AgentVocabulary } from '../agents/format';
 import type { AgentStatus } from '../herdr/types.gen';
 import {
 	breakdownHeadline,
@@ -86,10 +86,15 @@ export interface SessionBarState {
 	 * labelled as such.
 	 */
 	start?: SessionInfo | null;
+	/**
+	 * The session the pane runs ('' for none yet): a pick made before the
+	 * session stated a value is kept for this session only.
+	 */
+	session?: string;
 	status: AgentStatus;
 	connected: boolean;
 	/** The format the session is read with; its vocabularies are the menus. */
-	format: AgentFormat | null | undefined;
+	format: AgentVocabulary | null | undefined;
 }
 
 export interface SessionBarOptions {
@@ -129,6 +134,13 @@ export interface SessionBarOptions {
 	 * wrap the strip onto several lines.
 	 */
 	combineModelEffort?: boolean;
+	/**
+	 * Keeps the box the bar sits in unfolded while the context breakdown is
+	 * asked for or shown, true until it is closed or failed: the rounded box
+	 * folds when nothing in it has the focus, and the folded box hides the bar
+	 * and the popover with it.
+	 */
+	holdOpen?: (open: boolean) => void;
 }
 
 /** Why a context command's output never came. */
@@ -210,6 +222,13 @@ export class SessionBar {
 	 * (a new prompt), or the tab points at another pane.
 	 */
 	private footerMode: { paneId: string; mode: string; base: string | undefined } | null = null;
+	/**
+	 * What the sender took for this pane and session, by field, shown where
+	 * the session itself states nothing yet (before the first message): what
+	 * the first turn runs with, over the start values. Whatever the session
+	 * states replaces it, field by field, as it replaces a start value.
+	 */
+	private picked: { key: string; info: SessionInfo } | null = null;
 
 	constructor(options: SessionBarOptions) {
 		this.options = options;
@@ -296,8 +315,10 @@ export class SessionBar {
 		this.draw();
 	}
 
-	/** The values a picker offers, from the session's format. */
+	/** The values a picker offers: the kind's own list where it has one, else the session's format's. */
 	private choices(setting: SessionSetting): SettingChoice[] {
+		const own = this.options.sender()?.choices?.(this.options.paneId(), setting);
+		if (own) return [...own];
 		const format = this.state.format;
 		if (!format) return [];
 		if (setting === 'model') return [...(format.models ?? [])];
@@ -309,9 +330,40 @@ export class SessionBar {
 			.map((mode) => ({ value: mode, label: modeText(mode, format.modeLabels).full }));
 	}
 
-	/** The session's info with the start values under it: what the pickers show. */
+	/** The session's info with the picks, then the start values, under it: what the pickers show. */
 	private shown(): SessionInfo {
-		return withStartInfo(this.state.info, this.state.start);
+		const picked = this.pickedInfo();
+		return withStartInfo(this.state.info, picked ? { ...(this.state.start ?? {}), ...picked } : this.state.start);
+	}
+
+	/** The pane and session a pick is kept for. */
+	private pickKey(): string {
+		return `${this.options.paneId()}\n${this.state.session ?? ''}`;
+	}
+
+	/** The picks for the pane and session shown now, or null. */
+	private pickedInfo(): SessionInfo | null {
+		const picked = this.picked;
+		return picked && picked.key === this.pickKey() ? picked.info : null;
+	}
+
+	/** Whether `setting` shows a pick rather than the session's own value or a start value. */
+	private showsPick(setting: SessionSetting): boolean {
+		const field = setting === 'mode' ? 'permissionMode' : setting;
+		return this.state.info[field] === undefined && this.pickedInfo()?.[field] !== undefined;
+	}
+
+	/** Keeps what the sender took, for the pane and session it was taken for. */
+	private keepPick(key: string, setting: SessionSetting, value: string): void {
+		const info: SessionInfo = { ...(this.picked?.key === key ? this.picked.info : {}) };
+		if (setting === 'model') {
+			const label = this.choices('model').find((choice) => choice.value === value)?.label ?? value;
+			info.model = { id: value, label };
+			// The effort shown was the old model's; the new one's comes from the agent or a pick.
+			if (this.state.info.effort === undefined) delete info.effort;
+		} else if (setting === 'effort') info.effort = value;
+		else info.permissionMode = value;
+		this.picked = { key, info };
 	}
 
 	/**
@@ -326,7 +378,7 @@ export class SessionBar {
 		}
 		if (recorded === undefined) {
 			const started = this.shown().permissionMode;
-			return { mode: started, fromFooter: false, fromStart: started !== undefined };
+			return { mode: started, fromFooter: false, fromStart: started !== undefined && !this.showsPick('mode') };
 		}
 		return { mode: recorded, fromFooter: false, fromStart: false };
 	}
@@ -373,7 +425,9 @@ export class SessionBar {
 		const info = this.shown();
 		const mode = this.shownMode();
 		const started = (setting: SessionSetting): boolean =>
-			setting === 'mode' ? mode.fromStart : fromStart(this.state.info, this.state.start, setting);
+			setting === 'mode'
+				? mode.fromStart
+				: fromStart(this.state.info, this.state.start, setting) && !this.showsPick(setting);
 		const texts: Record<SessionSetting, { full: string; short: string }> = {
 			model: modelText(info.model),
 			effort: effortText(info.effort),
@@ -458,6 +512,7 @@ export class SessionBar {
 		const paneId = this.options.paneId();
 		const reader = this.options.contextUsage?.() ?? null;
 		this.contextBusy = true;
+		this.options.holdOpen?.(true);
 		this.draw();
 		try {
 			const breakdown = reader ? await reader.read(paneId) : await this.askCommand(paneId);
@@ -466,6 +521,7 @@ export class SessionBar {
 			if (this.rootEl) this.notify(contextFailureMessage(error));
 		} finally {
 			this.contextBusy = false;
+			if (!this.popover) this.options.holdOpen?.(false);
 			this.draw();
 		}
 	}
@@ -552,6 +608,7 @@ export class SessionBar {
 		popover.component.unload();
 		popover.el.remove();
 		this.readoutEl?.setAttr('aria-expanded', 'false');
+		this.options.holdOpen?.(false);
 	}
 
 	/**
@@ -714,18 +771,32 @@ export class SessionBar {
 		const sender = this.options.sender();
 		if (!target || !sender || target.busy) return;
 		const paneId = this.options.paneId();
+		const key = this.pickKey();
 		target.busy = true;
 		this.draw();
+		// A "no" to the agent's question settles without a change: nothing to keep.
+		let declined = false;
+		const confirm = this.options.confirm;
+		const ask = confirm
+			? async (question: SettingQuestion): Promise<boolean> => {
+					const yes = await confirm(question);
+					if (!yes) declined = true;
+					return yes;
+				}
+			: undefined;
 		try {
 			const pending =
 				setting === 'model'
-					? sender.setModel(paneId, value, scope, this.options.confirm)
+					? sender.setModel(paneId, value, scope, ask)
 					: setting === 'effort'
 						? sender.setEffort(paneId, value, scope)
-						: sender.setMode(paneId, value);
+						: sender.setMode(paneId, value, ask);
 			// A kind that changes one thing at a time says so now (`unavailable`).
 			this.draw();
 			await pending;
+			// Taken: shown at once where the session states nothing yet (before
+			// the first message), until it says its own.
+			if (!declined) this.keepPick(key, setting, value);
 		} catch (error) {
 			this.notify(settingFailureMessage(setting, error));
 		} finally {

@@ -43,7 +43,44 @@ export interface PromptSendOptions {
 	 * it as it always did.
 	 */
 	held?: boolean;
+	/**
+	 * "Send anyway" on the prompt whose sending was not confirmed, by its
+	 * intent id (spec 0.12.0, §10.3): sent again, knowing it may arrive
+	 * twice. The box sends it past its queue; the agent sends it as any
+	 * prompt.
+	 */
+	sendAnyway?: string;
 }
+
+/** What a sender may say of a prompt that went (spec 0.12.0, §21.5). */
+export interface PromptSent {
+	/** A line for the box: "Added to the running turn". */
+	note?: string;
+}
+
+/**
+ * A prompt went, and nothing confirmed that the agent got it (spec 0.12.0,
+ * §10.3): the box keeps the text with the message, and offers "Try again"
+ * and "Send anyway" for this intent.
+ */
+export class PromptUnconfirmed extends Error {
+	/**
+	 * `sendAnyway` false: the agent takes no "Send anyway" for it now (a
+	 * managed Codex agent's first message, which only a probe of Codex
+	 * settles, §21.1); the box says so without the button.
+	 */
+	constructor(
+		message: string,
+		readonly intentId: string,
+		readonly sendAnyway = true,
+	) {
+		super(message);
+		this.name = 'PromptUnconfirmed';
+	}
+}
+
+/** What "Send anyway" says it may do (spec 0.12.0, §10.3), in the box and on a queued row. */
+export const SEND_TWICE_WARNING = 'This may send the message twice.';
 
 /** What Send now hands over with: at the agent's next tool boundary (#159). */
 export const SEND_NOW: PromptSendOptions = {};
@@ -72,7 +109,7 @@ export interface PromptSender {
 		text: string,
 		images?: readonly PromptImage[],
 		options?: PromptSendOptions,
-	): Promise<void>;
+	): Promise<void | PromptSent>;
 	/**
 	 * Why images cannot go to this pane's agent, in words for the prompt box,
 	 * or null when they can (#144). A sender without it takes none
@@ -98,6 +135,27 @@ export interface PromptSender {
 	 * same words; the prompt box shows them and keeps the text.
 	 */
 	blocked?(paneId: string): string | null;
+	/**
+	 * A prompt of this client's to the pane's agent whose sending is not
+	 * confirmed (spec 0.12.0, §10.3), with the words to show and its intent
+	 * id for "Try again" and "Send anyway"; null when there is none. This
+	 * window's agent keeps it, not the box, so a view of it rebuilt after the
+	 * loss offers it too. It blocks nothing, and no other client sees it
+	 * (ADR-0023).
+	 */
+	unconfirmed?(paneId: string): { message: string; intentId: string; sendAnyway?: boolean } | null;
+	/**
+	 * A prompt of this client's that was unconfirmed and is now known to be
+	 * delivered (spec 0.12.0, §10.3), with the words it went with, so the box
+	 * says so and clears a draft still the same; null otherwise.
+	 */
+	delivered?(paneId: string, intentId: string): { text: string } | null;
+	/**
+	 * "Try again" on a prompt not confirmed (spec 0.12.0, §10.3): the agent
+	 * is asked whether it has it. Resolves with whether it was found; a
+	 * prompt found turns {@link delivered}.
+	 */
+	recheck?(paneId: string, intentId: string): Promise<boolean>;
 }
 
 /**

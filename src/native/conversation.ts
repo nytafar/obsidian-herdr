@@ -171,6 +171,13 @@ export interface ToolEntry {
 	 * call that stands alone.
 	 */
 	continues?: string;
+	/**
+	 * What the call's row in its tool group opens to, for an agent whose calls
+	 * carry it (Codex over its App Server, spec 0.12.0 §11.2): `command` shows
+	 * the exit code and the output, `item` an item Gjetr does not read, as its
+	 * raw JSON. Absent, the row is its one line, as Claude's are.
+	 */
+	row?: { kind: 'command'; exitCode: number | null } | { kind: 'item' };
 }
 
 /** A human prompt consumed inside a running turn, shown where it entered. */
@@ -316,6 +323,12 @@ export interface Turn {
 	headings: TurnHeading[];
 	/** How the turn ended, where the agent says; see {@link TurnOutcome}. */
 	outcome?: TurnOutcome;
+	/**
+	 * The turn's changes as one unified diff, where the agent reports it
+	 * whole (Codex's turn diff, spec 0.12.0 §11.4); each report
+	 * replaces the last. Absent for an agent that does not.
+	 */
+	diff?: string;
 	/** When the turn opened (the prompt's time), as an ISO timestamp, where the records say (#139). */
 	ts?: string;
 	/**

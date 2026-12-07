@@ -12,7 +12,9 @@
  *   the one place tab names live ({@link withTabName}).
  * - Close: `terminal.kill`, then `terminal.rm`.
  * - Pin: the shared `herdr.pinned` label.
- * - New tab, split, rename and focus have no hc method: the capabilities hide
+ * - Rename names the agent's session through the agent ({@link HcActions.renameAgent});
+ *   the terminal's own name is fixed, as hc has no rename.
+ * - New tab, split and focus have no hc method: the capabilities hide
  *   them, and a call that slips through says so instead of sending anything.
  *
  * No Obsidian import: everything arrives through the same {@link ActionHost}
@@ -37,17 +39,17 @@ import { HcError } from './connection';
 import { describeHcError } from './wire';
 import {
 	controlledOf,
-	HERDR_APP_DOC,
+	hcAgentStatus,
 	LABEL_AGENT,
 	LABEL_PINNED,
 	LABEL_SEEN,
+	LABEL_SESSION_NAME,
 	LABEL_SPACE,
 	LABEL_STREAM,
 	LABEL_STREAM_MODE,
 	LABEL_STREAM_VIEW,
 	isStreamFace,
 	parseTerminal,
-	withTabName,
 	type HcTerminal,
 } from './model';
 import {
@@ -62,13 +64,11 @@ import {
 	type ControlledAccess,
 } from './controlled';
 import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
-
-/** How long a started agent's tab is waited for to be named (#176). */
-export const TAB_NAME_WAIT_MS = 10_000;
-/** herdr-app reconciles on its 500 ms listing; polled at the same pace. */
-const TAB_NAME_POLL_MS = 500;
-/** `doc.set` conflicts taken before the name is given up. */
-const TAB_NAME_CONFLICTS = 3;
+import { managedPlatform } from '../codex/managed';
+import { hcScopeKey, type ManagedCodexAccess } from './managedCodex';
+import { renameTui } from './rename';
+import { cleanSessionName, renameCommand, RENAME_WHILE_WORKING, sessionNameFromTitle } from '../agentName';
+import { stripTitleSpinner } from '../herdr/scope';
 
 /** How long `terminal.rm` is retried while a killed terminal is still `live`. */
 export const RM_RETRY_MS = 2000;
@@ -195,6 +195,14 @@ export function startScopeIssue(scope: HcActionScope | null): string | null {
 	return null;
 }
 
+/** A reason as a sentence: capitalised, with a full stop. */
+function sentence(reason: string): string {
+	const text = reason.trim();
+	if (!text) return '';
+	const capital = text.charAt(0).toUpperCase() + text.slice(1);
+	return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}
+
 /** What the list, the status and a refused start say about a space the core lacks. */
 export function missingSpaceSentence(binding: string): string {
 	return `the space "${binding}" set for this runtime is not on herdr-core. Open it in Herdr, or pick another in the settings.`;
@@ -206,11 +214,13 @@ export interface StartedHcAgent {
 	kind: string;
 	/** A controlled agent's session id (ADR-0021), the one its terminal is labelled with. */
 	sessionId?: string;
+	/** A managed agent's binding (spec 0.12.0, §7); `paneId` is its App Server until the TUI starts. */
+	bindingId?: string;
 }
 
 /** What starts a controlled agent's TUI after the view switch: Claude's own screen, in the user's shell as any agent. */
-function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode): { line: string } | { argv: string[] } {
-	const args = controlledTuiArgs(sessionId, mode);
+function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermissionMode, fresh: boolean): { line: string } | { argv: string[] } {
+	const args = controlledTuiArgs(sessionId, mode, fresh);
 	return windows ? { argv: windowsAgentArgv('claude', args) } : { line: agentLaunchLine('claude', args) };
 }
 
@@ -219,6 +229,14 @@ function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermi
  * because the mobile half makes an {@link HcActions} for each action.
  */
 const windowsCores = new WeakMap<object, Promise<boolean>>();
+
+/**
+ * Said when "Open as TUI" on a Windows core cannot tell whether Claude wrote
+ * the session's transcript yet: with neither `sh` nor the hook's label to find
+ * it, a resume of a session with none would leave a bare shell.
+ */
+export const TUI_NEEDS_HOOK =
+	"could not tell whether this agent's session has a conversation yet, so it was not opened as a TUI. On Windows that needs the Claude session hook.";
 
 /**
  * Asks an SSH core whether it runs on Windows as its connection is primed,
@@ -245,20 +263,20 @@ export class HcActions implements RuntimeActions {
 		private readonly scope: () => HcActionScope | null,
 		/** The connection's controlled agents (ADR-0021), for the switch's session and mode and for Stop. */
 		private readonly controlled: () => ControlledAccess | null = () => null,
+		/** The connection's managed Codex agents (spec 0.12.0, §8); null where none can start. */
+		private readonly managed: () => ManagedCodexAccess | null = () => null,
 	) {}
-
-	/** The last tab naming started, for tests; it never rejects. */
-	tabNamed: Promise<void> = Promise.resolve();
 
 	/**
 	 * Whether this connection's core runs on Windows: this machine's OS for a
-	 * local core, never for WSL, asked once per connection over SSH, usually
-	 * already while it was primed ({@link primeCoreIsWindows}).
+	 * local core, never for WSL, asked once per connection over SSH and over a
+	 * phone's relay (which runs on Windows too), usually already while it was
+	 * primed ({@link primeCoreIsWindows}).
 	 */
 	private coreIsWindows(send: Requester): Promise<boolean> {
 		const target = this.host.runtime().target;
 		if (target === 'local') return Promise.resolve(this.host.platform?.() === 'win32');
-		if (target !== 'ssh' || this.host.posixCore) return Promise.resolve(false);
+		if (target !== 'ssh') return Promise.resolve(false);
 		return primeCoreIsWindows(this.scope() ?? this, send);
 	}
 
@@ -270,8 +288,43 @@ export class HcActions implements RuntimeActions {
 		return Promise.resolve(this.unsupported('splits'));
 	}
 
-	renameAgent(): Promise<null> {
-		return Promise.resolve(this.unsupported('renaming agents'));
+	/**
+	 * "Rename agent" (finding `agent-names`): names the agent's session, the
+	 * layer every list, the Herdr app and a resume show, through the agent
+	 * itself and never with a model turn. Managed Codex: its App Server names the thread.
+	 * A controlled Claude's stream face: `/rename` as a stream-json message.
+	 * A Claude or Codex TUI: `/rename` typed, only into an input seen to be
+	 * empty ({@link renameTui}). The terminal's own name never changes: hc
+	 * has no rename. True once the name was sent.
+	 */
+	async renameAgent(paneId: string, name: string): Promise<boolean> {
+		const clean = cleanSessionName(name);
+		const refused = (reason: string): boolean => {
+			this.host.notice(`Gjetr: could not rename the agent. ${sentence(reason)}`);
+			return false;
+		};
+		if (!clean) return refused('a name needs at least one letter');
+		const send = this.host.connection();
+		if (!send) return refused('not connected to herdr-core');
+		const managed = this.managed()?.renameAgent?.(paneId, clean);
+		if (managed) {
+			const problem = await managed;
+			return problem ? refused(problem) : true;
+		}
+		const terminal = this.scope()?.terminal?.(paneId);
+		if (isStreamFace(terminal)) {
+			// A message written mid-turn would join the turn as text.
+			const status = terminal ? hcAgentStatus(terminal) : 'unknown';
+			if (status === 'working' || status === 'blocked') return refused(RENAME_WHILE_WORKING);
+			const controlled = this.controlled();
+			if (!controlled?.rename) return refused('Obsidian is not attached to this agent');
+			const problem = await controlled.rename(paneId, clean);
+			return problem ? refused(problem) : true;
+		}
+		const typed = await renameTui(send, paneId, clean, { sleep: (ms) => this.host.sleep(ms), now: () => this.host.now() });
+		if (!typed.ok) return refused(typed.reason);
+		if (!typed.confirmed) this.host.notice(`Gjetr: sent ${renameCommand(clean)} to the agent; its title has not changed yet.`);
+		return true;
 	}
 
 	focusPane(): Promise<boolean> {
@@ -297,6 +350,7 @@ export class HcActions implements RuntimeActions {
 		}
 		const agent = await agentToStart(this.host, options);
 		if (!agent) return null;
+		if (agent.managed === true && !agent.template) return this.startManaged(folderAbsPath, agent);
 		const settings = this.host.settings();
 		const label = folderName(folderAbsPath);
 		const kind = agent.kind ?? FALLBACK_AGENT_KIND;
@@ -352,8 +406,6 @@ export class HcActions implements RuntimeActions {
 				const paneId = parseTerminal(result)?.address ?? '';
 				if (!paneId) throw new Error('herdr-core answered without a terminal address');
 				this.host.notice(`Gjetr: started ${agentLabel(agent)} agent "${name}" in ${label}`);
-				// Only a terminal with a space is put in a tab by herdr-app.
-				if (space) this.tabNamed = this.nameAdoptedTab(send, paneId, label);
 				// A controlled agent's screen is JSON: its tab is the native view.
 				if (settings.openTerminalAfterStart) {
 					if (controlled) await this.host.openTerminal(paneId, folderAbsPath, 'native');
@@ -374,12 +426,87 @@ export class HcActions implements RuntimeActions {
 	}
 
 	/**
+	 * Managed Codex (spec 0.12.0, §8.1, §21.1): the platform rule and the
+	 * scope key first, then the preflight, the hidden App Server and the wait
+	 * for its socket. No thread and no TUI yet: the first message starts
+	 * both. The tab opens in the native view on the App Server's address,
+	 * with an empty conversation.
+	 */
+	/** "Restart" (spec 0.12.0, §8.3): a new App Server on the same thread, and a new TUI. */
+	async restartAgent(paneId: string): Promise<void> {
+		const managed = this.managed();
+		if (!managed?.restartAgent) return;
+		const problem = await managed.restartAgent(paneId).catch((error: unknown) => describeHcError(error));
+		if (problem) this.host.notice(`Gjetr: could not restart the agent. ${sentence(problem)}`);
+	}
+
+	private async startManaged(folderAbsPath: string, agent: StartAgentOptions): Promise<StartedHcAgent | null> {
+		const runtime = this.host.runtime();
+		const platform = this.host.platform?.();
+		const access = this.managed();
+		// The connection's own answer when it has one, else the table's.
+		const refused = access?.platformIssue
+			? access.platformIssue()
+			: managedPlatform({
+					target: runtime.target,
+					device: platform ? 'desktop' : 'phone',
+					clientOs: platform ?? null,
+				});
+		if (refused || !access) {
+			this.host.notice(`Gjetr: ${refused ?? 'managed Codex is not available from this device yet'}.`);
+			return null;
+		}
+		const scope = hcScopeKey(this.scope());
+		if (!scope) {
+			this.host.notice('Gjetr: this vault has no scope on herdr-core yet, so nothing was started.');
+			return null;
+		}
+		const space = this.scope()?.space;
+		// Its terminal name, from the name pattern as every agent's (finding agent-names): its TUI runs under it.
+		const name = hcTerminalName(
+			buildAgentName(
+				this.host.settings().agentNamePattern || '{folder}',
+				{ folder: folderName(folderAbsPath), vault: this.host.vaultName() },
+				this.host.takenAgentNames(),
+			),
+		);
+		const started = await access.start(
+			{ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command, name },
+			{ cwd: folderAbsPath, space: space ? { id: space.id } : null },
+		);
+		if (!started.ok) {
+			this.host.notice(`Gjetr: could not start ${agentLabel(agent)}. ${sentence(started.reason)}`);
+			return null;
+		}
+		const { binding } = started;
+		const paneId = binding.server ?? '';
+		const note = started.note ? ` (${started.note})` : '';
+		this.host.notice(`Gjetr: started ${agentLabel(agent)} in ${folderName(folderAbsPath)}${note}`);
+		await this.host.openTerminal(paneId, folderAbsPath, 'native');
+		return { paneId, name, kind: 'codex', bindingId: binding.session.bindingId };
+	}
+
+	/**
 	 * Kills the terminal, then removes it. A terminal the core no longer has is
 	 * the outcome asked for, as with herdr's `pane_not_found` (issue #90).
 	 */
 	async closePane(paneId: string, endpointId: string): Promise<boolean> {
 		const send: Requester =
 			this.host.connection() ?? (<T,>(method: string, params: unknown) => this.host.request<T>(method, params));
+		// A managed Codex agent ends whole (spec 0.12.0, §8.3): its turn, its TUI, its App Server.
+		const managed = this.managed();
+		if (managed?.terminateAgent) {
+			try {
+				if (await managed.terminateAgent(paneId)) {
+					this.host.forgetPane(paneId, endpointId);
+					this.host.detachTerminalLeaves(paneId, endpointId);
+					return true;
+				}
+			} catch (error) {
+				this.host.notice(`Gjetr: could not close the agent. ${describeHcError(error)}`);
+				return false;
+			}
+		}
 		let gone: boolean;
 		try {
 			// A controlled agent is interrupted before the kill, as its own Stop does
@@ -474,17 +601,25 @@ export class HcActions implements RuntimeActions {
 		}
 		const mode = controlledMode(terminal, live?.mode(paneId));
 		const cwd = terminal.cwd;
+		// A session with no prompt yet has no transcript, and is started rather than resumed.
+		const written = await this.controlled()?.transcriptExists?.(paneId, session).catch(() => null);
+		const fresh = written === false;
 		let run: { line: string } | { argv: string[]; keep?: boolean };
 		try {
 			const windows = await this.coreIsWindows(send);
+			if (to === 'tui' && windows && typeof written !== 'boolean') {
+				// No `sh` to find the transcript and no hook's label naming it: a resume of a session with none leaves a shell.
+				this.host.notice(`Gjetr: ${TUI_NEEDS_HOOK}`);
+				return null;
+			}
 			if (to === 'tui') {
-				run = controlledTuiRun(windows, session, mode);
+				run = controlledTuiRun(windows, session, mode, fresh);
 			} else {
 				const wrapper = controlledStreamRun({
 					windows,
 					coreVersion: scope?.coreVersion,
 					sessionId: session,
-					resume: true,
+					resume: !fresh,
 					cwd,
 					binary: CONTROLLED_CLAUDE_BINARY,
 					permissionMode: mode,
@@ -516,7 +651,10 @@ export class HcActions implements RuntimeActions {
 		}
 		// The session hook's label names the old process's pid; the new one writes its own.
 		const { [SESSION_LABEL_KEY]: _hook, ...kept } = terminal.labels;
-		const labels = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
+		const labels: Record<string, string> = { ...kept, [LABEL_STREAM]: session, [LABEL_STREAM_VIEW]: to, [LABEL_STREAM_MODE]: mode };
+		// The TUI's title is its session name (a `/rename` typed there included); the stream face shows it from the label.
+		const titled = to === 'stream' ? sessionNameFromTitle('claude', stripTitleSpinner(terminal.title ?? '')) : null;
+		if (titled) labels[LABEL_SESSION_NAME] = titled;
 		let address: string;
 		try {
 			const result = await send<unknown>('terminal.run', {
@@ -550,40 +688,6 @@ export class HcActions implements RuntimeActions {
 		} catch (error) {
 			this.host.notice(`Gjetr: could not ${pinned ? 'pin' : 'unpin'} the agent. ${describeHcError(error)}`);
 			return false;
-		}
-	}
-
-	/**
-	 * Names the tab herdr-app adopts `address` into after its folder (#176),
-	 * once it is there: the `herdr-app` document is read until a tab holds the
-	 * terminal, then written back with that tab's name, at the version read.
-	 * A tab already named is left alone, a conflict reads again, and anything
-	 * else (no herdr-app running, a core without documents) gives up quietly:
-	 * the agent runs either way, in a tab called by its number.
-	 */
-	private async nameAdoptedTab(send: Requester, address: string, name: string): Promise<void> {
-		const deadline = this.host.now() + TAB_NAME_WAIT_MS;
-		let conflicts = 0;
-		while (this.host.now() < deadline) {
-			let doc: { value?: unknown; version?: unknown } | null;
-			try {
-				doc = await send<{ value?: unknown; version?: unknown } | null>('doc.get', { name: HERDR_APP_DOC });
-			} catch {
-				return;
-			}
-			const version = doc?.version;
-			const named = typeof version === 'number' ? withTabName(doc?.value, address, name) : null;
-			if (named === 'named') return;
-			if (named) {
-				try {
-					await send('doc.set', { name: HERDR_APP_DOC, value: named, version });
-					return;
-				} catch (error) {
-					if (error instanceof HcError && error.kind === 'conflict' && ++conflicts < TAB_NAME_CONFLICTS) continue;
-					return;
-				}
-			}
-			await this.host.sleep(TAB_NAME_POLL_MS);
 		}
 	}
 

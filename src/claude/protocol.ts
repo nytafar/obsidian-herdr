@@ -355,6 +355,12 @@ export type StreamEvent =
 	| { type: 'wrapper-start'; sessionId: string }
 	/** The wrapper passed an answer to this request on to Claude, whichever client wrote it. */
 	| { type: 'wrapper-answered'; requestId: string }
+	/**
+	 * `system:session_title_changed`: the session was named, by `/rename`
+	 * (measured on 2.1.337: no model turn, the transcript gets
+	 * `custom-title`). Headless Claude names nothing by itself.
+	 */
+	| { type: 'title'; title: string }
 	/** Anything else: assistant and other user messages, hooks, partials, rate limits. */
 	| { type: 'other' };
 
@@ -396,6 +402,10 @@ export function parseStreamLine(line: string): StreamEvent | null {
 			}
 			if (message.subtype === 'status') {
 				return { type: 'status', permissionMode: text(message.permissionMode) || null };
+			}
+			if (message.subtype === 'session_title_changed') {
+				const title = text(message.title).trim();
+				return title ? { type: 'title', title } : { type: 'other' };
 			}
 			return { type: 'other' };
 		}

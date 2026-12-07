@@ -365,6 +365,20 @@ describe('an agent in its terminal view', () => {
 		expect(agent(h, paneId)?.status).toBe('idle');
 	});
 
+	it('takes the name a /rename typed in the TUI gives the session, from the title the TUI sets (agent-names)', async () => {
+		const h = harness({ row: 'fresh' });
+		const paneId = AGENT;
+		openTab(h, paneId);
+		await reported(h);
+		// Claude Code before the session has a name: no name.
+		h.pty.last.emit('\x1b]0;Claude Code\x07');
+		await new Promise((done) => setTimeout(done, 5));
+		expect(agent(h, paneId)?.sessionName).toBeUndefined();
+		h.pty.last.emit('\x1b]0;\u2733 Plan the release\x07');
+		await waitFor(() => agent(h, paneId)?.sessionName === 'Plan the release', 'the name');
+		expect(h.stored[h.runtimeId]?.[0]?.sessionName).toBe('Plan the release');
+	});
+
 	it('switches an idle headless agent to its TUI with --resume once it had a turn, in about the stop time', async () => {
 		const h = harness();
 		const paneId = await streamAgent(h);

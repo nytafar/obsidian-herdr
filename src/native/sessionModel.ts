@@ -49,29 +49,21 @@
  */
 
 import {
-	attachSubagentProgress,
-	attachSubagentReport,
-	DEFAULT_PAGE,
-	earlierUnread,
 	emptyConversation,
-	hasEarlierTurns,
-	markLost,
 	mergeSessionInfo,
-	previewTail,
-	turnWindow,
 	type ConversationState,
 	type TurnPage,
 	type ImageBytes,
 	type ImageEntry,
-	type ReduceResult,
 	type SessionInfo,
-	type ToolEntry,
 } from './conversation';
-import type { TranscriptSource, TranscriptStream } from './transcriptSource';
-import type { BlockKind, SessionWatcher, Unsubscribe } from './sessionWatcher';
+import type { Conversation, ConversationChange, ConversationSource } from './conversationSource';
+import type { TranscriptSource } from './transcriptSource';
+import { TranscriptConversation, transcriptPathOf, type TranscriptPane } from './transcriptConversation';
+import type { BlockKind, PaneSnapshot, SessionWatcher, Unsubscribe } from './sessionWatcher';
 import type { PendingRequest } from './pendingRequest';
-import { SubagentFollower, type SubagentTimers, type SubagentTranscript } from './subagents';
-import { agentFormat, type AgentFormat, type PlanReader } from '../agents/format';
+import type { SubagentTimers, SubagentTranscript } from './subagents';
+import { agentFormat, type AgentFormat, type AgentVocabulary } from '../agents/format';
 import { DEFAULT_AGENT_KIND } from '../agents/catalog';
 import { clearTimer, setTimer } from '../hostTimers';
 import type { AgentStatus } from '../herdr/types.gen';
@@ -105,11 +97,13 @@ export interface SessionChange {
 export interface SessionModelView {
 	readonly state: ConversationState;
 	/**
-	 * The format the session is read with: the pane's agent's (ADR-0010).
-	 * Null while the pane has none the model can read; optional so a fake need
-	 * not say it, and a view without one words what it shows for any agent.
+	 * The vocabulary the session is shown with: the pane's agent's format
+	 * (ADR-0010), or the thread's vocabulary while a managed agent's thread
+	 * is followed (spec 0.12.0, §6.1). Null while the pane has none the model
+	 * can read; optional so a fake need not say it, and a view without one
+	 * words what it shows for any agent.
 	 */
-	readonly format?: AgentFormat | null;
+	readonly format?: AgentVocabulary | null;
 	/**
 	 * What the session is running with (#110, #111): the format's reading of the
 	 * records, with the runtime's own word put over it per field. Model,
@@ -162,6 +156,12 @@ export interface SessionModelView {
 	 * Optional so a fake need not say it.
 	 */
 	readonly answeredByProtocol?: boolean;
+	/**
+	 * The thread source says the agent waits on the user without a request
+	 * it knows (spec 0.12.0, §9.3, §11.3): `approval` or `input`; null, or
+	 * absent, otherwise.
+	 */
+	readonly sourceWaiting?: 'approval' | 'input' | null;
 	/**
 	 * The plan Claude is waiting to have approved, read from its plan file
 	 * (#148), while the pane is blocked in plan mode on no request of the
@@ -281,65 +281,59 @@ export interface SessionModelOptions {
 	/** The timers subagents are followed with; the real ones when left out. */
 	subagentTimers?: SubagentTimers;
 	/**
-	 * How much of a session one page holds (#152): {@link DEFAULT_PAGE} when
+	 * How much of a session one page holds (#152): `DEFAULT_PAGE` when
 	 * left out. A model holds one page, and one more per {@link
 	 * SessionModel.loadEarlier}.
 	 */
 	page?: TurnPage;
-}
-
-/**
- * A read of the transcript from its start, beside the tail, holding one more
- * page (#152). It folds what the tail folds; once it has read as far, it
- * takes the tail's place.
- */
-interface EarlierLoad {
-	stream: TranscriptStream | null;
-	state: ConversationState;
-	/** Lines it has folded. */
-	lines: number;
-	/** The unended line after them, as it last said. */
-	tail: string;
-	/** Lines it folded that the tail had not yet when it caught up, for the plan reader. */
-	ahead: string[];
-	/** Whether it has read as far as the tail. */
-	caughtUp: boolean;
-	/** Whether it has taken the tail's place, and what it delivers is the tail's. */
-	adopted: boolean;
+	/**
+	 * The source for managed threads on this runtime (spec 0.12.0, §6.1), or
+	 * null where there is none, re-read on every follow. A pane whose snapshot
+	 * names a thread (`PaneSnapshot.thread`) is read from it; every other pane
+	 * from its transcript, as before.
+	 */
+	threads?: () => ConversationSource | null;
 }
 
 /** How long subagents stay followed once no view shows them. */
 const SUBAGENT_GRACE_MS = 10_000;
 
-/** One pane's transcript, reduced, kept current. */
+/** One pane's session, reduced, kept current. */
 export class SessionModel implements SessionModelView {
 	readonly endpointId: string;
 	readonly paneId: string;
 	private readonly options: SessionModelOptions;
-	/** The format of the session being shown: the pane's agent's (ADR-0010). */
 	/**
+	 * The format of the session being shown: the pane's agent's (ADR-0010).
 	 * Undefined until a pane has been read; null for a pane whose agent has
 	 * no format (ADR-0010).
 	 */
 	private currentFormat: AgentFormat | null | undefined = undefined;
+	/** The vocabulary of the thread followed, while one is (spec 0.12.0, §6.1). */
+	private threadVocabulary: AgentVocabulary | null = null;
 	/**
 	 * What the runtime itself said of the session when the model last read the
 	 * pane (a follow or a status transition), put over the format's reading.
 	 */
 	private infoOverlay: SessionInfo | undefined = undefined;
 	/**
-	 * The transcript as its ended lines say, folded in place (#138). Everything
-	 * the model decides — reports, subagents, what is lost, the plan — reads
-	 * this; only the view reads {@link state}, which may preview over it.
+	 * The session's content: its transcript, read from the file, from the
+	 * first follow on, and a new one for every file the pane moves to. Null
+	 * until a pane has been read, when the state is {@link initial}.
 	 */
-	private transcript: ConversationState = emptyConversation();
+	private conversation: TranscriptConversation | null = null;
 	/**
-	 * The last line of the file being shown as the tail last saw it, written
-	 * but not yet ended by its newline; '' when the file ends in one (#138).
+	 * A managed agent's thread, read from the runtime's thread source (spec
+	 * 0.12.0, §6.1), while the pane names one; null otherwise. At most one of
+	 * this and {@link conversation} is open.
 	 */
-	private tailLine = '';
-	/** {@link tailLine} folded over a fork of {@link transcript}, or null while it shows nothing new. */
-	private preview: ReduceResult | null = null;
+	private thread: Conversation | null = null;
+	/** The open thread's target key: what "the same conversation" compares (§6.1). */
+	private threadKey: string | null = null;
+	/** The thread source the open thread came from. */
+	private threadSource: ConversationSource | null = null;
+	/** The state before any pane has been read. */
+	private readonly initial: ConversationState = emptyConversation();
 	private readonly listeners = new Set<(change: SessionChange) => void>();
 	private currentPath: string | null = null;
 	private session = '';
@@ -354,14 +348,6 @@ export class SessionModel implements SessionModelView {
 	private watcher: SessionWatcher | null = null;
 	/** The runtime's transcript source as of the last bind. */
 	private source: TranscriptSource | null = null;
-	/** The tail of the file being shown, closed on rotation and on release. */
-	private stream: TranscriptStream | null = null;
-	/** The source {@link stream} came from, so a source that changed reopens it. */
-	private streamSource: TranscriptSource | null = null;
-	/** Whether the current tail has delivered anything; see {@link loaded}. */
-	private delivered = false;
-	/** What the tail last said it cannot read, for the file being shown. */
-	private problem: string | null = null;
 	/**
 	 * The dangling `tool_use` this pane's block has been claimed for, or null
 	 * while it is unclaimed. Per pane rather than per view, which is the whole
@@ -370,57 +356,14 @@ export class SessionModel implements SessionModelView {
 	private blockClaim: string | null = null;
 	/** Unsubscribes from the watcher currently bound; replaced by `rebind`. */
 	private bound: Unsubscribe[] = [];
-	/**
-	 * Which file contents the model is on. Bumped by every `follow` that
-	 * changes file and by every restart of the tail, so a read that was in
-	 * flight across either can tell that its answer is stale.
-	 */
-	private generation = 0;
-	/** Calls whose report is being read, so a second batch does not read it twice. */
-	private readingReports = new Set<string>();
-	/** Lines of the current file reduced so far (#135). */
-	private linesRead = 0;
-	/**
-	 * The line of the current file each image's record was folded from, by
-	 * record id, so a source that reads by line reads that one record for
-	 * its bytes rather than the file. Cleared with the file.
-	 */
-	private imageLines = new Map<string, number>();
-	/** The one read of the transcript in flight for images (#144); null between reads. */
-	private imageRead: { path: string; generation: number; text: Promise<string | null> } | null = null;
-	/**
-	 * Lines at the start of the current file that an agent now gone wrote, 0
-	 * when none are known to be (#135): what was running in them is lost.
-	 */
-	private lostBefore = 0;
 	/** Whether the runtime says the agent stopped while its session stays (#135). */
 	private stopped = false;
-	/**
-	 * Where the session keeps its plan, from the lines read so far (#148), for
-	 * an agent whose format has a plan file; null for any other.
-	 */
-	private planReader: PlanReader | null = null;
-	/** The plan file's text while it is wanted and has been read, else null. */
-	private planText: string | null = null;
-	/**
-	 * Which plan file read is current: the file generation and the plan file's
-	 * path, or empty while no plan is wanted. A read whose key is no longer
-	 * this one is dropped, and a block that ends empties it, so the next block
-	 * reads the file again (a rejected plan comes back revised).
-	 */
-	private planKey = '';
-	/** The subagents of the file being shown, while any are followed (#147). */
-	private follower: SubagentFollower | null = null;
 	/** Views that show the session now (#147). */
 	private viewers = 0;
 	/** Whether subagents are followed: a view shows them, or did a moment ago. */
 	private showingSubagents = false;
 	/** The wait before subagents stop being followed, once no view shows them. */
 	private subagentGrace: unknown = null;
-	/** How many pages of the session are held (#152); back to one for every new file. */
-	private pages = 1;
-	/** The read that loads earlier turns, while one runs (#152). */
-	private earlierLoad: EarlierLoad | null = null;
 	/** Whether the tail looks at the file; false while every holder has paused it. */
 	private live = true;
 
@@ -454,26 +397,28 @@ export class SessionModel implements SessionModelView {
 	}
 
 	/**
-	 * The reduced transcript as the view should show it: what the ended lines
-	 * say, with the line still being written previewed over it when that line
-	 * is a whole record (#138). Folded in place, so read it when a change is
-	 * emitted rather than keeping it.
+	 * The reduced session as the view should show it, the line still being
+	 * written previewed over it (#138). Folded in place, so read it when a
+	 * change is emitted rather than keeping it.
 	 */
 	get state(): ConversationState {
-		return this.preview?.state ?? this.transcript;
+		return this.thread?.state ?? this.conversation?.state ?? this.initial;
 	}
 
 	/**
-	 * The format the session is read with: undefined while no pane has been
-	 * read (the agent is not known yet), null for an agent with no format.
+	 * The vocabulary the session is shown with: the thread's while a managed
+	 * agent's thread is followed (spec 0.12.0, §6.1), else the format its
+	 * transcript is read with. Undefined while no pane has been read (the
+	 * agent is not known yet), null for an agent with no format.
 	 */
-	get format(): AgentFormat | null | undefined {
-		return this.currentFormat;
+	get format(): AgentVocabulary | null | undefined {
+		return this.thread ? this.threadVocabulary : this.currentFormat;
 	}
 
 	/** What the records read so far say of the session, the runtime's own word put over it per field. */
 	get sessionInfo(): SessionInfo {
-		return mergeSessionInfo(this.currentFormat?.sessionInfo(this.transcript) ?? {}, this.infoOverlay);
+		const read = this.thread ? this.thread.facts().sessionInfo : (this.conversation?.sessionInfo ?? {});
+		return mergeSessionInfo(read, this.infoOverlay);
 	}
 
 	/** The file being shown, or null while the pane has no session yet. */
@@ -487,11 +432,13 @@ export class SessionModel implements SessionModelView {
 	 * first lines land.
 	 */
 	get loaded(): boolean {
-		return this.delivered;
+		if (this.thread) return this.thread.facts().loaded;
+		return this.conversation?.loaded ?? false;
 	}
 
 	get readProblem(): string | null {
-		return this.problem;
+		if (this.thread) return this.thread.facts().problem;
+		return this.conversation?.problem ?? null;
 	}
 
 	/** The runtime's agent session for the pane, empty when there is none yet. */
@@ -508,8 +455,22 @@ export class SessionModel implements SessionModelView {
 		return this.block;
 	}
 
+	/** The runtime's request, else the first the thread source holds (spec 0.12.0, §6.1). */
 	get request(): PendingRequest | null {
-		return this.pending;
+		return this.pending ?? this.thread?.facts().requests[0] ?? null;
+	}
+
+	/**
+	 * The requests the thread source holds, and whether it says the agent
+	 * waits on the user without one it knows (spec 0.12.0, §9.3); empty and
+	 * null for a transcript.
+	 */
+	get sourceRequests(): readonly PendingRequest[] {
+		return this.thread?.facts().requests ?? [];
+	}
+
+	get sourceWaiting(): 'approval' | 'input' | null {
+		return this.thread?.facts().waiting ?? null;
 	}
 
 	get answeredByProtocol(): boolean {
@@ -517,7 +478,7 @@ export class SessionModel implements SessionModelView {
 	}
 
 	get plan(): string | null {
-		return this.planText;
+		return this.conversation?.plan ?? null;
 	}
 
 	get connected(): boolean {
@@ -540,40 +501,9 @@ export class SessionModel implements SessionModelView {
 		return true;
 	}
 
-	/**
-	 * The bytes of an image a prompt carried (#144), read from the transcript
-	 * when a view shows it, never kept here: the state holds where each image
-	 * is, not what it is. The reads a draw starts at once share one read of
-	 * the file, which is dropped as soon as they have their images. Null when
-	 * the session moved on meanwhile or the image is not there.
-	 */
-	async readImage(image: ImageEntry): Promise<ImageBytes | null> {
-		const path = this.currentPath;
-		const source = this.streamSource ?? this.source;
-		if (!image.record || !path || !source) return null;
-		const generation = this.generation;
-		// The record's own line, where the source reads by line: checked by
-		// its id, and the whole file read as before when it is not that one.
-		const line = this.imageLines.get(image.record);
-		if (line !== undefined && source.readLine) {
-			const text = await source.readLine(path, line);
-			if (generation !== this.generation) return null;
-			const bytes = text ? (this.currentFormat?.readImage(text, image) ?? null) : null;
-			if (bytes) return bytes;
-		}
-		let read = this.imageRead;
-		if (!read || read.path !== path || read.generation !== generation) {
-			const text = source.read(path).catch(() => null);
-			read = { path, generation, text };
-			this.imageRead = read;
-			const started = read;
-			void text.then(() => {
-				if (this.imageRead === started) this.imageRead = null;
-			});
-		}
-		const text = await read.text;
-		if (generation !== this.generation || !text) return null;
-		return this.currentFormat?.readImage(text, image) ?? null;
+	/** The bytes of an image a prompt carried (#144); see `TranscriptConversation.readImage`. */
+	readImage(image: ImageEntry): Promise<ImageBytes | null> {
+		return this.conversation ? this.conversation.readImage(image) : Promise.resolve(null);
 	}
 
 	showSubagents(): Unsubscribe {
@@ -599,68 +529,18 @@ export class SessionModel implements SessionModelView {
 	}
 
 	subagentTranscript(callId: string): SubagentTranscript | null {
-		return this.subagentFollower()?.open(callId) ?? null;
+		return this.conversation?.subagentTranscript(callId) ?? null;
 	}
 
 	get loadingEarlier(): boolean {
-		return this.earlierLoad !== null;
+		if (this.thread) return this.thread.facts().earlier === 'loading';
+		return this.conversation?.loadingEarlier ?? false;
 	}
 
-	/**
-	 * Holds one more page of the session (#152). Nothing the tail holds is
-	 * thrown away meanwhile: the file is read again beside it, through the same
-	 * source, in the source's own pieces, and the state is swapped once that
-	 * read has folded as many lines as the tail has. Both read the same lines
-	 * in the same order, and a window drops turns at the line that fills it,
-	 * so the two agree on everything but how much is held.
-	 */
+	/** Holds one more page of the session (#152); see `TranscriptConversation.loadEarlier`. */
 	loadEarlier(): void {
-		if (this.earlierLoad || !this.stream || !this.streamSource || !this.currentPath) return;
-		if (!hasEarlierTurns(this.transcript)) return;
-		// A session opened at its tail holds less than a page: the first load
-		// reads the file from its start into the one page it already counts.
-		if (!earlierUnread(this.transcript)) this.pages++;
-		this.startEarlier();
-		// Said once, however the read went: loading, or loaded at once.
-		if (this.earlierLoad) this.emit({ changedTurnIds: [], reset: false });
-	}
-
-	/** Opens the read that holds {@link pages} pages, beside the tail (#152). */
-	private startEarlier(): void {
-		const source = this.streamSource;
-		const path = this.currentPath;
-		if (!source || !path) return;
-		const load: EarlierLoad = {
-			stream: null,
-			state: this.emptyState(),
-			lines: 0,
-			tail: '',
-			ahead: [],
-			caughtUp: false,
-			adopted: false,
-		};
-		this.earlierLoad = load;
-		const stream = source.open(
-			path,
-			(lines, restart, tail, skipped) => {
-				// Once it has caught up, it is the tail.
-				if (load.adopted) this.onLines(lines, restart === true, tail ?? '', skipped ?? 0);
-				else this.onEarlierLines(load, lines, restart === true, tail ?? '', skipped ?? 0);
-			},
-			{
-				onProblem: (problem) => {
-					if (load.adopted) this.onProblem(problem);
-					else if (problem !== null && this.earlierLoad === load) this.cancelEarlier(true);
-				},
-			},
-		);
-		// A source may deliver while it opens, and a restart may have ended the read.
-		if (this.earlierLoad !== load) {
-			stream.close();
-			return;
-		}
-		load.stream = stream;
-		if (load.caughtUp) this.finishEarlier(load);
+		if (this.thread) this.thread.loadEarlier();
+		else this.conversation?.loadEarlier();
 	}
 
 	/** Subscribes to state changes. Safe to call twice; unsubscribe is idempotent. */
@@ -679,12 +559,17 @@ export class SessionModel implements SessionModelView {
 		// Not connected: nothing would reopen it, and a local tail that still
 		// follows would be lost for nothing.
 		if (!this.watcher) return;
-		const hadProblem = this.problem !== null;
-		this.closeStream();
+		if (this.thread) {
+			// The thread source retries on its own; this cuts its wait short.
+			this.thread.retry();
+			return;
+		}
+		const hadProblem = this.readProblem !== null;
+		this.conversation?.closeStream();
 		this.rebind();
 		// A source that is gone reopens nothing and says nothing; the problem
 		// line it cleared is still news to the view.
-		if (hadProblem && !this.stream) this.emit({ changedTurnIds: [], reset: false });
+		if (hadProblem && !this.conversation?.streaming) this.emit({ changedTurnIds: [], reset: false });
 	}
 
 	/**
@@ -696,22 +581,22 @@ export class SessionModel implements SessionModelView {
 	setLive(live: boolean): void {
 		if (live === this.live) return;
 		this.live = live;
-		if (live) this.stream?.resume?.();
-		else this.stream?.pause?.();
+		this.conversation?.setLive(live);
+		this.thread?.setLive(live);
 	}
 
 	/** Somebody looks again: the tail reads once now, unless it is paused (resuming reads anyway). */
 	look(): void {
-		if (this.live) this.stream?.look?.();
+		if (this.live) this.conversation?.look();
 	}
 
 	/** Closes the tail and drops every subscriber, here and in the runtime. */
 	dispose(): void {
 		this.unbind();
-		this.closeStream();
+		this.closeThread();
+		this.conversation?.close();
 		this.clearSubagentGrace();
 		this.listeners.clear();
-		this.planKey = '';
 	}
 
 	/** Subscribes to this runtime's watcher as it is now, dropping any older one. */
@@ -750,16 +635,6 @@ export class SessionModel implements SessionModelView {
 		this.watcher = null;
 	}
 
-	private closeStream(): void {
-		this.cancelEarlier(false);
-		// The subagents were read through the same source.
-		this.dropSubagents();
-		this.stream?.close();
-		this.stream = null;
-		this.streamSource = null;
-		this.problem = null;
-	}
-
 	/**
 	 * The runtime is not connected: another one is active, or none is. Nothing
 	 * is known about the pane now, so the status is `unknown` and no block is
@@ -768,12 +643,15 @@ export class SessionModel implements SessionModelView {
 	 * that is still readable (a local file) keeps following it.
 	 */
 	private disconnected(): void {
-		if (this.stream && this.streamSource !== this.source) this.closeStream();
+		const conversation = this.conversation;
+		if (conversation?.streaming && conversation.streamSource !== this.source) conversation.closeStream();
+		// A thread read through a connection that is gone has nothing to read through.
+		if (this.thread && this.threadSource !== (this.options.threads?.() ?? null)) this.closeThread();
 		this.status = 'unknown';
 		this.block = null;
 		this.pending = null;
 		this.blockClaim = null;
-		this.refreshPlan();
+		conversation?.paneChanged(this.paneFacts());
 		// Said every time, cheaply: the view's status line reads `connected`.
 		this.emit({ changedTurnIds: [], reset: false });
 	}
@@ -818,10 +696,15 @@ export class SessionModel implements SessionModelView {
 		this.pending = request;
 		// The block is over, so the next one is a block of its own to answer.
 		if (status !== 'blocked') this.blockClaim = null;
-		this.refreshPlan();
+		this.conversation?.paneChanged(this.paneFacts());
 		if (this.setStopped(stopped)) return;
 		// No turn changed; the view redraws what it shows between blocks.
 		this.emit({ changedTurnIds: [], reset: false });
+	}
+
+	/** What of the pane's status the session's content reads (#148). */
+	private paneFacts(): TranscriptPane {
+		return { status: this.status, block: this.block, request: this.pending };
 	}
 
 	/**
@@ -846,26 +729,37 @@ export class SessionModel implements SessionModelView {
 		this.status = status;
 		this.block = block;
 		if (status !== 'blocked') this.blockClaim = null;
+		// A managed agent's pane reads its thread, by key (spec 0.12.0, §6.1).
+		const threads = pane?.thread ? (this.options.threads?.() ?? null) : null;
+		if (pane?.thread && threads) {
+			this.followThread(pane.thread, threads, statusMoved);
+			return;
+		}
+		if (this.thread) {
+			// The pane names no thread any more: what follows reads it as any pane.
+			this.closeThread();
+			this.currentFormat = undefined;
+			this.emit({ changedTurnIds: [], reset: true });
+		}
 		// Before the file changes too: a plan wanted for this file is read now,
 		// and one that no longer is goes with the status that ended it.
-		this.refreshPlan();
+		this.conversation?.paneChanged(this.paneFacts());
 		// The pane's agent picks the format its session is read with; a runtime
 		// that does not say runs the catalog's default agent, as it always did.
 		// An agent with no format has nothing here to read (ADR-0010).
 		const format = pane ? this.formatOf(pane.agent || DEFAULT_AGENT_KIND) : this.currentFormat;
-		const path =
-			pane?.agentSession && format
-				? pane.transcriptPath ||
-					format.transcriptPath({ cwd: pane.cwd, agentSession: pane.agentSession, home: this.options.home })
-				: null;
+		const path = transcriptPathOf(pane, format, this.options.home);
 		const source = this.source;
+		const streamSource = this.conversation?.streamSource ?? null;
 		// `streamSource` is set exactly while a tail is open, so this is "no
 		// session then and now", or "the same file on a tail from the same
 		// source" — including no tail at all while there is no source to read.
+		// This is the target's key (`t:<path>`, `./conversationSource.ts`)
+		// compared, with the format and the source beside it.
 		if (
 			path === this.currentPath &&
 			format === this.currentFormat &&
-			(path === null || this.streamSource === source)
+			(path === null || streamSource === source)
 		) {
 			// The same session, so nothing to reload. A status read here rather
 			// than off a transition, as after a rebind, is still news to the view.
@@ -878,293 +772,109 @@ export class SessionModel implements SessionModelView {
 		// Only the pane itself says so. A pane the scope does not hold — a
 		// reconnect's scope before it has primed, or a pane that left and will
 		// rejoin — says nothing about its agent, and its work is not lost.
-		if (pane && this.currentPath && path !== this.currentPath && this.linesRead > 0) {
-			this.options.ended?.set(this.currentPath, this.linesRead);
-		}
-		this.closeStream();
+		if (pane && this.currentPath && path !== this.currentPath) this.conversation?.markEnded();
+		this.conversation?.close();
 		this.currentPath = path;
-		if (format !== this.currentFormat) {
-			this.currentFormat = format;
-			this.planReader = format?.plan?.() ?? null;
-		}
-		this.restart();
-		this.stopped = pane?.stopped === true;
-		if (path) {
-			this.lostBefore = this.options.ended?.get(path) ?? 0;
-			this.options.ended?.delete(path);
-		}
-		// Said now, not when the new file's first lines land: a tail delivers
-		// those asynchronously, and the session that is gone must not still be on
-		// screen in between.
-		this.emit({ changedTurnIds: [], reset: true });
-		if (!path || !source) return;
-		// The tail delivers the file as it stands before anything is appended, so
-		// there is no gap between reading the history and following it.
-		// A closed tail delivers nothing (`TranscriptStream`), so whatever this
-		// hears is the file being shown.
-		// Its newest lines first, over a connection and on this machine alike: a
-		// long session shows its latest turns without the whole file being read
-		// first, and the earlier ones come on a load (#152).
-		this.stream = source.open(
-			path,
-			(lines, restart, tail, skipped) => this.onLines(lines, restart === true, tail ?? '', skipped ?? 0),
-			{ onProblem: (problem) => this.onProblem(problem), startNearEnd: true },
-		);
-		this.streamSource = source;
-		if (!this.live) this.stream.pause?.();
-	}
-
-	/** The tail says it cannot read the file, or can again: news to the view. */
-	private onProblem(problem: string | null): void {
-		if (problem === this.problem) return;
-		this.problem = problem;
-		this.emit({ changedTurnIds: [], reset: false });
-	}
-
-	/** Empties everything read so far, for another file or the same one replaced. */
-	private restart(): void {
-		// Another file, or the same one replaced, is read from one page again.
-		this.cancelEarlier(false);
-		this.pages = 1;
-		this.transcript = this.emptyState();
-		this.tailLine = '';
-		this.preview = null;
-		// Nothing of the new file has been read, whatever was read of the old one.
-		this.delivered = false;
+		this.currentFormat = format;
 		// Another file is another block, whatever the status still says.
 		this.blockClaim = null;
-		this.generation++;
-		this.readingReports.clear();
-		this.imageLines.clear();
-		this.linesRead = 0;
-		this.lostBefore = 0;
-		this.planReader?.reset();
-		this.planText = null;
-		this.planKey = '';
-		this.dropSubagents();
+		this.stopped = pane?.stopped === true;
+		const conversation = new TranscriptConversation(
+			{
+				format: format ?? null,
+				path,
+				source,
+				current: () => this.source,
+				...(this.options.ended ? { ended: this.options.ended } : {}),
+				...(this.options.page ? { page: this.options.page } : {}),
+				...(this.options.subagentTimers ? { subagentTimers: this.options.subagentTimers } : {}),
+				live: this.live,
+				showingSubagents: this.showingSubagents,
+				stopped: this.stopped,
+				pane: this.paneFacts(),
+			},
+			(change) => this.onConversation(conversation, change),
+		);
+		this.conversation = conversation;
+		// Says the state is new at once, not when the file's first lines land,
+		// then opens the tail.
+		conversation.start();
 	}
 
 	/**
-	 * A batch of whole lines from the tail. `restart` is the tail saying the
-	 * file was replaced or truncated under it: what was read before is void, and
-	 * these lines are the file again from its start. `tail` is the line after
-	 * them, written but not ended yet, which the view previews (#138).
+	 * Follows the pane's thread: the same key from the same source is left
+	 * alone; another one closes what was read and opens the thread (spec
+	 * 0.12.0, §6.1). A pane's transcript, if it had one, goes with it.
 	 */
-	private onLines(lines: string[], restart: boolean, tail: string, skipped = 0): void {
-		if (restart) this.restart();
-		if (skipped > 0) {
-			// Opened at the tail: the file's first lines were not read. Or a line
-			// the source could not send. Either way the count of lines read
-			// stays the file's, for what is lost (#135) and for a load of
-			// earlier turns to catch up with.
-			if (this.linesRead === 0 && this.transcript.window) this.transcript.window.unread = true;
-			this.linesRead += skipped;
-		}
-		this.delivered = true;
-		this.tailLine = tail;
-		const { state, changedTurnIds, removedTurnIds } = this.reduceLines(lines);
-		this.transcript = state;
-		this.planReader?.feed(lines);
-		// The block may have come before the lines that say it is plan mode.
-		this.refreshPlan();
-		if (restart) {
-			this.repreview();
-			this.emit({ changedTurnIds: [], reset: true });
-		} else this.emitTurns(changedTurnIds, removedTurnIds);
-		this.readReports(changedTurnIds);
-		this.syncSubagents();
-	}
-
-	/**
-	 * Says which turns moved, after previewing the unended line again over
-	 * what the transcript says now (#138): the turns the old preview showed
-	 * are drawn again from the transcript, or from the new preview, and a turn
-	 * only the old preview held is removed. A preview is never what the model
-	 * decides on, so nothing here reads reports or follows subagents.
-	 */
-	private emitTurns(changedTurnIds: readonly string[], removedTurnIds: readonly string[] = []): void {
-		const shown = this.repreview();
-		const turns = this.state.turns;
-		const holds = (id: string): boolean => {
-			for (let i = turns.length - 1; i >= 0; i--) if (turns[i]?.id === id) return true;
-			return false;
-		};
-		const changed = [...new Set([...changedTurnIds, ...shown])].filter(holds);
-		const removed = [...new Set([...removedTurnIds, ...shown])].filter((id) => !holds(id));
-		if (removed.length) this.emit({ changedTurnIds: changed, removedTurnIds: removed, reset: false });
-		else this.emit({ changedTurnIds: changed, reset: false });
-	}
-
-	/**
-	 * Folds the unended line over a fork of the transcript as it stands now,
-	 * and returns the ids of the turns the old preview and the new one touched:
-	 * what the view must draw again to stay true to both.
-	 */
-	private repreview(): string[] {
-		const before = this.preview?.changedTurnIds ?? [];
-		const parser = this.currentFormat?.parser;
-		this.preview = parser && this.tailLine ? previewTail(parser, this.transcript, this.tailLine) : null;
-		return [...before, ...(this.preview?.changedTurnIds ?? [])];
-	}
-
-	/**
-	 * Reduces a batch, marking lost what an agent now gone left running (#135):
-	 * everything while the runtime says it stopped, and in a file Claude
-	 * resumed, what was running when the lines its earlier run wrote ran out.
-	 */
-	private reduceLines(lines: string[]): ReduceResult {
-		const before = this.linesRead;
-		this.linesRead += lines.length;
-		return this.foldLines(this.transcript, before, lines);
-	}
-
-	/**
-	 * Folds a batch into `state`, which has folded `before` lines of the file
-	 * so far: the tail's state, or a read loading earlier turns (#152). The
-	 * same lines fold the same into either.
-	 */
-	private foldLines(state: ConversationState, before: number, lines: string[]): ReduceResult {
-		const parser = this.currentFormat?.parser;
-		// No format, no path, no tail: nothing reaches here, but nothing is read either.
-		if (!parser) return { state, changedTurnIds: [], removedTurnIds: [] };
-		const reduce = (into: ConversationState, batch: string[]): ReduceResult => parser.reduce(into, batch);
-		// Kept for the file, not spent once crossed: a read from the start
-		// crosses it again (#152), and past it the cut is never in a batch.
-		const cut = this.lostBefore - before;
-		let result: ReduceResult;
-		if (cut > 0 && cut <= lines.length) {
-			const earlier = reduce(state, lines.slice(0, cut));
-			const lost = markLost(earlier.state);
-			const later = reduce(lost.state, lines.slice(cut));
-			const changed = new Set([...earlier.changedTurnIds, ...lost.changedTurnIds, ...later.changedTurnIds]);
-			const kept = new Set(later.state.turns.map((turn) => turn.id));
-			result = {
-				state: later.state,
-				changedTurnIds: [...changed].filter((id) => kept.has(id)),
-				removedTurnIds: [...earlier.removedTurnIds, ...later.removedTurnIds].filter((id) => !kept.has(id)),
-			};
-		} else result = reduce(state, lines);
-		this.placeImages(result, before, lines);
-		if (!this.stopped) return result;
-		const lost = markLost(result.state);
-		const changed = new Set([...result.changedTurnIds, ...lost.changedTurnIds]);
-		return { ...result, state: lost.state, changedTurnIds: [...changed] };
-	}
-
-	/**
-	 * Notes the line each new image's record came from (#144), counted from
-	 * `before`, the lines of the file folded before these: a batch's line
-	 * numbers are the file's, blank lines aside. Only images not placed yet
-	 * are looked for, so a batch with none costs a walk of its changed turns.
-	 */
-	private placeImages(result: ReduceResult, before: number, lines: readonly string[]): void {
-		if (!lines.length || !result.changedTurnIds.length) return;
-		const changed = new Set(result.changedTurnIds);
-		for (const turn of result.state.turns) {
-			if (!changed.has(turn.id)) continue;
-			for (const entry of turn.entries) {
-				if (entry.kind !== 'image' || !entry.record || this.imageLines.has(entry.record)) continue;
-				// The record's own line, before any that names it as a parent.
-				const needle = `"uuid":${JSON.stringify(entry.record)}`;
-				const at = lines.findIndex((line) => line.includes(needle));
-				if (at !== -1) this.imageLines.set(entry.record, before + at + 1);
-			}
-		}
-	}
-
-	/** An empty state of the session's format, holding {@link pages} pages (#152). */
-	private emptyState(): ConversationState {
-		const state = this.currentFormat?.parser.empty() ?? emptyConversation();
-		state.window = turnWindow(this.pages, this.options.page ?? DEFAULT_PAGE);
-		return state;
-	}
-
-	/**
-	 * A batch of the read loading earlier turns (#152). It folds as the tail
-	 * does, and has caught up once it has folded as many lines: the tail's
-	 * place is then its own. A file replaced under it is the tail's to start
-	 * again on, and with it this read.
-	 */
-	private onEarlierLines(load: EarlierLoad, lines: string[], restart: boolean, tail: string, skipped = 0): void {
-		if (this.earlierLoad !== load) return;
-		if (restart) {
-			this.cancelEarlier(true);
+	private followThread(
+		target: NonNullable<PaneSnapshot['thread']>,
+		source: ConversationSource,
+		statusMoved: boolean,
+	): void {
+		if (this.thread && this.threadKey === target.key && this.threadSource === source) {
+			if (statusMoved) this.emit({ changedTurnIds: [], reset: false });
 			return;
 		}
-		// Lines the source skipped (one it cannot send) count, as the tail's do.
-		const before = load.lines + skipped;
-		load.lines = before + lines.length;
-		load.tail = tail;
-		load.state = this.foldLines(load.state, before, lines).state;
-		if (load.caughtUp || load.lines < this.linesRead) return;
-		load.caughtUp = true;
-		load.ahead = lines.slice(Math.max(0, lines.length - (load.lines - this.linesRead)));
-		if (load.stream) this.finishEarlier(load);
+		this.closeThread();
+		this.conversation?.close();
+		this.conversation = null;
+		this.currentPath = null;
+		this.currentFormat = null;
+		this.blockClaim = null;
+		this.stopped = false;
+		this.threadKey = target.key;
+		this.threadSource = source;
+		this.threadVocabulary = target.vocabulary;
+		let opened: Conversation | null = null;
+		const conversation = source.open(
+			{ via: 'thread', key: target.key, vocabulary: target.vocabulary, session: target.session },
+			(change) => {
+				// A source may speak while it opens: `opened` is still null then, and that is this thread.
+				if (opened === null || opened === this.thread) this.onConversationChange(change);
+			},
+		);
+		opened = conversation;
+		this.thread = conversation;
+		conversation.setLive(this.live);
+		// Says the state is new at once, as a transcript's start does.
+		this.emit({ changedTurnIds: [], reset: true });
 	}
 
-	/**
-	 * The read holding more has caught up with the tail (#152): it becomes the
-	 * tail, and its state the session's. What the model wrote onto the calls
-	 * it held, reports read and subagents followed, is carried over; the
-	 * turns it did not hold have their reports read now.
-	 */
-	private finishEarlier(load: EarlierLoad): void {
-		if (this.earlierLoad !== load || !load.stream) return;
-		this.earlierLoad = null;
-		const old = this.transcript;
-		const state = load.state;
-		// A rewind past the turns held drops the earlier ones it went back over
-		// for good, and only a read holding everything before it brings them
-		// back (#131): one more page can hold no more than one did. A tail-first
-		// state was never a page, so a read from the start is all it compares to.
-		if (state.turns.length <= old.turns.length && Number.isFinite(this.pages) && !earlierUnread(old)) {
-			load.stream.close();
-			this.pages = Infinity;
-			this.startEarlier();
-			return;
-		}
-		load.adopted = true;
-		const carried = new Map<string, ToolEntry>();
-		for (const turn of old.turns) {
-			for (const entry of turn.entries) if (entry.kind === 'tool') carried.set(entry.id, entry);
-		}
-		for (const turn of state.turns) {
-			for (const entry of turn.entries) {
-				const was = entry.kind === 'tool' ? carried.get(entry.id) : undefined;
-				if (entry.kind !== 'tool' || !was) continue;
-				if (was.report !== null && entry.report === null) entry.report = was.report;
-				if (was.subagent) entry.subagent = was.subagent;
-			}
-		}
-		// A report read for a call no longer held is read again if it comes back.
-		for (const id of [...this.readingReports]) if (!carried.has(id)) this.readingReports.delete(id);
-		this.stream?.close();
-		this.stream = load.stream;
-		if (!this.live) this.stream.pause?.();
-		this.transcript = state;
-		this.linesRead = load.lines;
-		this.tailLine = load.tail;
-		this.preview = null;
-		this.planReader?.feed(load.ahead);
-		this.refreshPlan();
-		this.repreview();
-		this.emit({ changedTurnIds: [], reset: true, earlier: true });
-		this.readReports(state.turns.map((turn) => turn.id));
-		this.syncSubagents();
+	private closeThread(): void {
+		const thread = this.thread;
+		this.thread = null;
+		this.threadKey = null;
+		this.threadSource = null;
+		this.threadVocabulary = null;
+		thread?.close();
 	}
 
-	/**
-	 * Stops a read loading earlier turns, if one runs. `giveBack` is for one
-	 * that failed: the page it was to hold is not held, and the view hears so.
-	 */
-	private cancelEarlier(giveBack: boolean): void {
-		const load = this.earlierLoad;
-		if (!load) return;
-		this.earlierLoad = null;
-		load.stream?.close();
-		if (!giveBack) return;
-		this.pages = Math.max(1, this.pages - 1);
-		this.emit({ changedTurnIds: [], reset: false });
+	/** What the session's content says, told to the views as a {@link SessionChange}. */
+	private onConversation(conversation: TranscriptConversation, change: ConversationChange): void {
+		if (conversation !== this.conversation) return;
+		this.onConversationChange(change);
+	}
+
+	private onConversationChange(change: ConversationChange): void {
+		switch (change.type) {
+			case 'replaced':
+				if (change.earlier) {
+					this.emit({ changedTurnIds: [], reset: true, earlier: true });
+					return;
+				}
+				// The same file replaced is another block, whatever the status still says.
+				this.blockClaim = null;
+				this.emit({ changedTurnIds: [], reset: true });
+				return;
+			case 'turns':
+				if (change.removed.length) {
+					this.emit({ changedTurnIds: [...change.changed], removedTurnIds: [...change.removed], reset: false });
+				} else this.emit({ changedTurnIds: [...change.changed], reset: false });
+				return;
+			case 'facts':
+				this.emit({ changedTurnIds: [], reset: false });
+				return;
+		}
 	}
 
 	/**
@@ -1175,37 +885,11 @@ export class SessionModel implements SessionModelView {
 	private setStopped(stopped: boolean): boolean {
 		if (stopped === this.stopped) return false;
 		this.stopped = stopped;
-		if (!stopped) return false;
-		const { state, changedTurnIds } = markLost(this.transcript);
-		this.transcript = state;
-		this.emitTurns(changedTurnIds);
-		return true;
-	}
-
-	/**
-	 * Starts the read for every finished background subagent in the turns that
-	 * just moved (#96).
-	 *
-	 * The parser does no I/O, so this is where the file is opened: a report is
-	 * not in the transcript at all, only the notification that names the file it
-	 * was written to. Each call is read once, and the answer comes back as an
-	 * ordinary changed turn.
-	 */
-	private readReports(changedTurnIds: readonly string[]): void {
-		const reports = this.currentFormat?.reports;
-		const transcript = this.currentPath;
-		if (!changedTurnIds.length || !reports || !transcript) return;
-		for (const turn of this.transcript.turns) {
-			if (!changedTurnIds.includes(turn.id)) continue;
-			for (const entry of turn.entries) {
-				if (entry.kind !== 'tool' || entry.report !== null) continue;
-				// The format says which calls have a report and where it is.
-				const paths = reports.paths(entry, transcript);
-				if (!paths.length || this.readingReports.has(entry.id)) continue;
-				this.readingReports.add(entry.id);
-				void this.readReport(entry, paths);
-			}
-		}
+		const conversation = this.conversation;
+		if (conversation) conversation.setStopped(stopped);
+		// Nothing read yet: nothing to mark, but the stop is still a change.
+		else if (stopped) this.emit({ changedTurnIds: [], reset: false });
+		return stopped;
 	}
 
 	private subagentTimers(): SubagentTimers {
@@ -1227,150 +911,7 @@ export class SessionModel implements SessionModelView {
 		if (showing) this.clearSubagentGrace();
 		if (showing === this.showingSubagents) return;
 		this.showingSubagents = showing;
-		this.syncSubagents();
-	}
-
-	/**
-	 * The follower of the file being shown, made on first need: a format that
-	 * names subagents, a file and the source its tail reads.
-	 */
-	private subagentFollower(): SubagentFollower | null {
-		if (this.follower) return this.follower;
-		const format = this.currentFormat;
-		const source = this.streamSource;
-		if (!format?.reports?.subagents || !this.currentPath || !source) return null;
-		this.follower = new SubagentFollower({
-			source,
-			format,
-			onChange: () => this.applySubagents(),
-			...(this.options.subagentTimers ? { timers: this.options.subagentTimers } : {}),
-		});
-		this.syncSubagents();
-		return this.follower;
-	}
-
-	/**
-	 * Tells the follower which subagents the records name now and whether a
-	 * view shows them (#147). Nothing is made for a session no view shows.
-	 */
-	private syncSubagents(): void {
-		const reports = this.currentFormat?.reports;
-		const path = this.currentPath;
-		if (!this.follower && !this.showingSubagents) return;
-		const follower = this.follower ?? this.subagentFollower();
-		if (!follower || !reports?.subagents || !path) return;
-		follower.sync(reports.subagents(this.transcript.turns, path), this.showingSubagents);
-		this.applySubagents();
-	}
-
-	/** Stops following every subagent; their progress goes with the file it was read for. */
-	private dropSubagents(): void {
-		const follower = this.follower;
-		if (!follower) return;
-		this.follower = null;
-		follower.dispose();
-		this.applySubagents();
-	}
-
-	/**
-	 * Writes each followed subagent's progress onto the call it hangs under,
-	 * and takes it off a call none is followed under any more, as an ordinary
-	 * changed turn (#147).
-	 */
-	private applySubagents(): void {
-		const updates: [string, ReturnType<SubagentFollower['progress']>][] = [];
-		for (const turn of this.transcript.turns) {
-			for (const entry of turn.entries) {
-				if (entry.kind !== 'tool') continue;
-				const progress = this.follower?.progress(entry.id);
-				if (progress !== entry.subagent) updates.push([entry.id, progress]);
-			}
-		}
-		if (!updates.length) return;
-		const changed = new Set<string>();
-		for (const [callId, progress] of updates) {
-			const result = attachSubagentProgress(this.transcript, callId, progress);
-			this.transcript = result.state;
-			for (const id of result.changedTurnIds) changed.add(id);
-		}
-		if (changed.size) this.emitTurns([...changed]);
-	}
-
-	/** Reads one report and feeds it back, unless the session moved on meanwhile. */
-	private async readReport(call: ToolEntry, paths: readonly string[]): Promise<void> {
-		const toolUseId = call.id;
-		const generation = this.generation;
-		const report = await this.subagentReport(paths);
-		// The session rotated while the file was being read: that transcript is
-		// gone and so is the turn this belonged to (ADR-0003).
-		if (generation !== this.generation || !report) return;
-		const { state, changedTurnIds } = attachSubagentReport(this.transcript, toolUseId, report);
-		if (!changedTurnIds.length) return;
-		this.transcript = state;
-		this.emitTurns(changedTurnIds);
-	}
-
-	/**
-	 * A background call's report: the first of the files its format named
-	 * that holds one, read the format's way (Claude's: the file its
-	 * notification named, then its transcript beside the session's own,
-	 * `docs/architecture.md`). Read through the source the tail came from,
-	 * which is the transcript's own host.
-	 */
-	private async subagentReport(paths: readonly string[]): Promise<string> {
-		const source = this.streamSource ?? this.source;
-		const reports = this.currentFormat?.reports;
-		if (!source || !reports) return '';
-		for (const path of paths) {
-			const text = await source.read(path);
-			if (!text) continue;
-			const report = reports.read(text.split('\n'));
-			if (report) return report;
-		}
-		return '';
-	}
-
-	/**
-	 * The plan file this pane's block wants read, as `<generation>\n<path>`, or
-	 * empty when it wants none (#148): blocked in plan mode on no request of
-	 * the runtime's own (the `claude` kind's carries its plan), and on no block
-	 * the runtime named as something other than a permission. Read through the
-	 * source the tail came from, so a remote runtime's plan is read on its own
-	 * machine, and only where its transcript already is.
-	 */
-	private wantedPlan(): string {
-		if (this.status !== 'blocked' || this.pending) return '';
-		if (this.block !== null && this.block !== 'permission') return '';
-		const plan = this.planReader;
-		if (!plan?.planMode || !this.currentPath || !(this.streamSource ?? this.source)) return '';
-		const path = plan.file(this.currentPath);
-		return path ? `${this.generation}\n${path}` : '';
-	}
-
-	/**
-	 * Starts reading the plan file when the block wants one it has not asked
-	 * for, and drops the plan it held when it no longer wants that one. Says
-	 * nothing itself: a plan that went goes with a change the caller emits, and
-	 * one that was read is emitted when it lands.
-	 */
-	private refreshPlan(): void {
-		const key = this.wantedPlan();
-		if (key === this.planKey) return;
-		this.planKey = key;
-		this.planText = null;
-		if (key) void this.readPlan(key);
-	}
-
-	private async readPlan(key: string): Promise<void> {
-		const source = this.streamSource ?? this.source;
-		const path = key.slice(key.indexOf('\n') + 1);
-		const text = source ? await source.read(path).catch(() => null) : null;
-		// The block ended, the slug changed or the file did, meanwhile.
-		if (key !== this.planKey) return;
-		const plan = text?.trim() ? text : null;
-		if (plan === this.planText) return;
-		this.planText = plan;
-		this.emit({ changedTurnIds: [], reset: false });
+		this.conversation?.showSubagents(showing);
 	}
 
 	/** The format for `agent`, from the registry unless the options gave another. */
@@ -1404,6 +945,8 @@ export interface SessionModelRegistryOptions {
 	subagentTimers?: SubagentTimers;
 	/** See {@link SessionModelOptions.page}. */
 	page?: TurnPage;
+	/** The thread source of the runtime `endpointId` names, or null (spec 0.12.0, §6.1). */
+	threads?(endpointId: string): ConversationSource | null;
 	/**
 	 * How long a model nobody holds is kept, tail and all, before it is
 	 * disposed: a tab switched to the terminal and back, or closed and opened
@@ -1479,6 +1022,7 @@ export class SessionModelRegistry implements SessionModels {
 					subagentGraceMs: this.options.subagentGraceMs,
 					subagentTimers: this.options.subagentTimers,
 					...(this.options.page ? { page: this.options.page } : {}),
+					...(this.options.threads ? { threads: () => this.options.threads?.(endpointId) ?? null } : {}),
 				}),
 				holders: 0,
 				paused: 0,

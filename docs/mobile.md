@@ -29,7 +29,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   gear for [the phone's settings](#the-phones-settings). The status line at
   the bottom names the runtime and switches between runtimes when the phone
   knows several. A long press on a row offers the native view, the terminal,
-  pin and terminate. A phone can keep the list in the left or right sidebar
+  pin, rename and terminate; rename names the session as on desktop
+  ([usage.md](usage.md#agent-names)). A phone can keep the list in the left or right sidebar
   instead (**Agent list** in the phone's settings): swipe it in, or tap the
   agents button, which opens that sidebar on the agents whatever it showed
   before. On a tablet the list always sits in a sidebar, the
@@ -50,13 +51,15 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   and the queue is kept on the phone. The waiting card answers Claude's
   questions, permissions and plans, and **Stop** interrupts a running turn.
 - **Terminal tabs**: the header button switches the tab to the agent's live
-  terminal, for Codex, Pi, Copilot or anything else that is not Claude Code,
+  terminal, for plain Codex, Pi, Copilot or anything else without a native view,
   and for Claude when you want its own screen. A key bar gives what a phone
   keyboard lacks (Esc, Tab, Ctrl, the arrows, and more behind **More keys**);
   hold to select text, then **Copy**. A prompt you were writing in the
   native view, images included, is still there when you switch back.
 - **Starting agents**: **New agent** in the sheet starts your default agent
-  at the vault root, and its chevron lists every agent CLI found on the host.
+  at the vault root, and its chevron lists every agent CLI found on the host,
+  with **Claude Code (controlled)** after Claude Code; it opens in the
+  native view.
   A long press on a note or folder offers **Gjetr: start agent here**, and
   the empty tab behind the navigation bar's **+** has **New agent** too.
 - **Notices**: while Obsidian is in front, an agent that becomes blocked or
@@ -104,8 +107,14 @@ phone (Gjetr)  ──wss, inside your tailnet──▶  tailscale serve on the h
                                                  hc connect ──▶ herdr-core
 ```
 
-The relay runs one `hc connect` per connection from the phone and passes the
-bytes through untouched; it never reads what you or the agent write. The
+The relay runs `hc connect` for the phone and passes the bytes through
+untouched; it never reads what you or the agent write. A phone and relay that
+both speak protocol 2 (Gjetr 0.12, `gjetr-relay` 1.1) share one connection
+for the agent list and every terminal; an older relay gets a connection per
+terminal, as before. Managed Codex agents ("Codex (managed)") need the 1.1
+relay: their native view on the phone talks to the agent's App Server
+through it, and the relay checks on the host that the agent is a managed one
+before it connects. With an older relay the phone shows them as terminals. The
 phone and the relay hold a key each from the pairing, and everything between
 them is encrypted with those keys, inside Tailscale's own encryption.
 

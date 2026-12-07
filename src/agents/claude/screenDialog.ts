@@ -690,6 +690,17 @@ const PICKER_LAYOUTS: readonly PickerLayout[] = [
 		},
 		true,
 	),
+	// 2.1.337 put `↑/↓ to navigate` before the model picker's hint; the rest is 2.1.332's.
+	pickerLayout(
+		'2.1.337',
+		'  ',
+		{
+			modelHint: '↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel',
+			effortHint: '←/→ to adjust · s to use this session only · Enter to save · Esc to cancel',
+			switchHint: 'Enter to confirm · Esc to cancel',
+		},
+		true,
+	),
 ];
 
 /** Whether `line` is one of the layout's: its indent, then a word. */
@@ -715,6 +726,13 @@ const FOOTER_MODES: readonly (readonly [RegExp, string])[] = [
 const MAX_STATUS_LINES = 4;
 /** A rule of `─` across the screen, as the prompt is framed. */
 const PROMPT_RULE = /^─{10,}$/;
+/**
+ * The prompt's upper rule once the session has a name `/rename` or
+ * `--name` gave it: the name near its right end, `──── Mitt navn ─`
+ * (measured on 2.1.337, finding `agent-names`). An `ai-title` alone does not
+ * draw it.
+ */
+const PROMPT_TITLED_RULE = /^─{10,} \S.* ─$/;
 
 /** Reads Claude's settings pickers, or the prompt with its footer, off a visible screen. */
 export function parseClaudeSettingsScreen(screen: string): SettingsScreen {
@@ -883,7 +901,7 @@ function parsePrompt(lines: string[]): PromptScreen | null {
 	if (bottom < 0) return null;
 	let top = -1;
 	for (let i = bottom - 1; i >= 0; i--) {
-		if (PROMPT_RULE.test(lines[i] ?? '')) {
+		if (PROMPT_RULE.test(lines[i] ?? '') || PROMPT_TITLED_RULE.test(lines[i] ?? '')) {
 			top = i;
 			break;
 		}

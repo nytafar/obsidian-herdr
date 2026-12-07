@@ -25,6 +25,8 @@ export interface ListCallbacks {
 	 * Not given reads as true.
 	 */
 	nativeReachable?: (runtime: RuntimeConfig) => boolean;
+	/** Whether this client may start Codex managed on a runtime (spec 0.12.0, §8.1). Not given reads as false. */
+	managedCodex?: (runtime: RuntimeConfig) => boolean;
 	/**
 	 * The probe that landed for this runtime's published connection (null
 	 * when none did, or it is not the connected one), for a runtime's

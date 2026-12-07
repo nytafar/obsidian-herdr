@@ -1,0 +1,101 @@
+[   0.01] codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex (codex-cli 0.172.0); stub http://127.0.0.1:43289; commit 79922ce384ceebc86116ea5e2669dade5d7624da
+[   0.01] command scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --max-seconds 560 --out /home/user/scratch/gjetr-012/codex-0.172.0-final
+[   0.03] isolated hc core 0.1.23 pid 957970 session g12c, scratch /rig
+[   0.03] ===== g1-b10-tui-on-empty-thread =====
+[   0.06] server terminal t1 name gjetr-codex-b7c75d47 gen 1
+[   0.48] TUI terminal t2 name gs-b10
+[   5.60] stub #1 ok (user: hello b10)
+[   8.64] ----- g1-b10-tui-on-empty-thread: FAILED TUI did not survive on a thread without turns: Error: Failed to resume session from /rig/codex/sessions/2026/12/06/rollout-2026-12-06T19-55-28-01a24cb6-0b2e-7a62-b588-7ac3b3a4dcbb.jsonl: thread/resume failed during TUI bootstrap: thread/resume failed: no rollout found for thread id 01a24cb6-0b2e-7a62-b588-7ac3b3a4dcbb (code -32600)
+[   8.64] ===== g1-reserve2-tui-first =====
+[   8.65] server terminal t3 name gjetr-codex-732eb367 gen 1
+[  11.47] ----- g1-reserve2-tui-first: FAILED loaded 1, adopt {"error":{"code":-32600,"message":"no rollout found for thread id 01a24cb6-2c19-7710-8dcc-fcc442a7bed0"}}, TUI live undefined
+[  11.47] ===== pre-first-turn-new-link =====
+[  11.49] server terminal t5 name gjetr-codex-143c497a gen 1
+[  11.92] stub #2 ok (user: hello pf)
+[  18.43] TUI terminal t6 name gs-pf
+[  21.48] ----- pre-first-turn-new-link: ok 
+[  21.48] ===== g1-reserve1-tui-after-first-turn =====
+[  21.49] server terminal t7 name gjetr-codex-44bb555b gen 1
+[  21.63] TUI terminal t8 name gs-tui-1
+[  21.63] stub #3 ok (user: hello first)
+[  24.67] stub #4 ok (user: hello second)
+[  24.68] ----- g1-reserve1-tui-after-first-turn: ok 
+[  24.68] ===== h1-preconnected =====
+[  24.70] stub #5 exec:call-h1-5 (user: run h1)
+[  24.70] stub #6 title (user: Generate a concise, single-line task tit)
+[  24.90] hc keys t8 y -> {"status":"blocked","turn":2}
+[  24.90] stub #7 done:call-h1-5 (user: run h1)
+[  25.21] ----- h1-preconnected: ok 
+[  25.21] ===== h2-kill-and-resume =====
+[  25.23] stub #8 exec:call-h2-8 (user: run h2)
+[  27.43] TUI terminal t9 name gs-tui-2
+[  27.62] hc keys t9 y -> {"status":"blocked","turn":1}
+[  27.62] stub #9 done:call-h2-8 (user: run h2)
+[  27.93] ----- h2-kill-and-resume: ok 
+[  27.93] ===== h3-tui-after-request =====
+[  28.46] stub #10 exec:call-h3-10 (user: run h3)
+[  28.48] TUI terminal t10 name gs-tui-3
+[  28.67] hc keys t10 y -> {"status":"blocked","turn":1}
+[  28.67] stub #11 done:call-h3-10 (user: run h3)
+[  28.98] ----- h3-tui-after-request: ok 
+[  28.98] ===== g3-replay-to-native =====
+[  29.00] stub #12 exec:call-g3-12 (user: run g3)
+[  29.41] hc keys t10 y -> {"status":"blocked","turn":3}
+[  29.41] stub #13 done:call-g3-12 (user: run g3)
+[  29.42] ----- g3-replay-to-native: ok 
+[  29.42] ===== g3-no-experimental =====
+[  29.43] stub #14 exec:call-g3b-14 (user: run g3b)
+[  29.83] hc keys t10 y -> {"status":"blocked","turn":5}
+[  29.83] stub #15 done:call-g3b-14 (user: run g3b)
+[  30.04] ----- g3-no-experimental: ok 
+[  30.04] ===== n1-accept =====
+[  30.05] stub #16 exec:call-n1a-16 (user: run n1a)
+[  30.24] stub #17 done:call-n1a-16 (user: run n1a)
+[  31.28] hc send t10 "typed in tui after n1a" -> {"started":true,"status":"done","turn":8}
+[  31.29] stub #18 ok (user: typed in tui after n1a)
+[  31.32] ----- n1-accept: ok 
+[  31.32] ===== n1-decline =====
+[  31.34] stub #19 exec:call-n1d-19 (user: run n1d)
+[  32.43] stub #20 done:call-n1d-19 (user: run n1d)
+[  33.48] hc send t10 "typed in tui after n1d" -> {"started":true,"status":"done","turn":11}
+[  33.48] stub #21 ok (user: typed in tui after n1d)
+[  33.49] ----- n1-decline: ok 
+[  33.49] ===== break-after-answer =====
+[  33.50] stub #22 exec:call-brk-22 (user: run brk)
+[  34.59] stub #23 done:call-brk-22 (user: run brk)
+[  57.79] ----- break-after-answer: ok 
+[  57.79] ===== break-before-answer-native-answers-replay =====
+[  57.81] stub #24 exec:call-brk2-24 (user: run brk2)
+[  58.19] stub #25 done:call-brk2-24 (user: run brk2)
+[  58.20] ----- break-before-answer-native-answers-replay: ok 
+[  58.20] ===== snapshot-mid-text-and-interrupt =====
+[  58.21] stub #26 slow:s1 (user: slow s1)
+[  59.82] ----- snapshot-mid-text-and-interrupt: ok 
+[  59.82] ===== steer =====
+[  59.83] stub #27 slow:s2 (user: slow s2)
+[  60.05] stub #28 ok (user: steered text)
+[  60.07] ----- steer: ok 
+[  60.07] ===== turn-start-during-turn =====
+[  60.14] stub #29 slow:s3 (user: slow s3)
+[  60.37] stub #30 ok (user: second while running)
+[  60.41] ----- turn-start-during-turn: ok 
+[  60.41] ===== file-change-request-form =====
+[  60.45] stub #31 patch:call-pf-31 (user: patch pf)
+[  60.67] hc keys t10 y -> {"status":"blocked","turn":16}
+[  60.68] stub #32 done:call-pf-31 (user: patch pf)
+[  60.71] ----- file-change-request-form: ok 
+[  60.71] ===== tui-new-thread =====
+[  60.94] hc send t10 "/new" -> {"started":true,"status":"working","turn":16}
+[  63.81] TUI terminal t11 name gs-tui-4
+[  63.99] ----- tui-new-thread: ok 
+[  63.99] ===== server-restart =====
+[  64.67] server terminal t12 name gjetr-codex-44bb555b gen 2
+[  64.84] TUI terminal t13 name gs-tui-5
+[  64.90] stub #33 exec:call-gen2-33 (user: run gen2)
+[  65.10] hc keys t13 y -> {"status":"blocked","turn":1}
+[  65.10] stub #34 done:call-gen2-33 (user: run gen2)
+[  65.13] ----- server-restart: ok 
+[  65.13] ===== aborted-start =====
+[  65.63] ----- aborted-start: ok 
+[  65.67] core stopped: true
+[  65.67] wrote /home/user/scratch/gjetr-012/codex-0.172.0-final

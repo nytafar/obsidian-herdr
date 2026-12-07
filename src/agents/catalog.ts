@@ -121,6 +121,8 @@ export interface AgentProfile {
 	template?: string;
 	/** Starts Claude controlled, in stream-json mode behind the wrapper (ADR-0021); herdr-core only. */
 	controlled?: boolean;
+	/** Starts Codex managed, behind its own App Server (spec 0.12.0, §8); herdr-core only. */
+	managed?: boolean;
 }
 
 /**
@@ -135,6 +137,8 @@ export interface AgentLaunch {
 	template?: string;
 	/** Start Claude controlled (ADR-0021). */
 	controlled?: boolean;
+	/** Start Codex managed (spec 0.12.0, §8). */
+	managed?: boolean;
 	/** What the notice calls the agent. */
 	label?: string;
 }
@@ -278,6 +282,27 @@ export function controlledClaudeProfile(): AgentProfile {
 	};
 }
 
+/** The id of Codex started managed (spec 0.12.0). */
+export const MANAGED_CODEX_ID = 'codex-managed';
+
+/**
+ * Codex started managed (spec 0.12.0, §8, §11.1): a private App Server in a
+ * hidden herdr-core terminal, the native view its first client. A start mode
+ * beside plain Codex, which stays a terminal: the + menu lists both where
+ * the platform rule allows it (`BuildCatalogInput.managedCodex`).
+ */
+export function managedCodexProfile(): AgentProfile {
+	return {
+		id: MANAGED_CODEX_ID,
+		name: 'Codex (managed)',
+		agent: 'codex',
+		command: programOf('codex'),
+		args: [],
+		source: 'builtin',
+		managed: true,
+	};
+}
+
 /** Every built-in profile, in menu order. */
 export function builtinProfiles(): AgentProfile[] {
 	return BUILTIN_AGENTS.map(builtinProfile);
@@ -382,6 +407,9 @@ export function kindIssue(profile: AgentProfile, kind: RuntimeKind): string | nu
 	if (profile.controlled) {
 		return agents === 'programs' ? null : 'controlled Claude runs in a herdr-core terminal only';
 	}
+	if (profile.managed) {
+		return agents === 'programs' ? null : 'managed Codex runs on herdr-core only';
+	}
 	if (agents === 'claude') {
 		return profile.source === 'builtin' && profile.agent === 'claude'
 			? null
@@ -453,9 +481,16 @@ export interface BuildCatalogInput {
 	/**
 	 * Whether this client can drive a controlled agent (ADR-0021), and so
 	 * offers "Claude Code (controlled)" on herdr-core beside Claude Code. Not
-	 * given reads as true; the phone passes false.
+	 * given reads as true.
 	 */
 	controlled?: boolean;
+	/**
+	 * Whether this client may start Codex managed on this runtime: the
+	 * platform rule's answer (`managedPlatform`, spec 0.12.0 §8.1), which the
+	 * runtime's kind gives. Then "Codex (managed)" follows Codex, found where
+	 * it was found. Not given reads as false.
+	 */
+	managedCodex?: boolean;
 }
 
 /**
@@ -526,6 +561,14 @@ export function buildCatalog(input: BuildCatalogInput): CatalogEntry[] {
 		entries.splice(claudeAt + 1, 0, { ...plain, profile, hidden: hidden.has(profile.id) });
 	}
 
+	// Right after Codex, found where it was found; the native view is its point.
+	const codexAt = entries.findIndex((entry) => entry.profile.source === 'builtin' && entry.profile.id === 'codex');
+	const codex = entries[codexAt];
+	if (codex && input.managedCodex === true && kindIssue(managedCodexProfile(), kind) === null) {
+		const profile = managedCodexProfile();
+		entries.splice(codexAt + 1, 0, { ...codex, profile, hidden: hidden.has(profile.id), native: reachable });
+	}
+
 	if (templates) {
 		for (const template of probe?.templates ?? []) {
 			const profile = templateProfile(template);
@@ -575,6 +618,7 @@ export function defaultEntry(catalog: readonly CatalogEntry[]): CatalogEntry | n
 export function launchOf(profile: AgentProfile): AgentLaunch {
 	if (profile.template) return { kind: profile.template, template: profile.template, label: profile.name };
 	if (profile.controlled) return { kind: profile.agent, controlled: true, label: profile.name };
+	if (profile.managed) return { kind: profile.agent, managed: true, label: profile.name };
 	const own = profile.command === programOf(profile.agent);
 	return {
 		kind: profile.agent || DEFAULT_AGENT_KIND,

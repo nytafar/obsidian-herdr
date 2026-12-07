@@ -190,7 +190,14 @@ export function sheetRowMenu(row: RowMenuRow): SheetMenuItem[] {
 
 /** The row menu's view of an agent. */
 export function menuRow(agent: PaneState): RowMenuRow {
-	return { paneId: agent.paneId, displayName: agentDisplayName(agent), pinned: agent.pinned === true, name: agent.name };
+	return {
+		paneId: agent.paneId,
+		displayName: agentDisplayName(agent),
+		pinned: agent.pinned === true,
+		name: agent.name,
+		...(agent.renamable !== undefined ? { renamable: agent.renamable } : {}),
+		...(agent.sessionName ? { sessionName: agent.sessionName } : {}),
+	};
 }
 
 /** One Gjetr entry in a note's or folder's menu. */

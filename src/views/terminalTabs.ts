@@ -54,6 +54,9 @@ export interface OpenTerminalOptions {
 }
 
 export class TerminalTabs {
+	/** The tab moves asked so far, settled or not: the next waits on them ({@link retarget}). */
+	private moving: Promise<void> = Promise.resolve();
+
 	constructor(private readonly host: TerminalTabsHost) {}
 
 	/**
@@ -142,9 +145,17 @@ export class TerminalTabs {
 	 * given: a controlled agent's view switch moves its session to a new
 	 * address (ADR-0021). Settles once every tab has its new state
 	 * ({@link retargetPaneLeaves}).
+	 *
+	 * Moves run one after another, in the order asked: a tab takes its new
+	 * address only once its view's `setState` ran, so a second move asked
+	 * before the first landed (a managed agent's TUI → App Server → new TUI,
+	 * spec 0.12.0, §7 rule 8) would find no tab on its `from` and leave the
+	 * tab on the middle address.
 	 */
 	retarget(from: string, to: string, endpointId: string, view?: PaneView): Promise<void> {
-		return retargetPaneLeaves(this.host.workspace(), from, to, endpointId, view);
+		const run = this.moving.then(() => retargetPaneLeaves(this.host.workspace(), from, to, endpointId, view));
+		this.moving = run.catch(() => undefined);
+		return run;
 	}
 
 	/**

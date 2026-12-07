@@ -19,6 +19,12 @@
 	margin-bottom: var(--size-4-4);
 }
 
+/* A managed Codex start a crash left behind, with Remove under it (spec 0.12.0 §8.2). */
+.herdr-settings-unfinished {
+	color: var(--text-warning);
+	margin: var(--size-4-2) 0 var(--size-2-2) 0;
+}
+
 .herdr-status-text {
 	margin: 0 0 var(--size-2-2) 0;
 	color: var(--text-muted);
@@ -775,6 +781,36 @@ svg.svg-icon[class*='herdr-kind-'] text {
 
 .herdr-native-queue.herdr-is-hidden {
 	display: none;
+}
+
+/* Why the plugin's queued rows wait (spec 0.12.0 §7 rule 8). */
+.herdr-native-queue-paused {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+/* What became of the last send: "Added to the running turn", or not confirmed with "Try again" and "Send anyway". */
+.herdr-native-prompt-receipt {
+	align-items: center;
+	color: var(--text-muted);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: var(--font-ui-small);
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-4-1);
+}
+
+.herdr-native-prompt-receipt.herdr-is-hidden {
+	display: none;
+}
+
+.herdr-native-prompt-receipt-warning {
+	color: var(--text-warning);
+}
+
+.herdr-native-waiting-cwd {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
 }
 
 .herdr-native-queue-row {
@@ -1838,15 +1874,21 @@ button.herdr-native-session-context {
 	order: -1;
 }
 
+/*
+ * The placeholder sits optically centred on the row's buttons: lower-case
+ * text rides below the middle of its line, so it is lifted a pixel and a
+ * half, as the pills' words are (Lasse, 2026-12-07: "litt off"; measured on
+ * the Mac's system font against the + glyph).
+ */
 .herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-toolbar > .herdr-native-prompt-input {
 	flex: 1 1 auto;
 	height: var(--herdr-round-button);
-	line-height: var(--herdr-round-button);
+	line-height: calc(var(--herdr-round-button) - 3px);
 	margin: 0;
 	min-height: 0;
 	min-width: 0;
 	overflow: hidden;
-	padding: 0 var(--size-4-1);
+	padding: 0 var(--size-4-1) 3px;
 	white-space: nowrap;
 	width: 100%;
 }
@@ -2458,6 +2500,66 @@ button.herdr-native-session-context {
 	padding-left: var(--size-4-4);
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/*
+ * A row that opens to what the call printed (spec 0.12.0, §11.2): a Codex
+ * command over its output, an unknown item over its raw JSON. The line stays
+ * one line; the output wraps and scrolls inside a capped height.
+ */
+.herdr-native-tool-opens {
+	white-space: normal;
+}
+
+.herdr-native-tool-line {
+	cursor: pointer;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-native-tool-exit {
+	color: var(--text-faint);
+	margin-left: var(--size-4-2);
+}
+
+.herdr-native-tool.is-error .herdr-native-tool-exit {
+	color: var(--text-error);
+}
+
+.herdr-native-tool-output {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin: var(--size-2-1) 0 var(--size-4-1);
+	max-height: 20em;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
+/* A plan's explanation (spec 0.12.0, §11.4): one muted line over its list. */
+.herdr-native-todo-explanation {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin: var(--size-2-1) 0;
+}
+
+/* The turn's changes (§11.4): one folded block at the end of the turn. */
+.herdr-native-diff {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin: var(--size-4-2) 0;
+}
+
+.herdr-native-diff-summary {
+	cursor: pointer;
+}
+
+/* How the turn ended, where nothing else says it (§11.2): "Interrupted". */
+.herdr-native-outcome {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-style: italic;
+	margin: var(--size-4-2) 0;
 }
 
 /*
@@ -4248,4 +4350,17 @@ button.herdr-agent-sheet-runtime {
 .herdr-voice-test-status {
 	color: var(--text-muted);
 	padding-bottom: var(--size-4-2);
+}
+
+/* In place of a managed Codex agent's App Server output (spec 0.12.0, §7 rule 2). */
+.herdr-terminal-placeholder {
+	align-items: center;
+	color: var(--text-muted);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+	height: 100%;
+	justify-content: center;
+	padding: var(--size-4-4);
+	text-align: center;
 }

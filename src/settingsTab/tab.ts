@@ -17,6 +17,7 @@ import type { ListCallbacks } from './lists';
 import { AgentCatalogSession, isCatalogKey, readCatalogSetting, writeCatalogSetting, type CatalogKey } from './agentCatalog';
 import { parseRuntimeKey, runtimeKey, type RuntimeField } from './runtimeKeys';
 import { runtimeById } from '../runtimes';
+import { managedAgentsOf } from '../hc/managedAgents';
 import { activeRuntimeLine, redrawsPage, runtimesPage, type RuntimesHost } from './runtimes';
 import { agentsPage } from './agents';
 import { viewsPage } from './views';
@@ -71,6 +72,7 @@ export class HerdrSettingTab extends PluginSettingTab {
 			probe: (runtimeId) => plugin.agentCatalogs.cachedProbeFor(runtimeId),
 			refresh: (runtimeId, again) => plugin.agentCatalogs.refresh(runtimeId, again),
 			nativeReachable: (runtime) => plugin.endpoints.nativeReachable(runtime),
+			managedCodex: (runtime) => plugin.endpoints.managedCodex(runtime),
 			newMachineProbes: () => plugin.newMachineProbes(),
 			write: (key, value) => this.setControlValue(key, value),
 			saved: async () => {
@@ -166,6 +168,7 @@ export class HerdrSettingTab extends PluginSettingTab {
 			save: () => plugin.saveSettings(),
 			refreshAgentList: () => plugin.refreshAgentList(),
 			nativeReachable: (runtime) => plugin.endpoints.nativeReachable(runtime),
+			managedCodex: (runtime) => plugin.endpoints.managedCodex(runtime),
 			agents: {
 				probe: (runtimeId) => plugin.agentCatalogs.cachedProbeFor(runtimeId),
 			},
@@ -192,6 +195,14 @@ export class HerdrSettingTab extends PluginSettingTab {
 				return () => {
 					this.runtimeWrites.delete(listener);
 				};
+			},
+			managedStarts: {
+				unfinished: (id) =>
+					managedAgentsOf(plugin.endpoints.session(id)?.scope)
+						?.unfinishedStarts()
+						.map((start) => start.address) ?? [],
+				remove: async (id, address) =>
+					(await managedAgentsOf(plugin.endpoints.session(id)?.scope)?.bootstrap.removeUnfinished(address)) ?? false,
 			},
 			sessionHook: {
 				status: () => plugin.sessionHookStatus(),

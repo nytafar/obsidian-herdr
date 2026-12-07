@@ -444,10 +444,14 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			contextUsage: () => this.options.contextUsage?.() ?? null,
 			// `/context` on herdr and herdr-core: the prompt's own path (#171),
 			// behind the pane gate like every prompt (review of #169).
-			sendCommand: (paneId, text) => this.options.sender.send(paneId, text),
+			sendCommand: async (paneId, text) => {
+				await this.options.sender.send(paneId, text);
+			},
 			sendBlocked: (paneId) => this.options.sender.blocked?.(paneId) ?? null,
 			notify: (message) => this.notify(message),
 			combineModelEffort: this.options.combineModelEffort === true,
+			// The rounded box folds when the focus leaves it, and the breakdown with it.
+			holdOpen: (open) => this.promptBox?.keepOpen(open),
 			// Claude's own words on both buttons (#169).
 			confirm: (question) =>
 				this.options.confirmSetting
@@ -837,6 +841,9 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			if (this.activeTurnId && this.activeTurnId !== latest) ids.add(this.activeTurnId);
 			// The turn whose to-do update was open and the one whose is now, when
 			// the newest list moved (#143): either may be a turn nothing else names.
+			// A source that changes its turns in place (a Codex thread) keeps the
+			// same turn object: what changed is read again, whatever it was.
+			for (const id of change.changedTurnIds) this.todos.forget(id);
 			const todo = this.todos.latest(turns, this.model?.format);
 			if (todo?.entryId !== this.latestTodo?.entryId) {
 				if (this.latestTodo) ids.add(this.latestTodo.turnId);
@@ -1021,6 +1028,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.sessionBar?.update({
 			info,
 			start,
+			session,
 			status,
 			connected: model?.connected ?? false,
 			format: model?.format,

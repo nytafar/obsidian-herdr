@@ -324,7 +324,8 @@ describe('the checklist, from the CLI answers', () => {
 
 	it('reads /status: right relay and protocol, or why not', () => {
 		expect(readReach({ relay: 'gjetr-relay', version: '1.0.0', protocols: [1] }).ok).toBe(true);
-		expect(readReach({ relay: 'gjetr-relay', version: '2.0.0', protocols: [2] })).toMatchObject({ ok: false });
+		expect(readReach({ relay: 'gjetr-relay', version: '1.1.0', protocols: [1, 2] }).ok).toBe(true);
+		expect(readReach({ relay: 'gjetr-relay', version: '2.0.0', protocols: [3] })).toMatchObject({ ok: false });
 		expect(readReach({ hello: 1 }).ok).toBe(false);
 		expect(statusUrlOf('wss://oma.tail.ts.net:18767/')).toBe('https://oma.tail.ts.net:18767/status');
 	});

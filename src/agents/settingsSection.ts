@@ -68,6 +68,7 @@ function catalogFor(runtime: RuntimeConfig, settings: HerdrSettings, callbacks: 
 		settings,
 		probe: callbacks.agents?.probe(runtime.id) ?? null,
 		nativeReachable: callbacks.nativeReachable?.(runtime) ?? true,
+		managedCodex: callbacks.managedCodex?.(runtime) === true,
 	});
 }
 

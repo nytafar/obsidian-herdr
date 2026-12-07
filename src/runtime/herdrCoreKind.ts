@@ -61,7 +61,19 @@ import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
 import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
 import { controlledSessionWatcher } from '../hc/controlledWatcher';
+import { ControlledTranscripts } from '../hc/controlledTranscript';
 import { controlledGuard, controlledPromptSender } from '../hc/controlledSenders';
+import { HcManagedCodex } from '../hc/managedCodex';
+import { appServerAnswers } from '../codex/probe';
+import { processDuplex, unixSocketDuplex, type ByteDuplex } from '../codex/duplex';
+import { openWebSocket } from '../codex/wsClient';
+import { managedPlatform } from '../codex/managed';
+import type { Requester } from '../actions';
+import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents, type ManagedOffer } from '../hc/managedAgents';
+import { managedSessionWatcher } from '../hc/managedWatcher';
+import { managedCommandCatalog, managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../hc/managedSenders';
+import { shellQuote, sshHost } from '../remoteLaunch';
+import { HC_SSH_OPTIONS } from '../hc/client';
 import {
 	protocolContextUsage,
 	protocolPromptSender,
@@ -125,6 +137,12 @@ export interface HerdrCoreKindHost {
 	/** This machine's OS and whether a path exists, for the WSL target; the real ones otherwise. */
 	platform?: HostOs;
 	exists?: (path: string) => boolean;
+	/** This Gjetr client's id, in its messages' `clientId` (spec 0.12.0, §21.4); empty where there is none. */
+	clientId?(): string;
+	/** The plugin's version, for what Codex's App Server is told it is. */
+	clientVersion?(): string;
+	/** A connection's managed Codex preflight answered: the + menu's default and the settings' status draw again. */
+	managedCodexChanged?(): void;
 }
 
 export type HerdrCoreKind = RuntimeKindAdapter<HcClient, HcScope, ConnectionTunnel>;
@@ -144,6 +162,13 @@ export function transportText(runtime: Readonly<RuntimeConfig>, argv: readonly s
 }
 
 export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
+	/** The platform rule for this desktop (§8.1): one answer for the + menu, the settings and every connection. */
+	const managedCodexIssue = (runtime: Readonly<RuntimeConfig>): string | null =>
+		managedPlatform({
+			target: runtime.target,
+			device: 'desktop',
+			clientOs: host.platform ?? process.platform,
+		});
 	/** The local `hc` each runtime's last discovery found, by runtime id. */
 	const discovered = new Map<string, string>();
 	const localTranscripts = new LocalTranscriptSource();
@@ -155,6 +180,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	 * when the connection is retired or the plugin unloads.
 	 */
 	const controlled = new WeakMap<object, HcControlledAgents>();
+	/** The managed Codex agents of the published connection, by the client a sender is given. */
+	const managedOfClient = (client: () => PromptClient | null) => (): HcManagedAgents | null => {
+		const current = client();
+		return current ? (managedByClient.get(current) ?? null) : null;
+	};
+	const managedByClient = new WeakMap<object, HcManagedAgents>();
+	/** Each runtime's managed agents on its connection now: "Open in terminal" and the placeholder read them. */
+	const managedByEndpoint = new Map<string, HcManagedAgents>();
 	const liveControlled = new Set<HcControlledAgents>();
 	const controlledOf = (client: PromptClient | null): HcControlledAgents | null =>
 		client ? (controlled.get(client) ?? null) : null;
@@ -242,13 +275,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 							client.request('terminal.label', { terminal: address, labels: { [LABEL_SEEN]: String(turn) } }),
 					});
 					const agents = controlled.get(scope);
-					return agents
+					const laid = agents
 						? controlledSessionWatcher(watcher, scope, agents, {
 								// This machine's home holds the transcripts of a local runtime only.
 								localTranscripts: !isRemoteTarget(endpoint.runtime.target),
 							})
 						: watcher;
+					// Managed Codex panes read their thread (spec 0.12.0, §6.4).
+					const codex = managedAgentsOf(scope);
+					return codex ? managedSessionWatcher(laid, scope, codex) : laid;
 				}),
+			threads: ({ scope }) => managedAgentsOf(scope),
 			// A local runtime's files stay readable while another runtime is
 			// active; a remote one's only through its own live connection.
 			transcripts: (endpoint, connection) => {
@@ -271,6 +308,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			// The reader over the connection is Claude's directory layout; any
 			// other agent on an SSH runtime gets its format's built-ins (ADR-0010).
 			commandCatalog: (endpoint, connection, agent) => {
+				// Codex's, local or not: a managed agent's from its own App Server.
+				if (agent === 'codex') return managedCommandCatalog(() => (connection ? managedAgentsOf(connection.scope) : null));
 				if (!isRemoteTarget(endpoint.runtime.target)) return null;
 				if (agent !== 'claude') return { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] };
 				if (!connection) return BUILTIN_CATALOG_SOURCE;
@@ -331,6 +370,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					...(local ? { settings: (cwd: string) => localSettingsTarget(cwd, nodeProjectRootEnv()) } : {}),
 					writeLabels: (address, labels) =>
 						labelClient ? labelClient.request('terminal.label', { terminal: address, labels }) : Promise.reject(new Error('not connected')),
+					// Where their transcripts are on the core's machine, which no hook label names.
+					transcripts: new ControlledTranscripts(<T,>(method: string, params: unknown) =>
+						labelClient ? labelClient.request<T>(method, params) : Promise.reject(new Error('not connected')),
+					),
 				});
 				liveControlled.add(agents);
 				const client = new HcClient({
@@ -347,6 +390,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						// Its controlled agents run on; this connection lets go of them.
 						agents.dispose();
 						liveControlled.delete(agents);
+						// Its managed Codex agents too: links closed, nothing on the core stopped.
+						const codex = managedByClient.get(client);
+						codex?.dispose();
+						if (codex && managedByEndpoint.get(endpoint.id) === codex) managedByEndpoint.delete(endpoint.id);
 						releaseLink?.();
 						releaseLink = null;
 					},
@@ -370,6 +417,44 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					remoteVaultPath: runtimeVaultPath(runtime, host.vaultPath()),
 				});
 				if (runtime.target === 'ssh') sshScopes.add(scope);
+				// Managed Codex (spec 0.12.0, §8): its App Server's socket on this
+				// machine, or through `codex app-server proxy` over SSH (§8.1, S3).
+				const transport = (socket: string, codex: string): ByteDuplex => {
+					if (runtime.target === 'local') return unixSocketDuplex(socket);
+					if (runtime.target === 'ssh') return processDuplex(codexProxyArgv(runtime.host, codex, socket), host.spawnEnv());
+					throw new Error('the App Server is on another machine');
+				};
+				const send = (): Requester => <T,>(method: string, params: unknown) => client.request<T>(method, params);
+				// The preflight runs from the vault's folder on the agents' host (§8.1).
+				const agentsRoot = (isRemoteTarget(runtime.target) ? runtimeVaultPath(runtime, host.vaultPath()) : undefined) || host.vaultPath();
+				const codexAgents = new HcManagedAgents({
+					scope,
+					clientId: host.clientId?.() ?? '',
+					endpointId: endpoint.id,
+					clientVersion: host.clientVersion?.() ?? '0.0.0',
+					platformIssue: () => managedCodexIssue(runtime),
+					preflightCwd: agentsRoot,
+					live: () => client.state === 'connected',
+					offerChanged: () => host.managedCodexChanged?.(),
+					startsChanged: () => host.managedCodexChanged?.(),
+					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
+					bootstrap: new HcManagedCodex({
+						send,
+						terminals: () => scope.terminals(),
+						probe: (socket, codex) => appServerAnswers(() => transport(socket, codex)),
+						sleep: (ms) => new Promise((resolve) => setTimer(resolve, ms)),
+						now: () => Date.now(),
+					}),
+				});
+				registerManagedAgents(scope, codexAgents);
+				scope.managedRows = () => codexAgents.rows();
+				managedByEndpoint.get(endpoint.id)?.dispose();
+				managedByEndpoint.set(endpoint.id, codexAgents);
+				// The preflight, once per connection (§8.1): "Codex (managed)" is offered only once it passed (§11.1).
+				// A read finding it not run while connected asks it too (`HcManagedAgents.offer`).
+				client.on('connected', () => void codexAgents.checkPreflight(agentsRoot).catch(() => undefined));
+				client.on('disconnected', () => codexAgents.forgetPreflight());
+				managedByClient.set(client, codexAgents);
 				const agents = controlled.get(client);
 				if (agents) {
 					agents.setTerminals(
@@ -470,10 +555,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					const scope = host.currentScope();
 					return scope ? (controlled.get(scope)?.access() ?? null) : null;
 				},
+				() => {
+					const scope = host.currentScope();
+					return scope ? managedAgentsOf(scope) : null;
+				},
 			),
 		// The agent catalog's probe (issue #125): this machine's binary search
 		// on a local runtime, one `machine.exec` over the connection on an SSH
 		// one, and hc's templates either way.
+		managedCodexIssue,
+		// The platform rule, then the published connection's preflight (§11.1).
+		managedCodexStartIssue: (runtime) => managedStartIssue(managedCodexIssue(runtime), managedByEndpoint.get(runtime.id)),
 		probeAgents: async (connection, programs) => {
 			const client = connection.client;
 			const requester = { request: <T,>(method: string, params: unknown) => client.request<T>(method, params) };
@@ -508,25 +600,38 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 		controls: (_endpoint, client) => {
 			const routing = routingOf(client);
 			const viaProtocol = controlledClientOf(client);
+			const codex = managedOfClient(client);
 			const base = multiplexerControls(HC_WIRE, client, {
-				guard: controlledGuard(routing),
+				guard: managedGuard(controlledGuard(routing), codex),
 				startDefaults: (format) => (format.agent === 'claude' ? hcStartDefaults(client) : undefined),
 			});
 			return {
 				...base,
-				prompt: controlledPromptSender(base.prompt, protocolPromptSender(viaProtocol), routing),
+				// A managed Codex pane's prompts, Stop and answers are intents (spec 0.12.0, §10.2).
+				prompt: managedPromptSender(controlledPromptSender(base.prompt, protocolPromptSender(viaProtocol), routing), codex),
 				// A controlled agent's cards come with its requests (`PaneSnapshot.request`).
-				responder: protocolResponder(viaProtocol),
+				responder: managedResponder(protocolResponder(viaProtocol), codex),
 				// The breakdown by `get_context_usage` for a controlled agent; every
 				// other pane is sent the format's `/context`.
-				contextUsage: (paneId) => (isControlled(client, paneId) ? protocolContextUsage(viaProtocol) : null),
-				sessionSettings: (format, paneId) =>
-					paneId && isControlled(client, paneId)
-						? protocolSessionSettings(viaProtocol, hcStartDefaults(client), 'A controlled agent')
-						: (base.sessionSettings?.(format) ?? null),
+				// A managed Codex pane's pickers change its thread's settings, and its
+				// breakdown is its newest call's usage (§17).
+				...managedSettingsControls(
+					{
+						contextUsage: (paneId) => (isControlled(client, paneId) ? protocolContextUsage(viaProtocol) : null),
+						sessionSettings: (format, paneId) =>
+							paneId && isControlled(client, paneId)
+								? protocolSessionSettings(viaProtocol, hcStartDefaults(client), 'A controlled agent')
+								: (base.sessionSettings?.(format) ?? null),
+					},
+					codex,
+				),
 			};
 		},
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
+		// "Open in terminal" on a managed pane: its TUI, started when it is missing (§10.1).
+		openInTerminal: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.openTerminal(paneId) ?? Promise.resolve(null),
+		// The App Server alone is no terminal to show (§7 rule 2).
+		terminalPlaceholder: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalPlaceholder(paneId) ?? null,
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		dictationHost: ({ endpoint, client }, localVaultPath) => ({
 			id: endpoint.id,
@@ -534,9 +639,57 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			cwd: isRemoteEndpoint(endpoint) ? (runtimeVaultPath(endpoint.runtime, localVaultPath) ?? '') : localVaultPath,
 			request: (method, params) => client.request(method, params),
 		}),
-		statusLines: (connection, context) =>
-			connection ? withStatusError(hcStatusLines(connection), context.error) : unconnectedStatusLines(context),
+		statusLines: (connection, context) => {
+			if (!connection) return unconnectedStatusLines(context);
+			const codex = managedAgentsOf(connection.scope);
+			const offer = codex ? codex.offer() : null;
+			return withStatusError([...hcStatusLines(connection), ...(offer ? [managedCodexStatusLine(offer)] : [])], context.error);
+		},
 	};
+}
+
+/** What the status lines call managed Codex. */
+export const MANAGED_CODEX_STATUS = 'Codex (managed)';
+
+/**
+ * The settings' status line for managed Codex on a connection (§8.1, §11.1):
+ * offered, with the Codex a start runs, or why not.
+ */
+export function managedCodexStatusLine(offer: ManagedOffer): StatusLine {
+	const why = (reason: string): string => reason.trim().replace(/\.$/, '');
+	switch (offer.state) {
+		case 'offered':
+			return offer.note
+				? { text: `${MANAGED_CODEX_STATUS}: offered, Codex ${offer.version} at ${offer.codex}, ${why(offer.note)}.`, warning: true }
+				: { text: `${MANAGED_CODEX_STATUS}: offered, Codex ${offer.version} at ${offer.codex}.` };
+		case 'refused':
+			return { text: `${MANAGED_CODEX_STATUS}: not offered, ${why(offer.reason)}.` };
+		case 'checking':
+			return { text: `${MANAGED_CODEX_STATUS}: checking Codex on the agent host…` };
+		case 'unchecked':
+			return { text: `${MANAGED_CODEX_STATUS}: not offered yet, ${PREFLIGHT_NOT_RUN}.` };
+		case 'failed':
+			return { text: `${MANAGED_CODEX_STATUS}: not offered, ${why(offer.reason)}.`, warning: true };
+	}
+}
+
+/**
+ * `ssh -T <host> <codex> app-server proxy --sock <socket>`: an App Server's
+ * socket on the agent's host as plain bytes over ssh's pipes, no shell here
+ * and no PTY (spec 0.12.0, §6.3; S3 measured it from a Mac).
+ */
+/**
+ * Why "Codex (managed)" is not on offer for a runtime (§11.1): the platform
+ * rule first, then the connection's preflight. A passed preflight is null and
+ * must stay null, not fall through to "not run".
+ */
+export function managedStartIssue(platform: string | null, agents: { startIssue(): string | null } | undefined): string | null {
+	if (platform !== null) return platform;
+	return agents ? agents.startIssue() : PREFLIGHT_NOT_RUN;
+}
+
+export function codexProxyArgv(host: string, codex: string, socket: string): string[] {
+	return ['ssh', '-T', ...HC_SSH_OPTIONS, sshHost(host), `exec ${shellQuote(codex)} app-server proxy --sock ${shellQuote(socket)}`];
 }
 
 /** Claude's start values from its user settings on the core's machine, over the connection. */

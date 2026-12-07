@@ -23,6 +23,7 @@
  */
 
 import {
+	Component,
 	Notice,
 	type ButtonComponent,
 	type SettingDefinition,
@@ -65,6 +66,7 @@ import { pinnablePathOf, VAULT_MARKER_FILE, vaultStateLine, type RemoteVaultStat
 import type { TabKey } from './effects';
 import { blockOf } from './lists';
 import { runtimeKey, type RuntimeField } from './runtimeKeys';
+import { REMOVE_UNFINISHED_QUESTION } from '../codex/managed';
 
 /** "Leave empty to search …": where this machine's search looks for a program. */
 export function searchSentence(os: HostOs = process.platform): string {
@@ -124,6 +126,15 @@ export interface RuntimesHost {
 	sessionHook?: {
 		status(): Promise<{ text: string; warning: boolean } | null>;
 		review(onDone: () => void): void;
+	};
+	/**
+	 * The managed Codex starts a crash left behind on a herdr-core runtime
+	 * (spec 0.12.0, §8.2): App Server terminals without a thread, by address,
+	 * while the runtime is connected; and how one is removed, after asking.
+	 */
+	managedStarts?: {
+		unfinished(id: string): readonly string[];
+		remove(id: string, address: string): Promise<boolean>;
 	};
 	/** Whether {@link openPage} can open anything in this build. */
 	canOpenPages: boolean;
@@ -282,7 +293,7 @@ export function runtimePage(
 			type: 'group',
 			heading: 'Status',
 			visible: isActive,
-			items: [statusLinesDefinition(isActive, host)],
+			items: [statusLinesDefinition(id, isActive, host)],
 		},
 		{
 			type: 'group',
@@ -465,9 +476,20 @@ export function runtimePage(
 					desc: 'What the + button in the agent list and the folder menus start on this runtime.',
 					// Claude run by Obsidian has Claude only, so it has no choice to make.
 					visible: when((r) => RUNTIME_KIND_FACTS[r.kind].agents !== 'claude'),
+					// Drawn again when the connection moves: a preflight that answered
+					// puts "Codex (managed)" on offer, or takes it away (spec 0.12.0, §11.1).
 					render: (setting) => {
-						const current = runtime();
-						if (current) host.drawDefaultAgent(blockOf(setting), current);
+						const el = blockOf(setting);
+						let drawn = false;
+						const draw = (): void => {
+							const current = runtime();
+							if (!current) return;
+							if (drawn) el.empty();
+							drawn = true;
+							host.drawDefaultAgent(el, current);
+						};
+						draw();
+						return host.connection.onChange(draw);
 					},
 				},
 				problemsDefinition(id, runtime, host),
@@ -551,21 +573,68 @@ export function activeRuntimeLine(host: RuntimesHost): SettingDefinitionRender {
  * mismatches, workspace and errors, without naming the runtime, since the
  * page is its own. Drawn again whenever the connection changes.
  */
-function statusLinesDefinition(isActive: () => boolean, host: RuntimesHost): SettingDefinitionRender {
+function statusLinesDefinition(id: string, isActive: () => boolean, host: RuntimesHost): SettingDefinitionRender {
 	return {
 		name: 'Connection',
-		aliases: ['connection status', 'server', 'socket', 'binary', 'protocol', 'tunnel', 'workspace'],
+		aliases: ['connection status', 'server', 'socket', 'binary', 'protocol', 'tunnel', 'workspace', 'unfinished managed start', 'codex (managed)', 'managed codex'],
 		visible: isActive,
 		render: (setting) => {
 			const el = blockOf(setting, 'herdr-settings-status');
+			let component: Component | null = null;
 			const draw = (): void => {
+				component?.unload();
+				component = new Component();
+				component.load();
 				el.empty();
-				if (isActive()) renderStatusLines(el, connectionDetails(host.connection.status()));
+				if (!isActive()) return;
+				renderStatusLines(el, connectionDetails(host.connection.status()));
+				drawUnfinishedStarts(el, id, host, component);
 			};
 			draw();
-			return host.connection.onChange(draw);
+			const off = host.connection.onChange(draw);
+			return () => {
+				off();
+				component?.unload();
+				component = null;
+			};
 		},
 	};
+}
+
+/** What the status lines call a start a crash left behind (§8.2). */
+export const UNFINISHED_START = 'Unfinished managed start';
+
+/** The status line of one unfinished start. */
+export function unfinishedStartText(address: string): string {
+	return `${UNFINISHED_START}: a managed Codex start that did not finish left its App Server in terminal ${address}.`;
+}
+
+/**
+ * The status lines' "Unfinished managed start" with "Remove" (spec 0.12.0,
+ * §8.2): an App Server a crashed start left without a thread, which never
+ * becomes a row. Remove asks first, since another Obsidian may still be
+ * starting it, then redraws the page. Listeners on `component`, which the
+ * caller unloads with the lines.
+ */
+function drawUnfinishedStarts(el: HTMLElement, id: string, host: RuntimesHost, component: Component): void {
+	const starts = host.managedStarts;
+	if (!starts) return;
+	for (const address of starts.unfinished(id)) {
+		el.createDiv({ cls: 'herdr-settings-unfinished', text: unfinishedStartText(address) });
+		const buttonEl = el.createEl('button', { cls: ['herdr-settings-unfinished-remove', 'mod-warning'], text: 'Remove' });
+		component.registerDomEvent(buttonEl, 'click', () => {
+			void (async () => {
+				const confirmed = await host.confirm({ title: UNFINISHED_START, body: REMOVE_UNFINISHED_QUESTION, confirm: 'Remove' });
+				if (!confirmed) return;
+				try {
+					if (!(await starts.remove(id, address))) new Notice('Gjetr: that start is no longer unfinished, so nothing was removed.');
+				} catch (error) {
+					new Notice(`Gjetr: could not remove the start. ${error instanceof Error ? error.message : String(error)}`);
+				}
+				host.update();
+			})();
+		});
+	}
 }
 
 /**

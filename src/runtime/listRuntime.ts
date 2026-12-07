@@ -198,6 +198,11 @@ export class ListRuntime {
 			options.kinds ??
 			createKinds(env, {
 				current: () => this.connection.current?.scope ?? null,
+				// "Codex (managed)" came on offer or went (spec 0.12.0, §11.1).
+				changed: () => {
+					this.connectionChanged();
+					this.hooks.refreshList();
+				},
 			});
 		this.endpoints = new EndpointResolver({
 			kinds: this.kinds,

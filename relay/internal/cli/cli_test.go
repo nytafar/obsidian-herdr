@@ -35,7 +35,7 @@ func TestVersionJSON(t *testing.T) {
 	if rc := run(env, "version", "--json"); rc != 0 {
 		t.Fatal(rc)
 	}
-	if got := strings.TrimSpace(out.String()); got != `{"relay":"gjetr-relay","version":"1.0.0","protocols":[1]}` {
+	if got := strings.TrimSpace(out.String()); got != `{"relay":"gjetr-relay","version":"1.0.0","protocols":[1,2]}` {
 		t.Fatal(got)
 	}
 }

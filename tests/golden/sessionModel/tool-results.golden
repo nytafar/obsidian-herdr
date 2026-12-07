@@ -1,0 +1,928 @@
+## whole
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "a8",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 1,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 0,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:10.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_6",
+      "text": "All green."
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1165,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      1165
+     ]
+    ]
+   }
+  }
+ }
+}
+## chunks
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2e256dab578b3af5","status":"working","turns":["u4"]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "a8",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 1,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 0,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:10.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_6",
+      "text": "All green."
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1165,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      1165
+     ]
+    ]
+   }
+  }
+ }
+}
+## restart
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16778eb9517d06f2","status":"working","turns":["u4"]}
+# replaced
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f1c5d3bb88ee0693","status":"working","turns":["u4"]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+# replaced with nothing yet
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "a8",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 1,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 0,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:10.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_6",
+      "text": "All green."
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1165,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      1165
+     ]
+    ]
+   }
+  }
+ }
+}
+## nearEnd
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_5"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f3e51c9f286494b1","status":"working","turns":["msg_5"]}
+# load earlier, pass 0
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f3e51c9f286494b1","status":"working","turns":["msg_5"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0d248f93095a368a","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "a8",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 1,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 0,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:10.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_6",
+      "text": "All green."
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1165,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      1165
+     ]
+    ]
+   }
+  }
+ }
+}
+## pages
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0d248f93095a368a","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "a8",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 1,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 0,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:10.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_6",
+      "text": "All green."
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": "$Infinity",
+   "earlier": [],
+   "held": 1165,
+   "turns": 2,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      1165
+     ]
+    ]
+   }
+  }
+ }
+}
+## stopped
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16778eb9517d06f2","status":"working","turns":["u4"]}
+# stopped
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16778eb9517d06f2","status":"idle","turns":["u4"]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dba4d8d40ddde2b3","status":"idle","turns":["u4"]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"idle","turns":["u4"]}
+# working
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 3,
+   "caveat": null,
+   "floor": 0,
+   "last": "a8",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 1,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 0,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:10.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": "3 passed",
+      "status": "done"
+     },
+     {
+      "kind": "text",
+      "messageId": "msg_6",
+      "text": "All green."
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 1165,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      1165
+     ]
+    ]
+   }
+  }
+ }
+}
+## resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+# another session
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"f1c5d3bb88ee0693","status":"working","turns":["u4"]}
+# resumed
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0a60486a6fef4a5d","status":"working","turns":["u4"]}
+{"change":{"changedTurnIds":["u4"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7b3e4cdd524e08d7","status":"working","turns":["u4"]}
+# final
+{
+ "agentSession": "session-1",
+ "agentStatus": "working",
+ "blockKind": null,
+ "loaded": true,
+ "loadingEarlier": false,
+ "path": "/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl",
+ "plan": null,
+ "readProblem": null,
+ "sessionInfo": {},
+ "state": {
+  "branch": {
+   "answers": 5,
+   "caveat": null,
+   "floor": 0,
+   "last": "a7",
+   "lastPrompt": {
+    "answered": true,
+    "parent": "",
+    "turnId": "u4"
+   },
+   "records": {
+    "base": null,
+    "own": {
+     "$map": [
+      [
+       "a6",
+       {
+        "answers": 4,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a7",
+       {
+        "answers": 5,
+        "turn": "u4"
+       }
+      ],
+      [
+       "a8",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u4",
+       {
+        "answers": 3,
+        "turn": "u4"
+       }
+      ],
+      [
+       "u5",
+       {
+        "answers": 2,
+        "turn": "u4"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "dequeued": 0,
+  "info": {},
+  "pendingQueue": [],
+  "raw": {},
+  "reading": {
+   "contextPending": false,
+   "labels": {},
+   "window": null
+  },
+  "resume": {
+   "cause": null,
+   "ended": null
+  },
+  "turns": [
+   {
+    "endTs": "2026-09-15T09:30:02.000Z",
+    "entries": [
+     {
+      "kind": "text",
+      "messageId": "msg_5",
+      "text": "Running them."
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "command": "npm test"
+      },
+      "kind": "tool",
+      "name": "Bash",
+      "notification": null,
+      "report": null,
+      "result": null,
+      "status": "pending"
+     }
+    ],
+    "headings": [],
+    "id": "u4",
+    "prompt": "Run the tests",
+    "ts": "2026-09-15T09:30:00.000Z"
+   }
+  ],
+  "window": {
+   "bytes": 16777216,
+   "earlier": [],
+   "held": 682,
+   "turns": 100,
+   "weights": {
+    "$map": [
+     [
+      "u4",
+      682
+     ]
+    ]
+   }
+  }
+ }
+}

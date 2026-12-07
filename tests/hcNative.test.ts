@@ -845,12 +845,14 @@ describe('herdr-core’s native adapter and gate', () => {
 		const catalog = native.commandCatalog?.(remote, connection, 'claude');
 		expect(catalog).toBeInstanceOf(HcCommandCatalog);
 		expect(native.commandCatalog?.(remote, connection, 'claude')).toBe(catalog);
-		// The reader over the connection is Claude's (ADR-0010): an agent
-		// without a format there gets no list, never Claude's.
+		// The reader over the connection is Claude's (ADR-0010): never Codex's.
+		// A Codex pane's list is its managed agent's, from its own App Server,
+		// local or not; a pane that is no managed agent's has none.
 		const other = native.commandCatalog?.(remote, connection, 'codex');
 		expect(other).not.toBeInstanceOf(HcCommandCatalog);
-		expect(other?.catalog('/srv')).toEqual([]);
-		expect(native.commandCatalog?.(local, connection, 'codex')).toBeNull();
+		expect(other?.catalog('/srv', 't1')).toEqual([]);
+		expect(native.commandCatalog?.(local, connection, 'codex')?.catalog('/srv', 't1')).toEqual([]);
+		expect(native.commandCatalog?.(local, null, 'codex')?.catalog('/srv', 't1')).toEqual([]);
 		expect(paneViewAvailability('native', nativeViewBlock(kind, remote)).available).toBe(true);
 		expect(paneViewAvailability('native', nativeViewBlock(kind, local)).available).toBe(true);
 		coordinator.dispose();

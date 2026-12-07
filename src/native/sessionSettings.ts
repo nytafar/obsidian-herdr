@@ -69,8 +69,18 @@ export interface SessionSettingsSender {
 	setModel(paneId: string, model: string, scope: SettingScope, ask?: (question: SettingQuestion) => Promise<boolean>): Promise<void>;
 	/** Sets the reasoning effort, in the agent's word (`AgentFormat.efforts`). */
 	setEffort(paneId: string, effort: string, scope: SettingScope): Promise<void>;
-	/** Sets the permission mode, in the agent's word (`AgentFormat.modes`). */
-	setMode(paneId: string, mode: string): Promise<void>;
+	/**
+	 * Sets the permission mode, in the agent's word (`AgentFormat.modes`).
+	 * `ask`, as for {@link setModel}, for a mode the agent asks about before
+	 * it is set (Codex's full access).
+	 */
+	setMode(paneId: string, mode: string, ask?: (question: SettingQuestion) => Promise<boolean>): Promise<void>;
+	/**
+	 * The values a picker offers on this pane, where the agent lists them
+	 * itself rather than its format (managed Codex: `model/list`, and each
+	 * model's own efforts); null for the format's.
+	 */
+	choices?(paneId: string, setting: SessionSetting): readonly SettingChoice[] | null;
 	/**
 	 * Reads the mode the agent shows now, where the runtime reports none
 	 * (Claude's footer on herdr and herdr-core, #170), or null when it cannot
@@ -127,6 +137,12 @@ export const NO_CHOICES_REASON = 'This agent offers nothing to choose here.';
  * Whether one picker may be used now, and why not. The order is what the
  * reader would fix first: no agent, the kind, the block, the turn, the
  * kind's own reason, then the vocabulary.
+ *
+ * Status `unknown` (nothing heard of the agent yet, as before its first
+ * message on some runtimes) stops only a kind that waits for idle or done
+ * (`midTurn: false`, the screen drivers): a kind that changes a setting at
+ * any status takes the pick, so the first turn runs with it (Lasse,
+ * 2026-12-07), and says itself why when it cannot.
  */
 export function pickerBlock(input: {
 	setting: SessionSetting;
@@ -137,7 +153,8 @@ export function pickerBlock(input: {
 	choices: number;
 }): string | null {
 	const { sender, status } = input;
-	if (!input.connected || status === 'unknown' || !input.paneId) return NO_AGENT_REASON;
+	if (!input.connected || !input.paneId) return NO_AGENT_REASON;
+	if (status === 'unknown' && !sender?.midTurn) return NO_AGENT_REASON;
 	if (!sender || !sender.settings.includes(input.setting)) return NO_SENDER_REASON;
 	if (status === 'blocked') return BLOCKED_REASON;
 	if (status === 'working' && !sender.midTurn) return WORKING_REASON;

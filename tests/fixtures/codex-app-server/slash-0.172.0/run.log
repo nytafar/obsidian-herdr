@@ -1,0 +1,31 @@
+[   0.05] codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex (codex-cli 0.172.0); stub http://127.0.0.1:43995; commit 9c68db81596cb586709c5b66ebeb6764bbf4bb0e
+[   0.05] command scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --only g1-reserve1-tui-after-first-turn,slash --out /rig/out --max-seconds 300
+[   0.05] platform linux x64, node v26.13.0; isolation: network namespace (loopback only), own hc session, scratch XDG paths and Codex home
+[   0.08] isolated hc core 0.1.23 pid 3825351 session g12c, scratch /rig
+[   0.08] ===== g1-reserve1-tui-after-first-turn =====
+[   0.11] server terminal t1 name gjetr-codex-f5d1300f gen 1
+[   1.11] TUI terminal t2 name gs-tui-1
+[   1.13] stub #1 ok (user: hello first)
+[   4.31] stub #2 ok (user: hello second)
+[   4.32] ----- g1-reserve1-tui-after-first-turn: ok 
+[   4.32] ===== slash =====
+[   4.36] stub #3 title (user: Generate a concise, single-line task tit)
+[   6.86] stub #4 ok (user: <skill>
+<name>rig-skill</name>
+<path>/ho)
+[   7.29] stub #5 ok (user: <skill>
+<name>rig-skill</name>
+<path>/ho)
+[   7.72] stub #6 ok (user: <skill>
+<name>rig-skill</name>
+<path>/ho)
+[   8.14] stub #7 ok (user: <skill>
+<name>rig-skill</name>
+<path>/ho)
+[   8.56] stub #8 ok (user: hello slash5)
+[   9.00] stub #9 ok (user: You are performing a CONTEXT CHECKPOINT )
+[   9.83] stub #10 ok (user: Review the current code changes (staged,)
+[  10.67] stub #11 ok (user: Review the rig for problems.)
+[  11.48] ----- slash: ok 
+[  11.54] core stopped: true
+[  11.54] wrote /rig/out

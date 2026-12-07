@@ -36,6 +36,7 @@ import type {
 	Endpoint,
 } from '../connection';
 import type { AgentControls } from '../native/agentControls';
+import type { ConversationSource } from '../native/conversationSource';
 import type { SessionWatcher } from '../native/sessionWatcher';
 import type { TranscriptSource } from '../native/transcriptSource';
 import type { CommandCatalogSource } from '../native/commandCatalog';
@@ -50,7 +51,8 @@ import type { StatusLine } from '../settings';
 
 /**
  * What a runtime of a kind can do, as the UI asks it. herdr has all of it;
- * herdr-core has no tabs, splits, rename or pane focus (ADR-0005), and its
+ * herdr-core has no tabs, splits or pane focus (ADR-0005); its rename names
+ * the agent's session (finding `agent-names`), and its
  * native view needs the Claude session hook per terminal (ADR-0006).
  */
 export interface RuntimeCapabilities {
@@ -62,6 +64,12 @@ export interface RuntimeCapabilities {
 	startAgent: boolean;
 	/** "Rename agent" in the row menu. */
 	rename: boolean;
+	/**
+	 * The rename names the agent's session through the agent (finding
+	 * `agent-names`): herdr-core and the `claude` kind. Absent for herdr's
+	 * `agent.rename`.
+	 */
+	renamesSession?: boolean;
 	/** Focusing the pane in the runtime's own UI from a row. */
 	focus: boolean;
 	/** "Terminate agent" in the row menu. */
@@ -119,14 +127,17 @@ export const HERDR_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 });
 
 /**
- * ADR-0005's mapping: start and close exist, the rest has no hc method. The
- * native view follows the session label the Claude hook writes (ADR-0006).
+ * ADR-0005's mapping: start and close exist; rename names the agent's
+ * session through the agent (finding `agent-names`); the rest has no hc
+ * method. The native view follows the session label the Claude hook writes
+ * (ADR-0006).
  */
 export const HERDR_CORE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 	tabs: false,
 	splits: false,
 	startAgent: true,
-	rename: false,
+	rename: true,
+	renamesSession: true,
 	focus: false,
 	close: true,
 	sharedPins: true,
@@ -138,15 +149,16 @@ export const HERDR_CORE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.fre
 });
 
 /**
- * ADR-0007's `claude` kind: agents are started and stopped, nothing else. No
- * tabs, splits or focus exist without a multiplexer, and a rename would only
- * rename a stored row, so it is left out with the rest.
+ * ADR-0007's `claude` kind: agents are started, stopped and renamed, the
+ * rename naming the session over its stream (finding `agent-names`). No
+ * tabs, splits or focus exist without a multiplexer.
  */
 export const CLAUDE_CAPABILITIES: Readonly<RuntimeCapabilities> = Object.freeze({
 	tabs: false,
 	splits: false,
 	startAgent: true,
-	rename: false,
+	rename: true,
+	renamesSession: true,
 	focus: false,
 	close: true,
 	sharedPins: false,
@@ -259,6 +271,12 @@ export interface NativeSessionAdapter<
 		connection: Connection<C, S, T> | null,
 		agent: string,
 	): CommandCatalogSource | null;
+	/**
+	 * Where managed agents' threads are read over one live connection (spec
+	 * 0.12.0, §6.1): herdr-core's managed Codex. Absent, or null, where the
+	 * kind has none: every pane reads its transcript.
+	 */
+	threads?(connection: Connection<C, S, T>): ConversationSource | null;
 }
 
 /**
@@ -355,6 +373,8 @@ export interface RuntimeActions {
 	resumeAgent?(paneId: string): Promise<void>;
 	/** Removes a stopped row for good; only a kind whose rows can be stopped. */
 	forgetAgent?(paneId: string, endpointId: string): Promise<boolean>;
+	/** "Restart" a managed agent whose App Server stopped (spec 0.12.0, §8.3); only a kind that has them. */
+	restartAgent?(paneId: string): Promise<void>;
 	/**
 	 * What graduating a row needs (ADR-0007): its cwd and session, after its
 	 * process has stopped, and the permission mode it ran in. Null when the
@@ -417,6 +437,13 @@ export interface StartAgentOptions {
 	 * with the session. `command` is the `claude` program, `args` are not used.
 	 */
 	controlled?: boolean;
+	/**
+	 * Start Codex managed (herdr-core only, spec 0.12.0, §8): a private App
+	 * Server in a hidden terminal, the native view as its first client, the
+	 * TUI once the first message has started a turn. `command` is the `codex`
+	 * program; `args` are not used.
+	 */
+	managed?: boolean;
 	/** What the notice calls the agent; the kind when absent. */
 	label?: string;
 	/**
@@ -507,6 +534,18 @@ export interface RuntimeKindAdapter<
 	 */
 	paneViewChosen?(endpoint: Endpoint, paneId: string, view: 'native' | 'terminal'): void;
 	/**
+	 * "Open in terminal" on a managed agent's pane (spec 0.12.0, §10.1): the
+	 * terminal to attach, started when it was missing; why there is none; or
+	 * null for a pane that opens as any other.
+	 */
+	openInTerminal?(endpoint: Endpoint, paneId: string): Promise<{ address: string } | { problem: string } | null>;
+	/**
+	 * What the terminal view shows in place of the pane's terminal, or null to
+	 * attach to it: herdr-core's managed Codex row that is its App Server
+	 * alone (spec 0.12.0, §7 rule 2). Read whenever the surface is chosen.
+	 */
+	terminalPlaceholder?(endpoint: Endpoint, paneId: string): string | null;
+	/**
 	 * A terminal tab closed whose runtime is no longer in the registry, so no
 	 * endpoint names it: the `claude` kind ends a shell that is still its own
 	 * process. Called for every kind that has it.
@@ -544,6 +583,19 @@ export interface RuntimeKindAdapter<
 	 * (the `claude` kind starts Claude only). Never expected to reject.
 	 */
 	probeAgents?(connection: Connection<C, S, T>, programs: readonly string[]): Promise<AgentProbe>;
+	/**
+	 * Why this client cannot start Codex managed on `runtime` (spec 0.12.0,
+	 * §8.1: the platform rule, one table), or null when it can. The + menu
+	 * and the settings offer "Codex (managed)" only on null. Absent for a kind
+	 * that has no managed agents.
+	 */
+	managedCodexIssue?(runtime: Readonly<RuntimeConfig>): string | null;
+	/**
+	 * Why "Codex (managed)" is not offered on `runtime` now (§11.1): the
+	 * platform rule, then the preflight of its connection, which must have
+	 * passed (§8.1). The + menu and the settings read this one.
+	 */
+	managedCodexStartIssue?(runtime: Readonly<RuntimeConfig>): string | null;
 	/**
 	 * The native view's controls of a pane's agent on `endpoint`, over that
 	 * endpoint's connection's client, read per call and null while it is not

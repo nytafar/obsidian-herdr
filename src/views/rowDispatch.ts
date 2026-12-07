@@ -67,7 +67,7 @@ export interface RowTarget {
 
 /** What the dispatcher needs of a pane: enough to name it and to rename it. */
 export type RowPane = Pick<PaneState, 'paneId' | 'name' | 'title'> &
-	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled'>;
+	Pick<Partial<PaneState>, 'stopped' | 'started' | 'controlled' | 'serverStopped' | 'canRestart' | 'renamable' | 'sessionName'>;
 
 /** The bit of a mouse event read here. Structural, so a test needs no DOM. */
 export interface RowPointerEvent {
@@ -142,6 +142,11 @@ export interface RowDispatchHost<E extends RowPointerEvent = MouseEvent> {
 	 * wrapper, reporting its own failures. Only a host whose runtime has them.
 	 */
 	switchControlledView?(ref: PaneRef, to: 'stream' | 'tui'): Promise<void>;
+	/**
+	 * "Restart" of a managed Codex agent whose App Server stopped (spec
+	 * 0.12.0, §8.3), reporting its own failures. Only a host whose runtime has them.
+	 */
+	restartAgent?(ref: PaneRef): Promise<void>;
 	/** Draws the row menu at the event and calls `choose` for the entry picked. */
 	showRowMenu(event: E, items: RowMenuItem[], choose: (item: RowMenuItem) => void): void;
 	/** The rename prompt. Resolves null when it was cancelled or dismissed. */
@@ -221,6 +226,10 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 			stopped: pane.stopped === true,
 			started: pane.started === true,
 			...(pane.controlled ? { controlled: pane.controlled.view } : {}),
+			...(pane.serverStopped ? { serverStopped: true } : {}),
+			...(pane.canRestart ? { canRestart: true } : {}),
+			...(pane.renamable !== undefined ? { renamable: pane.renamable } : {}),
+			...(pane.sessionName ? { sessionName: pane.sessionName } : {}),
 		};
 		this.host.showRowMenu(event, rowMenuItems(row, this.can()), (item) => {
 			void this.runMenuItem(item, row, target);
@@ -244,7 +253,7 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 				return;
 			}
 			case 'rename': {
-				const name = await this.host.promptRename(renamePrompt(row));
+				const name = await this.host.promptRename(renamePrompt(row, this.can()));
 				if (name === null) return;
 				if (!this.stillCurrent(target)) return;
 				await this.host.renameAgent(ref, name);
@@ -272,6 +281,12 @@ export class RowDispatcher<E extends RowPointerEvent = MouseEvent> {
 			case 'run-controlled': {
 				// No question: the switch waits for nothing and refuses mid-turn.
 				await this.host.switchControlledView?.(ref, item.action === 'open-tui' ? 'tui' : 'stream');
+				return;
+			}
+			case 'restart': {
+				// No question: a new App Server on the same thread, which loses nothing.
+				if (!this.stillCurrent(target)) return;
+				await this.host.restartAgent?.(ref);
 				return;
 			}
 			case 'close': {

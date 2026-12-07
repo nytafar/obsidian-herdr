@@ -1,0 +1,16 @@
+[   0.01] codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex (codex-cli 0.172.0); stub http://127.0.0.1:38343; commit b5811ac3eaf28f132872c6b1bfc10199434e91b2
+[   0.01] command scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --only g1-reserve1-tui-after-first-turn,steer --out /rig/out --max-seconds 240
+[   0.02] isolated hc core 0.1.23 pid 1273243 session g12c, scratch /rig
+[   0.03] ===== g1-reserve1-tui-after-first-turn =====
+[   0.05] server terminal t1 name gjetr-codex-18b2c95a gen 1
+[   0.68] TUI terminal t2 name gs-tui-1
+[   0.68] stub #1 ok (user: hello first)
+[   3.71] stub #2 ok (user: hello second)
+[   3.74] stub #3 title (user: Generate a concise, single-line task tit)
+[   3.88] ----- g1-reserve1-tui-after-first-turn: ok 
+[   3.88] ===== steer =====
+[   3.89] stub #4 slow:s2 (user: slow s2)
+[   4.11] stub #5 ok (user: steered text)
+[   4.12] ----- steer: ok 
+[   4.15] core stopped: true
+[   4.15] wrote /rig/out

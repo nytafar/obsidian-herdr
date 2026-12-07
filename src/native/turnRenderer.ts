@@ -44,13 +44,19 @@ import {
 	subagentLabel,
 	subagentReport,
 	openRunIndex,
-	toolDetail,
+	exitText,
+	fileChangeLine,
+	fileChanges,
+	outputSignature,
+	rowOpens,
 	toolGroupHeader,
+	toolLine,
 	toolGroupStartsOpen,
 	toolGroupState,
 	todoList,
 	turnItems,
 	vaultNoteLink,
+	type FileChange,
 	type ToolGroupPresentation,
 	type TurnActivity,
 	type TurnItem,
@@ -264,8 +270,10 @@ export interface ItemContext {
 	/**
 	 * Opens a disclosure as the reader left it, or as `defaultOpen` says when
 	 * they never touched it, and remembers what they do with it from now on.
+	 * `part` names a disclosure inside the item (one row of a group), kept
+	 * apart from the item's own.
 	 */
-	disclose: (details: HTMLDetailsElement, defaultOpen: boolean) => void;
+	disclose: (details: HTMLDetailsElement, defaultOpen: boolean, part?: string) => void;
 }
 
 /** What one item drew. */
@@ -321,13 +329,19 @@ const ITEM_KINDS: ItemKinds = {
 			JSON.stringify([
 				facts.vaultPath,
 				toolGroupState(item.tools, facts.activity, facts.openRun),
-				item.tools.map((entry) => [entry.id, entry.name, entry.status, toolDetail(entry, facts.vaultPath)]),
+				item.tools.map((entry) => [
+					entry.id,
+					entry.status,
+					toolLine(entry, facts.vaultPath, facts.toolTable),
+					exitText(entry),
+					outputSignature(entry),
+				]),
 			]),
 		render: (item, context) => renderToolGroup(item.tools, context),
 	},
 	change: {
 		signature: (item, facts) =>
-			JSON.stringify([facts.vaultPath, changedPath(item.entry), item.entry.status]),
+			JSON.stringify([facts.vaultPath, changedPath(item.entry), item.entry.status, fileChanges(item.entry)]),
 		render: (item, context) => renderVaultChange(item.entry, context),
 	},
 	source: {
@@ -343,7 +357,8 @@ const ITEM_KINDS: ItemKinds = {
 		render: (item, context) => renderSubagent(item.entry, context),
 	},
 	todo: {
-		signature: (item, facts) => JSON.stringify([facts.latestTodo, todoList(item.entry, facts.toolTable)]),
+		signature: (item, facts) =>
+			JSON.stringify([facts.latestTodo, todoList(item.entry, facts.toolTable), todoExplanation(item.entry)]),
 		render: (item, context) => renderTodo(item.entry, context.facts.latestTodo, context),
 	},
 	image: {
@@ -434,6 +449,15 @@ interface DrawnTurn {
 	answerKeys: string[];
 	/** The read-aloud button in the reply's row, once there is one. */
 	readAloud: ReadAloudButton | null;
+	/**
+	 * The turn's whole diff (`Turn.diff`, spec 0.12.0 §11.4) as last drawn,
+	 * its element and its component; '' and null for a turn without one.
+	 */
+	diff: string;
+	diffEl: HTMLElement | null;
+	diffComponent: Component | null;
+	/** The line saying how the turn ended, when that is worth a line (§11.2); null otherwise. */
+	outcomeEl: HTMLElement | null;
 	/** Its items by name, in the order they are drawn. */
 	items: Map<string, DrawnItem>;
 	/**
@@ -517,6 +541,7 @@ export class TurnRenderer {
 		for (const item of drawn.items.values()) item.component.unload();
 		drawn.promptComponent?.unload();
 		drawn.replyActions?.component.unload();
+		drawn.diffComponent?.unload();
 		drawn.el.remove();
 		this.turns.delete(turnId);
 	}
@@ -527,6 +552,7 @@ export class TurnRenderer {
 			for (const item of drawn.items.values()) item.component.unload();
 			drawn.promptComponent?.unload();
 			drawn.replyActions?.component.unload();
+			drawn.diffComponent?.unload();
 			drawn.el.remove();
 		}
 		this.turns.clear();
@@ -576,6 +602,10 @@ export class TurnRenderer {
 				answer: '',
 				answerKeys: [],
 				readAloud: null,
+				diff: '',
+				diffEl: null,
+				diffComponent: null,
+				outcomeEl: null,
 				items: new Map(),
 				headingToken: Symbol('draw'),
 			};
@@ -678,6 +708,8 @@ export class TurnRenderer {
 			item.kind === 'text' && answer.has(item.entry) ? [names.keys[index] ?? ''] : [],
 		);
 		drawn.answer = answerMarkdown(turn);
+		this.drawDiff(drawn, turn);
+		this.drawOutcome(drawn, turn);
 		this.drawReplyActions(drawn, turn.id, replyMarkdown(turn));
 		this.drawMeta(drawn, turn, activity, now);
 
@@ -702,15 +734,16 @@ export class TurnRenderer {
 			component,
 			options: this.options,
 			facts,
-			disclose: (details, defaultOpen) => {
+			disclose: (details, defaultOpen, part) => {
+				const name = part ? `${key}#${part}` : key;
 				// What this view last set, so its own change is not taken for the
 				// reader's: the browser fires `toggle` for both.
-				let applied = open.get(key) ?? defaultOpen;
+				let applied = open.get(name) ?? defaultOpen;
 				details.open = applied;
 				component.registerDomEvent(details, 'toggle', () => {
 					if (details.open === applied) return;
 					applied = details.open;
-					open.set(key, applied);
+					open.set(name, applied);
 				});
 				// Reading inside a disclosure the view opened is a choice to keep it
 				// (#128): a running group folds once it settles, and must not fold
@@ -718,8 +751,8 @@ export class TurnRenderer {
 				// on the summary is a toggle, which the listener above takes.
 				component.registerDomEvent(details, 'click', (event) => {
 					const target = event.target as HTMLElement | null;
-					if (!details.open || open.has(key) || target?.closest('summary')) return;
-					open.set(key, true);
+					if (!details.open || open.has(name) || target?.closest('summary')) return;
+					open.set(name, true);
 				});
 			},
 		});
@@ -774,6 +807,56 @@ export class TurnRenderer {
 			drawn.readAloud = null;
 		}
 		drawn.readAloud?.refresh();
+	}
+
+	/**
+	 * The turn's changes (spec 0.12.0, §11.4): one folded block, "Changes in
+	 * this turn", the whole diff as a `diff` code block, drawn again only when
+	 * the diff changed. Each report replaces the last; no buttons to apply or
+	 * undo. The fold is kept as the reader left it.
+	 */
+	private drawDiff(drawn: DrawnTurn, turn: Turn): void {
+		const diff = turn.diff ?? '';
+		if (diff === drawn.diff && (diff === '' || drawn.diffEl)) return;
+		drawn.diffComponent?.unload();
+		drawn.diffComponent = null;
+		drawn.diffEl?.remove();
+		drawn.diffEl = null;
+		drawn.diff = diff;
+		if (!diff.trim()) return;
+		const component = new Component();
+		component.load();
+		const details = drawn.el.createEl('details', { cls: 'herdr-native-diff' });
+		details.createEl('summary', { cls: 'herdr-native-diff-summary', text: DIFF_TITLE });
+		const bodyEl = details.createDiv({ cls: 'herdr-native-diff-body' });
+		const open = this.folds.turn(turn.id).open;
+		details.open = open.get(DIFF_FOLD_KEY) ?? false;
+		let rendered = false;
+		const renderOnce = (): void => {
+			if (rendered || !details.open) return;
+			rendered = true;
+			void this.options.renderMarkdown(diffMarkdown(diff), bodyEl, component);
+		};
+		component.registerDomEvent(details, 'toggle', () => {
+			open.set(DIFF_FOLD_KEY, details.open);
+			renderOnce();
+		});
+		renderOnce();
+		drawn.diffEl = details;
+		drawn.diffComponent = component;
+	}
+
+	/**
+	 * How the turn ended, where the agent says and the turn shows it nowhere
+	 * else (spec 0.12.0, §11.2): "Interrupted" for a turn the user stopped; a
+	 * failed turn's message is in its entries already, and one without a
+	 * message says "Failed".
+	 */
+	private drawOutcome(drawn: DrawnTurn, turn: Turn): void {
+		const text = outcomeText(turn);
+		if (text === (drawn.outcomeEl?.textContent ?? '')) return;
+		drawn.outcomeEl?.remove();
+		drawn.outcomeEl = text ? drawn.el.createDiv({ cls: 'herdr-native-outcome', text }) : null;
 	}
 
 	/** The elements a turn's answer is drawn in, in order (#206). */
@@ -885,6 +968,8 @@ export class TurnRenderer {
 		if (drawn.promptEl) els.push(drawn.promptEl);
 		if (drawn.promptFold) els.push(drawn.promptFold.el);
 		for (const item of drawn.items.values()) if (item.el) els.push(item.el);
+		if (drawn.diffEl) els.push(drawn.diffEl);
+		if (drawn.outcomeEl) els.push(drawn.outcomeEl);
 		if (drawn.replyActions) els.push(drawn.replyActions.el);
 		els.forEach((el, index) => {
 			const at = drawn.el.children[index] ?? null;
@@ -923,6 +1008,27 @@ export class TurnRenderer {
 		const rendering = prose.flatMap((item) => (item.headings === null && item.prose ? [item.prose] : []));
 		if (rendering.length) void Promise.allSettled(rendering).then(mark);
 	}
+}
+
+/** What the turn's diff block is called (spec 0.12.0, §11.4). */
+export const DIFF_TITLE = 'Changes in this turn';
+
+/** The diff block's key in the fold memory. */
+const DIFF_FOLD_KEY = 'diff';
+
+/** A diff as a fenced `diff` block, fenced longer than any run of backticks in it. */
+export function diffMarkdown(diff: string): string {
+	let longest = 0;
+	for (const run of diff.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+	const fence = '`'.repeat(Math.max(3, longest + 1));
+	return `${fence}diff\n${diff.replace(/\n$/, '')}\n${fence}`;
+}
+
+/** The line a turn's outcome gets (spec 0.12.0, §11.2), or empty for none. */
+export function outcomeText(turn: Turn): string {
+	if (turn.outcome === 'aborted') return 'Interrupted';
+	if (turn.outcome === 'failed' && !turn.entries.some((entry) => entry.kind === 'notice')) return 'Failed';
+	return '';
 }
 
 /** The call of a turn's last to-do update, or null when it made none. */
@@ -1010,16 +1116,50 @@ function renderToolGroup(tools: readonly ToolEntry[], context: ItemContext): Ite
 		lineEl.createSpan({ cls: 'herdr-native-tools-failed', text: header.failed });
 	}
 	for (const entry of tools) {
-		const detail = toolDetail(entry, vaultPath);
-		const rowEl = details.createDiv({
-			cls: 'herdr-native-tool',
-			text: detail ? `${entry.name} ${detail}` : entry.name,
-		});
+		const rowEl = rowOpens(entry)
+			? renderOpeningRow(details, entry, context)
+			: details.createDiv({ cls: 'herdr-native-tool', text: toolLine(entry, vaultPath, context.facts.toolTable) });
 		if (entry.status === 'error' || entry.status === 'declined') rowEl.addClass('is-error');
 		if (entry.status === 'lost') rowEl.addClass('is-lost');
 	}
 	context.disclose(details, toolGroupStartsOpen(state));
 	return { el: details };
+}
+
+/**
+ * A row that opens to what the call printed (spec 0.12.0, §11.2): a Codex
+ * command, its line with the exit code, folded over its output, which grows
+ * while it runs; an item Gjetr does not read, folded over its raw JSON.
+ * Closed until the reader opens it, and kept as they left it while the row
+ * is drawn again for each piece of output.
+ */
+function renderOpeningRow(parent: HTMLElement, entry: ToolEntry, context: ItemContext): HTMLElement {
+	const rowEl = parent.createEl('details', { cls: ['herdr-native-tool', 'herdr-native-tool-opens'] });
+	const summary = rowEl.createEl('summary', { cls: 'herdr-native-tool-line' });
+	summary.createSpan({ cls: 'herdr-native-tool-text', text: toolLine(entry, context.facts.vaultPath, context.facts.toolTable) });
+	const exit = exitText(entry);
+	if (exit) summary.createSpan({ cls: 'herdr-native-tool-exit', text: exit });
+	rowEl.createEl('pre', { cls: 'herdr-native-tool-output', text: entry.result ?? '' });
+	context.disclose(rowEl, false, `tool:${entry.id}`);
+	return rowEl;
+}
+
+/** One file of a change that names several, as its own line (spec 0.12.0, §11.2). */
+function renderFileChange(parent: HTMLElement, entry: ToolEntry, change: FileChange, context: ItemContext): void {
+	const lineEl = parent.createDiv({ cls: 'herdr-native-change-file' });
+	const { lead, trail } = fileChangeLine(entry.status, change);
+	lineEl.appendText(lead);
+	const drawPath = (path: string): void => {
+		const link = vaultNoteLink(path, context.facts.vaultPath);
+		if (link) renderPrompt(lineEl, `[[${link}]]`, context.options.resolveUri);
+		else lineEl.appendText(path);
+	};
+	drawPath(change.path);
+	if (change.movePath && entry.status === 'done') {
+		lineEl.appendText(' to ');
+		drawPath(change.movePath);
+	}
+	if (trail) lineEl.appendText(trail);
 }
 
 /**
@@ -1033,6 +1173,16 @@ function renderToolGroup(tools: readonly ToolEntry[], context: ItemContext): Ite
  * landed.
  */
 function renderVaultChange(entry: ToolEntry, context: ItemContext): ItemDraw {
+	const files = fileChanges(entry);
+	if (files) {
+		// One change of several files (Codex's `fileChange`): a line per file, saying what was done to it.
+		if (!files.length) return { el: null };
+		const el = context.parent.createDiv({ cls: 'herdr-native-change' });
+		const state = changeStateClass(entry.status);
+		if (state) el.addClass(state);
+		for (const change of files) renderFileChange(el, entry, change, context);
+		return { el };
+	}
 	const path = changedPath(entry);
 	if (!path) return { el: null };
 	const el = context.parent.createDiv({ cls: 'herdr-native-change' });
@@ -1118,9 +1268,18 @@ function renderTodo(entry: ToolEntry, latest: boolean, context: ItemContext): It
 		cls: 'herdr-native-todo-summary',
 		text: items.length ? `Updated the to-do list · ${progressText(items)}` : 'Cleared the to-do list',
 	});
+	// Codex says why the plan is what it is (spec 0.12.0, §11.4): a line over the list.
+	const explanation = todoExplanation(entry);
+	if (explanation) details.createDiv({ cls: 'herdr-native-todo-explanation', text: explanation });
 	if (items.length) renderChecklist(details, items);
 	context.disclose(details, latest);
 	return { el: details };
+}
+
+/** The line a plan update gives over its list (Codex's `explanation`, spec 0.12.0 §11.4); empty for none. */
+function todoExplanation(entry: ToolEntry): string {
+	const explanation = entry.input.explanation;
+	return typeof explanation === 'string' ? explanation.trim() : '';
 }
 
 /**

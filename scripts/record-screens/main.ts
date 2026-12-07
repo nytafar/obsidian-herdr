@@ -222,7 +222,9 @@ async function openHerdrPane(client: HerdrClient, tools: Tools, session: Session
 		},
 		press: (key) => screen.press(paneId, key),
 		type: (text) => screen.type(paneId, text),
-		prompt: (text) => sender.send(paneId, text),
+		prompt: async (text) => {
+			await sender.send(paneId, text);
+		},
 		async status() {
 			const result = await client.request<{ pane?: { agent_status?: string; agent?: string | null } }>('pane.get', {
 				pane_id: paneId,
@@ -293,7 +295,9 @@ async function openHcTerminal(client: HcClient, tools: Tools, session: Session, 
 		// Key by key wherever the text allows, which keeps the size the
 		// session was started at (#172).
 		type: (text) => screen.type(address, text),
-		prompt: (text) => sender.send(address, text),
+		prompt: async (text) => {
+			await sender.send(address, text);
+		},
 		async status() {
 			return parseTerminal(await client.request<unknown>('terminal.get', { terminal: address }))?.status?.state ?? null;
 		},

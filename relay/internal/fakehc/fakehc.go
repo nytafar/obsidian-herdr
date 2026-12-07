@@ -44,6 +44,9 @@ const (
 	// job; then echoes. The child appends its pid too; when Windows refuses
 	// the breakaway, the fake appends -1 instead and starts nothing.
 	Breakaway = "breakaway"
+	// Plain answers each JSON-RPC line the way hc's plain mode does, with
+	// the result {"method": <the request's method>}.
+	Plain = "plain"
 	// zeros is the grandchild: 200 MB of zeros to stdout, until a write fails.
 	zeros = "zeros"
 )
@@ -53,6 +56,11 @@ type Conf struct {
 	Mode string `json:"mode"`
 	PIDs string `json:"pids,omitempty"`
 	Big  string `json:"big,omitempty"`
+	// Terminals, with Echo: a connection whose first byte opens a JSON
+	// object is the relay's own plain-mode core connection, and its
+	// terminal.list is answered with {"terminals": <this file>}, read on
+	// every call; every other connection echoes.
+	Terminals string `json:"terminals,omitempty"`
 }
 
 const baseName = "fakehc"
@@ -143,6 +151,11 @@ func Run(c Conf) int {
 	line := func() bool { _, err := in.ReadString('\n'); return err == nil }
 	switch c.Mode {
 	case Echo:
+		if c.Terminals != "" {
+			if b, err := in.Peek(1); err == nil && b[0] == '{' {
+				return core(in, c.Terminals)
+			}
+		}
 		io.Copy(os.Stdout, in) //nolint:errcheck
 	case Big:
 		if !line() {
@@ -154,6 +167,22 @@ func Run(c Conf) int {
 		}
 		os.Stdout.Write(data)  //nolint:errcheck
 		io.Copy(os.Stdout, in) //nolint:errcheck
+	case Plain:
+		for {
+			text, err := in.ReadString('\n')
+			if err != nil {
+				return 0
+			}
+			var req struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			if json.Unmarshal([]byte(text), &req) != nil || len(req.ID) == 0 {
+				continue
+			}
+			method, _ := json.Marshal(req.Method)
+			os.Stdout.WriteString(`{"id":` + string(req.ID) + `,"jsonrpc":"2.0","result":{"method":` + string(method) + "}}\n") //nolint:errcheck
+		}
 	case Exit3:
 		line()
 		return 3
@@ -202,4 +231,31 @@ func Run(c Conf) int {
 		return 92
 	}
 	return 0
+}
+
+// core answers plain-mode JSON-RPC lines as a core would the relay's own
+// calls: terminal.list from the file terminals, anything else with {}.
+func core(in *bufio.Reader, terminals string) int {
+	for {
+		text, err := in.ReadString('\n')
+		if err != nil {
+			return 0
+		}
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if json.Unmarshal([]byte(text), &req) != nil || len(req.ID) == 0 {
+			continue
+		}
+		result := "{}"
+		if req.Method == "terminal.list" {
+			list := "[]"
+			if data, err := os.ReadFile(terminals); err == nil && strings.TrimSpace(string(data)) != "" {
+				list = strings.TrimSpace(string(data))
+			}
+			result = `{"terminals":` + list + `}`
+		}
+		os.Stdout.WriteString(`{"id":` + string(req.ID) + `,"jsonrpc":"2.0","result":` + result + "}\n") //nolint:errcheck
+	}
 }
