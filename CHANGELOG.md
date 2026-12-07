@@ -3,7 +3,7 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased (0.12.0)
+## 0.12.0-beta.1 (pre-release)
 
 ### Added
 
