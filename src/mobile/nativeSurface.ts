@@ -72,7 +72,7 @@ import { NO_CONNECTION_MESSAGE, PromptHeldBack } from '../native/promptSender';
 import { deviceQueueStore } from './queueStore';
 import { HC_WIRE } from '../hc/wire';
 import { multiplexerControls } from '../native/agentControls';
-import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
+import { controlledClient, controlledTranscriptExists, HcControlledAgents } from '../hc/controlledAgents';
 import { controlledSessionWatcher } from '../hc/controlledWatcher';
 import { ControlledTranscripts } from '../hc/controlledTranscript';
 import { controlledGuard, controlledPromptSender, type ControlledRouting } from '../hc/controlledSenders';
@@ -325,6 +325,13 @@ export function controlledAccessFor(connection: MobileConnection): ControlledAcc
 	return {
 		session: () => null,
 		mode: () => null,
+		// The same check a native tab's agents make: a session with no transcript yet is started, not resumed.
+		transcriptExists: (address, session) =>
+			controlledTranscriptExists(
+				connection.scope.terminal(address),
+				session,
+				new ControlledTranscripts(<T,>(method: string, params: unknown) => connection.client.request<T>(method, params)),
+			),
 		stop: async (address) => {
 			const link = connection.transport().link;
 			if (!link) return false;

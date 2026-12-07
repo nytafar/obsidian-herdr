@@ -231,6 +231,14 @@ function controlledTuiRun(windows: boolean, sessionId: string, mode: ClaudePermi
 const windowsCores = new WeakMap<object, Promise<boolean>>();
 
 /**
+ * Said when "Open as TUI" on a Windows core cannot tell whether Claude wrote
+ * the session's transcript yet: with neither `sh` nor the hook's label to find
+ * it, a resume of a session with none would leave a bare shell.
+ */
+export const TUI_NEEDS_HOOK =
+	"could not tell whether this agent's session has a conversation yet, so it was not opened as a TUI. On Windows that needs the Claude session hook.";
+
+/**
  * Asks an SSH core whether it runs on Windows as its connection is primed,
  * in the background, so the first agent start does not wait for the
  * `machine.exec` before its `terminal.run` (0.11.0). Once per connection,
@@ -261,13 +269,14 @@ export class HcActions implements RuntimeActions {
 
 	/**
 	 * Whether this connection's core runs on Windows: this machine's OS for a
-	 * local core, never for WSL, asked once per connection over SSH, usually
-	 * already while it was primed ({@link primeCoreIsWindows}).
+	 * local core, never for WSL, asked once per connection over SSH and over a
+	 * phone's relay (which runs on Windows too), usually already while it was
+	 * primed ({@link primeCoreIsWindows}).
 	 */
 	private coreIsWindows(send: Requester): Promise<boolean> {
 		const target = this.host.runtime().target;
 		if (target === 'local') return Promise.resolve(this.host.platform?.() === 'win32');
-		if (target !== 'ssh' || this.host.posixCore) return Promise.resolve(false);
+		if (target !== 'ssh') return Promise.resolve(false);
 		return primeCoreIsWindows(this.scope() ?? this, send);
 	}
 
@@ -593,10 +602,16 @@ export class HcActions implements RuntimeActions {
 		const mode = controlledMode(terminal, live?.mode(paneId));
 		const cwd = terminal.cwd;
 		// A session with no prompt yet has no transcript, and is started rather than resumed.
-		const fresh = (await this.controlled()?.transcriptExists?.(paneId, session).catch(() => null)) === false;
+		const written = await this.controlled()?.transcriptExists?.(paneId, session).catch(() => null);
+		const fresh = written === false;
 		let run: { line: string } | { argv: string[]; keep?: boolean };
 		try {
 			const windows = await this.coreIsWindows(send);
+			if (to === 'tui' && windows && typeof written !== 'boolean') {
+				// No `sh` to find the transcript and no hook's label naming it: a resume of a session with none leaves a shell.
+				this.host.notice(`Gjetr: ${TUI_NEEDS_HOOK}`);
+				return null;
+			}
 			if (to === 'tui') {
 				run = controlledTuiRun(windows, session, mode, fresh);
 			} else {

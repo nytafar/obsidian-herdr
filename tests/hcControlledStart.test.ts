@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActionHost } from '../src/actions';
 import { claudeWrapperArgv } from '../src/claude/streamWrapper';
 import { HcError } from '../src/hc/connection';
-import { agentLaunchLine, HcActions, windowsAgentArgv, type HcActionScope } from '../src/hc/actions';
+import { agentLaunchLine, HcActions, TUI_NEEDS_HOOK, windowsAgentArgv, type HcActionScope } from '../src/hc/actions';
 import {
 	ControlledFollower,
 	controlledStreamRun,
@@ -334,9 +334,21 @@ describe('the view switch', () => {
 
 	it('runs the TUI through PowerShell on a Windows core', async () => {
 		const { host, calls } = actionHost(core());
-		const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]));
+		const written: ControlledAccess = { session: () => null, mode: () => null, stop: () => Promise.resolve(false), transcriptExists: () => Promise.resolve(true) };
+		const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]), () => written);
 		await actions.switchControlledView('t20', 'hc-local', 'tui');
 		expect(calls[2]?.params.argv).toEqual(windowsAgentArgv('claude', ['--permission-mode', 'manual', '--resume', SESSION]));
+	});
+
+	it('leaves the agent alone on a Windows core that cannot tell whether the session has a transcript, and says why', async () => {
+		const { host, calls, notices } = actionHost(core());
+		const unknown: ControlledAccess = { session: () => null, mode: () => null, stop: () => Promise.resolve(false), transcriptExists: () => Promise.resolve(null) };
+		for (const controlled of [() => unknown, () => null]) {
+			const actions = new HcActions({ ...host, platform: () => 'win32' }, scopeOf({}, [terminal({})]), controlled);
+			expect(await actions.switchControlledView('t20', 'hc-local', 'tui')).toBeNull();
+		}
+		expect(calls).toEqual([]);
+		expect(notices).toEqual([`Gjetr: ${TUI_NEEDS_HOOK}`, `Gjetr: ${TUI_NEEDS_HOOK}`]);
 	});
 
 	it('touches nothing mid-turn, and says why', async () => {

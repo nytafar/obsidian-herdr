@@ -82,7 +82,8 @@ describe('New agent from the sheet', () => {
 		const { agents, calls, openAgent } = rig();
 		await agents.startAtRoot();
 		await agents.startAtRoot();
-		expect(calls.filter((call) => call.method === 'machine.exec')).toHaveLength(1);
+		// The catalog's probe once, and the ask whether the host runs Windows once.
+		expect(calls.filter((call) => call.method === 'machine.exec')).toHaveLength(2);
 		const runs = calls.filter((call) => call.method === 'terminal.run').map((call) => call.params);
 		expect(runs).toHaveLength(2);
 		expect(runs[0]).toMatchObject({ cwd: VAULT, labels: { 'obsidian-herdr.agent': 'claude' } });

@@ -127,6 +127,25 @@ interface Entry {
 
 type Listener = (address: string, change: ControlledChange) => void;
 
+/**
+ * {@link ControlledAccess.transcriptExists} for the agent on `terminal`: the
+ * hook's label names the transcript, else the core's machine says where it is.
+ */
+export async function controlledTranscriptExists(
+	terminal: HcTerminal | undefined,
+	session: string,
+	transcripts: ControlledTranscripts | undefined,
+): Promise<boolean | null> {
+	if (!terminal || !transcripts) return null;
+	const label = sessionLabelOf(terminal.labels);
+	let path = label && label.sessionId === session ? label.transcriptPath : null;
+	if (!path) {
+		const place = await transcripts.place(terminal.cwd);
+		path = place ? transcripts.path(terminal.cwd, session) : null;
+	}
+	return path ? transcripts.exists(path) : null;
+}
+
 export class HcControlledAgents {
 	private readonly entries = new Map<string, Entry>();
 	private readonly listeners = new Set<Listener>();
@@ -228,18 +247,7 @@ export class HcControlledAgents {
 		return {
 			session: (address) => this.get(address)?.sessionId || null,
 			mode: (address) => this.get(address)?.info.permissionMode ?? null,
-			transcriptExists: async (address, session) => {
-				const terminal = this.terminal(address);
-				const transcripts = this.options.transcripts;
-				if (!terminal || !transcripts) return null;
-				const label = sessionLabelOf(terminal.labels);
-				let path = label && label.sessionId === session ? label.transcriptPath : null;
-				if (!path) {
-					const place = await transcripts.place(terminal.cwd);
-					path = place ? transcripts.path(terminal.cwd, session) : null;
-				}
-				return path ? transcripts.exists(path) : null;
-			},
+			transcriptExists: (address, session) => controlledTranscriptExists(this.terminal(address), session, this.options.transcripts),
 			rename: async (address, name) => {
 				const hold = await this.holdWhenReady(address);
 				if (!hold) return NOT_ATTACHED;
