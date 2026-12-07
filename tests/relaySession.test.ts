@@ -448,8 +448,8 @@ describe('compression and order', () => {
 		const host = relay().answer();
 		const tail = muxes[0]!.openTail({ path: '/p/a.jsonl', window: 1 }, { onData: () => undefined, onError: () => undefined });
 		host.say(Uint8Array.of(0x00, 0x01, ...encodeHeader({ t: 'tail.data', id: tail.id, start: 0, end: 9, eof: true }), 0xff, 0xff, 0xff, 0xff, 0xff));
-		await settle();
-		expect(sockets[0]?.closes.at(-1)?.code).toBe(4400);
+		// The inflate fails on the platform's stream, as late as it succeeds above.
+		await vi.waitFor(() => expect(sockets[0]?.closes.at(-1)?.code).toBe(4400), { timeout: 2000, interval: 5 });
 		expect(events.closes[0]).toMatchObject({ kind: 'protocol-error' });
 	});
 

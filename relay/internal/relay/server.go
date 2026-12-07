@@ -72,6 +72,9 @@ type Server struct {
 	PingRate int
 	// StartCore replaces the relay's own plain-mode `hc connect` (tests).
 	StartCore func() (*corecall.Proc, error)
+	// coreTimeout bounds one core call, its wait for its turn included;
+	// zero is the Caller's 5 s. Tests that queue slow calls raise it.
+	coreTimeout time.Duration
 
 	initOnce sync.Once
 	gate     *gate
@@ -135,7 +138,7 @@ func (s *Server) init() {
 		if start == nil {
 			start = s.startCore
 		}
-		s.core = &corecall.Caller{Start: start}
+		s.core = &corecall.Caller{Start: start, Timeout: s.coreTimeout}
 		s.gate = newGate(s.Now)
 		s.sessions = map[*session]struct{}{}
 		s.sessions2 = map[string]*session2{}

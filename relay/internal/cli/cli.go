@@ -235,6 +235,9 @@ func serve(o out, args []string) int {
 		ln.Close()
 		return o.fail("control_socket", err.Error())
 	}
+	// ServeControl closes it too, from a goroutine on ctx.Done(); this close
+	// makes sure the socket file is gone before the process exits.
+	defer cln.Close()
 	srv := &relay.Server{
 		Static:        static,
 		Devices:       devices.Open(dir),

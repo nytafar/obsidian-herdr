@@ -22,14 +22,17 @@ func TestARefusedFirstMessageBehindAStuckWriteEndsTheHandler(t *testing.T) {
 	rand.Read(blob) //nolint:errcheck
 	big, _ := json.Marshal(map[string]string{"doc": hex.EncodeToString(blob)})
 	core := &fakeCore{result: func(method string, _ json.RawMessage) string { return string(big) }}
-	e := start(t, hcEcho, withCore(core))
+	// Eight answers of 3 MB in turn take over a second here and can take
+	// several times that on a small CI runner under -race: the core's own
+	// timeout, which counts a call's wait for its turn, must not cut the last off.
+	e := start(t, hcEcho, withCore(core), func(s *Server) { s.coreTimeout = time.Minute })
 	calls := make([]wire.Call, 8)
 	for i := range calls {
 		calls[i] = wire.Call{ID: raw(`"` + strconv.Itoa(i) + `"`), Method: "doc.get", Params: raw(`{}`)}
 	}
 	_, c := e.handshake2(e.pair("Pixel"), hello2(1, &wire.Early{Calls: calls}))
 	// Nobody reads: let the early answers fill the socket's buffers.
-	waitFor(t, 5*time.Second, "the early calls ran", func() bool { return core.calls.Load() >= 8 })
+	waitFor(t, 45*time.Second, "the early calls ran", func() bool { return core.calls.Load() >= 8 })
 	time.Sleep(300 * time.Millisecond)
 	c.WS.Write(context.Background(), websocket.MessageText, []byte("not a transport message")) //nolint:errcheck
 
