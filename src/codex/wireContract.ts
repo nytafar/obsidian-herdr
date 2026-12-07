@@ -40,6 +40,9 @@ export const CODEX_METHOD = {
 	turnInterrupt: 'turn/interrupt',
 	modelList: 'model/list',
 	threadSettingsUpdate: 'thread/settings/update',
+	skillsList: 'skills/list',
+	threadCompactStart: 'thread/compact/start',
+	reviewStart: 'review/start',
 	// Client notifications.
 	initialized: 'initialized',
 	// Server notifications.
@@ -120,10 +123,13 @@ const ITEM = (p: string): string[] => [
 	...['inProgress', 'completed', 'failed'].map((status) => `${p}(type=mcpToolCall).status==${status}`),
 	`${p}(type=webSearch).query`,
 	`${p}(type=contextCompaction).type`,
+	`${p}(type=enteredReviewMode).review`,
+	`${p}(type=exitedReviewMode).review`,
 ];
 
 const TURN = (p: string): string[] => [
 	`${p}.id`,
+	`${p}.rootTurnId`,
 	`${p}.status`,
 	...['inProgress', 'completed', 'interrupted', 'failed'].map((status) => `${p}.status==${status}`),
 	`${p}.itemsView`,
@@ -170,7 +176,11 @@ const SETTINGS = (p: { model: string; effort: string; approval: string; reviewer
 	...['readOnly', 'workspaceWrite', 'dangerFullAccess'].map((type) => `${p.sandbox}.type==${type}`),
 ];
 
-const TEXT_INPUT = USER_INPUT('input[]').filter((path) => path.startsWith('input[].type') || path.includes('(type=text)'));
+const TEXT_INPUT = [
+	...USER_INPUT('input[]').filter((path) => path.startsWith('input[].type') || path.includes('(type=text)')),
+	'input[](type=skill).name',
+	'input[](type=skill).path',
+];
 
 export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 	{
@@ -275,6 +285,29 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 			'permissions',
 		],
 		result: [],
+	},
+	{
+		kind: 'request',
+		method: CODEX_METHOD.skillsList,
+		params: ['cwds[]'],
+		result: [
+			'data[].skills[].name',
+			'data[].skills[].description',
+			'data[].skills[].shortDescription',
+			'data[].skills[].interface.shortDescription',
+			'data[].skills[].path',
+			'data[].skills[].scope',
+			...['repo', 'user', 'system', 'admin'].map((scope) => `data[].skills[].scope==${scope}`),
+			'data[].skills[].enabled',
+			'data[].skills[].pluginId',
+		],
+	},
+	{ kind: 'request', method: CODEX_METHOD.threadCompactStart, params: ['threadId'], result: [] },
+	{
+		kind: 'request',
+		method: CODEX_METHOD.reviewStart,
+		params: ['threadId', 'target.type', 'target.type==uncommittedChanges', 'target.type==custom', 'target(type=custom).instructions'],
+		result: TURN('turn'),
 	},
 	{
 		kind: 'notification',

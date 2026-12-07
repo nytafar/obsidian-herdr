@@ -3,8 +3,11 @@
  * a managed Codex agent's thread, whose content comes over the App Server
  * (`src/codex/threadConversation.ts`), not from a transcript.
  *
- * Its name, its tool table and its permission presets; no `/` list and no
- * screen to answer on. The models and each model's efforts are not here:
+ * Its name, its tool table and its permission presets; no screen to answer
+ * on. Its `/` list is not here either: the thread's skills come from the
+ * agent's own App Server (`../../codex/slashCommands.ts`, read by the managed
+ * agent), so the vocabulary carries no commands of its own. The models and
+ * each model's efforts are not here:
  * the agent's own App Server lists them (`model/list`), so the session bar
  * takes them from the managed sender (`../../hc/managedSenders.ts`). It is deliberately not an
  * `AgentFormat` and not in `FORMATS` (`../format.ts`): that list is the

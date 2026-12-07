@@ -21,6 +21,8 @@ import {
 	parseLoadedThreadsResult,
 	parseModelListResult,
 	parseNotification,
+	parseReviewStartResult,
+	parseSkillsListResult,
 	parseServerRequest,
 	parseThreadResult,
 	parseThreadResumeResult,
@@ -34,6 +36,9 @@ import {
 	threadStartParams,
 	threadTurnsListParams,
 	modelListParams,
+	reviewStartParams,
+	skillsListParams,
+	threadCompactStartParams,
 	threadSettingsUpdateParams,
 	turnInterruptParams,
 	turnStartParams,
@@ -49,12 +54,14 @@ import {
 	type WireContractEntry,
 } from '../src/codex/wireContract';
 import { codexMode } from '../src/agents/codex/vocabulary';
+import { emptyThread, reduceEvent, reduceSnapshot } from '../src/codex/threadReducer';
 import {
 	isNotification,
 	isRequest,
 	isResponse,
 	PARITY_RECORDINGS,
 	RECORDED_VERSIONS,
+	SLASH_RECORDINGS,
 	recordedConnections,
 } from './fixtures/codexRecording';
 
@@ -170,6 +177,8 @@ const RICH_ITEMS = [
 	{ type: 'mcpToolCall', id: 'm1', server: 's', tool: 't', status: 'failed', arguments: {} },
 	{ type: 'webSearch', id: 'w1', query: 'q' },
 	{ type: 'contextCompaction', id: 'k1' },
+	{ type: 'enteredReviewMode', id: 'e1', review: 'current changes' },
+	{ type: 'exitedReviewMode', id: 'x1', review: 'No problems.' },
 	{ type: 'hookPrompt', id: 'h1', fragments: [] },
 ];
 
@@ -228,6 +237,21 @@ const SYNTHETIC_RESULTS: Record<string, unknown[]> = {
 		},
 	],
 	[CODEX_METHOD.threadSettingsUpdate]: [{}],
+	[CODEX_METHOD.skillsList]: [
+		{
+			data: [
+				{
+					cwd: '/w',
+					errors: [],
+					skills: [
+						{ name: 's', description: 'd', shortDescription: 'sd', path: '/w/.agents/skills/s/SKILL.md', scope: 'admin', enabled: false, pluginId: 'p', interface: { shortDescription: 'i' } },
+					],
+				},
+			],
+		},
+	],
+	[CODEX_METHOD.threadCompactStart]: [{}],
+	[CODEX_METHOD.reviewStart]: [{ turn: RICH_TURN, reviewThreadId: 'thread-1' }],
 };
 
 const T = { threadId: 'thread-1', turnId: 'turn-1' };
@@ -309,6 +333,9 @@ const RESULT_PARSERS: Record<string, (result: unknown) => unknown> = {
 	[CODEX_METHOD.turnInterrupt]: () => undefined,
 	[CODEX_METHOD.modelList]: parseModelListResult,
 	[CODEX_METHOD.threadSettingsUpdate]: () => undefined,
+	[CODEX_METHOD.skillsList]: parseSkillsListResult,
+	[CODEX_METHOD.threadCompactStart]: () => undefined,
+	[CODEX_METHOD.reviewStart]: parseReviewStartResult,
 };
 
 /** What each builder sends, by method; one call per shape. */
@@ -323,8 +350,8 @@ const SENT: Record<string, unknown[]> = {
 		threadTurnsListParams('t', { cursor: null, limit: 5, sortDirection: 'asc' }),
 	],
 	[CODEX_METHOD.threadLoadedList]: [threadLoadedListParams()],
-	[CODEX_METHOD.turnStart]: [turnStartParams('t', 'hi', 'intent-1')],
-	[CODEX_METHOD.turnSteer]: [turnSteerParams('t', 'turn-1', 'more', 'intent-2')],
+	[CODEX_METHOD.turnStart]: [turnStartParams('t', 'hi', 'intent-1'), turnStartParams('t', '$s hi', 'intent-3', [{ name: 's', path: '/w/s/SKILL.md' }])],
+	[CODEX_METHOD.turnSteer]: [turnSteerParams('t', 'turn-1', 'more', 'intent-2'), turnSteerParams('t', 'turn-1', '$s more', 'intent-4', [{ name: 's', path: '/w/s/SKILL.md' }])],
 	[CODEX_METHOD.turnInterrupt]: [turnInterruptParams('t', 'turn-1')],
 	[CODEX_METHOD.modelList]: [modelListParams(null), modelListParams('next')],
 	[CODEX_METHOD.threadSettingsUpdate]: [
@@ -332,6 +359,9 @@ const SENT: Record<string, unknown[]> = {
 		threadSettingsUpdateParams('t', { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', permissions: ':workspace' }),
 		threadSettingsUpdateParams('t', { approvalPolicy: 'never', approvalsReviewer: 'user', permissions: ':danger-full-access' }),
 	],
+	[CODEX_METHOD.skillsList]: [skillsListParams('/w'), skillsListParams(null)],
+	[CODEX_METHOD.threadCompactStart]: [threadCompactStartParams('t')],
+	[CODEX_METHOD.reviewStart]: [reviewStartParams('t', { type: 'uncommittedChanges' }), reviewStartParams('t', { type: 'custom', instructions: 'look' })],
 	[CODEX_METHOD.commandApproval]: [commandApprovalResult('accept')],
 	[CODEX_METHOD.fileChangeApproval]: [],
 };
@@ -356,7 +386,7 @@ function readAll(): Reads {
 	};
 	const known = new Set(WIRE_CONTRACT.map((e) => e.method as string));
 
-	for (const version of [...RECORDED_VERSIONS, ...PARITY_RECORDINGS]) {
+	for (const version of [...RECORDED_VERSIONS, ...PARITY_RECORDINGS, ...SLASH_RECORDINGS]) {
 		for (const connection of recordedConnections(version)) {
 			const asked = new Map<string | number, string>();
 			for (const line of connection.lines) {
@@ -651,5 +681,47 @@ describe.each(PARITY_RECORDINGS)('the session bar’s facts in the %s recording 
 			expect(one.contextWindow).toBe(258400);
 			expect(one.total).toBe(one.input + one.output);
 		}
+	});
+});
+
+describe.each(SLASH_RECORDINGS)('the `/` list’s facts in the %s recording', (version) => {
+	const lines = recordedConnections(version)
+		.filter((connection) => connection.client === 'native')
+		.flatMap((connection) => connection.lines);
+
+	it('skills/list gives each skill with its scope and its SKILL.md', () => {
+		const [answer] = answersTo(version, CODEX_METHOD.skillsList)
+			.map(parseSkillsListResult)
+			.filter((skills) => skills.some((skill) => skill.name === 'rig-skill'));
+		const byName = new Map((answer ?? []).map((skill) => [skill.name, skill]));
+		expect(byName.get('rig-skill')).toMatchObject({ scope: 'repo', enabled: true, description: 'Answers with the rig marker when asked to.' });
+		expect(byName.get('rig-skill')?.path).toMatch(/\/\.agents\/skills\/rig-skill\/SKILL\.md$/);
+		expect(byName.get('rig-user-skill')?.scope).toBe('user');
+		expect(byName.get('imagegen')).toMatchObject({ scope: 'system', description: 'Generate or edit images for websites, games, and more' });
+	});
+
+	it('folds into turns that all end: a review’s inner turn is its outer one’s, and the compaction and the review show', () => {
+		const state = emptyThread();
+		reduceSnapshot(state, 1, []);
+		const started = lines.find((line) => line.dir === 'in' && line.msg.method === 'turn/started')?.msg.params as { threadId?: string } | undefined;
+		for (const line of lines) {
+			if (line.dir !== 'in' || !isNotification(line.msg)) continue;
+			const event = parseNotification(line.msg.method ?? '', line.msg.params);
+			if (event && 'threadId' in event && event.threadId === started?.threadId) reduceEvent(state, 1, event);
+		}
+		expect(state.turns.filter((turn) => !turn.outcome).map((turn) => turn.id)).toEqual([]);
+		expect(state.turns.map((turn) => turn.prompt)).toContain('$rig-skill hello slash3');
+		const entries = state.turns.flatMap((turn) => turn.entries);
+		expect(entries.some((entry) => entry.kind === 'compaction')).toBe(true);
+		// The review model's own message, started and never completed, gives way to the review Codex sends after it.
+		const texts = entries.flatMap((entry) => (entry.kind === 'text' ? [entry.text] : []));
+		expect(texts.filter((text) => text.startsWith('ok Review the current'))).toHaveLength(1);
+		const notices = entries.flatMap((entry) => (entry.kind === 'notice' ? [entry.text] : []));
+		expect(notices).toEqual([
+			'Code review started: current changes',
+			'Code review finished',
+			'Code review started: Review the rig for problems.',
+			'Code review finished',
+		]);
 	});
 });

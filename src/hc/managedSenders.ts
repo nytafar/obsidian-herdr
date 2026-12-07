@@ -20,6 +20,9 @@
  *   from the models the App Server lists with each model's own efforts, and
  *   Codex's `/permissions` presets; the readout's breakdown is the newest
  *   call's usage. Nothing is shown as changed until Codex says it is.
+ * - the `/` list (slash recordings): the thread's skills from its own App
+ *   Server, and `/compact` and `/review`, which `prompt.send` runs as their
+ *   calls (`ManagedAgent.prompt`). A Codex pane that is not managed has none.
  */
 
 import { codexPreset } from '../agents/codex/vocabulary';
@@ -30,6 +33,7 @@ import type { IntentReceipt } from '../agentSession/intent';
 import type { WaitingResponder } from '../native/pendingRequest';
 import type { ScreenAccess } from '../native/screenAccess';
 import type { AgentControls, WireGuard } from '../native/agentControls';
+import type { CommandCatalogSource } from '../native/commandCatalog';
 import type { HcManagedAgents } from './managedAgents';
 
 /** Said when keys or the screen are asked of a managed agent's terminal from the native view. */
@@ -173,6 +177,18 @@ export function managedGuard(inner: WireGuard, agents: Agents): WireGuard {
 				},
 			};
 		},
+	};
+}
+
+/**
+ * The `/` list of a Codex pane: a managed agent's, read from its own App
+ * Server for the pane's folder; nothing for any other Codex pane.
+ */
+export function managedCommandCatalog(agents: Agents): CommandCatalogSource {
+	const agentAt = (paneId: string | undefined) => (paneId ? (agents()?.pane(paneId)?.agent ?? null) : null);
+	return {
+		catalog: (cwd, paneId) => agentAt(paneId)?.commandCatalog(cwd) ?? [],
+		prefetch: (cwd, paneId) => agentAt(paneId)?.prefetchCommands(cwd),
 	};
 }
 

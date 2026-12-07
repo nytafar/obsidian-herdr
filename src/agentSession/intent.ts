@@ -23,10 +23,19 @@
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { sameRequestKey, type RequestKey } from './ref';
 
+/**
+ * A skill sent beside a message's text, by name and the file the agent
+ * reads it from (Codex's skill input, picked from the `/` list).
+ */
+export interface IntentSkill {
+	name: string;
+	path: string;
+}
+
 /** One thing the user wants the agent to do. */
 export type AgentIntent =
-	| { type: 'prompt'; intentId: string; text: string }
-	| { type: 'steer'; intentId: string; turnId: string; text: string }
+	| { type: 'prompt'; intentId: string; text: string; skills?: readonly IntentSkill[] }
+	| { type: 'steer'; intentId: string; turnId: string; text: string; skills?: readonly IntentSkill[] }
 	| { type: 'interrupt'; intentId: string; turnId: string }
 	| { type: 'answer'; intentId: string; request: RequestKey; answer: WaitingAnswer };
 

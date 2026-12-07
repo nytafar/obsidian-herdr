@@ -11,6 +11,14 @@
  * as `clientId` (a steer's too, measured in `steer-echo/`), the reply, and
  * `turn/completed`; a steer with no turn running is `-32600`; a thread
  * resumes only once its first turn started.
+ *
+ * And from the slash recordings: `skills/list` answers the skills it is
+ * given per folder; a prompt's skill items come back in its `userMessage`;
+ * `thread/compact/start` runs a turn of its own with a `contextCompaction`
+ * item; `review/start` answers with an outer turn that has no `turn/started`,
+ * starts an inner turn whose `rootTurnId` is the outer one, sends every item
+ * under the outer turn's id, completes the outer turn only, and keeps the
+ * inner one `interrupted` before it.
  */
 
 import type { MessageChannel } from '../../src/codex/wsClient';
@@ -20,6 +28,8 @@ type Json = Record<string, unknown>;
 
 interface RawTurn {
 	id: string;
+	/** A review's inner turn: the outer turn it runs in. */
+	rootTurnId?: string;
 	items: Json[];
 	status: 'inProgress' | 'completed' | 'interrupted';
 }
@@ -105,6 +115,8 @@ export class FakeAppServer {
 	readonly answers: { id: number | string; result: unknown }[] = [];
 	/** What `model/list` answers. */
 	models: Json[] = MODELS;
+	/** What `skills/list` answers per folder, in its own shape; a folder not here has none. */
+	skills = new Map<string, Json[]>();
 	/** Whether an answer resolves its request at once; false keeps the server asking (an answer not taken). */
 	resolveOnAnswer = true;
 	private n = 0;
@@ -348,17 +360,19 @@ export class FakeAppServer {
 				connection.threads.add(thread.id);
 				const text = inputText(params);
 				const clientId = typeof params.clientUserMessageId === 'string' ? params.clientUserMessageId : null;
+				// The input as sent, skill items too, as the thread echoes it (slash recordings).
+				const content = Array.isArray(params.input) ? (params.input as Json[]) : undefined;
 				const running = this.running(thread);
 				if (running) {
 					// Merged into the running turn (finding S2): the answer is that turn.
 					reply({ turn: this.turnJson(running, false) });
-					this.addItem(thread, running, this.userItem(text, clientId));
+					this.addItem(thread, running, this.userItem(text, clientId, content));
 					return;
 				}
 				const turn: RawTurn = { id: this.id('turn'), status: 'inProgress', items: [] };
 				thread.turns.push(turn);
 				reply({ turn: this.turnJson(turn, false) });
-				this.started(thread, turn, text, clientId);
+				this.started(thread, turn, text, clientId, content);
 				return;
 			}
 			case 'turn/steer': {
@@ -372,6 +386,51 @@ export class FakeAppServer {
 			}
 			case 'model/list':
 				return reply({ data: this.models, nextCursor: null });
+			case 'skills/list': {
+				const cwds = Array.isArray(params.cwds) ? params.cwds.map(String) : [[...connection.threads].map((id) => this.threads.get(id)?.cwd ?? '/')[0] ?? '/'];
+				return reply({ data: cwds.map((cwd) => ({ cwd, errors: [], skills: this.skills.get(cwd) ?? [] })) });
+			}
+			case 'thread/compact/start': {
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				reply({});
+				const turn: RawTurn = { id: this.id('turn'), status: 'inProgress', items: [] };
+				thread.turns.push(turn);
+				this.notify(thread.id, 'turn/started', { threadId: thread.id, turn: this.turnJson(turn, false) });
+				this.addItem(thread, turn, { type: 'contextCompaction', id: this.id('compact') });
+				this.complete(thread, turn, 'completed');
+				return;
+			}
+			case 'review/start': {
+				const thread = this.threads.get(String(params.threadId));
+				if (!thread) return refuse(-32600, 'thread not found');
+				const target = (params.target ?? {}) as Json;
+				const custom = target.type === 'custom' && typeof target.instructions === 'string' ? target.instructions : null;
+				const outer: RawTurn = { id: this.id('turn'), status: 'inProgress', items: [] };
+				const inner: RawTurn = { id: this.id('turn'), rootTurnId: outer.id, status: 'inProgress', items: [] };
+				thread.turns.push(inner, outer);
+				const entered = { type: 'enteredReviewMode', id: this.id('review'), review: custom ?? 'current changes' };
+				reply({ turn: { ...this.turnJson(outer, false), items: [entered] }, reviewThreadId: thread.id });
+				const under = (item: Json): void => {
+					outer.items.push(item);
+					this.notify(thread.id, 'item/started', { threadId: thread.id, turnId: outer.id, item });
+					this.notify(thread.id, 'item/completed', { threadId: thread.id, turnId: outer.id, item });
+				};
+				under(entered);
+				this.notify(thread.id, 'turn/started', { threadId: thread.id, turn: this.turnJson(inner, false) });
+				const prompt = this.userItem(custom ?? 'Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.', null);
+				// The prompt is the inner turn's on disk, and comes under the outer turn's id live.
+				inner.items.push(prompt);
+				this.notify(thread.id, 'item/started', { threadId: thread.id, turnId: outer.id, item: prompt });
+				this.notify(thread.id, 'item/completed', { threadId: thread.id, turnId: outer.id, item: prompt });
+				// The review model's own message: started, never completed, and not kept.
+				this.notify(thread.id, 'item/started', { threadId: thread.id, turnId: outer.id, item: this.agentItem('No problems found.') });
+				under({ type: 'exitedReviewMode', id: this.id('review'), review: 'No problems found.' });
+				under(this.agentItem('No problems found.'));
+				inner.status = 'interrupted';
+				this.complete(thread, outer, 'completed');
+				return;
+			}
 			case 'thread/settings/update': {
 				const thread = this.threads.get(String(params.threadId));
 				if (!thread) return refuse(-32600, 'thread not found');
@@ -406,9 +465,9 @@ export class FakeAppServer {
 		return turn;
 	}
 
-	private started(thread: RawThread, turn: RawTurn, text: string, clientId: string | null): void {
+	private started(thread: RawThread, turn: RawTurn, text: string, clientId: string | null, content?: Json[]): void {
 		this.notify(thread.id, 'turn/started', { threadId: thread.id, turn: this.turnJson(turn, false) });
-		this.addItem(thread, turn, this.userItem(text, clientId));
+		this.addItem(thread, turn, this.userItem(text, clientId, content));
 		if (this.autoComplete) {
 			this.addItem(thread, turn, this.agentItem(`ok ${text}`));
 			this.complete(thread, turn, 'completed');
@@ -433,7 +492,7 @@ export class FakeAppServer {
 	}
 
 	private running(thread: RawThread): RawTurn | null {
-		return thread.turns.find((turn) => turn.status === 'inProgress') ?? null;
+		return thread.turns.find((turn) => turn.status === 'inProgress' && turn.rootTurnId === undefined) ?? null;
 	}
 
 	private need(threadId: string): RawThread {
@@ -447,12 +506,12 @@ export class FakeAppServer {
 		return `${kind}-${this.name}-${this.n}`;
 	}
 
-	private userItem(text: string, clientId: string | null): Json {
+	private userItem(text: string, clientId: string | null, content?: Json[]): Json {
 		return {
 			type: 'userMessage',
 			id: this.id('user'),
 			clientId,
-			content: [{ type: 'text', text, text_elements: [] }],
+			content: content ?? [{ type: 'text', text, text_elements: [] }],
 			startedAtMs: 1,
 			completedAtMs: 1,
 		};
@@ -465,6 +524,7 @@ export class FakeAppServer {
 	private turnJson(turn: RawTurn, withItems: boolean): Json {
 		return {
 			id: turn.id,
+			rootTurnId: turn.rootTurnId ?? turn.id,
 			items: withItems ? turn.items : [],
 			itemsView: withItems ? 'full' : 'notLoaded',
 			status: turn.status === 'inProgress' ? 'inProgress' : turn.status,

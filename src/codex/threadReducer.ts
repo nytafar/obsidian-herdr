@@ -42,6 +42,7 @@ import {
 	TurnDraft,
 	type CompactionEntry,
 	type ConversationState,
+	type NoticeEntry,
 	type ReduceResult,
 	type SteerEntry,
 	type TextEntry,
@@ -158,6 +159,8 @@ function endedByItself(item: WireItem): boolean {
 			return item.status !== 'inProgress';
 		case 'userMessage':
 		case 'contextCompaction':
+		case 'enteredReviewMode':
+		case 'exitedReviewMode':
 			return true;
 		default:
 			return false;
@@ -240,6 +243,15 @@ function entryOf(item: Exclude<WireItem, { type: 'userMessage' }>, ended: boolea
 			const entry: CompactionEntry = { kind: 'compaction', summary: '' };
 			return entry;
 		}
+		// As Codex's TUI says them; the review itself is the agent message that follows.
+		case 'enteredReviewMode': {
+			const entry: NoticeEntry = { kind: 'notice', text: item.review ? `Code review started: ${item.review}` : 'Code review started', at: '' };
+			return entry;
+		}
+		case 'exitedReviewMode': {
+			const entry: NoticeEntry = { kind: 'notice', text: 'Code review finished', at: '' };
+			return entry;
+		}
 		case 'other':
 			return tool(item.id, item.itemType || 'item', { type: item.itemType }, rawJson(item.raw), ended ? 'unknown' : 'running', {
 				kind: 'item',
@@ -253,6 +265,15 @@ function rawJson(raw: unknown): string {
 	} catch {
 		return '';
 	}
+}
+
+/**
+ * The turn a wire turn is shown as: its own, or the one it runs inside. A
+ * review's model turn is started under its own id, while its items and its
+ * outcome come under the turn `review/start` answered with (slash recordings).
+ */
+function turnIdOf(wire: WireTurn): string {
+	return wire.rootTurnId ?? wire.id;
 }
 
 /** One fold: the draft over the state's turns, and what it saw. */
@@ -326,10 +347,28 @@ class Fold {
 			turn.entries.splice(where, 0, entry);
 		}
 		const record: ThreadItemRecord = { turnId: turn.id, entry, ended, liveEpoch };
+		if (item.type === 'exitedReviewMode') this.dropReviewDraft(turn);
 		this.state.items.set(item.id, record);
 		if (ended) this.endedItems.push(item.id);
 		this.draft.touch(turn.id);
 		return record;
+	}
+
+	/**
+	 * A review ended: the review model's own message, started and never
+	 * completed, goes. Codex sends the review as a message of its own after
+	 * it, and keeps only that one in the thread (slash recordings).
+	 */
+	private dropReviewDraft(turn: Turn): void {
+		for (const [id, record] of this.state.items) {
+			if (record.turnId !== turn.id || record.ended || record.entry?.kind !== 'text') continue;
+			const at = turn.entries.indexOf(record.entry);
+			if (at >= 0) turn.entries.splice(at, 1);
+			record.entry = null;
+			record.ended = true;
+			record.liveEpoch = null;
+			this.endedItems.push(id);
+		}
 	}
 
 	/** Replaces a held item, not ended, with its whole new content. */
@@ -367,15 +406,28 @@ class Fold {
 		return this.add(turn, item, ended, liveEpoch, true, at);
 	}
 
-	/** The epoch's events have reached this item: what they add next in its turn goes after it. */
+	/**
+	 * The epoch's events have reached this item: what they add next in its
+	 * turn goes after it. A prompt the epoch's events reach after they placed
+	 * items of its turn (a review's, which comes after the review's start,
+	 * slash recordings) leaves the place where it was.
+	 */
 	follow(record: ThreadItemRecord, epoch: number): void {
+		const held = this.state.cursors.get(record.turnId);
+		if (record.entry === null && held?.epoch === epoch && held.after !== 'prompt') return;
 		this.state.cursors.set(record.turnId, { epoch, after: record.entry ?? 'prompt' });
 	}
 
-	/** Merges one turn of a snapshot or a page: its outcome, and the items it has that the state lacks or holds unfinished. */
+	/**
+	 * Merges one turn of a snapshot or a page: its outcome, and the items it
+	 * has that the state lacks or holds unfinished. A turn inside another (a
+	 * review's model turn) gives its items to that one and no outcome: the
+	 * thread keeps it `interrupted` though the review it ran in completed.
+	 */
 	mergeTurn(wire: WireTurn, place: { at: number } | 'last'): void {
-		const turn = this.turn(wire.id, place);
-		const over = turnOutcome(wire.status) !== null;
+		const inner = wire.rootTurnId !== undefined;
+		const turn = this.turn(turnIdOf(wire), place);
+		const over = !inner && turnOutcome(wire.status) !== null;
 		let cursor = -1;
 		wire.items.forEach((item, index) => {
 			const ended = over || endedByItself(item);
@@ -392,7 +444,7 @@ class Fold {
 			const record = this.add(turn, item, ended, null, false, at);
 			if (record.entry) cursor = turn.entries.indexOf(record.entry) + 1;
 		});
-		this.outcome(turn, wire);
+		if (!inner) this.outcome(turn, wire);
 	}
 
 	/** Where the first of `items` the turn already shows stands; the end when none. */
@@ -429,7 +481,7 @@ function placeOf(state: ThreadState, page: readonly WireTurn[], index: number, s
 function mergePage(state: ThreadState, turns: readonly WireTurn[], side: 'newest' | 'earlier'): ThreadReduceResult {
 	const fold = new Fold(state);
 	turns.forEach((wire, index) => {
-		const held = state.turns.some((turn) => turn.id === wire.id);
+		const held = state.turns.some((turn) => turn.id === turnIdOf(wire));
 		fold.mergeTurn(wire, held ? 'last' : placeOf(state, turns, index, side));
 	});
 	return fold.finish();
@@ -456,11 +508,14 @@ export function reduceEvent(state: ThreadState, epoch: number, event: CodexEvent
 	if (epoch !== state.epoch) return fold.finish();
 	switch (event.type) {
 		case 'turnStarted':
-			fold.turn(event.turn.id);
+			fold.turn(turnIdOf(event.turn));
 			break;
-		case 'turnCompleted':
-			fold.outcome(fold.turn(event.turn.id), event.turn);
+		case 'turnCompleted': {
+			const turn = fold.turn(turnIdOf(event.turn));
+			// A turn inside another ends with it: only the outer turn's outcome is the turn's.
+			if (event.turn.rootTurnId === undefined) fold.outcome(turn, event.turn);
 			break;
+		}
 		case 'itemStarted': {
 			const held = state.items.get(event.item.id);
 			if (held) {

@@ -38,6 +38,8 @@ import {
 	parseInitializeResult,
 	parseLoadedThreadsResult,
 	parseModelListResult,
+	parseReviewStartResult,
+	parseSkillsListResult,
 	parseNotification,
 	parseServerRequest,
 	parseThreadResult,
@@ -46,6 +48,9 @@ import {
 	parseTurnStartResult,
 	parseTurnSteerResult,
 	modelListParams,
+	reviewStartParams,
+	skillsListParams,
+	threadCompactStartParams,
 	threadLoadedListParams,
 	threadReadParams,
 	threadResumeParams,
@@ -61,10 +66,13 @@ import {
 	type InitializeResult,
 	type LoadedThreadsResult,
 	type ModelListResult,
+	type ReviewTarget,
 	type ThreadSettingsChange,
 	type TurnsListRequest,
 	type TurnsPageRequest,
 	type WireModel,
+	type WireSkill,
+	type WireSkillInput,
 	type WireThread,
 	type WireThreadSettings,
 	type WireTurn,
@@ -357,18 +365,33 @@ export class CodexLink {
 	 * `turn/start`. While a turn runs, the server answers with the running
 	 * turn and folds the text into it as a steer (finding S2).
 	 */
-	startTurn(text: string, clientUserMessageId: string, options?: RequestOptions): Promise<WireTurn> {
-		return this.call(CODEX_METHOD.turnStart, turnStartParams(this.thread, text, clientUserMessageId), parseTurnStartResult, options);
+	startTurn(text: string, clientUserMessageId: string, skills: readonly WireSkillInput[] = [], options?: RequestOptions): Promise<WireTurn> {
+		return this.call(CODEX_METHOD.turnStart, turnStartParams(this.thread, text, clientUserMessageId, skills), parseTurnStartResult, options);
 	}
 
 	/** `turn/steer`; fails with -32600 once `expectedTurnId` has ended (`stale-turn`). */
-	steerTurn(expectedTurnId: string, text: string, clientUserMessageId: string, options?: RequestOptions): Promise<string> {
+	steerTurn(expectedTurnId: string, text: string, clientUserMessageId: string, skills: readonly WireSkillInput[] = [], options?: RequestOptions): Promise<string> {
 		return this.call(
 			CODEX_METHOD.turnSteer,
-			turnSteerParams(this.thread, expectedTurnId, text, clientUserMessageId),
+			turnSteerParams(this.thread, expectedTurnId, text, clientUserMessageId, skills),
 			parseTurnSteerResult,
 			options,
 		);
+	}
+
+	/** `skills/list` for `cwd` (null: the thread's own folder), every scope's skills in one list. */
+	listSkills(cwd: string | null, options?: RequestOptions): Promise<WireSkill[]> {
+		return this.call(CODEX_METHOD.skillsList, skillsListParams(cwd), parseSkillsListResult, options);
+	}
+
+	/** `thread/compact/start`: answered `{}`, then a turn of its own with a `contextCompaction` item (slash recordings). */
+	compactThread(options?: RequestOptions): Promise<void> {
+		return this.call(CODEX_METHOD.threadCompactStart, threadCompactStartParams(this.thread), () => undefined, options);
+	}
+
+	/** `review/start`, inline: answers with the review's turn, whose items and outcome follow as events (slash recordings). */
+	startReview(target: ReviewTarget, options?: RequestOptions): Promise<WireTurn> {
+		return this.call(CODEX_METHOD.reviewStart, reviewStartParams(this.thread, target), parseReviewStartResult, options);
 	}
 
 	/** Every model `model/list` offers, page by page (a few pages at most). */
