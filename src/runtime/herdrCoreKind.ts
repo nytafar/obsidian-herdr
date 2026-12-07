@@ -544,6 +544,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			links.clear();
 			return Promise.resolve();
 		},
+		// The hidden preview moved (§8.1): each connection's bindings are read again under it.
+		settingsChanged: () => {
+			for (const agents of managedByEndpoint.values()) agents.platformChanged();
+		},
 		// A runtime gone from the registry takes its link along.
 		registryChanged: (runtimes) => {
 			const ids = new Set(runtimes.map((runtime) => runtime.id));

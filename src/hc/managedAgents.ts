@@ -258,6 +258,17 @@ export class HcManagedAgents implements ConversationSource {
 		return run;
 	}
 
+	/**
+	 * What the platform rule reads moved (the hidden preview turned on or
+	 * off while connected, §8.1): the bindings are read again under it now,
+	 * not at the next terminal event, and whoever shows the offer is told.
+	 */
+	platformChanged(): void {
+		if (this.disposed) return;
+		this.sync();
+		this.options.offerChanged?.();
+	}
+
 	/** The connection went: what its check found, or is still finding, is not the next one's. */
 	forgetPreflight(): void {
 		this.preflightGeneration++;

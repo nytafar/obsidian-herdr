@@ -42,7 +42,8 @@ vi.mock('../src/herdr/binary', async (importOriginal) => {
 const { AgentCatalogs } = await import('../src/agents/catalogs');
 const { ListRuntime } = await import('../src/runtime/listRuntime');
 const { startMenuItems } = await import('../src/views/startMenu');
-const { PREFLIGHT_SCRIPT } = await import('../src/codex/managed');
+const { PREFLIGHT_SCRIPT, serverLabels, commitLabels, tuiLabels } = await import('../src/codex/managed');
+const { managedAgentsOf } = await import('../src/hc/managedAgents');
 const { PREFLIGHT_NOT_RUN } = await import('../src/hc/managedAgents');
 const { newRuntime, defaultLocalRuntime } = await import('../src/runtimes');
 const { DEFAULT_SETTINGS } = await import('../src/settings');
@@ -97,11 +98,11 @@ afterEach(() => {
 	spawnNow = null;
 });
 
-function rig(runtimeConfig: RuntimeConfig, os: NodeJS.Platform, more: Partial<HerdrSettings> = {}): Rig {
+function rig(runtimeConfig: RuntimeConfig, os: NodeJS.Platform, more: Partial<HerdrSettings> = {}, terminals: unknown[] = []): Rig {
 	Object.defineProperty(process, 'platform', { value: os, configurable: true });
 	const preflights: Rig['preflights'] = [];
 	const { spawn, cores } = fakeSpawner((core) => {
-		core.handlers.set('events.subscribe', () => ({ seq: 1, channel: 1, terminals: [] }));
+		core.handlers.set('events.subscribe', () => ({ seq: 1, channel: 1, terminals }));
 		core.handlers.set('doc.get', () => ({ value: { spaces: [{ id: 's1', name: 'hvelv' }] }, version: 1 }));
 		core.handlers.set('templates.list', () => ({ templates: [] }));
 		core.handlers.set('server.status', () => ({}));
@@ -265,6 +266,39 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 			text: 'Codex (managed): not offered, Codex 0.160.0 is older than 0.172.0, the first that managed mode runs.',
 			warning: true,
 		});
+	});
+
+	it('the preview turned on while connected makes an existing binding managed at once, with no terminal event (§8.1)', async () => {
+		const bindingId = '0000000a-0000-4000-8000-000000000000';
+		const scope = 'space:s1';
+		const socket = '/run/user/1000/gjetr/codex/0000000a-1.sock';
+		const codex = { path: '/home/lasse/.local/bin/codex', version: '0.174.0' };
+		const labels = {
+			...serverLabels({ bindingId, scope, generation: 1, socket, codex }),
+			...commitLabels('thread-a'),
+		};
+		const server = { address: 't1', name: 'gjetr-codex-0000000a', state: 'live', cwd: '/home/lasse/hvelv', cols: 80, rows: 24, turn: 0, status: { state: 'idle' }, labels };
+		const binding = { session: { agent: 'codex', endpointId: OMA.id, scope, bindingId, sessionId: 'thread-a', generation: 1 }, socket, codex, server: 't1', tui: null };
+		const tui = {
+			address: 't2',
+			name: 'gjetr-codex-0000000a-t',
+			state: 'live',
+			cwd: '/home/lasse/hvelv',
+			cols: 80,
+			rows: 24,
+			turn: 0,
+			status: { state: 'idle' },
+			labels: { 'obsidian-herdr.agent': 'codex', 'herdr.space': 's1', ...tuiLabels(binding) },
+		};
+		const r = rig(OMA, 'darwin', {}, [server, tui]);
+		await connect(r);
+		const agents = managedAgentsOf(r.runtime.current?.scope);
+		expect(agents?.scopeKey()).toBe(scope);
+		expect(agents?.pane('t2')).toBeNull();
+		r.settings.codexManagedRemotePreview = true;
+		// What main.ts runs when data.json changed under it (onExternalSettingsChange).
+		r.runtime.settingsChanged();
+		expect(agents?.pane('t2')?.role).toBe('tui');
 	});
 
 	it('the preview turned on while connected asks the preflight then, not only on the next connection', async () => {
