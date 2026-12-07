@@ -34,6 +34,17 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
 Linux or macOS host, with Obsidian on that machine for now.
 
+### Fixed
+
+- **Claude Code (controlled) works on a herdr-core reached over SSH.** Its
+  native view said "no Claude session label" and never opened, so nothing
+  could be sent: Claude's session hook does not label a controlled
+  terminal on Linux or macOS. Gjetr now asks the agent's machine where the
+  conversation is kept. The same holds on the phone.
+- **Open as TUI on a controlled agent that has had no message yet** starts
+  Claude on that session instead of failing with "No conversation found"
+  and leaving a shell. The way back does the same.
+
 ## 0.11.3 — 2026-12-06
 
 ### Fixed

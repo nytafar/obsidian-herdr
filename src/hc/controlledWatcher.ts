@@ -15,9 +15,11 @@
  *   (the wrapper's `sh`), so the hook watcher's foreground rule (ADR-0006)
  *   does not apply. Without such a label the format finds the transcript
  *   from cwd and session under this machine's home, which is right only for
- *   a runtime on this machine (`localTranscripts`); anywhere else the view
- *   says why it cannot show the agent, as it does for a TUI pane with no
- *   label (#216 review).
+ *   a runtime on this machine (`localTranscripts`). The hook never labels a
+ *   controlled terminal on a POSIX host, since the wrapper takes Claude off
+ *   the tty, so anywhere else the core's machine is asked where it is
+ *   (`./controlledTranscript.ts`); where it cannot tell, the view says why
+ *   it cannot show the agent, as it does for a TUI pane with no label.
  * - **Answered by protocol only** (`PaneSnapshot.answeredByProtocol`): the
  *   waiting card never reads or answers the screen, which is JSON, and shows
  *   a neutral card between hc's `blocked` and the request's own line.
@@ -136,6 +138,9 @@ export function controlledSessionWatcher(
 		const agent = agents.get(paneId);
 		const session = sessionOf(terminal, agent?.sessionId);
 		const label = sessionLabelOf(terminal.labels);
+		// The hook's label when it names the session; on another machine, else where its core says.
+		const transcriptPath =
+			label && label.sessionId === session ? label.transcriptPath : localTranscripts ? null : agents.transcriptPath(paneId, session);
 		const request = agent?.request ?? null;
 		const status: AgentStatus = request ? 'blocked' : pane.agentStatus;
 		const blockKind: BlockKind | undefined = request
@@ -151,7 +156,7 @@ export function controlledSessionWatcher(
 			cwd: pane.cwd,
 			agent: CONTROLLED_AGENT,
 			agentSession: session,
-			...(label && label.sessionId === session ? { transcriptPath: label.transcriptPath } : {}),
+			...(transcriptPath ? { transcriptPath } : {}),
 			agentStatus: status,
 			...(blockKind ? { blockKind } : {}),
 			...(request ? { request } : {}),
@@ -163,15 +168,15 @@ export function controlledSessionWatcher(
 	/**
 	 * Why a controlled terminal cannot be shown, or null: only when its
 	 * transcript cannot be found, which is on another machine with no hook
-	 * label naming the session (#216 review). The cards and the prompt box
-	 * work without it, but a view with no conversation and no word on why
-	 * reads as broken.
+	 * label naming the session and a core that cannot tell where it is
+	 * (#216 review). The cards and the prompt box work without it, but a
+	 * view with no conversation and no word on why reads as broken.
 	 */
 	const controlledUnavailable = (paneId: string): string | null => {
 		const terminal = scope.terminal(paneId);
 		if (!terminal || !isControlledTerminal(terminal) || localTranscripts) return null;
 		const session = sessionOf(terminal, agents.get(paneId)?.sessionId);
-		return sessionLabelOf(terminal.labels)?.sessionId === session ? null : NATIVE_NO_LABEL_REASON;
+		return agents.transcriptPath(paneId, session) ? null : NATIVE_NO_LABEL_REASON;
 	};
 
 	/**
@@ -193,9 +198,14 @@ export function controlledSessionWatcher(
 			else for (const each of new Set([...known, ...last.keys()])) check(each);
 		});
 		const offAgents = agents.on((address) => check(address));
+		// A transcript's place found on the core's machine moves what every controlled terminal shows.
+		const offPlaces = agents.transcripts?.onChange(() => {
+			for (const each of new Set([...known, ...last.keys()])) check(each);
+		});
 		return () => {
 			offScope();
 			offAgents();
+			offPlaces?.();
 		};
 	};
 

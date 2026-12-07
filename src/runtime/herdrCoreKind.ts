@@ -61,6 +61,7 @@ import { HcTabLabels } from '../hc/tabLabels';
 import { hcSessionWatcher } from '../hc/sessionWatcher';
 import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
 import { controlledSessionWatcher } from '../hc/controlledWatcher';
+import { ControlledTranscripts } from '../hc/controlledTranscript';
 import { controlledGuard, controlledPromptSender } from '../hc/controlledSenders';
 import { HcManagedCodex } from '../hc/managedCodex';
 import { appServerAnswers } from '../codex/probe';
@@ -370,6 +371,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					...(local ? { settings: (cwd: string) => localSettingsTarget(cwd, nodeProjectRootEnv()) } : {}),
 					writeLabels: (address, labels) =>
 						labelClient ? labelClient.request('terminal.label', { terminal: address, labels }) : Promise.reject(new Error('not connected')),
+					// Where their transcripts are on the core's machine, which no hook label names.
+					transcripts: new ControlledTranscripts(<T,>(method: string, params: unknown) =>
+						labelClient ? labelClient.request<T>(method, params) : Promise.reject(new Error('not connected')),
+					),
 				});
 				liveControlled.add(agents);
 				const client = new HcClient({

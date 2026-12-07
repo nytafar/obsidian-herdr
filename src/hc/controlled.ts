@@ -73,9 +73,18 @@ export function controlledStreamRun(options: ControlledRunOptions): ControlledRu
 	return { argv: claudeWrapperArgv({ ...common, resumeReport: report }), keep: report };
 }
 
-/** The TUI's arguments after `claude`: the same session, in the mode the wrapper ran in. */
-export function controlledTuiArgs(sessionId: string, permissionMode: ClaudePermissionMode = DEFAULT_CLAUDE_PERMISSION_MODE): string[] {
-	return ['--permission-mode', permissionMode, '--resume', sessionId];
+/**
+ * The TUI's arguments after `claude`: the same session, in the mode the
+ * wrapper ran in. `--resume` it, or start it under its id (`fresh`) while
+ * Claude has written no transcript for it: a session with no prompt yet has
+ * none, and `--resume` of it ends with "No conversation found".
+ */
+export function controlledTuiArgs(
+	sessionId: string,
+	permissionMode: ClaudePermissionMode = DEFAULT_CLAUDE_PERMISSION_MODE,
+	fresh = false,
+): string[] {
+	return ['--permission-mode', permissionMode, fresh ? '--session-id' : '--resume', sessionId];
 }
 
 /**
@@ -145,6 +154,12 @@ export interface ControlledAccess {
 	session(address: string): string | null;
 	/** The stream's current permission mode, in Claude's word; null when unknown. */
 	mode(address: string): string | null;
+	/**
+	 * Whether Claude has written the transcript of `session`, which it does
+	 * only once a prompt came: false when the core's machine has no such
+	 * file, null when that cannot be told. Absent where it cannot be asked.
+	 */
+	transcriptExists?(address: string, session: string): Promise<boolean | null>;
 	/**
 	 * The controller's stop: the `interrupt` request, then `terminal.kill`.
 	 * False when no agent could be attached (the wrapper does not report),

@@ -74,6 +74,7 @@ import { HC_WIRE } from '../hc/wire';
 import { multiplexerControls } from '../native/agentControls';
 import { controlledClient, HcControlledAgents } from '../hc/controlledAgents';
 import { controlledSessionWatcher } from '../hc/controlledWatcher';
+import { ControlledTranscripts } from '../hc/controlledTranscript';
 import { controlledGuard, controlledPromptSender, type ControlledRouting } from '../hc/controlledSenders';
 import type { HcTerminalLink } from '../hc/terminalLink';
 import type { ControlledAccess } from '../hc/controlled';
@@ -200,9 +201,11 @@ export function connectionNative(
 				onTerminals: (listener) => scope.onIngested((address) => listener(address)),
 				timers: claudeTimers(timers),
 				writeLabels: (address, labels) => client.request('terminal.label', { terminal: address, labels }),
+				// No hook labels a controlled terminal on a POSIX host: its machine says where the transcript is.
+				transcripts: new ControlledTranscripts(<T,>(method: string, params: unknown) => client.request<T>(method, params)),
 			})
 		: null;
-	// This device has no home a transcript is under: only the hook's label names one.
+	// This device has no home a transcript is under: the hook's label names one, or the host does.
 	const live = controlled ? controlledSessionWatcher(base, scope, controlled, { localTranscripts: false }) : base;
 	// Before the scope resolves, the panes this phone remembers answer from memory.
 	const seeds = memory.seeds;
