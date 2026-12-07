@@ -6,6 +6,9 @@
 // in the TUI, /new in the TUI, server restart and resume failure.
 //
 //   scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex <path> [--only a,b] [--out DIR]
+//   node scripts/codex/s-codex.mjs --codex <path> ...   (macOS: no network namespace)
+//
+// hc is GJETR_HC, else /usr/bin/hc, else ~/.local/bin/hc.
 //
 // Every App Server message in and out is in messages.jsonl; run.log is the
 // run log of spec §15; results.json has every scenario's facts.
@@ -30,7 +33,13 @@ try {
 	/* not in a checkout */
 }
 results.commit = gitCommit;
-results.command = `scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs ${args.join(' ')}`;
+// run-isolated.sh says when it put the rig in its own network namespace; macOS has none.
+const netns = process.env.GJETR_RIG_NETNS === '1';
+results.command = `${netns ? 'scripts/codex/run-isolated.sh' : 'node'} scripts/codex/s-codex.mjs ${args.join(' ')}`;
+results.platform = { os: process.platform, arch: process.arch, node: process.version };
+results.isolation = netns
+	? 'network namespace (loopback only), own hc session, scratch XDG paths and Codex home'
+	: 'NO network namespace: own hc session, scratch XDG paths and HOME, scratch Codex home whose only provider is the stub';
 
 const watchdog = setTimeout(() => {
 	rig.log('WATCHDOG: stopping');
@@ -41,6 +50,7 @@ const stub = await startStub({ countFile: rig.countFile, log: (l) => rig.log(l) 
 rig.writeConfig(stub.url);
 rig.log(`codex ${CODEX} (${rig.version}); stub ${stub.url}; commit ${gitCommit}`);
 rig.log(`command ${results.command}`);
+rig.log(`platform ${process.platform} ${process.arch}, node ${process.version}; isolation: ${results.isolation}`);
 const coreStatus = rig.startCore();
 results.core = { version: coreStatus.version, pid: coreStatus.pid };
 

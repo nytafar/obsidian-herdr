@@ -3,10 +3,13 @@
 // checking that the pid answering is the one this script started. Never
 // reaches the user's core: every hc call goes through env() below.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, chmodSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 
-export const HC = '/usr/bin/hc';
+// GJETR_HC names the binary; else the system one (Linux packages), else the
+// per-user install (macOS puts hc in ~/.local/bin).
+export const HC = process.env.GJETR_HC ?? ['/usr/bin/hc', `${homedir()}/.local/bin/hc`].find((p) => existsSync(p)) ?? 'hc';
 
 export function scratch(prefix, base = '/tmp') {
 	mkdirSync(base, { recursive: true });
