@@ -142,6 +142,22 @@ export interface PaneState {
 	 * herdr-core sets it.
 	 */
 	canRestart?: boolean;
+	/**
+	 * The terminal's own name (finding `agent-names`, layer 3), where `name`
+	 * may show another layer: herdr-core's fixed `terminal.run` name. Absent
+	 * on kinds whose `name` is the agent's one name.
+	 */
+	terminalName?: string;
+	/**
+	 * The session name the agent owns (layer 2): Claude's session title,
+	 * Codex's thread name. Absent while it has none or the kind does not say.
+	 */
+	sessionName?: string;
+	/**
+	 * Whether "Rename agent" can name this agent's session (herdr-core: a
+	 * Claude or Codex agent). Absent: as the kind's capabilities say.
+	 */
+	renamable?: boolean;
 }
 
 /** A controlled agent's session and the face its terminal runs (see {@link PaneState.controlled}). */

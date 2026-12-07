@@ -21,9 +21,16 @@ import type { AgentStatus } from '../herdr/types.gen';
 import { WRAPPER_RECORD_APP, WRAPPER_RECORD_ID } from '../claude/streamWrapper';
 import type { HcEvent } from './streams';
 import { isManagedServer } from '../codex/managed';
+import { resolveAgentName, sessionNameFromTitle } from '../agentName';
 
 /** Labels herdr clients share (herdr-app `docs/labels.md`). */
 export const LABEL_SPACE = 'herdr.space';
+/**
+ * A tab id some clients label a terminal with. herdr-app never sets it on
+ * the terminals it places (measured 2026-12-07): the tab is read from the
+ * `herdr-app` layout ({@link tabPlacements}), this only where the layout has
+ * no tab for the terminal.
+ */
 export const LABEL_TAB = 'herdr.tab';
 export const LABEL_SEEN = 'herdr.seen';
 export const LABEL_PINNED = 'herdr.pinned';
@@ -59,6 +66,16 @@ export const LABEL_STREAM_VIEW = 'gjetr.stream.view';
  * changed, and by the switch, which starts the other face in it.
  */
 export const LABEL_STREAM_MODE = 'gjetr.stream.mode';
+/**
+ * The session name the agent owns (finding `agent-names`, layer 2), as Gjetr
+ * last heard it, for a face whose terminal title does not carry it: a
+ * controlled Claude's stream face (no title; written when the stream says
+ * `session_title_changed`, and by the view switch), and a managed Codex
+ * agent's App Server (written when Codex says its thread was renamed), whose
+ * row stands for the agent while its TUI is closed. A title that names the
+ * session wins over it.
+ */
+export const LABEL_SESSION_NAME = 'gjetr.session.name';
 
 /** The controlled session's id from a terminal's labels, or null when the terminal is not one. */
 export function streamSessionOf(labels: Readonly<Record<string, string>> | undefined): string | null {
@@ -495,6 +512,7 @@ export function toHcPaneState(
 	terminal: HcTerminal,
 	scopeId: string,
 	statusChangedSeq = 0,
+	tab?: TabPlacement,
 ): PaneState | null {
 	if (terminal.state === 'finished') return null;
 	// A managed Codex agent's App Server is no agent of its own (spec 0.12.0, §7 rule 3).
@@ -502,22 +520,64 @@ export function toHcPaneState(
 	const controlled = controlledOf(terminal);
 	const agent = controlled?.view === 'stream' ? 'claude' : agentKindOf(terminal);
 	if (!agent) return null;
-	return {
+	const title = stripTitleSpinner(terminal.title);
+	const titled = sessionNameFromTitle(agent, title);
+	const row: PaneState = {
 		...(controlled ? { controlled } : {}),
 		paneId: terminal.address,
 		workspaceId: scopeId,
-		tabId: terminal.labels[LABEL_TAB] ?? '',
+		tabId: tab?.tabId ?? terminal.labels[LABEL_TAB] ?? '',
 		agent,
-		name: terminal.name ?? '',
+		name: '',
 		agentStatus: hcAgentStatus(terminal),
-		title: stripTitleSpinner(terminal.title),
+		// The session name alone where the title is "name | folder", so a row does not say it twice.
+		title: titled ?? title,
 		label: '',
 		cwd: cwdOf(terminal),
 		focused: false,
 		tokens: {},
 		statusChangedSeq,
 		pinned: isPinned(terminal),
+		renamable: agent === 'claude' || agent === 'codex',
 	};
+	return nameHcRow(row, {
+		tabName: tab?.alone ? tab.name : '',
+		sessionName: titled ?? keptSessionName(terminal.labels),
+		terminalName: terminal.name ?? '',
+	});
+}
+
+/** {@link LABEL_SESSION_NAME}, or null when absent or blank. */
+export function keptSessionName(labels: Readonly<Record<string, string>> | undefined): string | null {
+	const name = labels?.[LABEL_SESSION_NAME]?.trim() ?? '';
+	return name || null;
+}
+
+/**
+ * Puts the three name layers on a row (finding `agent-names`): `name` is the
+ * one shown, `terminalName` and `sessionName` what it was chosen from. Layers
+ * left out keep what the row has.
+ */
+export function nameHcRow(
+	row: PaneState,
+	layers: { tabName?: string | null; sessionName?: string | null; terminalName?: string | null },
+): PaneState {
+	const terminalName = layers.terminalName ?? row.terminalName ?? '';
+	const sessionName = layers.sessionName ?? row.sessionName ?? null;
+	const { name } = resolveAgentName({ tabName: layers.tabName, sessionName, terminalName });
+	row.name = name;
+	row.terminalName = terminalName;
+	if (sessionName?.trim()) row.sessionName = sessionName.trim();
+	else delete row.sessionName;
+	return row;
+}
+
+/** One tab of a space: its id, its name ('' when the user gave none) and its terminals in layout order. */
+export interface HcTab {
+	id: string;
+	name: string;
+	/** Every `content.terminal` in the tab's `root`, depth-first; floating blocks are not walked. */
+	terminals: string[];
 }
 
 /** One space of the `herdr-app` document, as far as the scope reads it. */
@@ -525,7 +585,7 @@ export interface HcSpace {
 	id: string;
 	name: string;
 	folder: string;
-	tabs: { id: string; name: string }[];
+	tabs: HcTab[];
 	/**
 	 * The address of the space's first terminal: the first `content.terminal`
 	 * block walking its tabs in order, each tab's `root` depth-first, node
@@ -552,39 +612,14 @@ function firstTerminalIn(node: unknown, depth = 0): string | null {
 /** The document herdr-app keeps its spaces and tabs in. */
 export const HERDR_APP_DOC = 'herdr-app';
 
-/** Whether `address` is one of a node's terminals, at any depth. */
-function holdsTerminal(node: unknown, address: string, depth = 0): boolean {
+/** Every terminal in a tab's `root`, depth-first, node before children, as herdr-app walks it. */
+function terminalsIn(node: unknown, into: string[], depth = 0): string[] {
 	const n = record(node);
-	if (!n || depth > 64) return false;
-	if (record(n.content)?.terminal === address) return true;
-	return Array.isArray(n.children) && n.children.some((child) => holdsTerminal(child, address, depth + 1));
-}
-
-/**
- * The `herdr-app` document with the tab that holds `address` named `name`
- * (#176): herdr-app adopts a terminal labelled `herdr.space` into a new tab
- * with no name, which it shows as the tab's position. A copy with that one
- * field changed, everything else as read, so nothing herdr-app keeps is lost
- * on the write; `named` when the tab has a name already, which is never
- * overwritten; null while no tab holds the terminal yet.
- */
-export function withTabName(value: unknown, address: string, name: string): Record<string, unknown> | 'named' | null {
-	const spaces = record(value)?.spaces;
-	if (!Array.isArray(spaces)) return null;
-	for (const [s, rawSpace] of spaces.entries()) {
-		const tabs = record(rawSpace)?.tabs;
-		if (!Array.isArray(tabs)) continue;
-		for (const [t, rawTab] of tabs.entries()) {
-			const tab = record(rawTab);
-			if (!tab || !holdsTerminal(tab.root, address)) continue;
-			if (str(tab.name).trim() !== '') return 'named';
-			const copy = structuredClone(value) as Record<string, unknown> & { spaces: { tabs: Record<string, unknown>[] }[] };
-			const target = copy.spaces[s]?.tabs[t];
-			if (target) target.name = name;
-			return copy;
-		}
-	}
-	return null;
+	if (!n || depth > 64) return into;
+	const terminal = record(n.content)?.terminal;
+	if (typeof terminal === 'string' && terminal.length > 0) into.push(terminal);
+	if (Array.isArray(n.children)) for (const child of n.children) terminalsIn(child, into, depth + 1);
+	return into;
 }
 
 /** The `herdr-app` document's spaces; anything malformed is skipped. */
@@ -595,19 +630,46 @@ export function parseSpaces(value: unknown): HcSpace[] {
 	for (const raw of spaces) {
 		const space = record(raw);
 		if (!space || typeof space.id !== 'string' || space.id.length === 0) continue;
-		const tabs: { id: string; name: string }[] = [];
+		const tabs: HcTab[] = [];
 		let firstTerminal: string | null = null;
 		if (Array.isArray(space.tabs)) {
 			for (const rawTab of space.tabs) {
 				const tab = record(rawTab);
 				if (!tab) continue;
-				if (typeof tab.id === 'string') tabs.push({ id: tab.id, name: str(tab.name) });
+				if (typeof tab.id === 'string') tabs.push({ id: tab.id, name: str(tab.name), terminals: terminalsIn(tab.root, []) });
 				firstTerminal ??= firstTerminalIn(tab.root);
 			}
 		}
 		out.push({ id: space.id, name: str(space.name), folder: str(space.folder), tabs, firstTerminal });
 	}
 	return out;
+}
+
+/** Where the `herdr-app` layout puts a terminal: its tab, the tab's own name, and whether it is alone there. */
+export interface TabPlacement {
+	tabId: string;
+	/** The name the user gave the tab in the Herdr app; '' for a tab with none, which herdr-app titles from its agent. */
+	name: string;
+	/** The tab holds this terminal and no other. */
+	alone: boolean;
+}
+
+/**
+ * Each terminal's tab in the `herdr-app` layout, across every space: the
+ * tab herdr-app placed it in, which it never labels with `herdr.tab`
+ * (measured 2026-12-07). A terminal listed twice keeps its first tab.
+ */
+export function tabPlacements(spaces: readonly HcSpace[]): Map<string, TabPlacement> {
+	const placements = new Map<string, TabPlacement>();
+	for (const space of spaces) {
+		for (const tab of space.tabs) {
+			const alone = new Set(tab.terminals).size === 1;
+			for (const address of tab.terminals) {
+				if (!placements.has(address)) placements.set(address, { tabId: tab.id, name: tab.name.trim(), alone });
+			}
+		}
+	}
+	return placements;
 }
 
 /**

@@ -37,7 +37,6 @@ import { HcError } from './connection';
 import { describeHcError } from './wire';
 import {
 	controlledOf,
-	HERDR_APP_DOC,
 	LABEL_AGENT,
 	LABEL_PINNED,
 	LABEL_SEEN,
@@ -47,7 +46,6 @@ import {
 	LABEL_STREAM_VIEW,
 	isStreamFace,
 	parseTerminal,
-	withTabName,
 	type HcTerminal,
 } from './model';
 import {
@@ -64,13 +62,6 @@ import {
 import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
 import { managedPlatform, serverTerminalName } from '../codex/managed';
 import { hcScopeKey, type ManagedCodexAccess } from './managedCodex';
-
-/** How long a started agent's tab is waited for to be named (#176). */
-export const TAB_NAME_WAIT_MS = 10_000;
-/** herdr-app reconciles on its 500 ms listing; polled at the same pace. */
-const TAB_NAME_POLL_MS = 500;
-/** `doc.set` conflicts taken before the name is given up. */
-const TAB_NAME_CONFLICTS = 3;
 
 /** How long `terminal.rm` is retried while a killed terminal is still `live`. */
 export const RM_RETRY_MS = 2000;
@@ -261,9 +252,6 @@ export class HcActions implements RuntimeActions {
 		private readonly managed: () => ManagedCodexAccess | null = () => null,
 	) {}
 
-	/** The last tab naming started, for tests; it never rejects. */
-	tabNamed: Promise<void> = Promise.resolve();
-
 	/**
 	 * Whether this connection's core runs on Windows: this machine's OS for a
 	 * local core, never for WSL, asked once per connection over SSH, usually
@@ -367,8 +355,6 @@ export class HcActions implements RuntimeActions {
 				const paneId = parseTerminal(result)?.address ?? '';
 				if (!paneId) throw new Error('herdr-core answered without a terminal address');
 				this.host.notice(`Gjetr: started ${agentLabel(agent)} agent "${name}" in ${label}`);
-				// Only a terminal with a space is put in a tab by herdr-app.
-				if (space) this.tabNamed = this.nameAdoptedTab(send, paneId, label);
 				// A controlled agent's screen is JSON: its tab is the native view.
 				if (settings.openTerminalAfterStart) {
 					if (controlled) await this.host.openTerminal(paneId, folderAbsPath, 'native');
@@ -634,40 +620,6 @@ export class HcActions implements RuntimeActions {
 		} catch (error) {
 			this.host.notice(`Gjetr: could not ${pinned ? 'pin' : 'unpin'} the agent. ${describeHcError(error)}`);
 			return false;
-		}
-	}
-
-	/**
-	 * Names the tab herdr-app adopts `address` into after its folder (#176),
-	 * once it is there: the `herdr-app` document is read until a tab holds the
-	 * terminal, then written back with that tab's name, at the version read.
-	 * A tab already named is left alone, a conflict reads again, and anything
-	 * else (no herdr-app running, a core without documents) gives up quietly:
-	 * the agent runs either way, in a tab called by its number.
-	 */
-	private async nameAdoptedTab(send: Requester, address: string, name: string): Promise<void> {
-		const deadline = this.host.now() + TAB_NAME_WAIT_MS;
-		let conflicts = 0;
-		while (this.host.now() < deadline) {
-			let doc: { value?: unknown; version?: unknown } | null;
-			try {
-				doc = await send<{ value?: unknown; version?: unknown } | null>('doc.get', { name: HERDR_APP_DOC });
-			} catch {
-				return;
-			}
-			const version = doc?.version;
-			const named = typeof version === 'number' ? withTabName(doc?.value, address, name) : null;
-			if (named === 'named') return;
-			if (named) {
-				try {
-					await send('doc.set', { name: HERDR_APP_DOC, value: named, version });
-					return;
-				} catch (error) {
-					if (error instanceof HcError && error.kind === 'conflict' && ++conflicts < TAB_NAME_CONFLICTS) continue;
-					return;
-				}
-			}
-			await this.host.sleep(TAB_NAME_POLL_MS);
 		}
 	}
 

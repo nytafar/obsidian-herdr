@@ -32,9 +32,11 @@ import {
 	inHcScope,
 	resolveHcScope,
 	spaceTabLabels,
+	tabPlacements,
 	TerminalStore,
 	toHcPaneState,
 	type HcScopeResolution,
+	type TabPlacement,
 	type HcSpace,
 	type HcTerminal,
 } from './model';
@@ -87,6 +89,8 @@ export class HcScope implements ConnectionScope {
 	private listed = false;
 	private rows = new Map<string, PaneState>();
 	private spaces: HcSpace[] | null = null;
+	/** Each terminal's tab in the `herdr-app` layout, from {@link spaces}. */
+	private placements = new Map<string, TabPlacement>();
 	/** Why the `herdr-app` document could not be read, while no read has succeeded since. */
 	private spacesError: string | null = null;
 	private resolution: HcScopeResolution = { kind: 'none', method: 'none' };
@@ -276,6 +280,7 @@ export class HcScope implements ConnectionScope {
 	/** The `herdr-app` spaces, or an empty list when the core has none. */
 	setSpaces(spaces: readonly HcSpace[]): void {
 		this.spaces = [...spaces];
+		this.placements = tabPlacements(this.spaces);
 		this.spacesError = null;
 		this.reconcile();
 		// Tab names may have moved without the resolution moving.
@@ -358,7 +363,7 @@ export class HcScope implements ConnectionScope {
 		for (const terminal of this.store.all()) {
 			if (!inHcScope(terminal, this.resolution)) continue;
 			const old = this.rows.get(terminal.address);
-			const row = toHcPaneState(terminal, scopeId, old?.statusChangedSeq ?? 0);
+			const row = toHcPaneState(terminal, scopeId, old?.statusChangedSeq ?? 0, this.placements.get(terminal.address));
 			if (!row) continue;
 			if (old && old.agentStatus !== row.agentStatus) row.statusChangedSeq = ++this.statusSeq;
 			next.set(row.paneId, row);
@@ -413,7 +418,7 @@ export class HcScope implements ConnectionScope {
 			const old = this.rows.get(managedRow.address);
 			if (managedRow.lay === 'keep') {
 				if (next.has(managedRow.address)) continue;
-				const kept = toHcPaneState(terminal, scopeId, old?.statusChangedSeq ?? 0);
+				const kept = toHcPaneState(terminal, scopeId, old?.statusChangedSeq ?? 0, this.placements.get(terminal.address));
 				if (!kept) continue;
 				if (old && old.agentStatus !== kept.agentStatus) kept.statusChangedSeq = ++this.statusSeq;
 				next.set(kept.paneId, kept);
