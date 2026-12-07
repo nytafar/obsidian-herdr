@@ -6,20 +6,21 @@
  * One runtime at a time, as on desktop. The client redials on its own with a
  * backoff, which is also what brings the list back after Obsidian was frozen
  * in the background and the socket dropped.
+ *
+ * Where a process comes from is the relay session's business
+ * (`../relay/session.ts`, spec-relay-v2): against a relay with protocol 2
+ * the event connection and the terminal link are two pipes on one socket,
+ * against an older relay each has a socket of its own, as before.
  */
 import { HcClient, type HcClientState, type HcTimers } from '../hc/client';
 import type { HcMismatch, HcProcess, HcSpawn } from '../hc/connection';
 import { HcScope } from '../hc/scope';
 import { HcTerminalLink } from '../hc/terminalLink';
 import { loadSpaces, SPACES_REQUEST } from '../hc/spaces';
-import {
-	webSocketHcProcess,
-	type HcWebSocketConstructor,
-	type RelayClose,
-	type RelaySessionKeys,
-} from '../hc/webSocketProcess';
+import type { HcWebSocketConstructor, RelayClose, RelaySessionKeys } from '../hc/webSocketProcess';
 import type { PaneState } from '../herdr/scope';
-import { base64urlEncode, type RelayCloseKind, type RelayHello } from '../relay/protocol';
+import { base64urlEncode, type RelayCloseKind, type RelayEarly, type RelayHello, type RelayProtocol } from '../relay/protocol';
+import { RelaySession } from '../relay/session';
 import type { RuntimeConfig } from '../runtimes';
 import { needsPairing, relayIssueLine, relayRetryDelay, type RelayIssueLine } from './relayState';
 
@@ -52,6 +53,16 @@ export interface MobileConnectionOptions {
 	pairAgain?: () => void;
 	/** The core speaks another generation: said once, and the connection goes on (ADR-0005). */
 	onMismatch?: (mismatch: HcMismatch) => void;
+	/**
+	 * The protocol this relay spoke when it was last heard from, when that is
+	 * known (its stored version says). With 2, the terminal link waits for
+	 * the phone's one socket even before the first handshake.
+	 */
+	relayProtocol?: RelayProtocol | null;
+	/** What rides in message 1 of the next dial under protocol 2 (spec-relay-v2, 4.1); null for nothing. */
+	early?: () => RelayEarly | null;
+	/** Where the last `ts` of a message 1 is kept across restarts. */
+	relayTs?: { get(): number; set(value: number): void };
 	/** The global `WebSocket` and the window's timers unless a test says otherwise. */
 	WebSocketImpl?: HcWebSocketConstructor;
 	timers?: HcTimers;
@@ -109,9 +120,27 @@ export class MobileConnection {
 	private lastCloseKind: RelayCloseKind | null = null;
 	private helloValue: RelayHello | null = null;
 	private terminalTransport: RelayTransport | null = null;
+	/**
+	 * The phone's session with the relay: what hands out the processes, and,
+	 * under protocol 2, the mux with the early answers, the tails and the
+	 * file requests (`relaySession.mux`, `onMux`, `onLegacy`, `onReplaced`).
+	 */
+	readonly relaySession: RelaySession;
 
 	constructor(private readonly options: MobileConnectionOptions) {
 		const { runtime } = options;
+		this.relaySession = new RelaySession({
+			url: options.url,
+			keys: options.relay.keys,
+			WebSocketImpl: options.WebSocketImpl,
+			expect: options.relayProtocol ?? null,
+			...(options.early ? { early: options.early } : {}),
+			...(options.relayTs ? { ts: options.relayTs } : {}),
+			onHello: (hello) => {
+				this.helloValue = hello;
+				this.options.onRelayHello?.(hello);
+			},
+		});
 		this.client = new HcClient({
 			// The relay runs `hc connect` itself; this only names the transport.
 			argv: ['relay', options.url],
@@ -226,17 +255,10 @@ export class MobileConnection {
 		if (needsPairing(this.lastCloseKind)) {
 			return refusedProcess(new Error(relayIssueLine(this.lastCloseKind, relay.hostLabel, true)?.text ?? 'not paired'));
 		}
-		return webSocketHcProcess(this.options.url, {
-			WebSocketImpl: this.options.WebSocketImpl,
-			keys: relay.keys,
-			onClose: (close) => {
-				if (!close.byUs) onClosed?.(close.kind);
-				this.closed(close, events);
-			},
-			onHello: (hello) => {
-				this.helloValue = hello;
-				this.options.onRelayHello?.(hello);
-			},
+		// The event connection is the session's primary process: its dial finds out what the relay speaks.
+		return this.relaySession.spawn(events, (close) => {
+			if (!close.byUs) onClosed?.(close.kind);
+			this.closed(close, events);
 		});
 	}
 
@@ -330,5 +352,7 @@ export class MobileConnection {
 		this.client.dispose();
 		for (const listener of [...this.disposers]) listener();
 		this.disposers.clear();
+		// After what rode on it has closed its own processes.
+		this.relaySession.dispose();
 	}
 }
