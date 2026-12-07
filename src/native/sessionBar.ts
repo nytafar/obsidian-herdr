@@ -129,6 +129,13 @@ export interface SessionBarOptions {
 	 * wrap the strip onto several lines.
 	 */
 	combineModelEffort?: boolean;
+	/**
+	 * Keeps the box the bar sits in unfolded while the context breakdown is
+	 * asked for or shown, true until it is closed or failed: the rounded box
+	 * folds when nothing in it has the focus, and the folded box hides the bar
+	 * and the popover with it.
+	 */
+	holdOpen?: (open: boolean) => void;
 }
 
 /** Why a context command's output never came. */
@@ -460,6 +467,7 @@ export class SessionBar {
 		const paneId = this.options.paneId();
 		const reader = this.options.contextUsage?.() ?? null;
 		this.contextBusy = true;
+		this.options.holdOpen?.(true);
 		this.draw();
 		try {
 			const breakdown = reader ? await reader.read(paneId) : await this.askCommand(paneId);
@@ -468,6 +476,7 @@ export class SessionBar {
 			if (this.rootEl) this.notify(contextFailureMessage(error));
 		} finally {
 			this.contextBusy = false;
+			if (!this.popover) this.options.holdOpen?.(false);
 			this.draw();
 		}
 	}
@@ -554,6 +563,7 @@ export class SessionBar {
 		popover.component.unload();
 		popover.el.remove();
 		this.readoutEl?.setAttr('aria-expanded', 'false');
+		this.options.holdOpen?.(false);
 	}
 
 	/**

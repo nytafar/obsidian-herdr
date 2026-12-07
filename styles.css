@@ -1895,15 +1895,21 @@ button.herdr-native-session-context {
 	order: -1;
 }
 
+/*
+ * The placeholder sits optically centred on the row's buttons: lower-case
+ * text rides below the middle of its line, so it is lifted a pixel and a
+ * half, as the pills' words are (Lasse, 2026-12-07: "litt off"; measured on
+ * the Mac's system font against the + glyph).
+ */
 .herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-toolbar > .herdr-native-prompt-input {
 	flex: 1 1 auto;
 	height: var(--herdr-round-button);
-	line-height: var(--herdr-round-button);
+	line-height: calc(var(--herdr-round-button) - 3px);
 	margin: 0;
 	min-height: 0;
 	min-width: 0;
 	overflow: hidden;
-	padding: 0 var(--size-4-1);
+	padding: 0 var(--size-4-1) 3px;
 	white-space: nowrap;
 	width: 100%;
 }

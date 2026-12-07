@@ -634,6 +634,25 @@ describe('PromptBox: sending', () => {
 		}
 	});
 
+	it('stays unfolded while kept open, through the end of a press, and folds once let go', () => {
+		vi.useFakeTimers();
+		try {
+			const { box, el } = boxOn('idle', fakeSender());
+			const card = el.find('herdr-native-prompt-card');
+			const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
+			box.keepOpen(true);
+			expect(card.hasClass('herdr-is-held')).toBe(true);
+			picker.dispatch('pointerdown', { pointerType: 'mouse' });
+			picker.dispatch('pointerup', { pointerType: 'mouse' });
+			vi.advanceTimersByTime(1000);
+			expect(card.hasClass('herdr-is-held')).toBe(true);
+			box.keepOpen(false);
+			expect(card.hasClass('herdr-is-held')).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('leaves the enter to the suggest while its popover is open (#98)', async () => {
 		const sender = fakeSender();
 		const { el, host } = hostEl();

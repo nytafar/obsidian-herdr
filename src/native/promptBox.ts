@@ -449,6 +449,8 @@ export class PromptBox {
 	private placedRounded: boolean | null = null;
 	/** Lets the card fold again after a press in the toolbar ({@link HELD_AFTER_PRESS_MS}). */
 	private releaseTimer: HostTimer | null = null;
+	/** Held unfolded by the session bar while its context breakdown is asked for or open ({@link keepOpen}). */
+	private keptOpen = false;
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
 	private barSlotEl: HTMLElement | null = null;
 	/** True while the waiting card stands in for the box. */
@@ -573,7 +575,7 @@ export class PromptBox {
 			clearTimer(this.releaseTimer);
 			this.releaseTimer = setTimer(() => {
 				this.releaseTimer = null;
-				card.removeClass('herdr-is-held');
+				if (!this.keptOpen) card.removeClass('herdr-is-held');
 			}, HELD_AFTER_PRESS_MS);
 		};
 		this.component.registerDomEvent(toolbar, 'pointerup', release);
@@ -758,6 +760,17 @@ export class PromptBox {
 		);
 		more?.(menu);
 		menu.showAtPosition(at);
+	}
+
+	/**
+	 * Keeps the rounded box unfolded while `open`, as a press in its toolbar
+	 * does: the session bar's context breakdown sits in the box and would fold
+	 * away with it once the focus leaves (styles.css, `herdr-is-held`).
+	 */
+	keepOpen(open: boolean): void {
+		this.keptOpen = open;
+		if (open) this.cardEl?.addClass('herdr-is-held');
+		else if (this.releaseTimer === null) this.cardEl?.removeClass('herdr-is-held');
 	}
 
 	/** Drops the box and every listener on it. Idempotent. */

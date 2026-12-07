@@ -44,6 +44,7 @@ import {
 } from '../src/native/sessionSettings';
 import { NativePaneSurface, type NativePaneSurfaceOptions } from '../src/native/surface';
 import type { ComposerLook } from '../src/native/composerLook';
+import type { PromptSender } from '../src/native/promptSender';
 import {
 	breakdownHeadline,
 	contextBlock,
@@ -881,6 +882,40 @@ describe('the context breakdown from the readout (#171)', () => {
 		await settle();
 		expect(el.findAll('herdr-native-context-popover')).toEqual([]);
 		expect(sent).toHaveLength(1);
+	});
+
+	it('keeps the box unfolded while the breakdown is asked for and open, so the rounded box does not fold it away', async () => {
+		const model = new FakeModel();
+		const { sender } = promptSender();
+		const { surface, el, host } = surfaceOn(model, null, { sender });
+		await surface.attach(host);
+		model.read(LINES.slice(0, 4));
+		const card = el.find('herdr-native-prompt-card');
+		expect(card.hasClass('herdr-is-held')).toBe(false);
+
+		readout(el).dispatch('click');
+		await settle();
+		expect(card.hasClass('herdr-is-held')).toBe(true);
+		model.read(LINES.slice(4, 7));
+		await settle();
+		expect(el.findAll('herdr-native-context-popover')).toHaveLength(1);
+		expect(card.hasClass('herdr-is-held')).toBe(true);
+
+		el.find('herdr-native-context-close').dispatch('click');
+		expect(card.hasClass('herdr-is-held')).toBe(false);
+	});
+
+	it('lets the box fold again when the breakdown fails', async () => {
+		const model = new FakeModel();
+		const sender: PromptSender = { send: () => Promise.reject(new Error('no route')) };
+		const { surface, el, host } = surfaceOn(model, null, { sender });
+		await surface.attach(host);
+		model.read(LINES.slice(0, 4));
+		const card = el.find('herdr-native-prompt-card');
+		readout(el).dispatch('click');
+		await settle();
+		expect(el.findAll('herdr-native-context-popover')).toEqual([]);
+		expect(card.hasClass('herdr-is-held')).toBe(false);
 	});
 
 	it('waits for a report newer than the one the session already had', async () => {

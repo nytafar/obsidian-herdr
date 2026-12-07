@@ -468,6 +468,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			sendBlocked: (paneId) => this.options.sender.blocked?.(paneId) ?? null,
 			notify: (message) => this.notify(message),
 			combineModelEffort: this.options.combineModelEffort === true,
+			// The rounded box folds when the focus leaves it, and the breakdown with it.
+			holdOpen: (open) => this.promptBox?.keepOpen(open),
 			// Claude's own words on both buttons (#169).
 			confirm: (question) =>
 				this.options.confirmSetting
