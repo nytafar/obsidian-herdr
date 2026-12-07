@@ -243,6 +243,8 @@ func (s *session2) handle(pt []byte) string {
 			// A Codex pipe still being checked: whatever the check finds is dropped.
 			delete(s.opening, h.Pipe)
 			o.cancelled = true
+			o.counted = true
+			s.stopping++
 		}
 		s.mu.Unlock()
 		if p == nil {

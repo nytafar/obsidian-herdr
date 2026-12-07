@@ -44,6 +44,11 @@ func checkCodexSocket(path string) (string, error) {
 			return "", notManaged("the App Server's socket is a link to no absolute path")
 		}
 		target = filepath.Clean(target)
+		// The target's folder itself must not be a link: one in a shared
+		// folder could be swapped between this check and the dial.
+		if pfi, err := os.Lstat(filepath.Dir(target)); err == nil && pfi.Mode()&os.ModeSymlink != 0 {
+			return "", notManaged("the App Server's socket is in a folder that is a link")
+		}
 		if err := privateDir(filepath.Dir(target)); err != nil {
 			if os.IsNotExist(err) {
 				return "", refuseCodex(wire.CodexUnreachable, "the App Server's socket is missing")

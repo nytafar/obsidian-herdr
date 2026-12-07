@@ -94,6 +94,10 @@ func (s *Server) codexOn() bool {
 // session's lock, when its number was closed or the session ended first.
 type opening struct {
 	cancelled bool
+	// counted: closed by the phone while its check runs, and counted in
+	// stopping until the check returns, so closing and reopening a number
+	// cannot pile up checks on the relay's one core connection.
+	counted bool
 }
 
 // codexRefusal is why a codex.open was refused.
@@ -142,6 +146,9 @@ func (s *session2) openCodex(n int, binding string, gen int64) string {
 	go func() {
 		conn, err := s.srv.dialCodex(binding, gen)
 		s.mu.Lock()
+		if o.counted {
+			s.stopping--
+		}
 		live := !o.cancelled && !s.over
 		if live {
 			delete(s.opening, n)
@@ -201,6 +208,13 @@ func (s *Server) dialCodex(binding string, gen int64) (net.Conn, error) {
 	conn, err := d.DialContext(ctx, "unix", path)
 	if err != nil {
 		return nil, refuseCodex(wire.CodexUnreachable, "the App Server's socket did not answer")
+	}
+	// Whatever moved between the checks and the dial, the process that
+	// answered must be this user's: no link swapped in a shared folder can
+	// hand a phone's App Server traffic to another user (review of 5281987).
+	if uid, err := codexPeerUID(conn); err != nil || uid != os.Getuid() {
+		conn.Close() //nolint:errcheck
+		return nil, refuseCodex(wire.CodexNotManaged, "the App Server's socket is not answered by this user")
 	}
 	return conn, nil
 }

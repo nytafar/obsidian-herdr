@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nytafar/obsidian-herdr/relay/internal/client"
 	"github.com/nytafar/obsidian-herdr/relay/internal/control"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
@@ -436,4 +438,29 @@ func TestARevokeBeforeTheFirstMessageEndsTheSocket(t *testing.T) {
 	if code := p.code(); code != wire.CloseRevoked {
 		t.Fatalf("close %d, want 4002", code)
 	}
+}
+
+func TestClosingAndReopeningACheckingPipeCannotPileUpChecks(t *testing.T) {
+	release := make(chan struct{})
+	var started atomic.Int32
+	var c *codexEnv
+	slow := &fakeCore{result: func(method string, params json.RawMessage) string {
+		started.Add(1)
+		<-release
+		return listCore(&c.terminals, &c.mu).result(method, params)
+	}}
+	c = startCodex(t, withCore(slow))
+	p := c.live2(c.pair("Pixel"))
+	// Open and close pipe 1 again and again while every check hangs.
+	for i := 0; i < 20; i++ {
+		p.ctl(codexOpen(1, binding, 1))
+		p.ctl(h(wire.TPipeClose, "pipe", 1))
+	}
+	p.ping()
+	p.got(wire.TPipeClosed, func(m client.Message) bool { return m.Header.Code == wire.CloseTooMany })
+	if n := c.srv.MaxPipes * 2; int(started.Load()) > n {
+		t.Fatalf("%d checks queued on the core, at most %d", started.Load(), n)
+	}
+	close(release)
+	p.alive2()
 }

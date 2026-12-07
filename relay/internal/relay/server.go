@@ -285,16 +285,24 @@ func (s *Server) handshake(conn *wsconn.Conn, src string, log *slog.Logger, prot
 		}
 		first, err = readTransport(conn, res.Recv)
 	}
-	abandon := func() {
+	// abandon ends a protocol 2 session begun at message 2. The socket is
+	// closed before the session's writer is waited for: early answers may
+	// sit in a write to a peer that stopped reading, and only a closed
+	// socket ends that write (a refused first message would otherwise hold
+	// the handler, its gate slot and shutdown for as long as the peer likes).
+	abandon := func(closeLink func()) {
 		if sess2 != nil {
 			s.unpend2(sess2)
 			sess2.end(wire.CloseProtocol, "handshake failed", endLeave)
+		}
+		closeLink()
+		if sess2 != nil {
 			sess2.finish()
 		}
 	}
 	if !timer.Stop() {
 		<-fired
-		abandon()
+		abandon(func() {}) // the timer closed the socket
 		s.gate.fail(src)
 		log.Info("handshake refused", "code", wire.CloseProtocol, "reason", "handshake timeout")
 		return nil, nil, nil, false
@@ -302,18 +310,18 @@ func (s *Server) handshake(conn *wsconn.Conn, src string, log *slog.Logger, prot
 	var ref *handshake.Refusal
 	switch {
 	case errors.As(err, &ref):
-		abandon()
 		if ref.Code != wire.CloseInternal {
 			s.gate.fail(src)
 		}
 		log.Info("handshake refused", "code", ref.Code, "reason", ref.Reason)
-		conn.WS.Close(websocket.StatusCode(ref.Code), ref.Reason) //nolint:errcheck
+		// Close is bounded (its own write and wait limits) and ends a write stuck
+		// behind a peer that stopped reading, so the refusal's code still goes.
+		abandon(func() { conn.WS.Close(websocket.StatusCode(ref.Code), ref.Reason) }) //nolint:errcheck
 		return nil, nil, nil, false
 	case err != nil:
-		abandon()
+		abandon(func() { conn.WS.CloseNow() }) //nolint:errcheck
 		s.gate.fail(src)
 		log.Info("handshake abandoned by peer")
-		conn.WS.CloseNow() //nolint:errcheck
 		return nil, nil, nil, false
 	}
 	log.Info("handshake ok", "mode", res.Mode, "device", res.Device.ID)
