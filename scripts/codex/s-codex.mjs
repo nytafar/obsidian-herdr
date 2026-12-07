@@ -901,6 +901,148 @@ await scenario('slash', async (r) => {
 	if (!r.ok) r.why = `skill ${!!skill}, compact ${JSON.stringify(r.compact.answer)}, review ${JSON.stringify(r.review.map((v) => v.answer.error ?? null))}`;
 });
 
+// ---------------------------------------------------------------- pickers: settings before the first message
+// What the session bar's pickers can show and set before the thread exists:
+// which call gives the settings the first message's thread/start will run
+// with (model/list's isDefault, config/read, the thread/start answer), per
+// config, and whether thread/settings/update right after thread/start and
+// before turn/start carries the pick to the first turn. Each case on a fresh
+// server, its config written before it starts.
+const BASE_TOP = ['model = "mock-model"', 'approval_policy = "on-request"', 'sandbox_mode = "danger-full-access"'];
+const configOf = (res) =>
+	res.error
+		? { error: res.error }
+		: {
+				keys: Object.keys(res.result),
+				model: res.result.config?.model ?? null,
+				model_reasoning_effort: res.result.config?.model_reasoning_effort ?? null,
+				approval_policy: res.result.config?.approval_policy ?? null,
+				approvals_reviewer: res.result.config?.approvals_reviewer ?? null,
+				sandbox_mode: res.result.config?.sandbox_mode ?? null,
+				default_permissions: res.result.config?.default_permissions ?? null,
+				origins: Object.fromEntries(Object.entries(res.result.origins ?? {}).filter(([k]) => /^(model|model_reasoning_effort|approval_policy|approvals_reviewer|sandbox_mode)$/.test(k))),
+			};
+const startSettings = (res) =>
+	res.error
+		? { error: res.error }
+		: {
+				model: res.result.model ?? null,
+				reasoningEffort: res.result.reasoningEffort ?? null,
+				approvalPolicy: res.result.approvalPolicy ?? null,
+				approvalsReviewer: res.result.approvalsReviewer ?? null,
+				sandbox: res.result.sandbox ?? null,
+				activePermissionProfile: res.result.activePermissionProfile ?? null,
+			};
+const updatedOf = (notes) =>
+	notes
+		.filter((m) => m.method === 'thread/settings/updated')
+		.map((m) => {
+			const s = m.params.threadSettings;
+			return { model: s.model, effort: s.effort ?? null, approvalPolicy: s.approvalPolicy, approvalsReviewer: s.approvalsReviewer, sandboxPolicy: s.sandboxPolicy?.type ?? null, activePermissionProfile: s.activePermissionProfile ?? null };
+		});
+
+async function pickersCase(r, label, top, run, { trusted = true } = {}) {
+	rig.writeConfig(stub.url, top, { trusted });
+	const { s, c } = await freshServer(`pick-${label}`);
+	const k = { config: top, trusted };
+	try {
+		const list = await c.request('model/list', {});
+		const listed = list.result?.data ?? [];
+		const def = listed.find((m) => m.isDefault);
+		k.modelListDefault = def ? { model: def.model, defaultReasoningEffort: def.defaultReasoningEffort } : null;
+		k.configRead = configOf(await c.request('config/read', { cwd: rig.work }));
+		k.configReadNoCwd = configOf(await c.request('config/read', {}));
+		k.loadedBeforeStart = (await c.call('thread/loaded/list', {})).data.length;
+		await run(c, k, listed, s);
+	} finally {
+		r[label] = k;
+		c.close();
+		cleanup(s.address);
+		await sleep(300);
+	}
+	return k;
+}
+
+await scenario('pickers', async (r) => {
+	// A: the rig's config, an unlisted model and no effort; the pick by thread/settings/update before turn/start.
+	await pickersCase(r, 'configModelUnlisted', BASE_TOP, async (c, k, listed, s) => {
+		const st = await c.request('thread/start', { cwd: rig.work });
+		k.threadStart = startSettings(st);
+		const tid = st.result.thread.id;
+		const pick = listed.find((m) => !m.isDefault) ?? listed[0];
+		const change = { model: pick.model, effort: pick.supportedReasoningEfforts.at(-1).reasoningEffort, approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: ':read-only' };
+		const mark = c.messages.length;
+		const up = await c.request('thread/settings/update', { threadId: tid, ...change });
+		k.update = { sent: change, answer: up.error ? { error: up.error } : up.result };
+		const stubMark = stub.requests.length;
+		const ts = await c.request('turn/start', { threadId: tid, input: [{ type: 'text', text: 'hello pickers', text_elements: [] }], clientUserMessageId: 'intent-pickers' });
+		if (!ts.error) await turnDone(c, ts.result.turn.id).catch(() => null);
+		await sleep(500);
+		const notes = c.since(mark);
+		k.updated = updatedOf(notes);
+		k.order = notes.filter((m) => m.method === 'thread/settings/updated' || m.method === 'turn/started' || (m.id !== undefined && m.result !== undefined)).map((m) => m.method ?? 'answer');
+		k.firstTurnModel = stub.requests.slice(stubMark).filter((e) => e.decision !== 'title').map((e) => ({ model: e.model, reasoning: e.reasoning }));
+		k.resumeAfter = startSettings(await c.request('thread/resume', { threadId: tid, excludeTurns: true }));
+		// The TUI on that thread: does its footer show the pick?
+		const t = rig.startTui('gs-pick', s.socket, tid);
+		await rig.waitScreen(t, tuiReady, 15000).catch(() => null);
+		await sleep(1000);
+		k.tuiFooter = rig.saveScreen(t, 'pickers-tui').split('\n').filter((l) => l.trim()).slice(-3);
+		cleanup(t);
+		// Refused updates: an effort Codex does not know, and a thread it does not have.
+		const bad = await c.request('thread/settings/update', { threadId: tid, effort: 'bogus' });
+		k.updateBadEffort = bad.error ? { error: bad.error } : { result: bad.result };
+		const noThread = await c.request('thread/settings/update', { threadId: '00000000-0000-0000-0000-000000000000', model: pick.model });
+		k.updateUnknownThread = noThread.error ? { error: noThread.error } : { result: noThread.result };
+	});
+	// B: a listed model that is not model/list's default, with an effort and permissions in the config.
+	await pickersCase(r, 'configModelListed', ['model = "gpt-6.1-terra"', 'model_reasoning_effort = "high"', 'approval_policy = "never"', 'sandbox_mode = "read-only"'], async (c, k) => {
+		k.threadStart = startSettings(await c.request('thread/start', { cwd: rig.work }));
+	});
+	// C: no model, effort or permissions in the config: what the first turn asks the model for.
+	const firstTurnOf = async (c, k, threadId) => {
+		const stubMark = stub.requests.length;
+		const ts = await c.request('turn/start', { threadId, input: [{ type: 'text', text: 'hello defaults', text_elements: [] }] });
+		if (!ts.error) await turnDone(c, ts.result.turn.id).catch(() => null);
+		k.firstTurnModel = stub.requests.slice(stubMark).filter((e) => e.decision !== 'title').map((e) => ({ model: e.model, reasoning: e.reasoning }));
+	};
+	await pickersCase(r, 'configEmpty', [], async (c, k) => {
+		const st = await c.request('thread/start', { cwd: rig.work });
+		k.threadStart = startSettings(st);
+		if (!st.error) await firstTurnOf(c, k, st.result.thread.id);
+	});
+	// C': the same in a folder the config does not trust.
+	await pickersCase(
+		r,
+		'configEmptyUntrusted',
+		[],
+		async (c, k) => {
+			k.threadStart = startSettings(await c.request('thread/start', { cwd: rig.work }));
+		},
+		{ trusted: false },
+	);
+	// D: the pick in thread/start's own params (they have no effort; a config override carries it).
+	await pickersCase(r, 'startParams', BASE_TOP, async (c, k, listed) => {
+		const pick = listed.find((m) => !m.isDefault) ?? listed[0];
+		const params = { cwd: rig.work, model: pick.model, approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: ':read-only', config: { model_reasoning_effort: 'high' } };
+		const mark = c.messages.length;
+		const st = await c.request('thread/start', params);
+		k.sent = params;
+		k.threadStart = startSettings(st);
+		k.updatedOnStart = updatedOf(c.since(mark));
+		if (!st.error) {
+			const stubMark = stub.requests.length;
+			const ts = await c.request('turn/start', { threadId: st.result.thread.id, input: [{ type: 'text', text: 'hello start params', text_elements: [] }] });
+			if (!ts.error) await turnDone(c, ts.result.turn.id).catch(() => null);
+			k.firstTurnModel = stub.requests.slice(stubMark).filter((e) => e.decision !== 'title').map((e) => ({ model: e.model, reasoning: e.reasoning }));
+		}
+	});
+	rig.writeConfig(stub.url);
+	const a = r.configModelUnlisted;
+	r.ok = !!a && !a.update?.answer?.error && a.firstTurnModel?.some((m) => m.model === a.update.sent.model);
+	if (!r.ok) r.why = `update ${JSON.stringify(a?.update)}, first turn ${JSON.stringify(a?.firstTurnModel)}`;
+});
+
 // ---------------------------------------------------------------- S3: hold the server for a client over SSH
 // With --hold-ssh, write ssh-ready.json and wait (≤ 180 s) for ssh-done: a client
 // outside this namespace reaches the socket through `codex app-server proxy`.
