@@ -14,6 +14,9 @@ export const RECORDED_VERSIONS = ['0.172.0', '0.174.0'] as const;
 /** The parity scenario's recordings (settings, models and usage), per version. */
 export const PARITY_RECORDINGS = ['parity-0.172.0', 'parity-0.174.0'] as const;
 
+/** The slash scenario's recordings (skills, compact and review), per version. */
+export const SLASH_RECORDINGS = ['slash-0.172.0', 'slash-0.174.0'] as const;
+
 export type RecordedMessage = Record<string, unknown> & { id?: string | number; method?: string; params?: unknown };
 
 export interface RecordedLine {

@@ -25,7 +25,7 @@ import type { Endpoint } from '../connection';
 import { normalizeTerminalPlacement, type HerdrSettings } from '../settings';
 import { nativeViewBlock, type RuntimeKindAdapter } from '../runtime/kind';
 import type { EndpointResolver } from '../runtime/endpoints';
-import { agentFormat, type AgentFormat } from '../agents/format';
+import { agentFormat, type AgentVocabulary } from '../agents/format';
 import { runningFormat } from '../agents/catalog';
 import { isRemoteTarget, runtimeVaultPath } from '../runtimes';
 import type { PaneWhere } from '../native/paneSurface';
@@ -108,7 +108,7 @@ export type PaneSurfaceDependencies = Pick<
 export interface PanePromptSource {
 	cwd: () => string;
 	catalog: (agent: string) => CommandCatalogSource | null;
-	format: () => AgentFormat | null | undefined;
+	format: () => AgentVocabulary | null | undefined;
 	paneId: () => string;
 	usage: () => ReturnType<typeof normalizeCommandUsage>;
 	onCommandUsed: (name: string) => void;
@@ -375,9 +375,12 @@ export class PaneContext {
 			// connection for herdr-core over SSH (ADR-0006).
 			catalog: (agent) => host.endpoints.commandCatalog(this.identity().endpointId, agent),
 			// The catalogue of the agent the pane runs (ADR-0010): none named is
-			// the default agent's, one without a format has none.
+			// the default agent's, one without a format has none. A managed
+			// agent's thread is shown in its own vocabulary, and so is its `/` list.
 			format: () => {
-				const agent = this.snapshot()?.agent;
+				const snapshot = this.snapshot();
+				if (snapshot?.thread) return snapshot.thread.vocabulary;
+				const agent = snapshot?.agent;
 				return agent ? agentFormat(agent) : undefined;
 			},
 			paneId: () => this.identity().paneId,

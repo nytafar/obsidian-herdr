@@ -31,12 +31,14 @@
  * channel is the host's to open.
  */
 
-import { gjetrMessageId, IntentLedger, type IntentReceipt } from '../agentSession/intent';
+import { gjetrMessageId, IntentLedger, type IntentReceipt, type IntentSkill } from '../agentSession/intent';
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { Conversation, ConversationChange, ConversationFacts } from '../native/conversationSource';
 import type { WaitingAnswer } from '../native/pendingRequest';
+import { CATALOG_TTL_MS, type CatalogEntry } from '../native/commandCatalog';
+import { CODEX_BUILTIN_COMMANDS, codexCatalog, codexSlash, type CodexSlash } from './slashCommands';
 import { CodexControl, rejectText, UNCONFIRMED_PROMPT } from './control';
 import { managedRequestCard } from './requestCard';
 import { CodexLink, type LinkDelivery } from './link';
@@ -45,7 +47,7 @@ import { RpcCallError } from './rpc';
 import { isOverloaded } from './retry';
 import { emptyThread, type ThreadState } from './threadReducer';
 import { ThreadConversation, threadKey, type ThreadConnect, type ThreadEvidence } from './threadConversation';
-import { WireError, type ThreadSettingsChange, type WireModel, type WireTurn } from './wire';
+import { WireError, type ReviewTarget, type ThreadSettingsChange, type WireModel, type WireSkill, type WireTurn } from './wire';
 import { CODEX_METHOD } from './wireContract';
 import type { MessageChannel } from './wsClient';
 
@@ -123,7 +125,22 @@ export interface ManagedAgentHost {
 	reconnectDelay?: (attempt: number) => number;
 	checkingMs?: number;
 	answerConfirmMs?: number;
+	/** The clock the `/` list's age is read by. */
+	now?: () => number;
 }
+
+/** What a `/` list read stands at for one folder. */
+interface SkillsRead {
+	/** The skills, once a read has given them; null until one has. */
+	skills: WireSkill[] | null;
+	/** When they were read, by the host's clock. */
+	at: number;
+	/** The read under way, one per folder. */
+	pending: Promise<WireSkill[] | null> | null;
+}
+
+/** Said when `/compact` or `/review` is sent while a turn runs. */
+export const COMMAND_WHILE_RUNNING = 'Wait for the turn to finish.';
 
 /** Where the agent is (§8.3, §21.1). */
 export type ManagedPhase =
@@ -194,6 +211,10 @@ export class ManagedAgent {
 	/** The App Server's `model/list`, read once per agent after a snapshot (§17); null until it is. */
 	private modelList: WireModel[] | null = null;
 	private modelsAsked = false;
+	/** The `/` list's skills per folder, as `skills/list` last gave them. */
+	private readonly skillReads = new Map<string, SkillsRead>();
+	/** The folder the `/` list was last asked for: what a prompt's `/name` is read against. */
+	private skillsCwd = '';
 
 	constructor(binding: ManagedBinding, host: ManagedAgentHost) {
 		this.binding = binding;
@@ -555,9 +576,13 @@ export class ManagedAgent {
 		return receipt;
 	}
 
-	private async promptNow(text: string, options: { steer?: boolean; held?: boolean }): Promise<IntentReceipt & { intentId?: string }> {
+	private async promptNow(prompt: string, options: { steer?: boolean; held?: boolean }): Promise<IntentReceipt & { intentId?: string }> {
 		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
-		if (this.phaseNow === 'uncommitted') return this.first(text);
+		const slash = await this.slash(prompt);
+		if (slash && slash.type !== 'skill') return this.runCommand(slash, options);
+		const text = slash ? slash.text : prompt;
+		const skills = slash ? [slash.skill] : [];
+		if (this.phaseNow === 'uncommitted') return this.first(text, skills);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
 		if (this.phaseNow === 'unconfirmed') return rejected(FIRST_UNCONFIRMED, 'send-pending');
 		if (this.phaseNow === 'aborted') return rejected(NOT_CONFIRMED, 'not-connected');
@@ -567,9 +592,111 @@ export class ManagedAgent {
 		if (!control) return rejected('Not connected to Codex.', 'not-connected');
 		const intentId = newIntentId();
 		const running = this.runningTurnId();
-		if (options.steer && running) return { ...(await control.send({ type: 'steer', intentId, turnId: running, text })), intentId };
-		const receipt = await control.send({ type: 'prompt', intentId, text }, options.held ? { held: true } : {});
+		const withSkills = skills.length ? { skills } : {};
+		if (options.steer && running) return { ...(await control.send({ type: 'steer', intentId, turnId: running, text, ...withSkills })), intentId };
+		const receipt = await control.send({ type: 'prompt', intentId, text, ...withSkills }, options.held ? { held: true } : {});
 		return { ...receipt, intentId };
+	}
+
+	// ------------------------------------------------------------ the `/` list (slash recordings) ---
+
+	/**
+	 * The `/` list for the agent's folder `cwd`: its enabled skills from
+	 * `skills/list` on this agent's own App Server, and `/compact` and
+	 * `/review`. Given at once when this folder was read before, however old,
+	 * and read again behind it once older than {@link CATALOG_TTL_MS}; the
+	 * first read is waited for. A read that fails gives the two commands.
+	 */
+	commandCatalog(cwd: string): CatalogEntry[] | Promise<CatalogEntry[]> {
+		this.skillsCwd = cwd;
+		const read = this.skillReads.get(cwd);
+		if (read?.skills) {
+			if (!read.pending && this.now() - read.at >= CATALOG_TTL_MS) void this.readSkills(cwd);
+			return codexCatalog(read.skills);
+		}
+		return this.readSkills(cwd).then((skills) => (skills ? codexCatalog(skills) : [...CODEX_BUILTIN_COMMANDS]));
+	}
+
+	/** Starts reading the `/` list for `cwd` before the first `/`. */
+	prefetchCommands(cwd: string): void {
+		this.skillsCwd = cwd;
+		if (!this.skillReads.get(cwd)?.skills) void this.readSkills(cwd);
+	}
+
+	private now(): number {
+		return this.host.now?.() ?? Date.now();
+	}
+
+	/** One `skills/list` for `cwd` per folder at a time: on the thread's link, else on a link of its own. */
+	private readSkills(cwd: string): Promise<WireSkill[] | null> {
+		const read = this.skillReads.get(cwd) ?? { skills: null, at: 0, pending: null };
+		this.skillReads.set(cwd, read);
+		if (read.pending) return read.pending;
+		const pending = this.listSkills(cwd).then(
+			(skills) => {
+				read.skills = skills;
+				read.at = this.now();
+				read.pending = null;
+				return skills;
+			},
+			() => {
+				read.pending = null;
+				return read.skills;
+			},
+		);
+		read.pending = pending;
+		return pending;
+	}
+
+	private async listSkills(cwd: string): Promise<WireSkill[]> {
+		if (this.disposed || this.stopped) throw new Error('Not connected to Codex.');
+		const link = this.thread?.link();
+		if (link) return link.listSkills(cwd || null);
+		// Before the first message, or between connections: a link that only asks, on the binding's socket.
+		const own = new CodexLink(
+			{ channel: await this.host.channel(this.binding), epoch: 0, target: { bare: this.binding.session.sessionId }, clientVersion: this.host.clientVersion },
+			() => {},
+		);
+		try {
+			await own.ready;
+			return await own.listSkills(cwd || null);
+		} finally {
+			own.close();
+		}
+	}
+
+	/** What a prompt that starts with `/` is, against the list of the folder last asked for; null for text. */
+	private async slash(prompt: string): Promise<CodexSlash | null> {
+		if (!prompt.trimStart().startsWith('/')) return null;
+		const known = this.skillReads.get(this.skillsCwd)?.skills;
+		const skills = known ?? (await this.readSkills(this.skillsCwd)) ?? [];
+		return codexSlash(prompt, codexCatalog(skills));
+	}
+
+	/**
+	 * `/compact` or `/review`: their call instead of a message, once the
+	 * thread is there and no turn runs (as Codex's own composer holds them
+	 * while one does). What they do shows as Codex emits it on the thread.
+	 */
+	private async runCommand(command: Exclude<CodexSlash, { type: 'skill' }>, options: { held?: boolean }): Promise<IntentReceipt> {
+		if (this.phaseNow !== 'thread') return rejected(SETTINGS_AFTER_FIRST, this.phaseNow === 'uncommitted' ? 'agent-refused' : 'send-pending');
+		const problem = this.problem;
+		if (problem) return rejected(problem, 'not-connected');
+		const link = this.thread?.link();
+		if (!link) return rejected(rejectText('not-connected'), 'not-connected');
+		if (this.runningTurnId() !== null || this.thread?.threadStatus()?.type === 'active') {
+			return options.held ? { status: 'rejected', code: 'turn-running', message: COMMAND_WHILE_RUNNING } : rejected(COMMAND_WHILE_RUNNING);
+		}
+		try {
+			if (command.type === 'compact') {
+				await link.compactThread();
+				return { status: 'accepted' };
+			}
+			const turn = await link.startReview(command.target satisfies ReviewTarget);
+			return { status: 'accepted', turnId: turn.id };
+		} catch (error) {
+			return rejected(error instanceof RpcCallError ? rpcWords(error) : rejectText('not-connected'), error instanceof RpcCallError ? 'agent-refused' : 'not-connected');
+		}
 	}
 
 	/**
@@ -686,7 +813,7 @@ export class ManagedAgent {
 
 	// ------------------------------------------------------------ the first message (§21.1) ---
 
-	private async first(text: string): Promise<IntentReceipt & { intentId?: string }> {
+	private async first(text: string, skills: readonly IntentSkill[] = []): Promise<IntentReceipt & { intentId?: string }> {
 		const firstTurn = this.host.firstTurn;
 		const cwd = this.host.cwd;
 		if (!firstTurn || cwd === undefined) return rejected('This agent was started elsewhere and has no thread yet.', 'not-connected');
@@ -718,7 +845,7 @@ export class ManagedAgent {
 			link.close();
 			return this.abort(intentId, FIRST_NOT_RECORDED);
 		}
-		this.ledger.record({ type: 'prompt', intentId, text }, generation, 0);
+		this.ledger.record({ type: 'prompt', intentId, text, ...(skills.length ? { skills } : {}) }, generation, 0);
 		let turn: WireTurn | null = null;
 		let known = true;
 		try {
@@ -727,7 +854,7 @@ export class ManagedAgent {
 				link = new CodexLink({ channel: await this.host.channel(this.binding), epoch: 0, target: { bare: threadId }, clientVersion: this.host.clientVersion }, sink);
 				await link.ready;
 			}
-			turn = await link.startTurn(text, messageId);
+			turn = await link.startTurn(text, messageId, skills);
 		} catch (error) {
 			link.close();
 			if (error instanceof RpcCallError) {

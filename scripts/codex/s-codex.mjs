@@ -12,7 +12,7 @@
 //
 // Every App Server message in and out is in messages.jsonl; run.log is the
 // run log of spec §15; results.json has every scenario's facts.
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { Rig, sleep, DIALOG, tuiReady } from './lib/rig.mjs';
@@ -798,6 +798,107 @@ await scenario('parity', async (r) => {
 	r.persisted = r.resumeAfter?.model === overrideModel && r.stubRequests.at(-1)?.model === overrideModel;
 	r.ok = !list.error && r.settingsUpdated.length > 0;
 	if (!r.ok) r.why = `model/list ${JSON.stringify(list.error ?? null)}, settings updates ${r.settingsUpdated.length}`;
+});
+
+// ---------------------------------------------------------------- slash: skills, compact, review
+// What the native view's `/` menu stands on: what skills/list answers for a
+// cwd with skills in it, what a turn carrying a skill item sends the model
+// beside plain `$name` text, and what thread/compact/start and review/start
+// emit on the thread.
+const noteSummary = (m) => {
+	const p = m.params ?? {};
+	const item = p.item ? { type: p.item.type, id: p.item.id, ...(p.item.type === 'userMessage' ? { content: p.item.content } : {}), ...(p.item.type === 'enteredReviewMode' || p.item.type === 'exitedReviewMode' ? { review: typeof p.item.review === 'string' ? p.item.review.slice(0, 300) : p.item.review } : {}), ...(p.item.type === 'agentMessage' ? { text: (p.item.text ?? '').slice(0, 200) } : {}) } : undefined;
+	return { method: m.method, ...(m.id !== undefined ? { request: true } : {}), ...(p.threadId ? { threadId: p.threadId === threadId ? 'thread' : p.threadId } : {}), ...(p.turn ? { turn: { id: p.turn.id, status: p.turn.status } } : {}), ...(p.turnId ? { turnId: p.turnId } : {}), ...(item ? { item } : {}) };
+};
+const skillFile = (dir, name, description, body) => {
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(`${dir}/SKILL.md`, `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`);
+};
+async function settle(c, mark, pred, ms = 20000) {
+	await c.waitFor((m) => c.messages.indexOf(m) >= mark && pred(m), ms).catch(() => null);
+	await sleep(800);
+}
+
+await scenario('slash', async (r) => {
+	stub.capture = true;
+	execFileSync('git', ['init', '-q', rig.work]);
+	execFileSync('git', ['-C', rig.work, '-c', 'user.name=rig', '-c', 'user.email=rig@invalid', 'commit', '-q', '--allow-empty', '-m', 'rig']);
+	const listed = async (params) => {
+		const res = await native.request('skills/list', params);
+		return res.error
+			? { error: res.error }
+			: res.result.data.map((e) => ({ cwd: e.cwd, errors: e.errors, skills: e.skills.map((s) => ({ name: s.name, description: s.description, shortDescription: s.shortDescription ?? null, path: s.path, scope: s.scope, enabled: s.enabled, interface: s.interface ?? null, keys: Object.keys(s) })) }));
+	};
+	r.listBefore = await listed({ cwds: [rig.work] });
+	const markChanged = native.messages.length;
+	skillFile(`${rig.work}/.agents/skills/rig-skill`, 'rig-skill', 'Answers with the rig marker when asked to.', 'RIG SKILL BODY: reply with the word rigskill.');
+	skillFile(`${rig.work}/.codex/skills/rig-codex-dir`, 'rig-codex-dir', 'A skill under .codex/skills in the repo.', 'RIG CODEX DIR BODY.');
+	skillFile(`${rig.codexHome}/skills/rig-user-skill`, 'rig-user-skill', 'A user skill in CODEX_HOME.', 'RIG USER SKILL BODY.');
+	await sleep(2500);
+	r.skillsChangedNotes = native.since(markChanged).filter((m) => m.method === 'skills/changed').length;
+	r.listCached = await listed({ cwds: [rig.work] });
+	r.listReloaded = await listed({ cwds: [rig.work], forceReload: true });
+	r.listNoCwds = await listed({});
+	const all = (r.listReloaded[0]?.skills ?? []);
+	const skill = all.find((s) => s.name === 'rig-skill');
+	r.skillUsed = skill ?? null;
+
+	// The same ask three ways: plain text $name, a skill item beside the text, a mention item.
+	const ways = [
+		{ label: 'text-dollar', input: [{ type: 'text', text: '$rig-skill hello slash1', text_elements: [] }] },
+		{ label: 'skill-item', input: [{ type: 'text', text: 'hello slash2', text_elements: [] }, ...(skill ? [{ type: 'skill', name: skill.name, path: skill.path }] : [])] },
+		{ label: 'skill-item-dollar', input: [{ type: 'text', text: '$rig-skill hello slash3', text_elements: [] }, ...(skill ? [{ type: 'skill', name: skill.name, path: skill.path }] : [])] },
+		{ label: 'skill-item-alone', input: skill ? [{ type: 'skill', name: skill.name, path: skill.path }] : [] },
+		{ label: 'mention-item', input: [{ type: 'text', text: 'hello slash5', text_elements: [] }, ...(skill ? [{ type: 'mention', name: skill.name, path: skill.path }] : [])] },
+	];
+	r.turns = [];
+	for (const w of ways) {
+		const mark = native.messages.length;
+		const stubMark = stub.requests.length;
+		const res = await native.request('turn/start', { threadId, input: w.input, clientUserMessageId: `intent-${w.label}` });
+		const t = { label: w.label, sent: w.input, answer: res.error ? { error: res.error } : { turnId: res.result.turn?.id } };
+		if (!res.error) await turnDone(native, res.result.turn.id).catch(() => null);
+		await sleep(400);
+		t.notes = native.since(mark).filter((m) => m.method?.startsWith('item/') && (m.params?.item?.type === 'userMessage')).map(noteSummary);
+		t.model = stub.requests.slice(stubMark).filter((e) => e.decision !== 'title').map((e) => ({ decision: e.decision, lastUser: e.lastUser, inputTail: e.inputTail }));
+		r.turns.push(t);
+	}
+	r.tuiAfterSkills = rig.saveScreen(tui, 'slash-after-skills').split('\n').filter((l) => l.trim()).slice(-30);
+
+	// /compact
+	{
+		const mark = native.messages.length;
+		const stubMark = stub.requests.length;
+		const res = await native.request('thread/compact/start', { threadId });
+		r.compact = { answer: res.error ? { error: res.error } : res.result };
+		await settle(native, mark, (m) => m.method === 'turn/completed', 20000);
+		r.compact.notes = native.since(mark).map(noteSummary);
+		r.compact.model = stub.requests.slice(stubMark).map((e) => ({ decision: e.decision, lastUser: e.lastUser, inputTail: e.inputTail }));
+		r.compact.tui = rig.saveScreen(tui, 'slash-after-compact').split('\n').filter((l) => l.trim()).slice(-12);
+	}
+	// /review: the working tree, then custom instructions.
+	writeFileSync(`${rig.work}/review-me.txt`, 'an uncommitted change\n');
+	r.review = [];
+	for (const target of [{ type: 'uncommittedChanges' }, { type: 'custom', instructions: 'Review the rig for problems.' }]) {
+		const mark = native.messages.length;
+		const stubMark = stub.requests.length;
+		const res = await native.request('review/start', { threadId, target });
+		const v = { target, answer: res.error ? { error: res.error } : { keys: Object.keys(res.result), reviewThreadId: res.result.reviewThreadId === threadId ? 'thread' : res.result.reviewThreadId, turn: { id: res.result.turn?.id, status: res.result.turn?.status, items: res.result.turn?.items?.length ?? null } } };
+		if (!res.error) await turnDone(native, res.result.turn.id, 30000).catch(() => null);
+		await sleep(800);
+		v.notes = native.since(mark).map(noteSummary);
+		v.model = stub.requests.slice(stubMark).map((e) => ({ decision: e.decision, lastUser: e.lastUser, inputTail: e.inputTail }));
+		v.tui = rig.saveScreen(tui, `slash-after-review-${target.type}`).split('\n').filter((l) => l.trim()).slice(-16);
+		r.review.push(v);
+	}
+	// How the thread keeps them: what a reopened tab reads back.
+	const read = await native.request('thread/read', { threadId, includeTurns: true });
+	r.readBack = read.error
+		? { error: read.error }
+		: read.result.thread.turns.slice(-9).map((t) => ({ id: t.id, status: t.status, items: t.items.map((i) => ({ type: i.type, ...(i.type === 'userMessage' ? { content: i.content } : {}), ...(i.type === 'enteredReviewMode' || i.type === 'exitedReviewMode' ? { review: typeof i.review === 'string' ? i.review.slice(0, 200) : i.review } : {}) })) }));
+	stub.capture = false;
+	r.ok = Array.isArray(r.listReloaded) && !!skill && !r.compact.answer.error && r.review.every((v) => !v.answer.error);
+	if (!r.ok) r.why = `skill ${!!skill}, compact ${JSON.stringify(r.compact.answer)}, review ${JSON.stringify(r.review.map((v) => v.answer.error ?? null))}`;
 });
 
 // ---------------------------------------------------------------- S3: hold the server for a client over SSH

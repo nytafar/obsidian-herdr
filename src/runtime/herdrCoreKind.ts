@@ -71,7 +71,7 @@ import { managedPlatform } from '../codex/managed';
 import type { Requester } from '../actions';
 import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents, type ManagedOffer } from '../hc/managedAgents';
 import { managedSessionWatcher } from '../hc/managedWatcher';
-import { managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../hc/managedSenders';
+import { managedCommandCatalog, managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../hc/managedSenders';
 import { shellQuote, sshHost } from '../remoteLaunch';
 import { HC_SSH_OPTIONS } from '../hc/client';
 import {
@@ -311,6 +311,8 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			// The reader over the connection is Claude's directory layout; any
 			// other agent on an SSH runtime gets its format's built-ins (ADR-0010).
 			commandCatalog: (endpoint, connection, agent) => {
+				// Codex's, local or not: a managed agent's from its own App Server.
+				if (agent === 'codex') return managedCommandCatalog(() => (connection ? managedAgentsOf(connection.scope) : null));
 				if (!isRemoteTarget(endpoint.runtime.target)) return null;
 				if (agent !== 'claude') return { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] };
 				if (!connection) return BUILTIN_CATALOG_SOURCE;

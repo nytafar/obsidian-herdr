@@ -90,6 +90,12 @@ export type WireItem =
 	| { type: 'mcpToolCall'; id: string; server: string; tool: string; status: WireItemStatus }
 	| { type: 'webSearch'; id: string; query: string }
 	| { type: 'contextCompaction'; id: string }
+	/**
+	 * A review's start or end (`review/start`, slash recordings): `review` is
+	 * what is reviewed ("current changes", the instructions) when it starts,
+	 * and the review's text when it ends.
+	 */
+	| { type: 'enteredReviewMode' | 'exitedReviewMode'; id: string; review: string }
 	/** A type Gjetr does not read, or a known one missing what Gjetr needs: its type name and raw JSON. */
 	| { type: 'other'; id: string; itemType: string; raw: unknown };
 
@@ -99,6 +105,12 @@ export type WireItemsView = 'full' | 'summary' | 'notLoaded' | 'other';
 
 export interface WireTurn {
 	id: string;
+	/**
+	 * The turn this one runs inside, when it is not its own: a review's model
+	 * turn names the turn `review/start` answered with, which carries all its
+	 * items and its outcome (slash recordings). Absent for a turn of its own.
+	 */
+	rootTurnId?: string;
 	status: WireTurnStatus;
 	itemsView: WireItemsView;
 	items: WireItem[];
@@ -233,6 +245,9 @@ export function parseItem(value: unknown): WireItem | null {
 		}
 		case 'contextCompaction':
 			return { type, id };
+		case 'enteredReviewMode':
+		case 'exitedReviewMode':
+			return { type, id, review: text(item.review) ?? '' };
 		default:
 			return other();
 	}
@@ -246,8 +261,10 @@ export function parseTurn(value: unknown): WireTurn | null {
 	if (id === null) return null;
 	const status = text(turn.status);
 	const view = text(turn.itemsView);
+	const root = text(turn.rootTurnId);
 	return {
 		id,
+		...(root !== null && root !== id ? { rootTurnId: root } : {}),
 		status:
 			status === 'inProgress' || status === 'completed' || status === 'interrupted' || status === 'failed'
 				? status
@@ -443,6 +460,51 @@ export function parseTurnStartResult(value: unknown): WireTurn {
 
 export function parseTurnSteerResult(value: unknown): string {
 	return need(text(record(value)?.turnId), `${CODEX_METHOD.turnSteer} turnId`);
+}
+
+/** `review/start` answers with the turn the review runs in, on the thread itself (inline). */
+export function parseReviewStartResult(value: unknown): WireTurn {
+	return need(parseTurn(record(value)?.turn), `${CODEX_METHOD.reviewStart} turn`);
+}
+
+/** Where a skill comes from, as `skills/list` says: `repo`, `user`, `system`, `admin`. */
+export type WireSkillScope = 'repo' | 'user' | 'system' | 'admin' | 'other';
+
+/** One skill `skills/list` offers (slash recordings). */
+export interface WireSkill {
+	name: string;
+	/** What the skill says it does in a line: its interface's, else its own short one, else its description. */
+	description: string;
+	/** Its `SKILL.md`, absolute, on the agent's machine. */
+	path: string;
+	scope: WireSkillScope;
+	enabled: boolean;
+	/** The plugin it comes with, when it does. */
+	pluginId: string | null;
+}
+
+/** `skills/list`: every folder's skills, in one list; an entry without a name or path is left out. */
+export function parseSkillsListResult(value: unknown): WireSkill[] {
+	const result = need(record(value), CODEX_METHOD.skillsList);
+	const skills: WireSkill[] = [];
+	for (const entry of list(result.data)) {
+		for (const raw of list(record(entry)?.skills)) {
+			const skill = record(raw);
+			const name = text(skill?.name);
+			const path = text(skill?.path);
+			if (!skill || name === null || path === null) continue;
+			const scope = text(skill.scope);
+			skills.push({
+				name,
+				description: text(record(skill.interface)?.shortDescription) ?? text(skill.shortDescription) ?? text(skill.description) ?? '',
+				path,
+				scope: scope === 'repo' || scope === 'user' || scope === 'system' || scope === 'admin' ? scope : 'other',
+				enabled: skill.enabled !== false,
+				pluginId: text(skill.pluginId),
+			});
+		}
+	}
+	return skills;
 }
 
 // ---------------------------------------------------------------------------
@@ -744,17 +806,51 @@ export function threadLoadedListParams(): Json {
 	return {};
 }
 
-function textInput(body: string): Json[] {
-	return [{ type: 'text', text: body, text_elements: [] }];
+/**
+ * A skill sent beside a prompt's text, as Codex's own composer sends one
+ * picked with `$`: the model gets the skill's `SKILL.md` after the text
+ * (slash recordings).
+ */
+export interface WireSkillInput {
+	name: string;
+	/** The `SKILL.md` path `skills/list` gave. */
+	path: string;
+}
+
+function textInput(body: string, skills: readonly WireSkillInput[]): Json[] {
+	return [{ type: 'text', text: body, text_elements: [] }, ...skills.map((skill) => ({ type: 'skill', name: skill.name, path: skill.path }))];
 }
 
 /** `clientUserMessageId` comes back as the `userMessage`'s `clientId`: proof of delivery (§10.3). */
-export function turnStartParams(threadId: string, body: string, clientUserMessageId: string): Json {
-	return { threadId, input: textInput(body), clientUserMessageId };
+export function turnStartParams(threadId: string, body: string, clientUserMessageId: string, skills: readonly WireSkillInput[] = []): Json {
+	return { threadId, input: textInput(body, skills), clientUserMessageId };
 }
 
-export function turnSteerParams(threadId: string, expectedTurnId: string, body: string, clientUserMessageId: string): Json {
-	return { threadId, expectedTurnId, input: textInput(body), clientUserMessageId };
+export function turnSteerParams(
+	threadId: string,
+	expectedTurnId: string,
+	body: string,
+	clientUserMessageId: string,
+	skills: readonly WireSkillInput[] = [],
+): Json {
+	return { threadId, expectedTurnId, input: textInput(body, skills), clientUserMessageId };
+}
+
+/** `skills/list` for one folder; none is the thread's own folder. */
+export function skillsListParams(cwd: string | null): Json {
+	return cwd ? { cwds: [cwd] } : {};
+}
+
+export function threadCompactStartParams(threadId: string): Json {
+	return { threadId };
+}
+
+/** What a review looks at, as Codex's `/review` offers it: the working tree, or instructions of the user's own. */
+export type ReviewTarget = { type: 'uncommittedChanges' } | { type: 'custom'; instructions: string };
+
+/** `review/start`, inline on the thread (the default delivery). */
+export function reviewStartParams(threadId: string, target: ReviewTarget): Json {
+	return { threadId, target: target.type === 'custom' ? { type: 'custom', instructions: target.instructions } : { type: 'uncommittedChanges' } };
 }
 
 /** One page of `model/list`: the first without a cursor. */

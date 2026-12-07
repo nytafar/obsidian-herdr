@@ -50,7 +50,7 @@ import type { WaitingAnswer } from '../native/pendingRequest';
 import { TESTED_CODEX_VERSIONS } from './managed';
 import { RpcCallError } from './rpc';
 import type { ThreadEvidence } from './threadConversation';
-import { WireError, type CodexServerRequest, type CommandApprovalRequest, type CommandDecision, type WireThreadStatus, type WireTurn } from './wire';
+import { WireError, type CodexServerRequest, type CommandApprovalRequest, type CommandDecision, type WireSkillInput, type WireThreadStatus, type WireTurn } from './wire';
 
 /** The tested Codex versions, whose command approvals were measured to take `decline` unannounced (§21.5). One list, kept in `managed.ts`. */
 export { TESTED_CODEX_VERSIONS };
@@ -65,8 +65,8 @@ const DEFAULT_ANSWER_CONFIRM_MS = 5_000;
 export interface ControlLink {
 	readonly epoch: number;
 	readonly isLive: boolean;
-	startTurn(text: string, clientUserMessageId: string): Promise<WireTurn>;
-	steerTurn(expectedTurnId: string, text: string, clientUserMessageId: string): Promise<string>;
+	startTurn(text: string, clientUserMessageId: string, skills?: readonly WireSkillInput[]): Promise<WireTurn>;
+	steerTurn(expectedTurnId: string, text: string, clientUserMessageId: string, skills?: readonly WireSkillInput[]): Promise<string>;
 	interruptTurn(turnId: string): Promise<void>;
 	answerCommandApproval(id: WireId, decision: CommandDecision): boolean;
 }
@@ -235,10 +235,10 @@ export class CodexControl {
 		let receipt: IntentReceipt;
 		try {
 			if (intent.type === 'prompt') {
-				const turn = await link.startTurn(intent.text, messageId);
+				const turn = await link.startTurn(intent.text, messageId, intent.skills ?? []);
 				receipt = { status: 'accepted', turnId: turn.id, ...(before !== null && turn.id === before ? { merged: true } : {}) };
 			} else {
-				receipt = { status: 'accepted', turnId: await link.steerTurn(intent.turnId, intent.text, messageId) };
+				receipt = { status: 'accepted', turnId: await link.steerTurn(intent.turnId, intent.text, messageId, intent.skills ?? []) };
 			}
 		} catch (error) {
 			receipt = this.failure(error, intent.type);

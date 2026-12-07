@@ -50,5 +50,45 @@ are rewritten to `/rig`, the home directory to `/home/user`.
   The stub now reports input usage of about a quarter of the request's length
   and records the model and reasoning each request asked for.
 
+- `slash-<version>/`: the `slash` scenario (with `g1-reserve1-tui-after-first-turn`
+  before it), recorded 2026-12-07 on Oma against 0.174.0 (`~/.local/bin/codex`)
+  and 0.172.0 (the standalone release), what the native view's `/` menu stands
+  on. The work folder is a git repo with a skill in `.agents/skills/rig-skill`,
+  one in `.codex/skills/rig-codex-dir` and a user skill in the Codex home. The
+  stub now records, with `stub.capture`, the input items after the last
+  assistant message: the new turn as the model sees it. The same on both
+  versions:
+  - `skills/list {cwds:[work]}` answers `data: [{cwd, errors, skills}]`, one
+    entry per cwd (no `cwds` answers the thread's cwd). Each skill has `name`,
+    `description`, `path` (the absolute path of its `SKILL.md`), `scope`
+    (`repo`, `user`, `system`), `enabled`, `pluginId`, and `interface` only when
+    the skill has one (the system skills `imagegen` and the like). Six system
+    skills come with every Codex home. Writing a skill emits `skills/changed`
+    (no params) once, and the next `skills/list` already has it.
+  - A `$rig-skill` in plain text and a `{type:"skill", name, path}` item send the
+    model the same thing: the user text, then a second user message
+    `<skill><name>…</name><path>…</path>` with the `SKILL.md` contents. Both
+    together inject it once. A skill item alone sends an empty user message
+    before it. A `{type:"mention"}` item with a skill's path injects nothing.
+    The thread keeps the items as sent: `userMessage.content` holds the text and
+    the skill item, in `item/started`, `item/completed` and `thread/read`.
+    `.codex/skills` skills are listed but not offered to the model in its skill
+    roots; `.agents/skills` and the Codex home's are.
+  - `thread/compact/start` answers `{}` and runs a turn of its own:
+    `turn/started`, `item/started` and `item/completed` of a `contextCompaction`
+    item, `thread/tokenUsage/updated`, `turn/completed`. The model is sent a
+    "CONTEXT CHECKPOINT COMPACTION" prompt; the TUI prints "Context compacted".
+  - `review/start {threadId, target}` (`uncommittedChanges`, `custom`, …;
+    `delivery` defaults to inline) answers `{turn, reviewThreadId}` with the
+    thread's own id and an `inProgress` turn. There is no `turn/started` for
+    that turn: `item/*` of `enteredReviewMode` (`review`: "current changes" or
+    the instructions) come under its id, then a `turn/started` of a second turn
+    whose `rootTurnId` is the first, a `userMessage` with the review prompt and
+    an `exitedReviewMode` whose `review` is the model's answer, all still under
+    the first turn's id, then `turn/completed` of the first turn only.
+    `thread/read` keeps the inner turn as `interrupted` with the prompt and the
+    outer one with the review items. The TUI prints ">> Code review started:
+    current changes <<" and "<< Code review finished >>".
+
 The findings and decisions drawn from these are in the vault docs root,
 `findings/codex-app-server.md`.

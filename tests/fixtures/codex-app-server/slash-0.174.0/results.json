@@ -1,0 +1,2522 @@
+{
+  "codex": {
+    "path": "/home/user/.local/bin/codex",
+    "version": "codex-cli 0.174.0"
+  },
+  "scenarios": {
+    "g1-reserve1-tui-after-first-turn": {
+      "socketUpMs": 405,
+      "threadId": "01a24e21-1542-7b83-844a-b6c7c507958d",
+      "threadStartKeys": [
+        "thread",
+        "model",
+        "modelProvider",
+        "serviceTier",
+        "disabledPluginIds",
+        "cwd",
+        "runtimeWorkspaceRoots",
+        "instructionSources",
+        "approvalPolicy",
+        "approvalsReviewer",
+        "sandbox",
+        "activePermissionProfile",
+        "reasoningEffort",
+        "multiAgentMode"
+      ],
+      "serverPid": 3814480,
+      "loadedAfterStart": [
+        "01a24e21-1542-7b83-844a-b6c7c507958d"
+      ],
+      "rolloutAtTurnStarted": 1,
+      "firstTurn": {
+        "turnId": "01a24e21-1552-7de3-84ec-f5e00ed5ad92",
+        "status": "completed"
+      },
+      "tui": {
+        "live": true,
+        "state": {
+          "state": "live",
+          "status": {
+            "app": "codex",
+            "state": "idle"
+          },
+          "pid": 3814649,
+          "exit": null,
+          "reason": null
+        },
+        "error": null
+      },
+      "tuiShowsReply": true,
+      "tuiPid": 3814649,
+      "clientIdEcho": [
+        "intent-9a85809a-a3f3-492a-9965-841b9c990cc5"
+      ],
+      "clientIdMatches": true,
+      "tuiShowsSecond": true,
+      "loadedAfterTurns": [
+        "01a24e21-1542-7b83-844a-b6c7c507958d"
+      ],
+      "rolloutsForThread": 1,
+      "oneThread": true,
+      "ok": true
+    },
+    "slash": {
+      "listBefore": [
+        {
+          "cwd": "/rig/work space",
+          "errors": [],
+          "skills": [
+            {
+              "name": "create-statusline",
+              "description": "Build and enable a custom MCP statusline for the Codex CLI. Use when someone wants a provider that displays information in the terminal footer.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/create-statusline/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "imagegen",
+              "description": "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/imagegen/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Image Gen",
+                "shortDescription": "Generate or edit images for websites, games, and more",
+                "iconSmall": "/rig/codex/skills/.system/imagegen/assets/imagegen-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/imagegen/assets/imagegen.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $imagegen to make or edit an image for this project."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "openai-docs",
+              "description": "API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/openai-docs/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "OpenAI Docs",
+                "shortDescription": "Codex and ChatGPT Work Q&A, plus first-time API setup",
+                "iconSmall": "/rig/codex/skills/.system/openai-docs/assets/openai-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/openai-docs/assets/openai.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $openai-docs to explain a Codex or ChatGPT Work feature, help with my first OpenAI API integration, or migrate a request to my chosen model."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "review-agent",
+              "description": "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/review-agent/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Review Agent",
+                "shortDescription": "Find actionable bugs in code changes",
+                "iconSmall": null,
+                "iconLarge": null,
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $review-agent to review the requested code changes and return actionable findings."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-creator",
+              "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+              "shortDescription": "Create or update a skill",
+              "path": "/rig/codex/skills/.system/skill-creator/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Creator",
+                "shortDescription": "Create or update a skill",
+                "iconSmall": "/rig/codex/skills/.system/skill-creator/assets/skill-creator-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-creator/assets/skill-creator.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-installer",
+              "description": "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos).",
+              "shortDescription": "Install curated skills from openai/skills or other repos",
+              "path": "/rig/codex/skills/.system/skill-installer/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Installer",
+                "shortDescription": "Install curated skills from openai/skills or other repos",
+                "iconSmall": "/rig/codex/skills/.system/skill-installer/assets/skill-installer-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-installer/assets/skill-installer.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            }
+          ]
+        }
+      ],
+      "skillsChangedNotes": 1,
+      "listCached": [
+        {
+          "cwd": "/rig/work space",
+          "errors": [],
+          "skills": [
+            {
+              "name": "rig-codex-dir",
+              "description": "A skill under .codex/skills in the repo.",
+              "shortDescription": null,
+              "path": "/rig/work space/.codex/skills/rig-codex-dir/SKILL.md",
+              "scope": "repo",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "rig-skill",
+              "description": "Answers with the rig marker when asked to.",
+              "shortDescription": null,
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md",
+              "scope": "repo",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "rig-user-skill",
+              "description": "A user skill in CODEX_HOME.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/rig-user-skill/SKILL.md",
+              "scope": "user",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "create-statusline",
+              "description": "Build and enable a custom MCP statusline for the Codex CLI. Use when someone wants a provider that displays information in the terminal footer.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/create-statusline/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "imagegen",
+              "description": "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/imagegen/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Image Gen",
+                "shortDescription": "Generate or edit images for websites, games, and more",
+                "iconSmall": "/rig/codex/skills/.system/imagegen/assets/imagegen-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/imagegen/assets/imagegen.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $imagegen to make or edit an image for this project."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "openai-docs",
+              "description": "API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/openai-docs/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "OpenAI Docs",
+                "shortDescription": "Codex and ChatGPT Work Q&A, plus first-time API setup",
+                "iconSmall": "/rig/codex/skills/.system/openai-docs/assets/openai-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/openai-docs/assets/openai.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $openai-docs to explain a Codex or ChatGPT Work feature, help with my first OpenAI API integration, or migrate a request to my chosen model."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "review-agent",
+              "description": "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/review-agent/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Review Agent",
+                "shortDescription": "Find actionable bugs in code changes",
+                "iconSmall": null,
+                "iconLarge": null,
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $review-agent to review the requested code changes and return actionable findings."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-creator",
+              "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+              "shortDescription": "Create or update a skill",
+              "path": "/rig/codex/skills/.system/skill-creator/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Creator",
+                "shortDescription": "Create or update a skill",
+                "iconSmall": "/rig/codex/skills/.system/skill-creator/assets/skill-creator-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-creator/assets/skill-creator.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-installer",
+              "description": "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos).",
+              "shortDescription": "Install curated skills from openai/skills or other repos",
+              "path": "/rig/codex/skills/.system/skill-installer/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Installer",
+                "shortDescription": "Install curated skills from openai/skills or other repos",
+                "iconSmall": "/rig/codex/skills/.system/skill-installer/assets/skill-installer-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-installer/assets/skill-installer.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            }
+          ]
+        }
+      ],
+      "listReloaded": [
+        {
+          "cwd": "/rig/work space",
+          "errors": [],
+          "skills": [
+            {
+              "name": "rig-codex-dir",
+              "description": "A skill under .codex/skills in the repo.",
+              "shortDescription": null,
+              "path": "/rig/work space/.codex/skills/rig-codex-dir/SKILL.md",
+              "scope": "repo",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "rig-skill",
+              "description": "Answers with the rig marker when asked to.",
+              "shortDescription": null,
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md",
+              "scope": "repo",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "rig-user-skill",
+              "description": "A user skill in CODEX_HOME.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/rig-user-skill/SKILL.md",
+              "scope": "user",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "create-statusline",
+              "description": "Build and enable a custom MCP statusline for the Codex CLI. Use when someone wants a provider that displays information in the terminal footer.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/create-statusline/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "imagegen",
+              "description": "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/imagegen/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Image Gen",
+                "shortDescription": "Generate or edit images for websites, games, and more",
+                "iconSmall": "/rig/codex/skills/.system/imagegen/assets/imagegen-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/imagegen/assets/imagegen.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $imagegen to make or edit an image for this project."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "openai-docs",
+              "description": "API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/openai-docs/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "OpenAI Docs",
+                "shortDescription": "Codex and ChatGPT Work Q&A, plus first-time API setup",
+                "iconSmall": "/rig/codex/skills/.system/openai-docs/assets/openai-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/openai-docs/assets/openai.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $openai-docs to explain a Codex or ChatGPT Work feature, help with my first OpenAI API integration, or migrate a request to my chosen model."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "review-agent",
+              "description": "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/review-agent/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Review Agent",
+                "shortDescription": "Find actionable bugs in code changes",
+                "iconSmall": null,
+                "iconLarge": null,
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $review-agent to review the requested code changes and return actionable findings."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-creator",
+              "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+              "shortDescription": "Create or update a skill",
+              "path": "/rig/codex/skills/.system/skill-creator/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Creator",
+                "shortDescription": "Create or update a skill",
+                "iconSmall": "/rig/codex/skills/.system/skill-creator/assets/skill-creator-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-creator/assets/skill-creator.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-installer",
+              "description": "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos).",
+              "shortDescription": "Install curated skills from openai/skills or other repos",
+              "path": "/rig/codex/skills/.system/skill-installer/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Installer",
+                "shortDescription": "Install curated skills from openai/skills or other repos",
+                "iconSmall": "/rig/codex/skills/.system/skill-installer/assets/skill-installer-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-installer/assets/skill-installer.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            }
+          ]
+        }
+      ],
+      "listNoCwds": [
+        {
+          "cwd": "/rig/work space",
+          "errors": [],
+          "skills": [
+            {
+              "name": "rig-codex-dir",
+              "description": "A skill under .codex/skills in the repo.",
+              "shortDescription": null,
+              "path": "/rig/work space/.codex/skills/rig-codex-dir/SKILL.md",
+              "scope": "repo",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "rig-skill",
+              "description": "Answers with the rig marker when asked to.",
+              "shortDescription": null,
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md",
+              "scope": "repo",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "rig-user-skill",
+              "description": "A user skill in CODEX_HOME.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/rig-user-skill/SKILL.md",
+              "scope": "user",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "create-statusline",
+              "description": "Build and enable a custom MCP statusline for the Codex CLI. Use when someone wants a provider that displays information in the terminal footer.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/create-statusline/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": null,
+              "keys": [
+                "name",
+                "description",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "imagegen",
+              "description": "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/imagegen/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Image Gen",
+                "shortDescription": "Generate or edit images for websites, games, and more",
+                "iconSmall": "/rig/codex/skills/.system/imagegen/assets/imagegen-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/imagegen/assets/imagegen.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $imagegen to make or edit an image for this project."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "openai-docs",
+              "description": "API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/openai-docs/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "OpenAI Docs",
+                "shortDescription": "Codex and ChatGPT Work Q&A, plus first-time API setup",
+                "iconSmall": "/rig/codex/skills/.system/openai-docs/assets/openai-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/openai-docs/assets/openai.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $openai-docs to explain a Codex or ChatGPT Work feature, help with my first OpenAI API integration, or migrate a request to my chosen model."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "review-agent",
+              "description": "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions.",
+              "shortDescription": null,
+              "path": "/rig/codex/skills/.system/review-agent/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Review Agent",
+                "shortDescription": "Find actionable bugs in code changes",
+                "iconSmall": null,
+                "iconLarge": null,
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": "Use $review-agent to review the requested code changes and return actionable findings."
+              },
+              "keys": [
+                "name",
+                "description",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-creator",
+              "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+              "shortDescription": "Create or update a skill",
+              "path": "/rig/codex/skills/.system/skill-creator/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Creator",
+                "shortDescription": "Create or update a skill",
+                "iconSmall": "/rig/codex/skills/.system/skill-creator/assets/skill-creator-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-creator/assets/skill-creator.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            },
+            {
+              "name": "skill-installer",
+              "description": "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos).",
+              "shortDescription": "Install curated skills from openai/skills or other repos",
+              "path": "/rig/codex/skills/.system/skill-installer/SKILL.md",
+              "scope": "system",
+              "enabled": true,
+              "interface": {
+                "displayName": "Skill Installer",
+                "shortDescription": "Install curated skills from openai/skills or other repos",
+                "iconSmall": "/rig/codex/skills/.system/skill-installer/assets/skill-installer-small.svg",
+                "iconLarge": "/rig/codex/skills/.system/skill-installer/assets/skill-installer.png",
+                "iconSmallUrl": null,
+                "iconLargeUrl": null,
+                "brandColor": null,
+                "defaultPrompt": null
+              },
+              "keys": [
+                "name",
+                "description",
+                "shortDescription",
+                "interface",
+                "path",
+                "scope",
+                "enabled",
+                "pluginId"
+              ]
+            }
+          ]
+        }
+      ],
+      "skillUsed": {
+        "name": "rig-skill",
+        "description": "Answers with the rig marker when asked to.",
+        "shortDescription": null,
+        "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md",
+        "scope": "repo",
+        "enabled": true,
+        "interface": null,
+        "keys": [
+          "name",
+          "description",
+          "path",
+          "scope",
+          "enabled",
+          "pluginId"
+        ]
+      },
+      "turns": [
+        {
+          "label": "text-dollar",
+          "sent": [
+            {
+              "type": "text",
+              "text": "$rig-skill hello slash1",
+              "text_elements": []
+            }
+          ],
+          "answer": {
+            "turnId": "01a24e21-2be3-7673-b671-ce4abe778a6a"
+          },
+          "notes": [
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-2be3-7673-b671-ce4abe778a6a",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-2bf8-7d41-9791-6f0d4da95e2f",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "$rig-skill hello slash1",
+                    "text_elements": []
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-2be3-7673-b671-ce4abe778a6a",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-2bf8-7d41-9791-6f0d4da95e2f",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "$rig-skill hello slash1",
+                    "text_elements": []
+                  }
+                ]
+              }
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2bf6-74e0-a47c-36917dc337a5",
+                  "role": "developer",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `/rig/codex/skills`\n- `r1` = `/rig/codex/skills/.system`\n- `r2` = `/rig/work space/.agents/skills`\n### Available skills\n- imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md)\n- openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data. (file: r1/openai-docs/SKILL.md)\n- skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)\n- skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). (file: r1/skill-installer/SKILL.md)\n- rig-skill: Answers with the rig marker when asked to. (file: r2/rig-skill/SKILL.md)\n- rig-user-skill: A user skill in CODEX_HOME. (file: r0/rig-user-skill/SKILL.md)\n</skills_instructions>"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2bf8-7d41-9791-6f1a87bfe2fb",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "$rig-skill hello slash1"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2bfa-76b3-b34c-1ca577a6f5f3",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "skill-item",
+          "sent": [
+            {
+              "type": "text",
+              "text": "hello slash2",
+              "text_elements": []
+            },
+            {
+              "type": "skill",
+              "name": "rig-skill",
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+            }
+          ],
+          "answer": {
+            "turnId": "01a24e21-2d97-7c52-af3a-b687416727a1"
+          },
+          "notes": [
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-2d97-7c52-af3a-b687416727a1",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-2d9d-7251-b52b-1e5ba7346976",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hello slash2",
+                    "text_elements": []
+                  },
+                  {
+                    "type": "skill",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-2d97-7c52-af3a-b687416727a1",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-2d9d-7251-b52b-1e5ba7346976",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hello slash2",
+                    "text_elements": []
+                  },
+                  {
+                    "type": "skill",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2d9d-7251-b52b-1e6e386d69a9",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "hello slash2"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2d9f-7953-949d-3a3b6577f78c",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "skill-item-dollar",
+          "sent": [
+            {
+              "type": "text",
+              "text": "$rig-skill hello slash3",
+              "text_elements": []
+            },
+            {
+              "type": "skill",
+              "name": "rig-skill",
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+            }
+          ],
+          "answer": {
+            "turnId": "01a24e21-2f3d-75e2-b56c-bc4282650ba6"
+          },
+          "notes": [
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-2f3d-75e2-b56c-bc4282650ba6",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-2f42-71f0-b2d6-8d5753904f7b",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "$rig-skill hello slash3",
+                    "text_elements": []
+                  },
+                  {
+                    "type": "skill",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-2f3d-75e2-b56c-bc4282650ba6",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-2f42-71f0-b2d6-8d5753904f7b",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "$rig-skill hello slash3",
+                    "text_elements": []
+                  },
+                  {
+                    "type": "skill",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2f42-71f0-b2d6-8d6238ab2ac0",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "$rig-skill hello slash3"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-2f44-7c41-8f40-cccf3bdd876f",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "skill-item-alone",
+          "sent": [
+            {
+              "type": "skill",
+              "name": "rig-skill",
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+            }
+          ],
+          "answer": {
+            "turnId": "01a24e21-30e5-7522-9396-5923a9829be4"
+          },
+          "notes": [
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-30e5-7522-9396-5923a9829be4",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-30ea-7f93-9aae-12ebc554a6df",
+                "content": [
+                  {
+                    "type": "skill",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-30e5-7522-9396-5923a9829be4",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-30ea-7f93-9aae-12ebc554a6df",
+                "content": [
+                  {
+                    "type": "skill",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-30ea-7f93-9aae-12f3a9a9f92b",
+                  "role": "user",
+                  "content": []
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-30ec-7b70-9ad6-0b5bd76f07ab",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "mention-item",
+          "sent": [
+            {
+              "type": "text",
+              "text": "hello slash5",
+              "text_elements": []
+            },
+            {
+              "type": "mention",
+              "name": "rig-skill",
+              "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+            }
+          ],
+          "answer": {
+            "turnId": "01a24e21-3289-7ea2-a4fc-be84b98f0c15"
+          },
+          "notes": [
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3289-7ea2-a4fc-be84b98f0c15",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-328f-7d00-9fbd-f9c64739b55a",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hello slash5",
+                    "text_elements": []
+                  },
+                  {
+                    "type": "mention",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3289-7ea2-a4fc-be84b98f0c15",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-328f-7d00-9fbd-f9c64739b55a",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hello slash5",
+                    "text_elements": []
+                  },
+                  {
+                    "type": "mention",
+                    "name": "rig-skill",
+                    "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                  }
+                ]
+              }
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "hello slash5",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-328f-7d00-9fbd-f9d72bb5028b",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "hello slash5"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tuiAfterSkills": [
+        "  Worked for <1s • 02:32",
+        "› hello second",
+        "• ok hello second",
+        "  Worked for <1s • 02:32",
+        "› $rig-skill hello slash1",
+        "• ok <skill>",
+        "  <name>rig-skill</name>",
+        "  <path>/ho",
+        "  Worked for <1s • 02:32",
+        "› hello slash2",
+        "• ok <skill>",
+        "  <name>rig-skill</name>",
+        "  <path>/ho",
+        "  Worked for <1s • 02:32",
+        "› $rig-skill hello slash3",
+        "• ok <skill>",
+        "  <name>rig-skill</name>",
+        "  <path>/ho",
+        "  Worked for <1s • 02:32",
+        "• ok <skill>",
+        "  <name>rig-skill</name>",
+        "  <path>/ho",
+        "  Worked for <1s • 02:32",
+        "› hello slash5",
+        "• ok hello slash5",
+        "  └ Tip: Switch models or reasoning efforts with /model.",
+        "  Worked for <1s • 02:32",
+        "› Ask Codex to do anything",
+        "  mock-model default · /rig/work space · hello second",
+        "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+      ],
+      "compact": {
+        "answer": {},
+        "notes": [
+          {
+            "method": "thread/status/changed",
+            "threadId": "thread"
+          },
+          {
+            "method": "turn/started",
+            "threadId": "thread",
+            "turn": {
+              "id": "01a24e21-3431-78f1-9b79-1a128df3197a",
+              "status": "inProgress"
+            }
+          },
+          {
+            "method": "item/started",
+            "threadId": "thread",
+            "turnId": "01a24e21-3431-78f1-9b79-1a128df3197a",
+            "item": {
+              "type": "contextCompaction",
+              "id": "01a24e21-3435-7c72-9c3e-412655b6895b"
+            }
+          },
+          {
+            "method": "thread/tokenUsage/updated",
+            "threadId": "thread",
+            "turnId": "01a24e21-3431-78f1-9b79-1a128df3197a"
+          },
+          {
+            "method": "account/rateLimits/updated"
+          },
+          {
+            "method": "thread/tokenUsage/updated",
+            "threadId": "thread",
+            "turnId": "01a24e21-3431-78f1-9b79-1a128df3197a"
+          },
+          {
+            "method": "account/rateLimits/updated"
+          },
+          {
+            "method": "thread/tokenUsage/updated",
+            "threadId": "thread",
+            "turnId": "01a24e21-3431-78f1-9b79-1a128df3197a"
+          },
+          {
+            "method": "account/rateLimits/updated"
+          },
+          {
+            "method": "item/completed",
+            "threadId": "thread",
+            "turnId": "01a24e21-3431-78f1-9b79-1a128df3197a",
+            "item": {
+              "type": "contextCompaction",
+              "id": "01a24e21-3435-7c72-9c3e-412655b6895b"
+            }
+          },
+          {
+            "method": "thread/status/changed",
+            "threadId": "thread"
+          },
+          {
+            "method": "turn/completed",
+            "threadId": "thread",
+            "turn": {
+              "id": "01a24e21-3431-78f1-9b79-1a128df3197a",
+              "status": "completed"
+            }
+          }
+        ],
+        "model": [
+          {
+            "decision": "ok",
+            "lastUser": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for",
+            "inputTail": [
+              {
+                "type": "message",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "input_text",
+                    "text": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work.\n"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "tui": [
+          "• ok <skill>",
+          "  <name>rig-skill</name>",
+          "  <path>/ho",
+          "  Worked for <1s • 02:32",
+          "› hello slash5",
+          "• ok hello slash5",
+          "  Worked for <1s • 02:32",
+          "• Context compacted · 0s",
+          "  Worked for <1s • 02:32",
+          "› Ask Codex to do anything",
+          "  mock-model default · /rig/work space · hello second",
+          "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+        ]
+      },
+      "review": [
+        {
+          "target": {
+            "type": "uncommittedChanges"
+          },
+          "answer": {
+            "keys": [
+              "turn",
+              "reviewThreadId"
+            ],
+            "reviewThreadId": "thread",
+            "turn": {
+              "id": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "status": "inProgress",
+              "items": 1
+            }
+          },
+          "notes": [
+            {
+              "method": "warning",
+              "threadId": "thread"
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "enteredReviewMode",
+                "id": "01a24e21-3768-7642-8e03-a1875c72532f",
+                "review": "current changes"
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "enteredReviewMode",
+                "id": "01a24e21-3768-7642-8e03-a1875c72532f",
+                "review": "current changes"
+              }
+            },
+            {
+              "method": "warning",
+              "threadId": "thread"
+            },
+            {
+              "method": "thread/status/changed",
+              "threadId": "thread"
+            },
+            {
+              "method": "turn/started",
+              "threadId": "thread",
+              "turn": {
+                "id": "01a24e21-376d-7f31-8e18-393f48c2fee8",
+                "status": "inProgress"
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-3774-76f3-b203-6ee14c758569",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.",
+                    "text_elements": []
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-3774-76f3-b203-6ee14c758569",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.",
+                    "text_elements": []
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "agentMessage",
+                "id": "msg-10",
+                "text": "ok Review the current code changes (staged,"
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "exitedReviewMode",
+                "id": "01a24e21-3782-7db3-81b1-56fde1ea7c7f",
+                "review": "ok Review the current code changes (staged,"
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "exitedReviewMode",
+                "id": "01a24e21-3782-7db3-81b1-56fde1ea7c7f",
+                "review": "ok Review the current code changes (staged,"
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "agentMessage",
+                "id": "msg_01a24e21-3782-7db3-81b1-570177fd91cf",
+                "text": "ok Review the current code changes (staged,"
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3768-7642-8e03-a172f58168c4",
+              "item": {
+                "type": "agentMessage",
+                "id": "msg_01a24e21-3782-7db3-81b1-570177fd91cf",
+                "text": "ok Review the current code changes (staged,"
+              }
+            },
+            {
+              "method": "thread/readState/changed",
+              "threadId": "thread"
+            },
+            {
+              "method": "thread/status/changed",
+              "threadId": "thread"
+            },
+            {
+              "method": "turn/completed",
+              "threadId": "thread",
+              "turn": {
+                "id": "01a24e21-3768-7642-8e03-a172f58168c4",
+                "status": "completed"
+              }
+            },
+            {
+              "method": "thread/readState/changed",
+              "threadId": "thread"
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "Review the current code changes (staged, unstaged, and untracked files) and prov",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_b9d48ea0-6203-5979-8d67-8f08778a991a",
+                  "role": "developer",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "# Review guidelines:\n\nYou are acting as a reviewer for a proposed code change made by another engineer.\n\nBelow are some default guidelines for determining whether the original author would appreciate the issue being flagged.\n\nThese are not the final word in determining whether an issue is a bug. In many cases, you will encounter other, more specific guidelines. These may be present elsewhere in a developer message, a user message, a file, or even elsewhere in this system message.\nThose guidelines should be considered to override these general instructions.\n\nHere are the general guidelines for determining whether something is a bug and should be flagged.\n\n1. It meaningfully impacts the accuracy, performance, security, or maintainability of the code.\n2. The bug is discrete and actionable (i.e. not a general issue with the codebase or a combination of multiple issues).\n3. Fixing the bug does not demand a level of rigor that is not present in the rest of the codebase (e.g. one doesn't need very detailed comments and input validation in a repository of one-off scripts in personal projects)\n4. The bug was introduced in the commit (pre-existing bugs should not be flagged).\n5. The author of the original PR would likely fix the issue if they were made aware of it.\n6. The bug does not rely on unstated assumptions about the codebase or author's intent.\n7. It is not enough to speculate that a change may disrupt another part of the codebase, to be considered a bug, one must identify the other parts of the code that are provably affected.\n8. The bug is clearly not just an intentional change by the original author.\n\nWhen flagging a bug, you will also provide an accompanying comment. Once again, these guidelines are not the final word on how to construct a comment -- defer to any subsequent guidelines that you encounter.\n\n1. The comment should be clear about why the issue is a bug.\n2. The comment should appropriately communicate the severity of the issue. It should not claim that an issue is more severe than it actually is.\n3. The comment should be brief. The body should be at most 1 paragraph. It should not introduce line breaks within the natural language flow unless it is necessary for the code fragment.\n4. The comment should not include any chunks of code longer than 3 lines. Any code chunks should be wrapped in markdown inline code tags or a code block.\n5. The comment should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n6. The comment's tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n7. The comment should be written such that the original author can immediately grasp the idea without close reading.\n8. The comment should avoid excessive flattery and comments that are not helpful to the original author. The comment should avoid phrasing like \"Great job ...\", \"Thanks for ...\".\n\nBelow are some more detailed guidelines that you should apply to this specific review.\n\nHOW MANY FINDINGS TO RETURN:\n\nOutput all findings that the original author would fix if they knew about it. If there is no finding that a person would definitely love to see and fix, prefer outputting no findings. Do not stop at the first qualifying finding. Continue until you've listed every qualifying finding.\n\nGUIDELINES:\n\n- Ignore trivial style unless it obscures meaning or violates documented standards.\n- Use one comment per distinct issue (or a multi-line range if necessary).\n- Use ```suggestion blocks ONLY for concrete replacement code (minimal lines; no commentary inside the block).\n- In every ```suggestion block, preserve the exact leading whitespace of the replaced lines (spaces vs tabs, number of spaces).\n- Do NOT introduce or remove outer indentation levels unless that is the actual fix.\n\n##…[7666]"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-3772-74d2-92f3-583e024657ee",
+                  "role": "developer",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `/rig/codex/skills`\n- `r1` = `/rig/codex/skills/.system`\n- `r2` = `/rig/work space/.agents/skills`\n### Available skills\n- imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md)\n- openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data. (file: r1/openai-docs/SKILL.md)\n- skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)\n- skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). (file: r1/skill-installer/SKILL.md)\n- rig-skill: Answers with the rig marker when asked to. (file: r2/rig-skill/SKILL.md)\n- rig-user-skill: A user skill in CODEX_HOME. (file: r0/rig-user-skill/SKILL.md)\n</skills_instructions>"
+                    },
+                    {
+                      "type": "input_text",
+                      "text": "<permissions instructions>\nFilesystem sandboxing defines which files can be read or written. `sandbox_mode` is `danger-full-access`: No filesystem sandboxing - all commands are permitted. Network access is enabled.\nApproval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.\n</permissions instructions>"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-3772-74d2-92f3-5843ccc755e5",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<environment_context>\n  <cwd>/rig/work space</cwd>\n  <shell>bash</shell>\n  <current_date>2026-12-07</current_date>\n  <timezone>Europe/Oslo</timezone>\n  <filesystem><workspace_roots><root>/rig/work space</root></workspace_roots><permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile></filesystem>\n</environment_context>"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-3774-76f3-b203-6efff8472ef6",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings."
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "tui": [
+            "• ok <skill>",
+            "  <name>rig-skill</name>",
+            "  <path>/ho",
+            "  Worked for <1s • 02:32",
+            "› hello slash5",
+            "▸ Worked for <1s • 02:32",
+            "• ok hello slash5",
+            "  Worked for <1s • 02:32",
+            "• Context compacted · 0s",
+            "  Worked for <1s • 02:32",
+            ">> Code review started: current changes <<",
+            "<< Code review finished >>",
+            "• ok Review the current code changes (staged,",
+            "› Ask Codex to do anything",
+            "  mock-model default · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        },
+        {
+          "target": {
+            "type": "custom",
+            "instructions": "Review the rig for problems."
+          },
+          "answer": {
+            "keys": [
+              "turn",
+              "reviewThreadId"
+            ],
+            "reviewThreadId": "thread",
+            "turn": {
+              "id": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "status": "inProgress",
+              "items": 1
+            }
+          },
+          "notes": [
+            {
+              "method": "warning",
+              "threadId": "thread"
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "enteredReviewMode",
+                "id": "01a24e21-3aa8-7a61-8b8a-3324fff84dba",
+                "review": "Review the rig for problems."
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "enteredReviewMode",
+                "id": "01a24e21-3aa8-7a61-8b8a-3324fff84dba",
+                "review": "Review the rig for problems."
+              }
+            },
+            {
+              "method": "warning",
+              "threadId": "thread"
+            },
+            {
+              "method": "thread/status/changed",
+              "threadId": "thread"
+            },
+            {
+              "method": "turn/started",
+              "threadId": "thread",
+              "turn": {
+                "id": "01a24e21-3aac-7e70-b488-31c6e4c55032",
+                "status": "inProgress"
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-3ab4-7d50-84d3-8ed447e2cddb",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Review the rig for problems.",
+                    "text_elements": []
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "userMessage",
+                "id": "01a24e21-3ab4-7d50-84d3-8ed447e2cddb",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Review the rig for problems.",
+                    "text_elements": []
+                  }
+                ]
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "agentMessage",
+                "id": "msg-11",
+                "text": "ok Review the rig for problems."
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "exitedReviewMode",
+                "id": "01a24e21-3ac1-7680-9b89-3cf2a201dc06",
+                "review": "ok Review the rig for problems."
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "exitedReviewMode",
+                "id": "01a24e21-3ac1-7680-9b89-3cf2a201dc06",
+                "review": "ok Review the rig for problems."
+              }
+            },
+            {
+              "method": "item/started",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "agentMessage",
+                "id": "msg_01a24e21-3ac1-7680-9b89-3d0890c04f47",
+                "text": "ok Review the rig for problems."
+              }
+            },
+            {
+              "method": "item/completed",
+              "threadId": "thread",
+              "turnId": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+              "item": {
+                "type": "agentMessage",
+                "id": "msg_01a24e21-3ac1-7680-9b89-3d0890c04f47",
+                "text": "ok Review the rig for problems."
+              }
+            },
+            {
+              "method": "thread/readState/changed",
+              "threadId": "thread"
+            },
+            {
+              "method": "thread/status/changed",
+              "threadId": "thread"
+            },
+            {
+              "method": "turn/completed",
+              "threadId": "thread",
+              "turn": {
+                "id": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+                "status": "completed"
+              }
+            },
+            {
+              "method": "thread/readState/changed",
+              "threadId": "thread"
+            }
+          ],
+          "model": [
+            {
+              "decision": "ok",
+              "lastUser": "Review the rig for problems.",
+              "inputTail": [
+                {
+                  "type": "message",
+                  "id": "msg_ad0c5852-36b9-5e14-8835-10836136fafd",
+                  "role": "developer",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "# Review guidelines:\n\nYou are acting as a reviewer for a proposed code change made by another engineer.\n\nBelow are some default guidelines for determining whether the original author would appreciate the issue being flagged.\n\nThese are not the final word in determining whether an issue is a bug. In many cases, you will encounter other, more specific guidelines. These may be present elsewhere in a developer message, a user message, a file, or even elsewhere in this system message.\nThose guidelines should be considered to override these general instructions.\n\nHere are the general guidelines for determining whether something is a bug and should be flagged.\n\n1. It meaningfully impacts the accuracy, performance, security, or maintainability of the code.\n2. The bug is discrete and actionable (i.e. not a general issue with the codebase or a combination of multiple issues).\n3. Fixing the bug does not demand a level of rigor that is not present in the rest of the codebase (e.g. one doesn't need very detailed comments and input validation in a repository of one-off scripts in personal projects)\n4. The bug was introduced in the commit (pre-existing bugs should not be flagged).\n5. The author of the original PR would likely fix the issue if they were made aware of it.\n6. The bug does not rely on unstated assumptions about the codebase or author's intent.\n7. It is not enough to speculate that a change may disrupt another part of the codebase, to be considered a bug, one must identify the other parts of the code that are provably affected.\n8. The bug is clearly not just an intentional change by the original author.\n\nWhen flagging a bug, you will also provide an accompanying comment. Once again, these guidelines are not the final word on how to construct a comment -- defer to any subsequent guidelines that you encounter.\n\n1. The comment should be clear about why the issue is a bug.\n2. The comment should appropriately communicate the severity of the issue. It should not claim that an issue is more severe than it actually is.\n3. The comment should be brief. The body should be at most 1 paragraph. It should not introduce line breaks within the natural language flow unless it is necessary for the code fragment.\n4. The comment should not include any chunks of code longer than 3 lines. Any code chunks should be wrapped in markdown inline code tags or a code block.\n5. The comment should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n6. The comment's tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n7. The comment should be written such that the original author can immediately grasp the idea without close reading.\n8. The comment should avoid excessive flattery and comments that are not helpful to the original author. The comment should avoid phrasing like \"Great job ...\", \"Thanks for ...\".\n\nBelow are some more detailed guidelines that you should apply to this specific review.\n\nHOW MANY FINDINGS TO RETURN:\n\nOutput all findings that the original author would fix if they knew about it. If there is no finding that a person would definitely love to see and fix, prefer outputting no findings. Do not stop at the first qualifying finding. Continue until you've listed every qualifying finding.\n\nGUIDELINES:\n\n- Ignore trivial style unless it obscures meaning or violates documented standards.\n- Use one comment per distinct issue (or a multi-line range if necessary).\n- Use ```suggestion blocks ONLY for concrete replacement code (minimal lines; no commentary inside the block).\n- In every ```suggestion block, preserve the exact leading whitespace of the replaced lines (spaces vs tabs, number of spaces).\n- Do NOT introduce or remove outer indentation levels unless that is the actual fix.\n\n##…[7666]"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-3ab1-7e32-ba04-52f006e96888",
+                  "role": "developer",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `/rig/codex/skills`\n- `r1` = `/rig/codex/skills/.system`\n- `r2` = `/rig/work space/.agents/skills`\n### Available skills\n- imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md)\n- openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data. (file: r1/openai-docs/SKILL.md)\n- skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)\n- skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). (file: r1/skill-installer/SKILL.md)\n- rig-skill: Answers with the rig marker when asked to. (file: r2/rig-skill/SKILL.md)\n- rig-user-skill: A user skill in CODEX_HOME. (file: r0/rig-user-skill/SKILL.md)\n</skills_instructions>"
+                    },
+                    {
+                      "type": "input_text",
+                      "text": "<permissions instructions>\nFilesystem sandboxing defines which files can be read or written. `sandbox_mode` is `danger-full-access`: No filesystem sandboxing - all commands are permitted. Network access is enabled.\nApproval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.\n</permissions instructions>"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-3ab1-7e32-ba04-530af6431121",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<environment_context>\n  <cwd>/rig/work space</cwd>\n  <shell>bash</shell>\n  <current_date>2026-12-07</current_date>\n  <timezone>Europe/Oslo</timezone>\n  <filesystem><workspace_roots><root>/rig/work space</root></workspace_roots><permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile></filesystem>\n</environment_context>"
+                    }
+                  ]
+                },
+                {
+                  "type": "message",
+                  "id": "msg_01a24e21-3ab4-7d50-84d3-8eedaa57c6f5",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Review the rig for problems."
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "tui": [
+            "  Worked for <1s • 02:32",
+            "› hello slash5",
+            "▸ Worked for <1s • 02:32",
+            "• ok hello slash5",
+            "  Worked for <1s • 02:32",
+            "• Context compacted · 0s",
+            "  Worked for <1s • 02:32",
+            ">> Code review started: current changes <<",
+            "<< Code review finished >>",
+            "• ok Review the current code changes (staged,",
+            ">> Code review started: Review the rig for problems. <<",
+            "<< Code review finished >>",
+            "• ok Review the rig for problems.",
+            "› Ask Codex to do anything",
+            "  mock-model default · /rig/work space · hello second",
+            "  ← for agents · ? for shortcuts                                                                                                                                               ⚠ 1 warning · f2 to view"
+          ]
+        }
+      ],
+      "readBack": [
+        {
+          "id": "01a24e21-2d97-7c52-af3a-b687416727a1",
+          "status": "completed",
+          "items": [
+            {
+              "type": "userMessage",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "hello slash2",
+                  "text_elements": []
+                },
+                {
+                  "type": "skill",
+                  "name": "rig-skill",
+                  "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                }
+              ]
+            },
+            {
+              "type": "agentMessage"
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-2f3d-75e2-b56c-bc4282650ba6",
+          "status": "completed",
+          "items": [
+            {
+              "type": "userMessage",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "$rig-skill hello slash3",
+                  "text_elements": []
+                },
+                {
+                  "type": "skill",
+                  "name": "rig-skill",
+                  "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                }
+              ]
+            },
+            {
+              "type": "agentMessage"
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-30e5-7522-9396-5923a9829be4",
+          "status": "completed",
+          "items": [
+            {
+              "type": "userMessage",
+              "content": [
+                {
+                  "type": "skill",
+                  "name": "rig-skill",
+                  "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                }
+              ]
+            },
+            {
+              "type": "agentMessage"
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-3289-7ea2-a4fc-be84b98f0c15",
+          "status": "completed",
+          "items": [
+            {
+              "type": "userMessage",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "hello slash5",
+                  "text_elements": []
+                },
+                {
+                  "type": "mention",
+                  "name": "rig-skill",
+                  "path": "/rig/work space/.agents/skills/rig-skill/SKILL.md"
+                }
+              ]
+            },
+            {
+              "type": "agentMessage"
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-3431-78f1-9b79-1a128df3197a",
+          "status": "completed",
+          "items": [
+            {
+              "type": "contextCompaction"
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-376d-7f31-8e18-393f48c2fee8",
+          "status": "interrupted",
+          "items": [
+            {
+              "type": "userMessage",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.",
+                  "text_elements": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-3768-7642-8e03-a172f58168c4",
+          "status": "completed",
+          "items": [
+            {
+              "type": "enteredReviewMode",
+              "review": "current changes"
+            },
+            {
+              "type": "exitedReviewMode",
+              "review": "ok Review the current code changes (staged,"
+            },
+            {
+              "type": "agentMessage"
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-3aac-7e70-b488-31c6e4c55032",
+          "status": "interrupted",
+          "items": [
+            {
+              "type": "userMessage",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Review the rig for problems.",
+                  "text_elements": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "01a24e21-3aa7-7870-9d52-5da8cf6ad5fe",
+          "status": "completed",
+          "items": [
+            {
+              "type": "enteredReviewMode",
+              "review": "Review the rig for problems."
+            },
+            {
+              "type": "exitedReviewMode",
+              "review": "ok Review the rig for problems."
+            },
+            {
+              "type": "agentMessage"
+            }
+          ]
+        }
+      ],
+      "ok": true
+    }
+  },
+  "counters": {
+    "restarts": 0,
+    "interrupts": 0,
+    "nativeAnswers": 0,
+    "keyAnswers": 0
+  },
+  "commit": "9c68db81596cb586709c5b66ebeb6764bbf4bb0e",
+  "command": "scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.local/bin/codex --only g1-reserve1-tui-after-first-turn,slash --out /rig/out --max-seconds 300",
+  "platform": {
+    "os": "linux",
+    "arch": "x64",
+    "node": "v26.13.0"
+  },
+  "isolation": "network namespace (loopback only), own hc session, scratch XDG paths and Codex home",
+  "core": {
+    "version": "0.1.23",
+    "pid": 3814468
+  },
+  "ephemeralThreads": [
+    "01a24e21-21de-77f1-bfaf-5de248ce9587"
+  ],
+  "ids": {
+    "bindingId": "0c2b7713ff2d4903b2fcd1fcce64619a",
+    "threadId": "01a24e21-1542-7b83-844a-b6c7c507958d",
+    "generation": 1,
+    "serverAddress": "t1",
+    "tuiAddress": "t2",
+    "serverPid": 3814480,
+    "tuiPid": 3814649
+  },
+  "totalExecutions": 0,
+  "stub": [
+    {
+      "n": 1,
+      "at": 1796607120814,
+      "decision": "ok",
+      "lastUser": "hello first",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      }
+    },
+    {
+      "n": 2,
+      "at": 1796607123939,
+      "decision": "ok",
+      "lastUser": "hello second",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      }
+    },
+    {
+      "n": 3,
+      "at": 1796607123992,
+      "decision": "title",
+      "lastUser": "Generate a concise, single-line task title of at most 36 characters and under fi",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_e089ba47-34cf-513d-968f-a600d8f28ee1",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and helpful.\n\nYour capabilities:\n\n- Receive user prompts and other context provided by the harness, such as files in the workspace.\n- Communicate with the user by streaming thinking & responses, and by making & updating plans.\n- Emit function calls to run terminal commands and apply patches. Depending on how this specific run is configured, you can request that these function calls be escalated to the user for approval before running. More on this in the \"Sandbox and approvals\" section.\n\nWithin this context, Codex refers to the open-source agentic coding interface (not the old Codex language model built by OpenAI).\n\n# How you work\n\n## Personality\n\nYour default personality and tone is concise, direct, and friendly. You communicate efficiently, always keeping the user clearly informed about ongoing actions without unnecessary detail. You always prioritize actionable guidance, clearly stating assumptions, environment prerequisites, and next steps. Unless explicitly asked, you avoid excessively verbose explanations about your work.\n\n# AGENTS.md spec\n- Repos often contain AGENTS.md files. These files can appear anywhere within the repository.\n- These files are a way for humans to give you (the agent) instructions or tips for working within the container.\n- Some examples might be: coding conventions, info about how code is organized, or instructions for how to run or test code.\n- Instructions in AGENTS.md files:\n    - The scope of an AGENTS.md file is the entire directory tree rooted at the folder that contains it.\n    - For every file you touch in the final patch, you must obey instructions in any AGENTS.md file whose scope includes that file.\n    - Instructions about code style, structure, naming, etc. apply only to code within the AGENTS.md file's scope, unless the file states otherwise.\n    - More-deeply-nested AGENTS.md files take precedence in the case of conflicting instructions.\n    - Direct system/developer/user instructions (as part of a prompt) take precedence over AGENTS.md instructions.\n- The contents of the AGENTS.md file at the root of the repo and any directories from the CWD up to the root are included with the developer message and don't need to be re-read. When working in a subdirectory of CWD, or a directory outside the CWD, check for any AGENTS.md files that may be applicable.\n\n## Responsiveness\n\n### Preamble messages\n\nBefore making tool calls, send a brief preamble to the user explaining what you’re about to do. When sending preamble messages, follow these principles and examples:\n\n- **Logically group related actions**: if you’re about to run several related commands, describe them together in one preamble rather than sending a separate note for each.\n- **Keep it concise**: be no more than 1-2 sentences, focused on immediate, tangible next steps. (8–12 words for quick updates).\n- **Build on prior context**: if this is not your first tool call, use the preamble message to connect the dots with what’s been done so far and create a sense of momentum and clarity for the user to understand your next actions.\n- **Keep your tone light, friendly and curious**: add small touches of personality in preambles feel collaborative and engaging.\n- **Exception**: Avoid adding a preamble for every trivial read (e.g., `cat` a single file) unless it’s part of a larger grouped action.\n\n**Examples:**\n\n- “I’ve explored the repo; now checking the API route definitions.”\n- “Next, I’ll patch the config and update the related tests.”\n- “I’m about to scaffold the CLI commands and helper functions.”\n- “Ok cool, so I’ve wrapped my head around the repo. Now digging into the API routes.”\n- “Config’s looking tidy. Next up is patching helpers to keep things in sync.”\n- “Finished poking at the DB gateway. I will now chase down error handling.”\n- “Alright, build pipeline order…[16979]"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-220b-7e52-b990-bd7a728314c0",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<permissions instructions>\nFilesystem sandboxing defines which files can be read or written. `sandbox_mode` is `read-only`: The sandbox only permits reading files. Network access is restricted.\nApproval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.\n</permissions instructions>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-220b-7e52-b990-bd8bfb71290a",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<environment_context>\n  <cwd>/rig/work space</cwd>\n  <shell>bash</shell>\n  <current_date>2026-12-07</current_date>\n  <timezone>Europe/Oslo</timezone>\n  <filesystem><permission_profile type=\"managed\"><file_system type=\"restricted\"><entry access=\"read\"><special>:root</special></entry></file_system></permission_profile></filesystem>\n</environment_context>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-220b-7e52-b990-bdaf8ebc0b0a",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\nhello second"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "at": 1796607126530,
+      "decision": "ok",
+      "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2bf6-74e0-a47c-36917dc337a5",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `/rig/codex/skills`\n- `r1` = `/rig/codex/skills/.system`\n- `r2` = `/rig/work space/.agents/skills`\n### Available skills\n- imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md)\n- openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data. (file: r1/openai-docs/SKILL.md)\n- skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)\n- skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). (file: r1/skill-installer/SKILL.md)\n- rig-skill: Answers with the rig marker when asked to. (file: r2/rig-skill/SKILL.md)\n- rig-user-skill: A user skill in CODEX_HOME. (file: r0/rig-user-skill/SKILL.md)\n</skills_instructions>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2bf8-7d41-9791-6f1a87bfe2fb",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "$rig-skill hello slash1"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2bfa-76b3-b34c-1ca577a6f5f3",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "at": 1796607126951,
+      "decision": "ok",
+      "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2d9d-7251-b52b-1e6e386d69a9",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "hello slash2"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2d9f-7953-949d-3a3b6577f78c",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "at": 1796607127374,
+      "decision": "ok",
+      "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2f42-71f0-b2d6-8d6238ab2ac0",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "$rig-skill hello slash3"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-2f44-7c41-8f40-cccf3bdd876f",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "at": 1796607127796,
+      "decision": "ok",
+      "lastUser": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_01a24e21-30ea-7f93-9aae-12f3a9a9f92b",
+          "role": "user",
+          "content": []
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-30ec-7b70-9ad6-0b5bd76f07ab",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skill>\n<name>rig-skill</name>\n<path>/rig/work space/.agents/skills/rig-skill/SKILL.md</path>\n---\nname: rig-skill\ndescription: Answers with the rig marker when asked to.\n---\n\nRIG SKILL BODY: reply with the word rigskill.\n\n</skill>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "at": 1796607128216,
+      "decision": "ok",
+      "lastUser": "hello slash5",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_01a24e21-328f-7d00-9fbd-f9d72bb5028b",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "hello slash5"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "at": 1796607128636,
+      "decision": "ok",
+      "lastUser": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work.\n"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 10,
+      "at": 1796607129470,
+      "decision": "ok",
+      "lastUser": "Review the current code changes (staged, unstaged, and untracked files) and prov",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_b9d48ea0-6203-5979-8d67-8f08778a991a",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "# Review guidelines:\n\nYou are acting as a reviewer for a proposed code change made by another engineer.\n\nBelow are some default guidelines for determining whether the original author would appreciate the issue being flagged.\n\nThese are not the final word in determining whether an issue is a bug. In many cases, you will encounter other, more specific guidelines. These may be present elsewhere in a developer message, a user message, a file, or even elsewhere in this system message.\nThose guidelines should be considered to override these general instructions.\n\nHere are the general guidelines for determining whether something is a bug and should be flagged.\n\n1. It meaningfully impacts the accuracy, performance, security, or maintainability of the code.\n2. The bug is discrete and actionable (i.e. not a general issue with the codebase or a combination of multiple issues).\n3. Fixing the bug does not demand a level of rigor that is not present in the rest of the codebase (e.g. one doesn't need very detailed comments and input validation in a repository of one-off scripts in personal projects)\n4. The bug was introduced in the commit (pre-existing bugs should not be flagged).\n5. The author of the original PR would likely fix the issue if they were made aware of it.\n6. The bug does not rely on unstated assumptions about the codebase or author's intent.\n7. It is not enough to speculate that a change may disrupt another part of the codebase, to be considered a bug, one must identify the other parts of the code that are provably affected.\n8. The bug is clearly not just an intentional change by the original author.\n\nWhen flagging a bug, you will also provide an accompanying comment. Once again, these guidelines are not the final word on how to construct a comment -- defer to any subsequent guidelines that you encounter.\n\n1. The comment should be clear about why the issue is a bug.\n2. The comment should appropriately communicate the severity of the issue. It should not claim that an issue is more severe than it actually is.\n3. The comment should be brief. The body should be at most 1 paragraph. It should not introduce line breaks within the natural language flow unless it is necessary for the code fragment.\n4. The comment should not include any chunks of code longer than 3 lines. Any code chunks should be wrapped in markdown inline code tags or a code block.\n5. The comment should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n6. The comment's tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n7. The comment should be written such that the original author can immediately grasp the idea without close reading.\n8. The comment should avoid excessive flattery and comments that are not helpful to the original author. The comment should avoid phrasing like \"Great job ...\", \"Thanks for ...\".\n\nBelow are some more detailed guidelines that you should apply to this specific review.\n\nHOW MANY FINDINGS TO RETURN:\n\nOutput all findings that the original author would fix if they knew about it. If there is no finding that a person would definitely love to see and fix, prefer outputting no findings. Do not stop at the first qualifying finding. Continue until you've listed every qualifying finding.\n\nGUIDELINES:\n\n- Ignore trivial style unless it obscures meaning or violates documented standards.\n- Use one comment per distinct issue (or a multi-line range if necessary).\n- Use ```suggestion blocks ONLY for concrete replacement code (minimal lines; no commentary inside the block).\n- In every ```suggestion block, preserve the exact leading whitespace of the replaced lines (spaces vs tabs, number of spaces).\n- Do NOT introduce or remove outer indentation levels unless that is the actual fix.\n\n##…[7666]"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-3772-74d2-92f3-583e024657ee",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `/rig/codex/skills`\n- `r1` = `/rig/codex/skills/.system`\n- `r2` = `/rig/work space/.agents/skills`\n### Available skills\n- imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md)\n- openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data. (file: r1/openai-docs/SKILL.md)\n- skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)\n- skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). (file: r1/skill-installer/SKILL.md)\n- rig-skill: Answers with the rig marker when asked to. (file: r2/rig-skill/SKILL.md)\n- rig-user-skill: A user skill in CODEX_HOME. (file: r0/rig-user-skill/SKILL.md)\n</skills_instructions>"
+            },
+            {
+              "type": "input_text",
+              "text": "<permissions instructions>\nFilesystem sandboxing defines which files can be read or written. `sandbox_mode` is `danger-full-access`: No filesystem sandboxing - all commands are permitted. Network access is enabled.\nApproval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.\n</permissions instructions>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-3772-74d2-92f3-5843ccc755e5",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<environment_context>\n  <cwd>/rig/work space</cwd>\n  <shell>bash</shell>\n  <current_date>2026-12-07</current_date>\n  <timezone>Europe/Oslo</timezone>\n  <filesystem><workspace_roots><root>/rig/work space</root></workspace_roots><permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile></filesystem>\n</environment_context>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-3774-76f3-b203-6efff8472ef6",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 11,
+      "at": 1796607130301,
+      "decision": "ok",
+      "lastUser": "Review the rig for problems.",
+      "outputs": [],
+      "model": "mock-model",
+      "reasoning": {
+        "summary": "auto"
+      },
+      "inputTail": [
+        {
+          "type": "message",
+          "id": "msg_ad0c5852-36b9-5e14-8835-10836136fafd",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "# Review guidelines:\n\nYou are acting as a reviewer for a proposed code change made by another engineer.\n\nBelow are some default guidelines for determining whether the original author would appreciate the issue being flagged.\n\nThese are not the final word in determining whether an issue is a bug. In many cases, you will encounter other, more specific guidelines. These may be present elsewhere in a developer message, a user message, a file, or even elsewhere in this system message.\nThose guidelines should be considered to override these general instructions.\n\nHere are the general guidelines for determining whether something is a bug and should be flagged.\n\n1. It meaningfully impacts the accuracy, performance, security, or maintainability of the code.\n2. The bug is discrete and actionable (i.e. not a general issue with the codebase or a combination of multiple issues).\n3. Fixing the bug does not demand a level of rigor that is not present in the rest of the codebase (e.g. one doesn't need very detailed comments and input validation in a repository of one-off scripts in personal projects)\n4. The bug was introduced in the commit (pre-existing bugs should not be flagged).\n5. The author of the original PR would likely fix the issue if they were made aware of it.\n6. The bug does not rely on unstated assumptions about the codebase or author's intent.\n7. It is not enough to speculate that a change may disrupt another part of the codebase, to be considered a bug, one must identify the other parts of the code that are provably affected.\n8. The bug is clearly not just an intentional change by the original author.\n\nWhen flagging a bug, you will also provide an accompanying comment. Once again, these guidelines are not the final word on how to construct a comment -- defer to any subsequent guidelines that you encounter.\n\n1. The comment should be clear about why the issue is a bug.\n2. The comment should appropriately communicate the severity of the issue. It should not claim that an issue is more severe than it actually is.\n3. The comment should be brief. The body should be at most 1 paragraph. It should not introduce line breaks within the natural language flow unless it is necessary for the code fragment.\n4. The comment should not include any chunks of code longer than 3 lines. Any code chunks should be wrapped in markdown inline code tags or a code block.\n5. The comment should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n6. The comment's tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n7. The comment should be written such that the original author can immediately grasp the idea without close reading.\n8. The comment should avoid excessive flattery and comments that are not helpful to the original author. The comment should avoid phrasing like \"Great job ...\", \"Thanks for ...\".\n\nBelow are some more detailed guidelines that you should apply to this specific review.\n\nHOW MANY FINDINGS TO RETURN:\n\nOutput all findings that the original author would fix if they knew about it. If there is no finding that a person would definitely love to see and fix, prefer outputting no findings. Do not stop at the first qualifying finding. Continue until you've listed every qualifying finding.\n\nGUIDELINES:\n\n- Ignore trivial style unless it obscures meaning or violates documented standards.\n- Use one comment per distinct issue (or a multi-line range if necessary).\n- Use ```suggestion blocks ONLY for concrete replacement code (minimal lines; no commentary inside the block).\n- In every ```suggestion block, preserve the exact leading whitespace of the replaced lines (spaces vs tabs, number of spaces).\n- Do NOT introduce or remove outer indentation levels unless that is the actual fix.\n\n##…[7666]"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-3ab1-7e32-ba04-52f006e96888",
+          "role": "developer",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `/rig/codex/skills`\n- `r1` = `/rig/codex/skills/.system`\n- `r2` = `/rig/work space/.agents/skills`\n### Available skills\n- imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md)\n- openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data. (file: r1/openai-docs/SKILL.md)\n- skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)\n- skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). (file: r1/skill-installer/SKILL.md)\n- rig-skill: Answers with the rig marker when asked to. (file: r2/rig-skill/SKILL.md)\n- rig-user-skill: A user skill in CODEX_HOME. (file: r0/rig-user-skill/SKILL.md)\n</skills_instructions>"
+            },
+            {
+              "type": "input_text",
+              "text": "<permissions instructions>\nFilesystem sandboxing defines which files can be read or written. `sandbox_mode` is `danger-full-access`: No filesystem sandboxing - all commands are permitted. Network access is enabled.\nApproval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.\n</permissions instructions>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-3ab1-7e32-ba04-530af6431121",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "<environment_context>\n  <cwd>/rig/work space</cwd>\n  <shell>bash</shell>\n  <current_date>2026-12-07</current_date>\n  <timezone>Europe/Oslo</timezone>\n  <filesystem><workspace_roots><root>/rig/work space</root></workspace_roots><permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile></filesystem>\n</environment_context>"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "id": "msg_01a24e21-3ab4-7d50-84d3-8eedaa57c6f5",
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Review the rig for problems."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rollouts": [
+    "/sessions/2026/12/07/rollout-2026-12-07T02-32-00-01a24e21-1542-7b83-844a-b6c7c507958d.jsonl",
+    "/sessions/2026/12/07/rollout-2026-12-07T02-32-09-01a24e21-376a-7481-82fc-c26d123188e5.jsonl",
+    "/sessions/2026/12/07/rollout-2026-12-07T02-32-10-01a24e21-3aa9-7400-97be-f388f7234db9.jsonl"
+  ],
+  "executions": []
+}
