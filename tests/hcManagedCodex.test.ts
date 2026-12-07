@@ -16,6 +16,7 @@ import {
 	HcManagedCodex,
 	NOT_CONFIRMED,
 	SERVER_WAIT_MS,
+	type ManagedStartRequest,
 } from '../src/hc/managedCodex';
 import { toHcPaneState } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
@@ -72,7 +73,7 @@ function managed(
 const REQUEST = { cwd: '/home/lasse/hvelv/notes', scope: SPACE, endpointId: 'local' };
 const PLACEMENT = { cwd: '/home/lasse/hvelv/notes', space: { id: 'sp1' } };
 
-async function started(manager: HcManagedCodex, request = REQUEST): Promise<ManagedBinding> {
+async function started(manager: HcManagedCodex, request: ManagedStartRequest = REQUEST): Promise<ManagedBinding> {
 	const result = await manager.start(request);
 	if (!result.ok) throw new Error(result.reason);
 	return result.binding;
@@ -92,6 +93,7 @@ describe('start (§21.1): the App Server only, uncommitted', () => {
 			codex: { path: '/usr/bin/codex', version: '0.174.0' },
 			server: 't1',
 			tui: null,
+			name: null,
 		});
 		expect(core.methods()).toEqual(['machine.exec', 'terminal.run']);
 		const run = core.calls[1]?.params ?? {};
@@ -330,6 +332,36 @@ describe('the commit point and the TUI', () => {
 		expect(core.methods()).toEqual([]);
 	});
 
+	it('runs the TUI under the agent’s own terminal name, kept on the server (agent-names)', async () => {
+		const core = new FakeManagedCore();
+		const manager = managed(core);
+		const binding = await started(manager, { ...REQUEST, name: 'notes' });
+		expect(core.terminals.get('t1')?.labels['gjetr.codex.name']).toBe('notes');
+		expect(binding.name).toBe('notes');
+		await manager.afterFirstTurn(binding, 'th-1', PLACEMENT);
+		expect(core.terminals.get('t2')?.name).toBe('notes');
+		expect(managed(core, { client: 'b' }).bindings(SPACE, 'local').bindings[0]?.name).toBe('notes');
+	});
+
+	it('passes a name another terminal holds for the next of one list, so two clients still start one TUI', async () => {
+		const core = new FakeManagedCore();
+		const a = managed(core);
+		const binding = await started(a, { ...REQUEST, name: 'notes' });
+		await a.commit(binding, 'th-1');
+		// Someone else's agent took the name while the TUI was closed.
+		core.add({ name: 'notes', labels: {} });
+		const b = managed(core, { client: 'b', frozen: true });
+		const theirs: ManagedBinding = { ...binding, session: { ...binding.session }, tui: null };
+		const first = await a.startTui(binding, PLACEMENT);
+		const second = await b.startTui(theirs, PLACEMENT);
+		expect(first).toMatchObject({ ok: true, started: true });
+		expect(second).toMatchObject({ ok: true, started: false });
+		const tuis = [...core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui');
+		expect(tuis.map((raw) => raw.name)).toEqual(['notes-2']);
+		expect(core.terminals.get('t1')?.labels['gjetr.codex.name']).toBe('notes-2');
+		expect(binding.name).toBe('notes-2');
+	});
+
 	it('starts a TUI again after the last one ended, under the same name', async () => {
 		const core = new FakeManagedCore();
 		const manager = managed(core);
@@ -527,6 +559,22 @@ describe('the hidden server terminal (§7 rule 3)', () => {
 		expect(scope.agentNames()).toEqual(new Set(['gjetr-codex-aaaaaaaa', 'gjetr-codex-aaaaaaaa-t']));
 	});
 
+	it('keeps the terminal name a closed TUI will run under taken, and names the rows that stand for the agent', () => {
+		const named = { ...server, labels: { ...server.labels, 'gjetr.codex.name': 'notes', 'gjetr.session.name': 'Svar på hilsen' } };
+		const scope = new HcScope({ space: '', vaultPath: '/home/lasse/hvelv', vaultName: 'hvelv' });
+		scope.managedRows = () => [{ address: 't1', title: 'Terminal closed', agentStatus: 'idle', terminalName: 'notes', sessionName: 'Svar på hilsen' }];
+		scope.setSpaces([]);
+		scope.reset(1, [named]);
+		expect(scope.agentNames()).toEqual(new Set(['gjetr-codex-aaaaaaaa', 'notes']));
+		expect(scope.get('t1')).toMatchObject({ name: 'Svar på hilsen', terminalName: 'notes', sessionName: 'Svar på hilsen', renamable: true, title: 'Terminal closed' });
+		// The TUI's own title names the thread once it runs; the label stands in until then.
+		scope.managedRows = () => [{ address: 't2', title: '', agentStatus: 'unknown', lay: 'keep', terminalName: 'notes', sessionName: 'old name' }];
+		scope.reset(2, [named, { ...tuiTerminal, name: 'notes', title: 'Ny tittel | notes' }]);
+		expect(scope.get('t2')).toMatchObject({ name: 'Ny tittel', terminalName: 'notes' });
+		scope.reset(3, [named, { ...tuiTerminal, name: 'notes', title: 'notes' }]);
+		expect(scope.get('t2')).toMatchObject({ name: 'old name', terminalName: 'notes' });
+	});
+
 	it('is none by its role alone', () => {
 		const parsed = new HcScope({ space: '', vaultPath: '/', vaultName: 'x' });
 		parsed.setSpaces([]);
@@ -575,7 +623,7 @@ describe('Start agent here with managed', () => {
 		const { host, notices, opened } = actionHost(core);
 		const actions = new HcActions(host, SCOPE, () => null, () => managed(core));
 		const result = await actions.startAgentHere('/home/lasse/hvelv/notes', CODEX_MANAGED);
-		expect(result).toEqual({ paneId: 't1', name: 'gjetr-codex-aaaaaaaa', kind: 'codex', bindingId: ID_A });
+		expect(result).toEqual({ paneId: 't1', name: 'notes', kind: 'codex', bindingId: ID_A });
 		expect(opened).toEqual([{ paneId: 't1', cwd: '/home/lasse/hvelv/notes', view: 'native' }]);
 		expect(notices).toEqual(['Gjetr: started Codex (managed) in notes']);
 		expect(core.methods()).toEqual(['machine.exec', 'terminal.run']);
@@ -616,7 +664,7 @@ describe('Start agent here with managed', () => {
 		const core = new FakeManagedCore();
 		const { host, opened } = actionHost(core);
 		const result = await new HcActions(host, SCOPE, () => null, () => managed(core)).startAgentHere('/home/lasse/hvelv/notes', item?.launch ?? undefined);
-		expect(result).toEqual({ paneId: 't1', name: 'gjetr-codex-aaaaaaaa', kind: 'codex', bindingId: ID_A });
+		expect(result).toEqual({ paneId: 't1', name: 'notes', kind: 'codex', bindingId: ID_A });
 		expect(opened).toEqual([{ paneId: 't1', cwd: '/home/lasse/hvelv/notes', view: 'native' }]);
 		expect(core.methods()).toEqual(['machine.exec', 'terminal.run']);
 	});

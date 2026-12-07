@@ -53,7 +53,9 @@ import {
 	socketPathIssue,
 	tuiArgv,
 	tuiLabels,
-	tuiTerminalName,
+	tuiNameCandidates,
+	tuiNameOf,
+	LABEL_CODEX_NAME,
 	UNFINISHED_GRACE_MS,
 	type CodexLabels,
 	type ManagedBinding,
@@ -62,7 +64,7 @@ import {
 import { base64Bytes, utf8Text } from '../bytes';
 import { MANAGED_CALL_MS, withDeadline } from './callDeadline';
 import { HcError } from './connection';
-import { isFederated, LABEL_AGENT, LABEL_SEEN, LABEL_SPACE, parseTerminal, type HcTerminal } from './model';
+import { isFederated, LABEL_AGENT, LABEL_SEEN, LABEL_SESSION_NAME, LABEL_SPACE, parseTerminal, type HcTerminal } from './model';
 import { describeHcError } from './wire';
 
 export { NOT_CONFIRMED, CODEX_UPDATED };
@@ -244,6 +246,7 @@ export function collectManagedBindings(
 			codex: { path: bin, version },
 			server: server.terminal.address,
 			tui,
+			name: server.codex.name,
 			serverRunning: server.terminal.state !== 'finished',
 		});
 	}
@@ -299,6 +302,8 @@ export interface ManagedStartRequest {
 	endpointId: string;
 	/** The catalog entry's program; `codex` when absent. */
 	program?: string;
+	/** The agent's terminal name from the name pattern, which its TUI runs under (finding `agent-names`). */
+	name?: string;
 }
 
 export type ManagedStart =
@@ -427,7 +432,7 @@ export class HcManagedCodex {
 					argv: serverArgv(checked.dir, codex.path, bindingId, generation),
 					cwd: request.cwd,
 					name: serverTerminalName(bindingId),
-					labels: serverLabels({ bindingId, scope: request.scope, generation, socket, codex, startedAt: this.options.now() }),
+					labels: serverLabels({ bindingId, scope: request.scope, generation, socket, codex, startedAt: this.options.now(), name: request.name ?? null }),
 				});
 				address = parseTerminal(result)?.address ?? '';
 				if (!address) throw new Error('herdr-core answered without a terminal address');
@@ -442,6 +447,7 @@ export class HcManagedCodex {
 				codex,
 				server: address,
 				tui: null,
+				name: request.name ?? null,
 			};
 			this.pending.set(bindingId, binding);
 			const failure = await this.waitForServer(address, socket, codex.path);
@@ -530,15 +536,14 @@ export class HcManagedCodex {
 		const thread = binding.session.sessionId;
 		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
 		const bindingId = binding.session.bindingId;
-		const name = tuiTerminalName(bindingId);
 		const generation = binding.session.generation;
-		const running = this.liveTui(bindingId, name, (gen) => gen === generation);
+		const running = this.liveTui(bindingId, (gen) => gen === generation);
 		if (running) {
 			binding.tui = running;
 			return { ok: true, address: running, started: false };
 		}
 		// The name is one for every generation: an earlier App Server's TUI is never this one's (§21.2).
-		if (this.liveTui(bindingId, name, (gen) => gen !== generation)) return { ok: false, reason: EARLIER_TUI_OPEN };
+		if (this.liveTui(bindingId, (gen) => gen !== generation)) return { ok: false, reason: EARLIER_TUI_OPEN };
 		const checked = await this.check(placement.cwd, binding.codex.path);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
 		if (checked.codex !== binding.codex.path || checked.version !== binding.codex.version) {
@@ -550,36 +555,52 @@ export class HcManagedCodex {
 		} catch (error) {
 			return { ok: false, reason: describeHcError(error) };
 		}
-		const stale = this.options.terminals().find((terminal) => terminal.name === name && terminal.state === 'finished');
-		if (stale) await send('terminal.rm', { terminal: stale.address }).catch(() => undefined);
 		const labels: Record<string, string> = {
 			[LABEL_SEEN]: '0',
 			[LABEL_AGENT]: MANAGED_AGENT,
 			...(placement.space ? { [LABEL_SPACE]: placement.space.id } : {}),
 			...tuiLabels(binding),
 		};
-		try {
-			const result = await send<unknown>('terminal.run', {
-				argv: tuiArgv(binding.codex.path, binding.socket, thread),
-				cwd: placement.cwd,
-				name,
-				labels,
-			});
-			const address = parseTerminal(result)?.address ?? '';
-			if (!address) throw new Error('herdr-core answered without a terminal address');
-			binding.tui = address;
-			return { ok: true, address, started: true };
-		} catch (error) {
-			if (error instanceof HcError && error.kind === 'name_taken') {
+		// The agent's own name first. A name another terminal holds is passed over for the
+		// next of the same list every client computes, so two clients still meet on one name.
+		const wanted = tuiNameOf(binding);
+		const names = binding.name ? tuiNameCandidates(wanted) : [wanted];
+		for (const name of names) {
+			// A finished TUI of this binding's under the name is removed; another agent's finished terminal is left alone.
+			const stale = this.options
+				.terminals()
+				.find((terminal) => terminal.name === name && terminal.state === 'finished' && readCodexLabels(terminal.labels)?.bindingId === bindingId);
+			if (stale) await send('terminal.rm', { terminal: stale.address }).catch(() => undefined);
+			try {
+				const result = await send<unknown>('terminal.run', {
+					argv: tuiArgv(binding.codex.path, binding.socket, thread),
+					cwd: placement.cwd,
+					name,
+					labels,
+				});
+				const address = parseTerminal(result)?.address ?? '';
+				if (!address) throw new Error('herdr-core answered without a terminal address');
+				binding.tui = address;
+				if (name !== wanted) await this.renamed(send, binding, name);
+				return { ok: true, address, started: true };
+			} catch (error) {
+				if (!(error instanceof HcError && error.kind === 'name_taken')) {
+					return { ok: false, reason: `the terminal did not start: ${describeHcError(error)}` };
+				}
 				const other = await this.findLiveTui(send, bindingId, name, generation);
 				if (other) {
 					binding.tui = other;
 					return { ok: true, address: other, started: false };
 				}
-				return { ok: false, reason: `another terminal is called ${name}` };
 			}
-			return { ok: false, reason: `the terminal did not start: ${describeHcError(error)}` };
 		}
+		return { ok: false, reason: `another terminal is called ${wanted}` };
+	}
+
+	/** The TUI ran under another name than the binding's: the server's label says the one it has now. */
+	private async renamed(send: Requester, binding: ManagedBinding, name: string): Promise<void> {
+		binding.name = name;
+		if (binding.server) await send('terminal.label', { terminal: binding.server, labels: { [LABEL_CODEX_NAME]: name } }).catch(() => undefined);
 	}
 
 	/**
@@ -683,7 +704,7 @@ export class HcManagedCodex {
 		try {
 			const tuis = new Set<string>();
 			if (binding.tui && this.generationOf(binding.tui) <= from) tuis.add(binding.tui);
-			const live = this.liveTui(bindingId, tuiTerminalName(bindingId), ours);
+			const live = this.liveTui(bindingId, ours);
 			if (live) tuis.add(live);
 			for (const address of tuis) await this.killAndRemove(send, address);
 			binding.tui = null;
@@ -699,8 +720,10 @@ export class HcManagedCodex {
 				cwd: placement.cwd,
 				name: serverTerminalName(bindingId, generation),
 				labels: {
-					...serverLabels({ bindingId, scope: binding.session.scope, generation, socket, codex, startedAt: this.options.now() }),
+					...serverLabels({ bindingId, scope: binding.session.scope, generation, socket, codex, startedAt: this.options.now(), name: binding.name ?? null }),
 					...commitLabels(thread),
+					// The thread's name as last heard, for the row while no TUI titles it.
+					...this.keptSessionLabel(old),
 				},
 			});
 			address = parseTerminal(result)?.address ?? '';
@@ -758,7 +781,7 @@ export class HcManagedCodex {
 		this.pending.delete(binding.session.bindingId);
 		const tuis = new Set<string>();
 		if (binding.tui) tuis.add(binding.tui);
-		const live = this.liveTui(binding.session.bindingId, tuiTerminalName(binding.session.bindingId), () => true);
+		const live = this.liveTui(binding.session.bindingId, () => true);
 		if (live) tuis.add(live);
 		for (const address of tuis) await this.killAndRemove(send, address);
 		binding.tui = null;
@@ -768,18 +791,31 @@ export class HcManagedCodex {
 		for (const address of servers) await this.killAndRemove(send, address);
 	}
 
-	/** The binding's live TUI by its name and label, of a generation `generation` accepts, as the core last reported it. */
-	private liveTui(bindingId: string, name: string, generation: (gen: number) => boolean): string | null {
+	/**
+	 * The binding's live TUI by its labels, of a generation `generation`
+	 * accepts, as the core last reported it: by role, not by name, which a
+	 * name another terminal held may have moved on (`<name>-2`).
+	 */
+	private liveTui(bindingId: string, generation: (gen: number) => boolean): string | null {
 		const found = this.options.terminals().find((terminal) => {
 			const codex = readCodexLabels(terminal.labels);
-			return terminal.name === name && terminal.state !== 'finished' && codex?.bindingId === bindingId && generation(codex.generation ?? 0);
+			return codex?.role === 'tui' && terminal.state !== 'finished' && codex.bindingId === bindingId && generation(codex.generation ?? 0);
 		});
 		return found?.address ?? null;
 	}
 
+	/** The session name label of the newest of `servers` that has one, to carry to a restart's new server. */
+	private keptSessionLabel(servers: readonly string[]): Record<string, string> {
+		for (const address of [...servers].reverse()) {
+			const name = this.options.terminals().find((terminal) => terminal.address === address)?.labels[LABEL_SESSION_NAME];
+			if (name) return { [LABEL_SESSION_NAME]: name };
+		}
+		return {};
+	}
+
 	/** Asks the core for the terminal that holds the name, of `generation`, for when the scope has not heard of it yet. */
 	private async findLiveTui(send: Requester, bindingId: string, name: string, generation: number): Promise<string | null> {
-		const known = this.liveTui(bindingId, name, (gen) => gen === generation);
+		const known = this.liveTui(bindingId, (gen) => gen === generation);
 		if (known) return known;
 		try {
 			const record = parseTerminal(await send<unknown>('terminal.get', { terminal: name }));

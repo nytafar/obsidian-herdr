@@ -53,6 +53,14 @@ export const LABEL_CODEX_STARTED = 'gjetr.codex.started';
  * is gone, and only on Codex's word that the thread has a turn.
  */
 export const LABEL_CODEX_FIRST = 'gjetr.codex.first';
+/**
+ * The agent's terminal name (finding `agent-names`), on the server: chosen
+ * from the name pattern at the start, as every agent's is, and the name its
+ * TUI runs under, so hc's `name_taken` still keeps two clients from starting
+ * two TUIs on the thread (§21.1). Absent on a binding started before 0.12.0's
+ * names, whose TUI keeps `gjetr-codex-<id8>-t` ({@link tuiTerminalName}).
+ */
+export const LABEL_CODEX_NAME = 'gjetr.codex.name';
 
 /**
  * How long a server without a thread may be another Obsidian's start in
@@ -78,6 +86,8 @@ export interface ManagedBinding {
 	server: string | null;
 	/** The TUI terminal's address now; it can change, and is null while there is none. */
 	tui: string | null;
+	/** The agent's terminal name ({@link LABEL_CODEX_NAME}); absent or null on a binding started without one. */
+	name?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +131,8 @@ export interface CodexLabels {
 	startedAt: number | null;
 	/** The thread an uncommitted start's first message went to ({@link LABEL_CODEX_FIRST}); null without one. */
 	first: string | null;
+	/** The agent's terminal name ({@link LABEL_CODEX_NAME}); null without one. */
+	name: string | null;
 }
 
 function label(labels: Readonly<Record<string, string>>, key: string): string | null {
@@ -146,6 +158,7 @@ export function readCodexLabels(labels: Readonly<Record<string, string>> | undef
 		version: label(labels, LABEL_CODEX_VER),
 		startedAt: startedAtOf(label(labels, LABEL_CODEX_STARTED)),
 		first: label(labels, LABEL_CODEX_FIRST),
+		name: label(labels, LABEL_CODEX_NAME),
 	};
 }
 
@@ -167,6 +180,8 @@ export interface ServerStart {
 	codex: { path: string; version: string };
 	/** When the start began (epoch ms), for the grace before another client calls it unfinished. */
 	startedAt?: number;
+	/** The agent's terminal name from the name pattern ({@link LABEL_CODEX_NAME}). */
+	name?: string | null;
 }
 
 /** The server terminal's labels: no thread yet, and no `herdr.space`, so Herdr's app leaves it out of its tabs. */
@@ -180,6 +195,7 @@ export function serverLabels(start: ServerStart): Record<string, string> {
 		[LABEL_CODEX_BIN]: start.codex.path,
 		[LABEL_CODEX_VER]: start.codex.version,
 		...(start.startedAt !== undefined ? { [LABEL_CODEX_STARTED]: String(Math.floor(start.startedAt)) } : {}),
+		...(start.name ? { [LABEL_CODEX_NAME]: start.name } : {}),
 	};
 }
 
@@ -229,9 +245,32 @@ export function serverTerminalName(bindingId: string, generation = 1): string {
 	return generation > 1 ? `${base}-g${generation}` : base;
 }
 
-/** The TUI terminal's name, `gjetr-codex-<id8>-t`: `name_taken` keeps two clients from starting two (§21.1). */
+/**
+ * The TUI terminal's name of a binding started without a name of its own,
+ * `gjetr-codex-<id8>-t`: `name_taken` keeps two clients from starting two (§21.1).
+ */
 export function tuiTerminalName(bindingId: string): string {
 	return `${serverTerminalName(bindingId)}-t`;
+}
+
+/** The name a binding's TUI runs under: its own terminal name, else {@link tuiTerminalName}. */
+export function tuiNameOf(binding: Pick<ManagedBinding, 'name' | 'session'>): string {
+	return binding.name || tuiTerminalName(binding.session.bindingId);
+}
+
+/**
+ * The names a TUI tries, in order, when other terminals hold its name: the
+ * name, then `<name>-2`, `-3`, … within hc's 32 characters. Every client
+ * computes the same list from the same core, so two that start the TUI at
+ * once still meet on one name and hc's `name_taken` keeps it to one TUI.
+ */
+export function tuiNameCandidates(name: string, count = 8): string[] {
+	const out = [name];
+	for (let n = 2; out.length < count; n++) {
+		const suffix = `-${n}`;
+		out.push(`${name.slice(0, 32 - suffix.length)}${suffix}`);
+	}
+	return out;
 }
 
 /** The socket's file name in the socket folder: a new one per generation. */

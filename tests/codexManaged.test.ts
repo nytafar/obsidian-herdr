@@ -89,8 +89,12 @@ describe('labels', () => {
 			version: '0.174.0',
 			startedAt: null,
 			first: null,
+			name: null,
 		});
 		expect(readCodexLabels(serverLabels({ ...start, startedAt: 1_765_000_000_123 }))?.startedAt).toBe(1_765_000_000_123);
+		// The agent's terminal name rides on the server, for its TUI (agent-names).
+		expect(serverLabels({ ...start, name: 'hvelv-13' })['gjetr.codex.name']).toBe('hvelv-13');
+		expect(readCodexLabels(serverLabels({ ...start, name: 'hvelv-13' }))?.name).toBe('hvelv-13');
 		expect(serverLabels({ ...start, startedAt: 5 })['gjetr.codex.started']).toBe('5');
 		expect(readCodexLabels({ ...serverLabels(start), 'gjetr.codex.started': 'soon' })?.startedAt).toBeNull();
 		const binding: ManagedBinding = {

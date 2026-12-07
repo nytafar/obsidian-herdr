@@ -27,6 +27,7 @@ import {
 	MANAGED_UNAVAILABLE,
 	readCodexLabels,
 	TERMINAL_OPENS_LATER,
+	tuiNameOf,
 	tuiTerminalName,
 	type ManagedBinding,
 } from '../codex/managed';
@@ -48,7 +49,7 @@ import {
 	type TuiPlacement,
 	type UnfinishedStart,
 } from './managedCodex';
-import { agentKindOf, type HcTerminal } from './model';
+import { agentKindOf, keptSessionName, type HcTerminal } from './model';
 import type { IngestListener, ManagedRow } from './scope';
 
 /** A binding's row while its TUI is gone and its App Server runs (§7 rule 2). */
@@ -350,15 +351,17 @@ export class HcManagedAgents implements ConversationSource {
 			if (codex?.role === 'tui' && codex.scope !== key) rows.push({ address: terminal.address, title: '', agentStatus: 'unknown', lay: 'drop' });
 		}
 		for (const binding of collected.bindings) {
-			if (binding.serverRunning && binding.tui) rows.push({ address: binding.tui, title: '', agentStatus: 'unknown', lay: 'keep' });
+			const names = bindingNames(binding, terminals);
+			if (binding.serverRunning && binding.tui) rows.push({ address: binding.tui, title: '', agentStatus: 'unknown', lay: 'keep', ...names });
 			if (!binding.serverRunning) {
-				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true });
+				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true, ...names });
 			} else if (!binding.tui) {
 				rows.push({
 					address: binding.server,
 					title: TERMINAL_CLOSED,
 					agentStatus: 'idle',
 					...(this.updated.has(binding.session.bindingId) ? { canRestart: true } : {}),
+					...names,
 				});
 			}
 		}
@@ -790,9 +793,10 @@ export class HcManagedAgents implements ConversationSource {
 		for (const address of addresses) for (const listener of [...this.changeListeners]) listener(address);
 	}
 
-	/** The name a binding's TUI has (§21.1). */
+	/** The name a binding's TUI has (§21.1): the agent's own terminal name, else the name of a binding started without one. */
 	tuiName(bindingId: string): string {
-		return tuiTerminalName(bindingId);
+		const binding = this.collected.bindings.find((b) => b.session.bindingId === bindingId) ?? this.inFlight.get(bindingId)?.binding;
+		return binding ? tuiNameOf(binding) : tuiTerminalName(bindingId);
 	}
 
 	/** Lets every agent go: the connection is retired. Nothing on the core is stopped. */
@@ -811,6 +815,18 @@ export class HcManagedAgents implements ConversationSource {
 }
 
 export { MANAGED_UNAVAILABLE };
+
+/**
+ * A binding's names for its row (finding `agent-names`): its terminal name,
+ * which the server-alone row shows in place of `gjetr-codex-<id8>`, and the
+ * thread's name as the server's label last heard it, for a row whose TUI is
+ * closed or does not title it yet.
+ */
+function bindingNames(binding: CollectedBinding, terminals: readonly HcTerminal[]): Pick<ManagedRow, 'terminalName' | 'sessionName'> {
+	const server = terminals.find((terminal) => terminal.address === binding.server);
+	const sessionName = keptSessionName(server?.labels);
+	return { ...(binding.name ? { terminalName: binding.name } : {}), ...(sessionName ? { sessionName } : {}) };
+}
 
 /** What the settings list for Remove, as one value to compare reads by. */
 function startsKey(collected: CollectedBindings): string {

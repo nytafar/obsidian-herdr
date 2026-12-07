@@ -25,11 +25,13 @@ import {
 	type Unsubscribe,
 } from '../herdr/scope';
 import type { ConnectionScope } from '../connection';
+import { isManagedServer, LABEL_CODEX_NAME } from '../codex/managed';
 import {
 	controlledOf,
 	cwdOf,
 	isPinned,
 	inHcScope,
+	nameHcRow,
 	resolveHcScope,
 	spaceTabLabels,
 	tabPlacements,
@@ -72,6 +74,10 @@ export interface ManagedRow {
 	serverStopped?: boolean;
 	/** Codex was updated under a running App Server: the row offers "Restart" for the new version (§8.3). */
 	canRestart?: boolean;
+	/** The agent's terminal name, where the row's own terminal has another (the App Server's). */
+	terminalName?: string;
+	/** The thread's name as the App Server's label last heard it, where the row's title does not say one. */
+	sessionName?: string;
 	/**
 	 * How the row is laid: `state` (the default) puts the title and flags
 	 * over the row; `keep` is a binding's TUI, a row as the scope's own rule
@@ -192,11 +198,18 @@ export class HcScope implements ConnectionScope {
 		return this.store.all();
 	}
 
-	/** Names of every live terminal on the core: a new one must not reuse any. */
+	/**
+	 * Names of every live terminal on the core, and the terminal names managed
+	 * Codex agents keep on their App Servers for a TUI that is closed now: a
+	 * new agent must not reuse any.
+	 */
 	agentNames(): Set<string> {
 		const names = new Set<string>();
 		for (const terminal of this.store.all()) {
-			if (terminal.name && terminal.state !== 'finished') names.add(terminal.name);
+			if (terminal.state === 'finished') continue;
+			if (terminal.name) names.add(terminal.name);
+			const kept = isManagedServer(terminal.labels) ? terminal.labels[LABEL_CODEX_NAME] : undefined;
+			if (kept) names.add(kept);
 		}
 		return names;
 	}
@@ -417,9 +430,14 @@ export class HcScope implements ConnectionScope {
 			if (!terminal) continue;
 			const old = this.rows.get(managedRow.address);
 			if (managedRow.lay === 'keep') {
-				if (next.has(managedRow.address)) continue;
+				const shown = next.get(managedRow.address);
+				if (shown) {
+					managedNames(shown, managedRow, this.placements.get(managedRow.address));
+					continue;
+				}
 				const kept = toHcPaneState(terminal, scopeId, old?.statusChangedSeq ?? 0, this.placements.get(terminal.address));
 				if (!kept) continue;
+				managedNames(kept, managedRow, this.placements.get(managedRow.address));
 				if (old && old.agentStatus !== kept.agentStatus) kept.statusChangedSeq = ++this.statusSeq;
 				next.set(kept.paneId, kept);
 				continue;
@@ -430,6 +448,7 @@ export class HcScope implements ConnectionScope {
 				tabId: '',
 				agent: 'codex',
 				name: terminal.name ?? '',
+				terminalName: terminal.name ?? '',
 				agentStatus: managedRow.agentStatus,
 				title: '',
 				label: '',
@@ -440,6 +459,8 @@ export class HcScope implements ConnectionScope {
 				pinned: isPinned(terminal),
 			};
 			row.title = managedRow.title;
+			row.renamable = true;
+			managedNames(row, managedRow, this.placements.get(managedRow.address));
 			if (managedRow.serverStopped) row.serverStopped = true;
 			if (managedRow.canRestart) row.canRestart = true;
 			if (!next.has(row.paneId) && old && old.agentStatus !== row.agentStatus) row.statusChangedSeq = ++this.statusSeq;
@@ -458,6 +479,19 @@ export class HcScope implements ConnectionScope {
 			}
 		}
 	}
+}
+
+/**
+ * A managed row's names: the TUI's title names the thread when it runs; the
+ * server's label does where it does not (the App Server alone, a TUI not
+ * titled yet), and the binding's terminal name stands for the App Server's.
+ */
+function managedNames(row: PaneState, managed: ManagedRow, tab: TabPlacement | undefined): void {
+	nameHcRow(row, {
+		tabName: tab?.alone ? tab.name : '',
+		sessionName: row.sessionName ?? managed.sessionName ?? null,
+		terminalName: managed.terminalName ?? row.terminalName ?? null,
+	});
 }
 
 function sameResolution(a: HcScopeResolution, b: HcScopeResolution): boolean {

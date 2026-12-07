@@ -60,7 +60,7 @@ import {
 	type ControlledAccess,
 } from './controlled';
 import { DEFAULT_CLAUDE_PERMISSION_MODE, type ClaudePermissionMode } from '../runtimes';
-import { managedPlatform, serverTerminalName } from '../codex/managed';
+import { managedPlatform } from '../codex/managed';
 import { hcScopeKey, type ManagedCodexAccess } from './managedCodex';
 
 /** How long `terminal.rm` is retried while a killed terminal is still `live`. */
@@ -411,8 +411,16 @@ export class HcActions implements RuntimeActions {
 			return null;
 		}
 		const space = this.scope()?.space;
+		// Its terminal name, from the name pattern as every agent's (finding agent-names): its TUI runs under it.
+		const name = hcTerminalName(
+			buildAgentName(
+				this.host.settings().agentNamePattern || '{folder}',
+				{ folder: folderName(folderAbsPath), vault: this.host.vaultName() },
+				this.host.takenAgentNames(),
+			),
+		);
 		const started = await access.start(
-			{ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command },
+			{ cwd: folderAbsPath, scope, endpointId: runtime.id, program: agent.command, name },
 			{ cwd: folderAbsPath, space: space ? { id: space.id } : null },
 		);
 		if (!started.ok) {
@@ -424,7 +432,7 @@ export class HcActions implements RuntimeActions {
 		const note = started.note ? ` (${started.note})` : '';
 		this.host.notice(`Gjetr: started ${agentLabel(agent)} in ${folderName(folderAbsPath)}${note}`);
 		await this.host.openTerminal(paneId, folderAbsPath, 'native');
-		return { paneId, name: serverTerminalName(binding.session.bindingId), kind: 'codex', bindingId: binding.session.bindingId };
+		return { paneId, name, kind: 'codex', bindingId: binding.session.bindingId };
 	}
 
 	/**
