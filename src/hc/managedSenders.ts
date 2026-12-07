@@ -64,7 +64,11 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 				...(options?.held ? { held: true } : {}),
 			});
 			// Not known to have arrived (§10.3): the box keeps the text and offers "Send anyway" (§21.2).
-			if (receipt.status === 'unconfirmed' && receipt.intentId) throw new PromptUnconfirmed(receipt.message, receipt.intentId);
+			if (receipt.status === 'unconfirmed' && receipt.intentId) {
+				// The first message's is the agent's to settle by asking Codex (§21.1): no "Send anyway" for it.
+				const record = agent.unconfirmedPrompt();
+				throw new PromptUnconfirmed(receipt.message, receipt.intentId, !(record?.intentId === receipt.intentId && !record.sendAnyway));
+			}
 			settleReceipt(receipt, options?.held === true, agents()?.blockedReason(paneId) ?? null);
 			return receipt.status === 'accepted' && receipt.merged ? { note: ADDED_TO_RUNNING_TURN } : undefined;
 		},

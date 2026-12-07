@@ -584,7 +584,7 @@ export class ManagedAgent {
 	 * of Obsidian. Null for none, for one still on its way in this process,
 	 * and for another client's.
 	 */
-	unconfirmedPrompt(): { message: string; intentId: string } | null {
+	unconfirmedPrompt(): { message: string; intentId: string; sendAnyway: boolean } | null {
 		const pending = this.host.lease.lease()?.pending;
 		if (!pending || pending.type !== 'prompt' || pending.by !== this.host.clientId) return null;
 		if (pending.generation !== this.binding.session.generation) return null;
@@ -595,7 +595,12 @@ export class ManagedAgent {
 			: client
 				? pendingUnconfirmed(pending, client)
 				: pending.state === 'unconfirmed';
-		return unconfirmed ? { message: UNCONFIRMED_PROMPT, intentId: pending.intentId } : null;
+		if (!unconfirmed) return null;
+		// The first message, which no probe could tell (§21.1): every send is refused until Codex says, "Send anyway" too.
+		if (this.phaseNow === 'unconfirmed' && this.firstUnknown?.intentId === pending.intentId) {
+			return { message: FIRST_UNCONFIRMED, intentId: pending.intentId, sendAnyway: false };
+		}
+		return { message: UNCONFIRMED_PROMPT, intentId: pending.intentId, sendAnyway: true };
 	}
 
 	/**

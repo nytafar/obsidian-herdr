@@ -31,6 +31,8 @@ import { effectivePaneView } from '../src/native/paneSurface';
 import { SessionModel } from '../src/native/sessionModel';
 import { codexProxyArgv } from '../src/runtime/herdrCoreKind';
 import { withPaneReason } from '../src/views/paneContext';
+import { PromptBox, PROMPT_DELIVERED } from '../src/native/promptBox';
+import { hostEl } from './fixtures/dom';
 import type { WireGuard } from '../src/native/agentControls';
 import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
 import { ManagedRig, SCOPE_KEY, settle, SOCKET_DIR, VAULT, type RigClient } from './fixtures/managedRig';
@@ -653,6 +655,53 @@ describe('the first message is the start (§21.1)', () => {
 		expect(a.prompt.unconfirmed?.(server)).toBeNull();
 		// The box learns it was delivered, with its words, to clear an unchanged draft (§10.3).
 		expect(a.prompt.delivered?.(server, intentId)).toEqual({ text: 'first words' });
+	});
+
+	it('the prompt box offers no Send anyway for a first message no probe could tell, and says once it was delivered (§21.1, §21.2)', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		const { el, host } = hostEl();
+		const notices: string[] = [];
+		// The tab follows the row to the TUI once it starts (§7 rule 8), and the box with it.
+		let address = server;
+		a.agents.onMoved((from, to) => {
+			if (from === address) address = to;
+		});
+		const box = new PromptBox({ paneId: () => address, sender: a.prompt, notify: (message) => notices.push(message) });
+		box.mount(host);
+		box.setStatus('idle');
+		app.muteAfter.add('turn/start');
+		el.find('herdr-native-prompt-input').value = 'first words';
+		const sending = box.send();
+		await settle();
+		app.muteAfter.clear();
+		app.mute = false;
+		a.codexRefused = true;
+		app.dropConnections();
+		await sending;
+		await settle();
+		const agent = a.agents.agent(started.binding);
+		expect(agent.phase).toBe('unconfirmed');
+		box.refresh();
+		const receipt = el.find('herdr-native-prompt-receipt');
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(false);
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(FIRST_UNCONFIRMED);
+		// The agent refuses every send in this phase, Send anyway too: the box does not offer it. Try again stays on the problem line.
+		expect(el.findAll('herdr-native-prompt-send-anyway')).toHaveLength(0);
+		expect(el.findAll('herdr-native-prompt-receipt-warning')).toHaveLength(0);
+		expect(el.find('herdr-native-prompt-input').value).toBe('first words');
+		a.codexRefused = false;
+		await wait(80);
+		await settle();
+		expect(agent.phase).toBe('thread');
+		box.refresh();
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(PROMPT_DELIVERED);
+		expect(el.find('herdr-native-prompt-input').value).toBe('');
+		expect(notices).toEqual([]);
 	});
 
 	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
