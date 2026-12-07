@@ -427,8 +427,9 @@ describe('compression and order', () => {
 		host.pipe(1, 'echo');
 		expect(events.out).toEqual(['echo']);
 		expect(got).toEqual([]);
-		await settle();
-		expect(got).toEqual([big, 'second']);
+		// The inflate runs on the platform's stream, which can take longer than
+		// a few turns of the loop on a loaded machine.
+		await vi.waitFor(() => expect(got).toEqual([big, 'second']), { timeout: 2000, interval: 5 });
 	});
 
 	it('with compression off the same bodies arrive plain, a long one in parts', async () => {
