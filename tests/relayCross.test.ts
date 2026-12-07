@@ -10,11 +10,12 @@
  * Protocol 2 (spec-relay-v2, section 9): the phone's session
  * (`RelaySession`) against the same relay. Against a relay that speaks only
  * protocol 1 it must fall back and work as before, which is tested whatever
- * relay was built. The tests of protocol 2 itself (pipes on one socket,
- * tails, a file range, replacement with 4030) run when the relay's
- * `/status` lists protocol 2 and are skipped when it does not;
- * `GJETR_RELAY_CROSS_V2=1` makes them mandatory, for CI once the relay
- * that speaks it is in `relay/`.
+ * relay was built. The tests of protocol 2 itself (pipes on one socket, no
+ * tails or file reads offered, replacement with 4030, Codex pipes to a
+ * stand-in App Server socket that the fake hc's terminal list names) run
+ * when the relay's `/status` lists protocol 2 and are skipped when it does
+ * not; `GJETR_RELAY_CROSS_V2=1` makes them mandatory. Codex pipes are not
+ * offered on a Windows host, so those tests do not run there.
  *
  * Needs `go`. Skipped without it, unless `GJETR_RELAY_CROSS=1`, which makes
  * it mandatory (CI). On a machine without Go, `GJETR_RELAY_CROSS_BIN` and
@@ -24,19 +25,20 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
-import { createServer } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HcProcess } from '../src/hc/connection';
 import { webSocketHcProcess, type HcWebSocketConstructor, type RelayClose } from '../src/hc/webSocketProcess';
-import type { RelayMux, RelayTailData } from '../src/relay/mux';
+import type { ByteDuplex, DuplexEnd } from '../src/codex/duplex';
+import { relayCodexStreams } from '../src/relay/codexStreams';
+import { RelayCodexError, type RelayMux } from '../src/relay/mux';
 import { pairWithRelay, type PairResult } from '../src/relay/pairing';
-import { base64urlEncode, parsePairLinkText, type PairLink } from '../src/relay/protocol';
+import { parsePairLinkText, type PairLink } from '../src/relay/protocol';
 import { RelaySession } from '../src/relay/session';
 
 const REQUIRED = process.env.GJETR_RELAY_CROSS === '1';
@@ -105,13 +107,11 @@ async function waitFor(check: () => Promise<boolean>, ms: number, what: string):
 }
 
 const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
-const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
-/** A transcript of 400 lines, about 60 KiB: longer than the window the tests ask for. */
-const TRANSCRIPT_LINES = Array.from({ length: 400 }, (_, i) =>
-	JSON.stringify({ type: i % 2 ? 'assistant' : 'user', uuid: `u-${i}`, text: `line ${i} ${'x'.repeat(100 + (i % 7) * 10)}` }),
-);
-const TRANSCRIPT = TRANSCRIPT_LINES.map((line) => `${line}\n`).join('');
+/** A managed Codex binding, as the plugin makes them (a UUID). */
+const BINDING = '7c1d2e3f-4a5b-4c6d-8e9f-a0b1c2d3e4f5';
+/** Codex pipes: offered on a Unix host only. */
+const CODEX = process.platform !== 'win32';
 
 describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)', () => {
 	let tmp = '';
@@ -123,9 +123,14 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 	let sockDir = '';
 	/** Whether the relay that was built speaks protocol 2. */
 	let speaks2 = false;
-	/** A folder the relay may read transcripts under, and a transcript in it. */
-	let roots = '';
-	let transcript = '';
+	/** The terminal list the fake hc gives the relay's own core connection. */
+	let terminalsFile = '';
+	/** The managed Codex socket folder, as the relay derives it from its XDG_RUNTIME_DIR. */
+	let codexDir = '';
+	/** The stand-in App Server: a Unix socket that echoes. */
+	let appServer: Server | null = null;
+	const appConns: Socket[] = [];
+	let appEnded = 0;
 
 	const cli = (args: string[]) => spawnSync(bin, args, { env, encoding: 'utf8', timeout: 20_000 });
 
@@ -164,16 +169,22 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 		mkdirSync(home, { recursive: true, mode: 0o700 });
 		const port = await freePort();
 		// A TOML literal string, so a Windows path's backslashes stay as they are.
-		// The folder protocol 2's tails may read; a relay from before it ignores the key.
-		roots = join(realpathSync(tmp), 'roots');
-		mkdirSync(join(roots, 'project'), { recursive: true });
-		transcript = join(roots, 'project', 'session.jsonl');
-		writeFileSync(transcript, TRANSCRIPT);
-		writeFileSync(join(home, 'config.toml'), `port = ${port}\nhc_path = '${hc}'\ntranscript_roots = ['${roots}']\n`, { mode: 0o600 });
+		writeFileSync(join(home, 'config.toml'), `port = ${port}\nhc_path = '${hc}'\n`, { mode: 0o600 });
 		// A short socket path: macOS caps them at 104 bytes. On Windows the
 		// control socket is a named pipe named after this path.
 		sockDir = mkdtempSync(process.platform === 'win32' ? join(tmpdir(), 'gjx') : '/tmp/gjx');
-		env = { ...process.env, GJETR_RELAY_HOME: home, GJETR_RELAY_SOCKET: join(sockDir, 'c.sock') };
+		// The relay's managed Codex folder is $XDG_RUNTIME_DIR/gjetr/codex: here, under the short folder.
+		codexDir = join(sockDir, 'gjetr', 'codex');
+		mkdirSync(codexDir, { recursive: true, mode: 0o700 });
+		terminalsFile = join(tmp, 'terminals.json');
+		writeFileSync(terminalsFile, '[]');
+		env = {
+			...process.env,
+			GJETR_RELAY_HOME: home,
+			GJETR_RELAY_SOCKET: join(sockDir, 'c.sock'),
+			XDG_RUNTIME_DIR: sockDir,
+			GJETR_FAKEHC_TERMINALS: terminalsFile,
+		};
 		url = `ws://127.0.0.1:${port}/`;
 
 		daemon = spawn(bin, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -188,6 +199,8 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 	afterAll(async () => {
 		// Wait for it to go: on Windows a running program's file, and its
 		// fake hc's, cannot be removed.
+		for (const conn of appConns) conn.destroy();
+		await new Promise((done) => (appServer ? appServer.close(done) : done(undefined)));
 		if (daemon && daemon.exitCode === null && daemon.signalCode === null) {
 			const gone = new Promise((done) => daemon?.once('exit', done));
 			daemon.kill('SIGTERM');
@@ -299,7 +312,7 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 		const { session: phone, muxes } = phoneSession(sockets.WebSocketImpl);
 		const events = phone.spawn(true);
 		expect(await echoed(events, utf8('one'))).toEqual(utf8('one'));
-		expect(muxes[0]?.hello.caps).toEqual(expect.arrayContaining(['pipes', 'tail']));
+		expect(muxes[0]?.hello.caps).toEqual(expect.arrayContaining(['pipes', 'call']));
 		const tab = phone.spawn(false);
 		const tabExit = new Promise<{ code: number | null }>((done) => tab.onExit(done));
 		expect(await echoed(tab, utf8('two'))).toEqual(utf8('two'));
@@ -314,100 +327,146 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 		await idle();
 	}, 40_000);
 
-	it('protocol 2: follows a transcript from a cursor, pages back, reads a range, and refuses a file outside the roots', async (ctx) => {
+	it('protocol 2: the relay offers no tails and reads no files for the phone', async (ctx) => {
 		if (!speaks2) return ctx.skip();
 		const { session: phone, muxes } = phoneSession();
 		phone.spawn(true);
 		await waitFor(() => Promise.resolve(muxes.length > 0), 15_000, 'the handshake');
 		const mux = muxes[0]!;
-		const epoch = base64urlEncode(createHash('sha256').update(`${TRANSCRIPT_LINES[0]}\n`).digest()).slice(0, 22);
-		const appended = '{"type":"user","text":"appended"}\n';
-
-		// No cursor: the newest window, as a restart, with the count of lines before it.
-		const got: { data: RelayTailData; text: string }[] = [];
-		const errors: string[] = [];
-		const tail = mux.openTail(
-			{ path: transcript, window: 4096 },
-			{ onData: (data, bytes) => got.push({ data, text: text(bytes) }), onError: (kind) => errors.push(kind) },
-		);
-		await waitFor(() => Promise.resolve(got.some((item) => item.data.eof)), 15_000, 'the tail');
-		expect(got[0]?.data).toMatchObject({ epoch, restart: true });
-		const start = got[0]!.data.start;
-		expect(start).toBeGreaterThan(0);
-		expect(got.map((item) => item.text).join('')).toBe(TRANSCRIPT.slice(start));
-		expect(got[0]!.data.line).toBe(TRANSCRIPT.slice(0, start).split('\n').length - 1);
-		expect(got.at(-1)?.data.end).toBe(TRANSCRIPT.length);
-
-		// What is appended is pushed.
-		appendFileSync(transcript, appended);
-		await waitFor(() => Promise.resolve(got.at(-1)?.text === appended), 15_000, 'the appended line');
-		expect(got.at(-1)?.data).toMatchObject({ epoch, start: TRANSCRIPT.length, restart: false });
-
-		// A cursor that fits continues: nothing the phone has is sent again.
-		const from: { data: RelayTailData; text: string }[] = [];
-		const cursor = mux.openTail(
-			{ path: transcript, epoch, offset: TRANSCRIPT.length, window: 4096 },
-			{ onData: (data, bytes) => from.push({ data, text: text(bytes) }), onError: (kind) => errors.push(kind) },
-		);
-		await waitFor(() => Promise.resolve(from.some((item) => item.data.eof)), 15_000, 'the tail from a cursor');
-		expect(from.map((item) => item.text).join('')).toBe(appended);
-		expect(from[0]?.data).toMatchObject({ start: TRANSCRIPT.length, restart: false });
-
-		// Earlier history: whole lines ending where the window began.
-		const page = await tail.before(start, 1024);
-		expect(page.header).toMatchObject({ end: start, eof: true });
-		expect(text(page.body)).toBe(TRANSCRIPT.slice(page.header.start as number, start));
-		expect(page.body.length).toBeGreaterThanOrEqual(Math.min(1024, start));
-		expect(TRANSCRIPT[(page.header.start as number) - 1] ?? '\n').toBe('\n');
-
-		// One line by its byte range, as an image's line is fetched.
-		const second = `${TRANSCRIPT_LINES[1]}\n`;
-		expect(text(await mux.fileRead(transcript, `${TRANSCRIPT_LINES[0]}\n`.length, second.length))).toBe(second);
-		const listing = JSON.parse(text((await mux.fileList(join(roots, 'project'))).body)) as { name: string }[];
-		expect(listing.map((entry) => entry.name)).toContain('session.jsonl');
-
-		// Outside the roots: refused, for the read and for the tail.
+		expect(mux.has('tail')).toBe(false);
 		const outside = join(tmp, 'home', 'config.toml');
-		await expect(mux.fileRead(outside, 0, 10)).rejects.toMatchObject({ kind: 'forbidden' });
-		mux.openTail({ path: outside, window: 4096 }, { onData: () => undefined, onError: (kind) => errors.push(kind) });
-		await waitFor(() => Promise.resolve(errors.length > 0), 15_000, 'the refusal');
-		expect(errors).toEqual(['forbidden']);
+		await expect(mux.request('file.read', { path: outside, offset: 0, len: 10 })).rejects.toMatchObject({ kind: 'unsupported' });
+		await expect(mux.request('file.list', { dir: tmp })).rejects.toMatchObject({ kind: 'unsupported' });
+		phone.dispose();
+		await idle();
+	}, 30_000);
 
-		cursor.close();
-		tail.close();
+	/** The terminal list the relay's core gives: one live App Server of BINDING at `gen`, labelled with `sock`. */
+	function listServer(gen: number, sock: string, extra: object[] = []): void {
+		const server = {
+			address: 't1',
+			state: 'live',
+			argv: ['sh'],
+			labels: {
+				'gjetr.codex': BINDING,
+				'gjetr.codex.role': 'server',
+				'gjetr.codex.gen': String(gen),
+				'gjetr.codex.sock': sock,
+				'gjetr.codex.scope': 'space:x',
+			},
+		};
+		writeFileSync(terminalsFile, JSON.stringify([server, ...extra]));
+	}
+
+	/** Starts the stand-in App Server at generation 1's socket, once. */
+	async function startAppServer(): Promise<string> {
+		const path = join(codexDir, `${BINDING}.1.sock`);
+		if (appServer) return path;
+		appServer = createServer((conn) => {
+			appConns.push(conn);
+			conn.on('data', (chunk) => conn.write(chunk));
+			conn.on('end', () => {
+				appEnded++;
+				conn.end();
+			});
+			conn.on('error', () => undefined);
+		});
+		await new Promise<void>((done) => appServer!.listen(path, done));
+		return path;
+	}
+
+	/** Writes `bytes` to `duplex` and waits for all of them to come back. */
+	async function echoedDuplex(duplex: ByteDuplex, received: Uint8Array[], bytes: Uint8Array): Promise<Uint8Array> {
+		const total = (): number => received.reduce((sum, chunk) => sum + chunk.length, 0);
+		const before = total();
+		duplex.write(bytes);
+		await waitFor(() => Promise.resolve(total() >= before + bytes.length), 15_000, 'the App Server echo');
+		const all = new Uint8Array(total());
+		let at = 0;
+		for (const chunk of received) {
+			all.set(chunk, at);
+			at += chunk.length;
+		}
+		return all.slice(before);
+	}
+
+	it('protocol 2: a Codex pipe reaches the App Server the relay verified, both ways, and ends with it', async (ctx) => {
+		if (!speaks2 || !CODEX) return ctx.skip();
+		const path = await startAppServer();
+		listServer(1, path, [{ address: 't3', state: 'live', argv: ['sh'], labels: {} }]);
+		const { session: phone } = phoneSession();
+		const streams = relayCodexStreams(phone);
+		const changes: (string | null)[] = [];
+		streams.onChange?.(() => changes.push(streams.unavailable()));
+		const events = phone.spawn(true);
+		expect(await echoed(events, utf8('hello'))).toEqual(utf8('hello'));
+		expect(streams.unavailable()).toBeNull();
+		expect(changes).toEqual([null]);
+
+		const duplex = await streams.open({ bindingId: BINDING, generation: 1 });
+		const received: Uint8Array[] = [];
+		const ends: DuplexEnd[] = [];
+		duplex.onData((chunk) => received.push(new Uint8Array(chunk)));
+		duplex.onEnd((end) => ends.push(end));
+		const upgrade = utf8('GET / HTTP/1.1\r\nUpgrade: websocket\r\n\r\n');
+		expect(await echoedDuplex(duplex, received, upgrade)).toEqual(upgrade);
+		const big = Uint8Array.from({ length: 300 * 1024 }, (_, i) => (i * 13 + 5) & 0xff);
+		expect(await echoedDuplex(duplex, received, big)).toEqual(big);
+		// The pipe beside it never noticed.
+		expect(await echoed(events, utf8('beside'))).toEqual(utf8('beside'));
+
+		// The App Server hangs up: the stream ends, the socket stays.
+		for (const conn of appConns.splice(0)) conn.destroy();
+		await waitFor(() => Promise.resolve(ends.length > 0), 15_000, 'the stream to end');
+		expect(ends).toEqual([{ reason: 'the App Server closed the connection' }]);
+		expect(await echoed(events, utf8('still'))).toEqual(utf8('still'));
+
+		// Closing a stream from the phone ends the App Server's side.
+		const second = await streams.open({ bindingId: BINDING, generation: 1 });
+		const secondEnds: DuplexEnd[] = [];
+		second.onEnd((end) => secondEnds.push(end));
+		await waitFor(() => Promise.resolve(appConns.length === 1), 15_000, 'the second connection');
+		const endedBefore = appEnded;
+		second.close();
+		expect(secondEnds).toEqual([{ reason: 'closed' }]);
+		await waitFor(() => Promise.resolve(appEnded > endedBefore), 15_000, 'the App Server to see the end');
+
+		streams.dispose();
 		phone.dispose();
 		await idle();
 	}, 60_000);
 
-	it('protocol 2: a tail asked for in message 1 is answered behind message 2, and followed from there', async (ctx) => {
-		if (!speaks2) return ctx.skip();
-		const session = new RelaySession({
-			url,
-			WebSocketImpl: NodeWebSocket!,
-			keys: { relayKey: link!.relayKey, device: paired!.device, deviceName: 'Pixel', client: 'gjetr cross-test' },
-			early: () => ({ tails: [{ id: 1, path: transcript, window: 4096 }] }),
-		});
-		const got: { data: RelayTailData; text: string }[] = [];
-		const errors: string[] = [];
-		let early = '';
-		session.onMux((mux) => {
-			early = mux.hello.early;
-			mux.adoptTail(1, { onData: (data, bytes) => got.push({ data, text: text(bytes) }), onError: (kind) => errors.push(kind) });
-		});
-		const events = session.spawn(true);
-		const before = readFileSync(transcript, 'utf8');
-		await waitFor(() => Promise.resolve(got.some((item) => item.data.eof)), 15_000, 'the early tail');
-		expect(early).toBe('ok');
-		expect(got[0]?.data.restart).toBe(true);
-		expect(got.map((item) => item.text).join('')).toBe(before.slice(got[0]!.data.start));
-		// The same tail goes on: a line written now is pushed, and the pipe beside it works.
-		appendFileSync(transcript, '{"type":"user","text":"later"}\n');
-		await waitFor(() => Promise.resolve(got.at(-1)?.text.includes('later') === true), 15_000, 'the line after');
-		expect(await echoed(events, utf8('beside'))).toEqual(utf8('beside'));
-		expect(errors).toEqual([]);
-		session.dispose();
+	it('protocol 2: a Codex pipe to anything the relay cannot verify is refused', async (ctx) => {
+		if (!speaks2 || !CODEX) return ctx.skip();
+		const path = await startAppServer();
+		const { session: phone } = phoneSession();
+		const streams = relayCodexStreams(phone);
+		const events = phone.spawn(true);
+		expect(await echoed(events, utf8('hello'))).toEqual(utf8('hello'));
+		const accepted = appConns.length;
+		const refused = async (bindingId: string, generation: number): Promise<string> => {
+			const error = await streams.open({ bindingId, generation }).then(
+				() => null,
+				(e: unknown) => e,
+			);
+			expect(error).toBeInstanceOf(RelayCodexError);
+			return (error as RelayCodexError).kind;
+		};
+		listServer(1, path);
+		expect(await refused('0aaaaaaa-0000-4000-8000-000000000000', 1)).toBe('not_found');
+		expect(await refused(BINDING, 2)).toBe('stale');
+		listServer(1, join(sockDir, `${BINDING}.1.sock`));
+		expect(await refused(BINDING, 1)).toBe('not_managed');
+		writeFileSync(terminalsFile, JSON.stringify([{ address: 't1', state: 'live', argv: ['codex'], labels: { 'herdr.agent': 'codex' } }]));
+		expect(await refused(BINDING, 1)).toBe('not_found');
+		expect(await refused('../../etc/passwd', 1)).toBe('bad_target');
+		expect(appConns.length).toBe(accepted);
+		// The socket is still good for everything else.
+		expect(await echoed(events, utf8('after'))).toEqual(utf8('after'));
+		streams.dispose();
+		phone.dispose();
 		await idle();
-	}, 40_000);
+	}, 60_000);
 
 	it('protocol 2: a new socket from the same device takes the old one’s place, which closes with 4030', async (ctx) => {
 		if (!speaks2) return ctx.skip();
@@ -460,9 +519,28 @@ describe.skipIf(!HAVE_GO && !REQUIRED)('gjetr-relay (Go) against the plugin (JS)
 		expect(echoed).toEqual(request);
 		expect(hellos).toEqual([device.deviceId]);
 
+		// A protocol 2 socket of the same device, with a Codex pipe on it, ends too.
+		let codexEnds: DuplexEnd[] = [];
+		let phone: RelaySession | null = null;
+		if (speaks2 && CODEX) {
+			listServer(1, await startAppServer());
+			phone = phoneSession().session;
+			const streams = relayCodexStreams(phone);
+			// The event connection dials the socket; the stream waits for it.
+			phone.spawn(true);
+			const duplex = await streams.open({ bindingId: BINDING, generation: 1 });
+			codexEnds = [];
+			duplex.onEnd((end) => codexEnds.push(end));
+		}
+		const endedBefore = appEnded;
+
 		const revoke = cli(['revoke', device.deviceId, '--json']);
 		expect(revoke.status, revoke.stdout + revoke.stderr).toBe(0);
-		expect(JSON.parse(revoke.stdout)).toMatchObject({ device: { id: device.deviceId }, sessions_ended: 1 });
+		expect(JSON.parse(revoke.stdout)).toMatchObject({ device: { id: device.deviceId }, sessions_ended: phone ? 2 : 1 });
+		if (phone) {
+			await waitFor(() => Promise.resolve(codexEnds.length > 0 && appEnded > endedBefore), 15_000, 'the Codex pipe to end');
+			phone.dispose();
+		}
 		const exit = await exited;
 		expect(exit.code).toBe(4002);
 		expect(closes).toEqual([expect.objectContaining({ code: 4002, kind: 'revoked', handshaken: true, byUs: false })]);

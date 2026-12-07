@@ -63,6 +63,10 @@ export const RELAY_CLOSE = {
 	tooMany: 4029,
 	/** Protocol 2: a newer socket from this device took this one's place. */
 	replaced: 4030,
+	/** In `pipe.closed` only: a Codex pipe's App Server closed the connection, or stopped reading. */
+	codexEnded: 4012,
+	/** In `pipe.closed` only: the relay could not verify what `codex.open` named; `kind` says why. */
+	codexRefused: 4013,
 	protocolError: 4400,
 } as const;
 
@@ -368,6 +372,8 @@ export const RELAY_CAP = {
 	/** A read-only core call outside message 1 (`call`). */
 	call: 'call',
 	deflate: 'z.deflate-raw',
+	/** `codex.open`: a pipe to a managed Codex App Server the relay verified on its own core. */
+	codex: 'codex',
 } as const;
 
 /**

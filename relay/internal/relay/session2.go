@@ -80,7 +80,8 @@ type session2 struct {
 	mu       sync.Mutex
 	over     bool // being torn down: nothing new starts
 	pipes    map[int]*pipe
-	stopping int // closed pipes whose hc has not gone yet
+	opening  map[int]*opening // Codex pipes being checked (codex.go)
+	stopping int              // closed pipes whose end has not gone yet
 	tails    map[string]*tail2
 	requests int
 	// tailsRunning counts tail goroutines, those of closed tails too.
@@ -92,9 +93,10 @@ type session2 struct {
 func newSession2(srv *Server, device string, link Link, compress bool, log *slog.Logger) *session2 {
 	s := &session2{
 		srv: srv, device: device, link: link, log: log, compress: compress,
-		ended: make(chan struct{}),
-		pipes: map[int]*pipe{},
-		tails: map[string]*tail2{},
+		ended:   make(chan struct{}),
+		pipes:   map[int]*pipe{},
+		opening: map[int]*opening{},
+		tails:   map[string]*tail2{},
 	}
 	s.w = newWriter(link, s.ended, func() { s.end(wire.CloseNormal, "peer gone", endDrop) })
 	s.work.Add(1)
@@ -154,6 +156,10 @@ func (s *session2) finish() {
 		tails = append(tails, t)
 	}
 	s.tails = map[string]*tail2{}
+	for n, o := range s.opening {
+		o.cancelled = true
+		delete(s.opening, n)
+	}
 	s.mu.Unlock()
 	for _, p := range pipes {
 		s.closePipe(p, 0, "", false)
@@ -223,10 +229,21 @@ func (s *session2) handle(pt []byte) string {
 	case wire.TPing:
 		s.urgent(wire.PongMsg{T: wire.TPong, N: h.N})
 	case wire.TPipeOpen:
-		s.openPipe(h.Pipe)
+		return s.openPipe(h.Pipe)
+	case wire.TCodexOpen:
+		if !s.srv.codexOn() {
+			s.unsupported(h)
+			return ""
+		}
+		return s.openCodex(h.Pipe, h.Binding, h.Gen)
 	case wire.TPipeClose:
 		s.mu.Lock()
 		p := s.pipes[h.Pipe]
+		if o := s.opening[h.Pipe]; o != nil {
+			// A Codex pipe still being checked: whatever the check finds is dropped.
+			delete(s.opening, h.Pipe)
+			o.cancelled = true
+		}
 		s.mu.Unlock()
 		if p == nil {
 			s.urgent(wire.PipeMsg{T: wire.TPipeClosed, Pipe: h.Pipe, Code: wire.CloseNormal, Reason: "closed"})
@@ -302,27 +319,32 @@ func (s *session2) urgent(header any) {
 
 // --- pipes ---
 
-func (s *session2) openPipe(n int) {
+// openPipe starts an `hc connect` for pipe n. A non-empty result is a
+// protocol error.
+func (s *session2) openPipe(n int) string {
 	refuse := func(code int, why string) {
 		s.urgent(wire.PipeMsg{T: wire.TPipeClosed, Pipe: n, Code: code, Reason: why})
 	}
 	if n < 1 || n > s.srv.MaxPipes {
 		refuse(wire.CloseTooMany, "no such pipe")
-		return
+		return ""
 	}
 	s.mu.Lock()
 	switch {
 	case s.over:
 		s.mu.Unlock()
-		return
+		return ""
+	case s.opening[n] != nil:
+		s.mu.Unlock()
+		return "pipe.open on a pipe that is opening"
 	case s.pipes[n] != nil:
 		s.mu.Unlock()
 		s.urgent(wire.PipeMsg{T: wire.TPipeOpened, Pipe: n})
-		return
-	case len(s.pipes)+s.stopping >= 2*s.srv.MaxPipes:
+		return ""
+	case len(s.pipes)+len(s.opening)+s.stopping >= 2*s.srv.MaxPipes:
 		s.mu.Unlock()
 		refuse(wire.CloseTooMany, "closed pipes are still stopping")
-		return
+		return ""
 	}
 	s.mu.Unlock()
 	// Started here, in the reader, so the bytes that follow pipe.open in
@@ -335,14 +357,14 @@ func (s *session2) openPipe(n int) {
 	if err != nil {
 		s.log.Warn("hc not started", "pipe", n, "err", err)
 		refuse(wire.CloseHcMissing, "hc not found or failed to start")
-		return
+		return ""
 	}
-	p := newPipe(s, n, child)
+	p := newPipe(s, n, hcEnd{child})
 	s.mu.Lock()
 	if s.over {
 		s.mu.Unlock()
 		child.stop()
-		return
+		return ""
 	}
 	s.pipes[n] = p
 	s.mu.Unlock()
@@ -350,12 +372,13 @@ func (s *session2) openPipe(n int) {
 	// Queued before the pump starts, and in a class above the pipe's data.
 	s.urgent(wire.PipeMsg{T: wire.TPipeOpened, Pipe: n})
 	p.start()
+	return ""
 }
 
-// toPipe hands the phone's bytes to pipe n's hc. Bytes for a pipe that is
-// not open are dropped. An hc that has stopped reading holds the reader
-// for at most PipeStall; then its pipe is closed, so it cannot hold the
-// socket.
+// toPipe hands the phone's bytes to pipe n's end. Bytes for a pipe that is
+// not open are dropped, a Codex pipe's before its pipe.opened too. An end
+// that has stopped reading holds the reader for at most PipeStall; then its
+// pipe is closed, so it cannot hold the socket.
 func (s *session2) toPipe(n int, data []byte) {
 	s.mu.Lock()
 	p := s.pipes[n]
@@ -375,13 +398,14 @@ func (s *session2) toPipe(n int, data []byte) {
 	case <-p.gone:
 	case <-s.ended:
 	case <-t.C:
-		s.closePipe(p, wire.CloseHcExited, "hc stopped reading", true)
+		code, name := p.end.code()
+		s.closePipe(p, code, name+" stopped reading", true)
 	}
 }
 
-// closePipe ends a pipe: its number is free at once, what hc still had to
-// say is dropped, and hc is stopped behind it. With notify the phone is
-// told. Closing a pipe twice does nothing the second time.
+// closePipe ends a pipe: its number is free at once, what its end still
+// had to say is dropped, and the end is stopped behind it. With notify the
+// phone is told. Closing a pipe twice does nothing the second time.
 func (s *session2) closePipe(p *pipe, code int, why string, notify bool) {
 	s.mu.Lock()
 	if s.pipes[p.n] != p {
@@ -403,12 +427,12 @@ func (s *session2) closePipe(p *pipe, code int, why string, notify bool) {
 		case <-p.inDone:
 		case <-time.After(drainWait):
 		}
-		p.child.stop()
+		p.end.stop()
 		<-p.pumped
 		s.mu.Lock()
 		s.stopping--
 		s.mu.Unlock()
-		s.log.Info("pipe closed", "pipe", p.n, "code", code, "reason", why, "hc", p.child.exitDesc)
+		s.log.Info("pipe closed", "pipe", p.n, "code", code, "reason", why, "end", p.end.desc())
 	}()
 }
 

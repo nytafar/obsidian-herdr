@@ -53,6 +53,30 @@ import {
 	type RelayTailRequest,
 } from './protocol';
 import type { RelayClose, RelayExit } from './socket';
+import type { ByteDuplex, DuplexEnd } from '../codex/duplex';
+
+/** A managed Codex agent, as the phone names it to the relay: never a path or an address. */
+export interface RelayCodexTarget {
+	bindingId: string;
+	/** The App Server's generation, from 1. */
+	generation: number;
+}
+
+/**
+ * A Codex pipe the relay would not open. `kind`: `unsupported` (no `codex`
+ * capability), `bad_target`, `not_found`, `remote`, `stale`, `not_managed`,
+ * `unavailable`, `unreachable` (the relay's checks, `relay/README.md`),
+ * `limit` (every pipe in use), `closed` (the link ended first).
+ */
+export class RelayCodexError extends Error {
+	constructor(
+		readonly kind: string,
+		message: string,
+	) {
+		super(message);
+		this.name = 'RelayCodexError';
+	}
+}
 
 /** The part of a link the mux writes to. */
 export interface MuxLink {
@@ -167,6 +191,12 @@ interface Pipe {
 	stdout: ((chunk: Uint8Array) => void)[];
 	exits: ((exit: RelayExit) => void)[];
 	onClose?: (close: RelayClose) => void;
+	/** The message that opens it, without its number: `pipe.open`, or `codex.open` with its target. */
+	open: RelayHeader;
+	/** Called on the relay's `pipe.opened`. */
+	onOpened?: () => void;
+	/** The relay's `pipe.closed`, when that is what ended it. */
+	closedBy: RelayHeader | null;
 }
 
 interface TailEntry {
@@ -314,7 +344,86 @@ export class RelayMux {
 	 * as one the relay refused for being one too many (4029).
 	 */
 	openPipe(onClose?: (close: RelayClose) => void): HcProcess {
-		const pipe: Pipe = { n: 0, phase: 'waiting', queue: [], ending: false, exited: false, stdout: [], exits: [], onClose };
+		return this.pipeOf({ t: 'pipe.open' }, onClose);
+	}
+
+	/**
+	 * Opens a Codex pipe (capability `codex`): the App Server socket of the
+	 * managed Codex agent `target` names, which the relay finds and checks on
+	 * its own core; the phone never names a path. Resolves with the bytes of
+	 * that socket once the relay says the pipe is open, rejects with a
+	 * {@link RelayCodexError} when it refuses or the link ends first. The
+	 * phone speaks the WebSocket upgrade and its frames itself.
+	 */
+	openCodex(target: RelayCodexTarget): Promise<ByteDuplex> {
+		if (this.over) return Promise.reject(new RelayCodexError('closed', 'the relay link has ended'));
+		if (!this.has(RELAY_CAP.codex)) return Promise.reject(new RelayCodexError('unsupported', 'this relay does not open Codex pipes'));
+		if (!Number.isInteger(target.generation) || target.generation < 1 || typeof target.bindingId !== 'string' || target.bindingId === '') {
+			return Promise.reject(new RelayCodexError('bad_target', 'not a managed Codex binding and generation'));
+		}
+		return new Promise((resolve, reject) => {
+			let opened = false;
+			let pipe: Pipe | null = null;
+			/** Why it ended, from the close; said once the exit comes. */
+			let why = 'the Codex pipe ended';
+			let ended: DuplexEnd | null = null;
+			const data: ((bytes: Uint8Array) => void)[] = [];
+			/** What came before anyone listened. */
+			const held: Uint8Array[] = [];
+			const ends: ((end: DuplexEnd) => void)[] = [];
+			const process = this.pipeOf(
+				{ t: 'codex.open', binding: target.bindingId, gen: target.generation },
+				(close) => {
+					if (opened) {
+						why = close.byUs ? 'closed' : close.reason || 'the relay link ended';
+						return;
+					}
+					const kind = str(pipe?.closedBy?.kind) || (close.code === RELAY_CLOSE.tooMany ? 'limit' : 'closed');
+					reject(new RelayCodexError(kind, close.reason || `the relay refused the Codex pipe (${kind})`));
+				},
+				(made) => {
+					pipe = made;
+					made.onOpened = () => {
+						if (opened || made.exited) return;
+						opened = true;
+						resolve(duplex);
+					};
+				},
+			);
+			process.onStdout((chunk) => {
+				if (data.length === 0) held.push(chunk);
+				else for (const handler of data) handler(chunk);
+			});
+			process.onExit(() => {
+				if (!opened || ended) return;
+				ended = { reason: why };
+				for (const handler of ends.splice(0)) handler(ended);
+			});
+			const duplex: ByteDuplex = {
+				write: (bytes) => process.write(bytes),
+				onData: (handler) => {
+					data.push(handler);
+					for (const chunk of held.splice(0)) handler(chunk);
+				},
+				onEnd: (handler) => {
+					if (ended) handler(ended);
+					else ends.push(handler);
+				},
+				close: () => {
+					// As the desktop's adapters do: the end is said now, once.
+					if (!ended) {
+						ended = { reason: 'closed' };
+						for (const handler of ends.splice(0)) handler(ended);
+					}
+					process.kill();
+				},
+			};
+		});
+	}
+
+	private pipeOf(open: RelayHeader, onClose?: (close: RelayClose) => void, made?: (pipe: Pipe) => void): HcProcess {
+		const pipe: Pipe = { n: 0, phase: 'waiting', queue: [], ending: false, exited: false, stdout: [], exits: [], onClose, open, closedBy: null };
+		made?.(pipe);
 		if (this.over) {
 			pipe.phase = 'done';
 			this.exitLater(pipe, { code: null, signal: null, error: new Error('the relay link has ended') }, {
@@ -362,7 +471,7 @@ export class RelayMux {
 		pipe.n = n;
 		pipe.phase = 'open';
 		this.pipes.set(n, pipe);
-		this.urgent.push(encodeControl({ t: 'pipe.open', pipe: n }));
+		this.urgent.push(encodeControl({ ...pipe.open, pipe: n }));
 		if (pipe.queue.length > 0 || pipe.ending) this.turns.push(pipe);
 		this.pump();
 	}
@@ -440,6 +549,7 @@ export class RelayMux {
 		if (at >= 0) this.turns.splice(at, 1);
 		pipe.phase = 'done';
 		pipe.queue.length = 0;
+		pipe.closedBy = header;
 		const code = num(header.code, RELAY_CLOSE.hcExited);
 		this.exit(pipe, { code, signal: null }, { code, kind: relayCloseKind(code), reason: str(header.reason), byUs: false });
 		const next = this.waiting.shift();
@@ -651,6 +761,8 @@ export class RelayMux {
 		if (this.over) return;
 		switch (header.t) {
 			case 'pipe.opened':
+				this.pipes.get(num(header.pipe))?.onOpened?.();
+				return;
 			case 'pong':
 				return;
 			case 'pipe.closed':

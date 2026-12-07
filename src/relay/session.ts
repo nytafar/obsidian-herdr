@@ -251,9 +251,12 @@ export class RelaySession {
 		const store = this.options.ts;
 		const ts = nextRelayTs((this.options.now ?? Date.now)(), store?.get() ?? 0);
 		store?.set(ts);
-		const caps: string[] = [RELAY_CAP.pipes, RELAY_CAP.tail, RELAY_CAP.early, RELAY_CAP.call];
-		if (canInflateRaw()) caps.push(RELAY_CAP.deflate);
+		// 0.12.0 uses pipes, Codex pipes and calls; the relay's tails and an early block stay off on the
+		// phone (Lasse, 2026-12-07), so `tail` and `early` are only listed by a caller that sends one.
 		const early = this.options.early?.() ?? null;
+		const caps: string[] = [RELAY_CAP.pipes, RELAY_CAP.call, RELAY_CAP.codex];
+		if (early) caps.push(RELAY_CAP.early, RELAY_CAP.tail);
+		if (canInflateRaw()) caps.push(RELAY_CAP.deflate);
 		return { ts, caps, ...(early ? { early } : {}) };
 	}
 

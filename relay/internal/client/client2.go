@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/coder/websocket"
 	"github.com/flynn/noise"
@@ -47,6 +48,7 @@ type Session2 struct {
 	// M1 is message 1 as it was sent, for tests that replay it.
 	M1 []byte
 
+	sendMu sync.Mutex
 	send   *noise.CipherState
 	recv   *noise.CipherState
 	joiner wire.Joiner
@@ -86,8 +88,11 @@ func Open2(c handshake.Conn, relayPub []byte, device noise.DHKey, hello wire.Hel
 	return s, nil
 }
 
-// SendRaw sends one transport plaintext as it is.
+// SendRaw sends one transport plaintext as it is. Safe from several
+// goroutines: the nonce order and the socket's order are one.
 func (s *Session2) SendRaw(pt []byte) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
 	ct, err := s.send.Encrypt(nil, nil, pt)
 	if err != nil {
 		return err

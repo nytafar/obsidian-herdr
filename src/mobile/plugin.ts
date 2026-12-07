@@ -66,6 +66,7 @@ import {
 import { scanWithCamera } from './qrScan';
 import { PairError } from '../relay/pairing';
 import { relayProtocolExpected } from '../relay/version';
+import { relayCodexStreams } from '../relay/codexStreams';
 import { forgetRelay, markRelayRevoked, noteRelayVersion, pairedRelay, sheetRelay, storedRelay } from './relayStore';
 import { pairDevice, pairingReplaces, pairingRuntimeId, pairsSameRelay } from './relayPairing';
 import { PairConfirmModal, PastePairLinkModal } from './pairModal';
@@ -701,6 +702,8 @@ export default class GjetrMobilePlugin extends Plugin {
 					saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
 				}),
 				clientVersion: this.manifest.version,
+				// Its App Server through the relay's Codex pipes, when the relay opens them.
+				appServerStreams: (connection) => relayCodexStreams(connection.relaySession),
 				pairAgain: () => this.openPastePairLink(this.connection?.relayIssue?.text ?? null),
 				// Warn, never refuse (ADR-0005), as the desktop does.
 				onMismatch: (mismatch) => {

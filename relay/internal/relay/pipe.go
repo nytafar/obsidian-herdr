@@ -127,33 +127,66 @@ func (s *Server) startCore() (*corecall.Proc, error) {
 	return &corecall.Proc{In: c.stdin, Out: c.stdout, Stop: c.stop}, nil
 }
 
-// pipeChunk is how much of a child's output one message carries: small, so
+// pipeChunk is how much of an end's output one message carries: small, so
 // one pipe's burst waits behind at most this much of another's.
 const pipeChunk = 16 * 1024
 
-// pipeQueue is how many of the phone's messages wait for a child's stdin
+// pipeQueue is how many of the phone's messages wait for an end's input
 // while a write to it is blocked.
 const pipeQueue = 64
 
-// pipe is one `hc connect` on a protocol 2 socket: what a session is in
-// protocol 1, bytes untouched both ways. Its end closes the pipe, not the
-// socket.
+// pipeEnd is what a pipe carries bytes to and from: an `hc connect` child
+// (pipe.open) or a managed Codex App Server's socket (codex.open, codex.go).
+// The bytes are untouched either way.
+type pipeEnd interface {
+	io.Writer // the phone's bytes
+	io.Reader // the bytes for the phone
+	// exited is closed when the far end has gone by itself.
+	exited() <-chan struct{}
+	// cut ends a read the far end does not end by itself (a grandchild
+	// that holds hc's stdout).
+	cut()
+	// stop ends it and returns when it is gone. More than once is fine.
+	stop()
+	// code is the close code of a pipe whose end went by itself or
+	// stopped taking input, and the end's name for a reason.
+	code() (int, string)
+	// exitWhy is the reason of a pipe whose end went by itself.
+	exitWhy() string
+	// desc is how it ended, for the log.
+	desc() string
+}
+
+// hcEnd is an `hc connect` child as a pipe's end.
+type hcEnd struct{ c *hcChild }
+
+func (e hcEnd) Write(b []byte) (int, error) { return e.c.stdin.Write(b) }
+func (e hcEnd) Read(b []byte) (int, error)  { return e.c.stdout.Read(b) }
+func (e hcEnd) exited() <-chan struct{}     { return e.c.exited }
+func (e hcEnd) cut()                        { e.c.stdout.Close() }
+func (e hcEnd) stop()                       { e.c.stop() }
+func (e hcEnd) code() (int, string)         { return wire.CloseHcExited, "hc" }
+func (e hcEnd) exitWhy() string             { return "hc exited" }
+func (e hcEnd) desc() string                { return e.c.exitDesc }
+
+// pipe is one end on a protocol 2 socket: what a session is in protocol 1,
+// bytes untouched both ways. Its end closes the pipe, not the socket.
 type pipe struct {
-	s     *session2
-	n     int
-	child *hcChild
-	in    chan []byte // the phone's bytes for hc's stdin
-	slot  *slot       // hc's output, one chunk at a time
+	s    *session2
+	n    int
+	end  pipeEnd
+	in   chan []byte // the phone's bytes for the end
+	slot *slot       // the end's output, one chunk at a time
 
 	gone     chan struct{} // closed when this is no longer the socket's pipe n
 	goneOnce sync.Once
-	inDone   chan struct{} // the stdin writer has returned
-	pumped   chan struct{} // the stdout pump has returned
+	inDone   chan struct{} // the input writer has returned
+	pumped   chan struct{} // the output pump has returned
 }
 
-func newPipe(s *session2, n int, child *hcChild) *pipe {
+func newPipe(s *session2, n int, end pipeEnd) *pipe {
 	return &pipe{
-		s: s, n: n, child: child,
+		s: s, n: n, end: end,
 		in:   make(chan []byte, pipeQueue),
 		slot: newSlot(classPipe),
 		gone: make(chan struct{}), inDone: make(chan struct{}), pumped: make(chan struct{}),
@@ -170,22 +203,22 @@ func (p *pipe) start() {
 	go p.watch()
 }
 
-// writeIn writes the phone's bytes to hc's stdin. When the pipe is closed
-// it first writes what the phone had sent before that.
+// writeIn writes the phone's bytes to the end. When the pipe is closed it
+// first writes what the phone had sent before that.
 func (p *pipe) writeIn() {
 	defer p.s.work.Done()
 	defer close(p.inDone)
 	for {
 		select {
 		case pt := <-p.in:
-			if _, err := p.child.stdin.Write(pt); err != nil {
-				return // hc is gone; watch closes the pipe
+			if _, err := p.end.Write(pt); err != nil {
+				return // the end is gone; watch closes the pipe
 			}
 		case <-p.gone:
 			for {
 				select {
 				case pt := <-p.in:
-					if _, err := p.child.stdin.Write(pt); err != nil {
+					if _, err := p.end.Write(pt); err != nil {
 						return
 					}
 				default:
@@ -196,16 +229,16 @@ func (p *pipe) writeIn() {
 	}
 }
 
-// pump reads hc's stdout a chunk at a time and waits for each chunk to be
-// written to the socket before it reads the next: a phone that reads
-// slowly slows hc down, and nothing queues here.
+// pump reads the end's output a chunk at a time and waits for each chunk
+// to be written to the socket before it reads the next: a phone that reads
+// slowly slows the end down, and nothing queues here.
 func (p *pipe) pump() {
 	defer p.s.work.Done()
 	defer close(p.pumped)
 	buf := make([]byte, 1+pipeChunk)
 	buf[0] = wire.PipeType(p.n)
 	for {
-		n, err := p.child.stdout.Read(buf[1:])
+		n, err := p.end.Read(buf[1:])
 		if n > 0 && !p.s.w.offer(p.slot, buf[:1+n]) {
 			return // closed; the buffer may still be in the writer's hands
 		}
@@ -215,12 +248,12 @@ func (p *pipe) pump() {
 	}
 }
 
-// watch closes the pipe with 4010 when hc exits by itself, behind the last
-// byte it wrote.
+// watch closes the pipe when its end goes by itself (4010 for hc, 4012 for
+// an App Server), behind the last byte it wrote.
 func (p *pipe) watch() {
 	defer p.s.work.Done()
 	select {
-	case <-p.child.exited:
+	case <-p.end.exited():
 	case <-p.gone:
 		return
 	}
@@ -230,8 +263,9 @@ func (p *pipe) watch() {
 		return
 	case <-time.After(time.Second):
 		// A grandchild may still hold hc's stdout; do not wait for it.
-		p.child.stdout.Close()
+		p.end.cut()
 		<-p.pumped
 	}
-	p.s.closePipe(p, wire.CloseHcExited, "hc exited", true)
+	code, _ := p.end.code()
+	p.s.closePipe(p, code, p.end.exitWhy(), true)
 }

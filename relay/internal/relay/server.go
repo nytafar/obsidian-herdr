@@ -56,8 +56,13 @@ type Server struct {
 	// block of message 1 (config: compression = false, early = false).
 	NoCompression bool
 	NoEarly       bool
-	MaxPipes      int           // per socket; 4
-	PipeStall     time.Duration // how long an hc that stopped reading may hold a socket's reader; 2 s
+	// CodexDirs are the folders a managed Codex App Server's socket may be
+	// in (CodexDirs); empty, or NoCodex (config: codex = false), turns the
+	// codex capability off.
+	CodexDirs []string
+	NoCodex   bool
+	MaxPipes  int           // per socket; 4
+	PipeStall time.Duration // how long an hc that stopped reading may hold a socket's reader; 2 s
 	// PingEvery and PingWait: every socket of either protocol is pinged,
 	// and dropped when no pong comes in time. 20 s and 10 s.
 	PingEvery time.Duration
@@ -75,8 +80,11 @@ type Server struct {
 	mu        sync.Mutex
 	sessions  map[*session]struct{}
 	sessions2 map[string]*session2 // protocol 2: one socket per device id
-	closing   bool
-	handlers  sync.WaitGroup
+	// handshaking2: protocol 2 sessions from message 2 to their first
+	// transport message, when they join sessions2. Only EndDevice reads it.
+	handshaking2 map[*session2]struct{}
+	closing      bool
+	handlers     sync.WaitGroup
 }
 
 func (s *Server) init() {
@@ -131,6 +139,7 @@ func (s *Server) init() {
 		s.gate = newGate(s.Now)
 		s.sessions = map[*session]struct{}{}
 		s.sessions2 = map[string]*session2{}
+		s.handshaking2 = map[*session2]struct{}{}
 	})
 }
 
@@ -278,6 +287,7 @@ func (s *Server) handshake(conn *wsconn.Conn, src string, log *slog.Logger, prot
 	}
 	abandon := func() {
 		if sess2 != nil {
+			s.unpend2(sess2)
 			sess2.end(wire.CloseProtocol, "handshake failed", endLeave)
 			sess2.finish()
 		}
@@ -319,6 +329,9 @@ func (s *Server) caps2() []string {
 	if s.Tails != nil {
 		caps = append(caps, wire.CapTail)
 	}
+	if s.codexOn() {
+		caps = append(caps, wire.CapCodex)
+	}
 	if !s.NoCompression {
 		caps = append(caps, wire.CapDeflate)
 	}
@@ -357,6 +370,15 @@ func (s *Server) begin2(conn *wsconn.Conn, res *handshake.Result, log *slog.Logg
 		}
 	}
 	sess := newSession2(s, res.Device.ID, &noiseLink{conn: conn, recv: res.Recv, send: res.Send}, compress, log)
+	// Known to EndDevice from here on, so a revoke ends it before its first
+	// transport message too; a revoke that landed before is read here.
+	s.mu.Lock()
+	s.handshaking2[sess] = struct{}{}
+	s.mu.Unlock()
+	if dev, err := s.Devices.Get(res.Device.ID); err != nil || dev.Revoked() || dev.PublicKey != res.Device.PublicKey {
+		sess.end(wire.CloseRevoked, "device revoked", endClose)
+		return sess
+	}
 	if res.Reply.Early == wire.EarlyOK && res.Hello.Early != nil {
 		sess.early(res.Hello.Early)
 	}
@@ -402,6 +424,7 @@ func (s *Server) runSession2(conn *wsconn.Conn, sess *session2, res *handshake.R
 func (s *Server) reserve2(sess *session2) (*session2, int, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.handshaking2, sess) // registered below, or refused
 	if s.closing {
 		return nil, wire.CloseShutdown, "relay shutting down"
 	}
@@ -528,16 +551,33 @@ func (s *Server) EndDevice(id string, code int, why string) int {
 			hit = append(hit, o)
 		}
 	}
-	sess2 := s.sessions2[id]
+	var hit2 []*session2
+	if o := s.sessions2[id]; o != nil {
+		hit2 = append(hit2, o)
+	}
+	// Sockets past message 2 that have not sent their first message: early
+	// answers may be going out on them.
+	for o := range s.handshaking2 {
+		if o.device == id {
+			hit2 = append(hit2, o)
+		}
+	}
 	s.mu.Unlock()
 	for _, o := range hit {
 		o.end(code, why, true)
 	}
-	if sess2 != nil {
-		sess2.end(code, why, endClose)
-		return len(hit) + 1
+	for _, o := range hit2 {
+		o.end(code, why, endClose)
 	}
-	return len(hit)
+	return len(hit) + len(hit2)
+}
+
+// unpend2 forgets a protocol 2 session that was waiting for its first
+// transport message.
+func (s *Server) unpend2(sess *session2) {
+	s.mu.Lock()
+	delete(s.handshaking2, sess)
+	s.mu.Unlock()
 }
 
 // scanRevoked ends sessions whose device was revoked or removed in

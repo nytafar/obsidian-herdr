@@ -3,8 +3,6 @@ package relay
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,12 +12,12 @@ import (
 
 	"github.com/nytafar/obsidian-herdr/relay/internal/client"
 	"github.com/nytafar/obsidian-herdr/relay/internal/fakehc"
-	"github.com/nytafar/obsidian-herdr/relay/internal/tails"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
 
 // Protocol 2: the relay's own core calls, the early block, compression,
-// and tails and files (through an in-memory reader, then the real one).
+// and tails and files through an in-memory reader. The relay binary has no
+// reader (0.12.0 ships pipes only), so these test the session alone.
 
 const transcript = "/t/a.jsonl"
 
@@ -597,97 +595,4 @@ func TestTheSocketsEndClosesItsTails(t *testing.T) {
 	p.ws.WS.CloseNow() //nolint:errcheck
 	waitFor(t, time.Second, "every tail closed", func() bool { return tl.open() == 0 })
 	waitNoSessions(t, e, time.Second)
-}
-
-// --- the real reader behind the same interface ---
-
-func TestTheTranscriptReaderBehindTheSession(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc, err := tails.New(tails.Config{Roots: []string{root}, Poll: 10 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { svc.Close() }) //nolint:errcheck
-	file := filepath.Join(root, "project", "s.jsonl")
-	if err := os.Mkdir(filepath.Dir(file), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte("{\"n\":1}\n{\"n\":2}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	outside := filepath.Join(t.TempDir(), "o.jsonl")
-	os.WriteFile(outside, []byte("{\"secret\":1}\n"), 0o600) //nolint:errcheck
-
-	e := start(t, hcEcho, func(s *Server) { s.Tails = ServeTails(svc) })
-	early := &wire.Early{Tails: []wire.TailOpen{{ID: raw(`1`), Path: file}}}
-	p := e.open2(e.pair("Pixel"), hello2(1, early))
-	if !slices.Contains(p.s.Reply.Caps, wire.CapTail) {
-		t.Fatalf("caps %v lack tail", p.s.Reply.Caps)
-	}
-	m := p.got(wire.TTailData, byID("1"))
-	if string(m.Body) != "{\"n\":1}\n{\"n\":2}\n" || !m.Header.Restart || !m.Header.EOF || m.Header.Epoch == nil || len(*m.Header.Epoch) != 22 {
-		t.Fatalf("tail.data %s %q", m.RawHeader, m.Body)
-	}
-	epoch := *m.Header.Epoch
-	p.ping()
-
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	f.WriteString("{\"n\":3}\n") //nolint:errcheck
-	m = p.got(wire.TTailData, byID("1"))
-	if string(m.Body) != "{\"n\":3}\n" || m.Header.Start != 16 || m.Header.Line != 2 || m.Header.Restart {
-		t.Fatalf("pushed tail.data %s %q", m.RawHeader, m.Body)
-	}
-	// A reconnect continues from its cursor.
-	p.ctl(h(wire.TTailOpen, "id", 2, "path", file, "epoch", epoch, "offset", 16))
-	m = p.got(wire.TTailData, byID("2"))
-	if string(m.Body) != "{\"n\":3}\n" || m.Header.Restart || m.Header.Start != 16 {
-		t.Fatalf("continued tail.data %s %q", m.RawHeader, m.Body)
-	}
-	p.ctl(h(wire.TTailBefore, "id", 1, "rid", "b", "before", 16, "bytes", 8))
-	m = p.got(wire.TTailBeforeData, byID(`"b"`))
-	if string(m.Body) != "{\"n\":2}\n" || m.Header.Start != 8 || m.Header.Line != 1 {
-		t.Fatalf("tail.before.data %s %q", m.RawHeader, m.Body)
-	}
-	p.ctl(h(wire.TFileRead, "rid", "r", "path", file, "offset", 1, "len", 5))
-	if m = p.got(wire.TFileData, byID(`"r"`)); string(m.Body) != "\"n\":1" || !m.Header.EOF {
-		t.Fatalf("file.data %s %q", m.RawHeader, m.Body)
-	}
-	p.ctl(h(wire.TFileList, "rid", "l", "dir", filepath.Dir(file)))
-	m = p.got(wire.TFileListData, byID(`"l"`))
-	var entries []DirEntry
-	if err := json.Unmarshal(m.Body, &entries); err != nil || len(entries) != 1 || entries[0].Name != "s.jsonl" || entries[0].Size != 24 {
-		t.Fatalf("file.list.data %q (%v)", m.Body, err)
-	}
-
-	// The path check is the reader's, and its refusals reach the phone.
-	for path, kind := range map[string]string{
-		outside:                               wire.KindForbidden,
-		"/etc/passwd":                         wire.KindForbidden,
-		root + "/../o.jsonl":                  wire.KindForbidden,
-		filepath.Join(root, "missing.jsonl"):  wire.KindNotFound,
-		filepath.Join(root, "project", "s"):   wire.KindForbidden,
-		"relative.jsonl":                      wire.KindForbidden,
-		filepath.Join(root, "project") + "/.": wire.KindForbidden,
-	} {
-		p.ctl(h(wire.TTailOpen, "id", "x", "path", path))
-		if m := p.got(wire.TTailError, byID(`"x"`)); m.Header.Kind != kind {
-			t.Errorf("tail.open %s: kind %q, want %s", path, m.Header.Kind, kind)
-		}
-		p.ctl(h(wire.TFileRead, "rid", "y", "path", path, "len", 10))
-		if m := p.got(wire.TFileError, byID(`"y"`)); m.Header.Kind != kind {
-			t.Errorf("file.read %s: kind %q, want %s", path, m.Header.Kind, kind)
-		}
-	}
-	p.ctl(h(wire.TFileList, "rid", "z", "dir", filepath.Dir(outside)))
-	if m := p.got(wire.TFileListError, byID(`"z"`)); m.Header.Kind != wire.KindForbidden {
-		t.Fatalf("file.list outside the roots: kind %q", m.Header.Kind)
-	}
-	p.alive2()
 }

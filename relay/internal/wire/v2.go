@@ -31,6 +31,27 @@ var Protocols = []int{1, 2}
 // The phone does not redial on it.
 const CloseReplaced = 4030
 
+// Codex pipes (capability codex). In pipe.closed only, never on a socket.
+const (
+	// CloseCodexEnded: the App Server closed the connection, or stopped
+	// reading it.
+	CloseCodexEnded = 4012
+	// CloseCodexRefused: codex.open named nothing the relay could verify
+	// as a live managed Codex App Server on its own core; Kind says why.
+	CloseCodexRefused = 4013
+)
+
+// Why a codex.open was refused (pipe.closed's kind, with CloseCodexRefused).
+const (
+	CodexBadTarget   = "bad_target"  // binding or gen malformed
+	CodexNotFound    = "not_found"   // no App Server terminal of that binding on this core
+	CodexRemote      = "remote"      // its App Server is on another machine
+	CodexStale       = "stale"       // not the binding's live, newest generation
+	CodexNotManaged  = "not_managed" // its labels or socket do not follow the managed rules
+	CodexUnavailable = "unavailable" // the relay's own core call failed
+	CodexUnreachable = "unreachable" // the socket did not answer
+)
+
 // PrologueFor returns the prologue of a protocol version (1 or 2).
 func PrologueFor(proto int) string {
 	if proto == 2 {
@@ -60,6 +81,9 @@ const (
 	CapCall    = "call"
 	CapTail    = "tail" // tail.*, file.read and file.list
 	CapDeflate = "z.deflate-raw"
+	// CapCodex: codex.open, a pipe to the App Server of a managed Codex
+	// agent the relay verified on its own core.
+	CapCodex = "codex"
 )
 
 // Hello2 is message 1's payload under protocol 2: protocol 1's fields and
@@ -170,6 +194,9 @@ const (
 	TPipeClose  = "pipe.close"
 	TPipeOpened = "pipe.opened"
 	TPipeClosed = "pipe.closed"
+	// TCodexOpen opens a pipe to a managed Codex App Server's socket
+	// (capability codex). It is answered as pipe.open is.
+	TCodexOpen = "codex.open"
 
 	TCall       = "call"
 	TCallResult = "call.result"
@@ -222,6 +249,11 @@ type Header struct {
 	ID   json.RawMessage `json:"id,omitempty"`
 	RID  json.RawMessage `json:"rid,omitempty"`
 	Pipe int             `json:"pipe,omitempty"`
+
+	// codex.open: the managed Codex binding and its App Server's generation.
+	Binding string `json:"binding,omitempty"`
+	Gen     int64  `json:"gen,omitempty"`
+
 	N    json.RawMessage `json:"n,omitempty"`
 	Of   string          `json:"of,omitempty"`
 	Part int             `json:"part,omitempty"`
@@ -259,12 +291,14 @@ type Header struct {
 // The relay's messages, each with exactly its fields. Fields the spec lists
 // without a question mark are always written, zero or not.
 
-// PipeMsg is pipe.opened and pipe.closed.
+// PipeMsg is pipe.opened and pipe.closed. Kind says why a codex.open was
+// refused (the Codex kinds below).
 type PipeMsg struct {
 	T      string `json:"t"`
 	Pipe   int    `json:"pipe"`
 	Code   int    `json:"code,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	Kind   string `json:"kind,omitempty"`
 }
 
 // IDMsg is call.result, file.list.data (by RID) and the like: a name and

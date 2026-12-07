@@ -28,7 +28,6 @@ import (
 	"github.com/nytafar/obsidian-herdr/relay/internal/keys"
 	"github.com/nytafar/obsidian-herdr/relay/internal/relay"
 	"github.com/nytafar/obsidian-herdr/relay/internal/runner"
-	"github.com/nytafar/obsidian-herdr/relay/internal/tails"
 	"github.com/nytafar/obsidian-herdr/relay/internal/wire"
 )
 
@@ -236,20 +235,6 @@ func serve(o out, args []string) int {
 		ln.Close()
 		return o.fail("control_socket", err.Error())
 	}
-	// The transcripts the relay reads itself (protocol 2): the agents' own
-	// session folders unless the config names others. Without a reader the
-	// relay still serves; phones then read through hc.
-	roots := cfg.TranscriptRoots
-	if len(roots) == 0 {
-		roots = tails.DefaultRoots(o.env.Home, os.Getenv)
-	}
-	var reader relay.Tails
-	if svc, err := tails.New(tails.Config{Roots: roots}); err != nil {
-		log.Warn("transcripts are not served by the relay", "err", err)
-	} else {
-		defer svc.Close() //nolint:errcheck
-		reader = relay.ServeTails(svc)
-	}
 	srv := &relay.Server{
 		Static:        static,
 		Devices:       devices.Open(dir),
@@ -258,9 +243,10 @@ func serve(o out, args []string) int {
 		Port:          cfg.Port,
 		MaxSessions:   cfg.MaxSessions,
 		MaxPerDev:     cfg.MaxSessionsPerDevice,
-		Tails:         reader,
 		NoCompression: !cfg.CompressionOn(),
 		NoEarly:       !cfg.EarlyOn(),
+		CodexDirs:     relay.CodexDirs(o.env.Home, os.Getenv),
+		NoCodex:       !cfg.CodexOn(),
 		Log:           log,
 		FindHC: func() (string, error) {
 			return hcfind.Find(cfg.HCPath, exec.LookPath, o.env.Home)

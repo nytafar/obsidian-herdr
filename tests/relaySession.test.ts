@@ -202,7 +202,7 @@ describe('what comes with the handshake', () => {
 		const host = relay();
 		host.socket.emit('open');
 		host.answer();
-		expect(host.hello).toMatchObject({ device: 'Pixel', mode: 'session', caps: ['pipes', 'tail', 'early', 'call', 'z.deflate-raw'], early });
+		expect(host.hello).toMatchObject({ device: 'Pixel', mode: 'session', caps: ['pipes', 'call', 'codex', 'early', 'tail', 'z.deflate-raw'], early });
 		expect(host.hello?.ts).toBeGreaterThanOrEqual(1_796_341_200_000);
 
 		const mux = muxes[0]!;
