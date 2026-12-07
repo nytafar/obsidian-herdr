@@ -22,6 +22,9 @@ import type { PaneState } from '../herdr/scope';
 import { base64urlEncode, type RelayCloseKind, type RelayEarly, type RelayHello, type RelayProtocol } from '../relay/protocol';
 import { RelaySession } from '../relay/session';
 import type { RuntimeConfig } from '../runtimes';
+import type { AppServerStreams } from '../codex/appServerStreams';
+import type { HcManagedAgents } from '../hc/managedAgents';
+import { mobileManagedAgents } from './managedCodex';
 import { needsPairing, relayIssueLine, relayRetryDelay, type RelayIssueLine } from './relayState';
 
 /** Timers on the window: the mobile half is view code, with no Node behind it. */
@@ -66,6 +69,18 @@ export interface MobileConnectionOptions {
 	/** The global `WebSocket` and the window's timers unless a test says otherwise. */
 	WebSocketImpl?: HcWebSocketConstructor;
 	timers?: HcTimers;
+	/**
+	 * Managed Codex (spec 0.12.0, §13.3): streams to a managed agent's App
+	 * Server through the relay, given this connection. Left out, or null,
+	 * the transport carries none, and a managed agent is its TUI's terminal.
+	 */
+	appServerStreams?: (connection: MobileConnection) => AppServerStreams | null;
+	/** This vault's Gjetr client id on this device, in a managed agent's messages; empty where none. */
+	clientId?: string;
+	/** The plugin's version, for what Codex's App Server is told it is. */
+	clientVersion?: string;
+	/** Overrides for managed Codex, in tests. */
+	managed?: Pick<Parameters<typeof mobileManagedAgents>[0], 'agentOptions' | 'sleep' | 'now' | 'newBindingId'>;
 }
 
 /**
@@ -126,6 +141,8 @@ export class MobileConnection {
 	 * file requests (`relaySession.mux`, `onMux`, `onLegacy`, `onReplaced`).
 	 */
 	readonly relaySession: RelaySession;
+	/** This connection's managed Codex agents (spec 0.12.0, §13.3), registered on its scope. */
+	readonly managed: HcManagedAgents;
 
 	constructor(private readonly options: MobileConnectionOptions) {
 		const { runtime } = options;
@@ -165,6 +182,23 @@ export class MobileConnection {
 			vaultName: options.vaultName,
 			remoteVaultPath: runtime.remoteVaultPath,
 		});
+		let streams: AppServerStreams | null | undefined;
+		const managed = mobileManagedAgents({
+			client: this.client,
+			scope: this.scope,
+			endpointId: runtime.id,
+			clientId: options.clientId ?? '',
+			clientVersion: options.clientVersion ?? '0.0.0',
+			// Made on first use, once this connection exists to be given.
+			streams: () => (streams === undefined ? (streams = options.appServerStreams?.(this) ?? null) : streams),
+			preflightCwd: () => runtime.remoteVaultPath,
+			changed: () => {
+				if (!this.disposed) options.onChange();
+			},
+			...options.managed,
+		});
+		this.managed = managed.agents;
+		this.disposers.add(managed.dispose);
 	}
 
 	get runtime(): Readonly<RuntimeConfig> {

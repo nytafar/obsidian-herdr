@@ -77,6 +77,16 @@ import { controlledSessionWatcher } from '../hc/controlledWatcher';
 import { ControlledTranscripts } from '../hc/controlledTranscript';
 import { controlledGuard, controlledPromptSender, type ControlledRouting } from '../hc/controlledSenders';
 import type { HcTerminalLink } from '../hc/terminalLink';
+import type { HcManagedAgents } from '../hc/managedAgents';
+import { managedSessionWatcher } from '../hc/managedWatcher';
+import {
+	managedCommandCatalog,
+	managedGuard,
+	managedPromptSender,
+	managedResponder,
+	managedSessionSettings,
+	managedSettingsControls,
+} from '../hc/managedSenders';
 import type { ControlledAccess } from '../hc/controlled';
 import {
 	protocolContextUsage,
@@ -109,6 +119,7 @@ import { NativePaneSurface, type ReadingPosition } from '../native/surface';
 import { normalizeToolGroupPresentation } from '../native/toolCalls';
 import type { MobileConnection } from './connection';
 import type { ConversationMoves, SessionSurface, SessionSurfaceContext, SessionSurfaceFactory } from './sessionView';
+import { openInTerminalHere } from './managedTerminal';
 import { tabConnectionStatus, type TabConnectionStatus } from './connectionStatus';
 import { seededWatcher, type PhoneMemory, type SessionSeeds } from './phoneMemory';
 import type { TabSession } from './tabMemory';
@@ -154,6 +165,8 @@ export interface ConnectionNative {
 	freshness?: NativeFreshness;
 	/** The controlled Claude agents (ADR-0021) attached over the connection's terminal link; absent without one. */
 	controlled?: HcControlledAgents;
+	/** The connection's managed Codex agents (spec 0.12.0, §13.3); absent on a connection without them. */
+	managed?: HcManagedAgents;
 }
 
 /** The parts of a connection the native view reads. */
@@ -166,6 +179,12 @@ export interface NativeConnection {
 	 * attached to, and a controlled one is shown but never typed into.
 	 */
 	link?: () => HcTerminalLink | null;
+	/**
+	 * The connection's managed Codex agents (spec 0.12.0, §13.3): their panes
+	 * read their thread from the App Server, as on desktop. Absent, a managed
+	 * agent is its terminal.
+	 */
+	managed?: HcManagedAgents | null;
 }
 
 /** The phone's timers as a controlled agent's process takes them. */
@@ -206,7 +225,10 @@ export function connectionNative(
 			})
 		: null;
 	// This device has no home a transcript is under: the hook's label names one, or the host does.
-	const live = controlled ? controlledSessionWatcher(base, scope, controlled, { localTranscripts: false }) : base;
+	const laid = controlled ? controlledSessionWatcher(base, scope, controlled, { localTranscripts: false }) : base;
+	// Managed Codex panes read their thread (spec 0.12.0, §6.4), as on desktop.
+	const managed = connection.managed ?? null;
+	const live = managed ? managedSessionWatcher(laid, scope, managed) : laid;
 	// Before the scope resolves, the panes this phone remembers answer from memory.
 	const seeds = memory.seeds;
 	const seeded = seeds ? seededWatcher(live, scope, seeds) : null;
@@ -219,6 +241,7 @@ export function connectionNative(
 		watcher: () => watcher,
 		source: () => source,
 		home: '',
+		...(managed ? { threads: () => managed } : {}),
 		subagentTimers: timers,
 		// A switch to the terminal and back, or a look at a note, reads nothing again.
 		timers,
@@ -238,7 +261,7 @@ export function connectionNative(
 			};
 		},
 	};
-	return { watcher, models, freshness, ...(controlled ? { controlled } : {}) };
+	return { watcher, models, freshness, ...(controlled ? { controlled } : {}), ...(managed ? { managed } : {}) };
 }
 
 /**
@@ -258,7 +281,12 @@ function sharedOf(connection: MobileConnection, app: App, memory?: PhoneMemory):
 	let entry = shared.get(connection);
 	if (!entry) {
 		const native = connectionNative(
-			{ client: connection.client, scope: connection.scope, link: () => connection.transport().link ?? null },
+			{
+				client: connection.client,
+				scope: connection.scope,
+				link: () => connection.transport().link ?? null,
+				managed: connection.managed,
+			},
 			WINDOW_TIMERS,
 			connection.runtime.id,
 			memory ? { cache: memory.transcripts, seeds: memory.seeds(connection.hostId) } : {},
@@ -272,9 +300,12 @@ function sharedOf(connection: MobileConnection, app: App, memory?: PhoneMemory):
 		});
 		entry = { native, senders, queues };
 		shared.set(connection, entry);
+		// A managed Codex agent's row moved (spec 0.12.0, §7 rule 8): its queued prompts follow, by binding.
+		const offMoved = native.managed?.onMoved((from, to) => queues.move(connection.runtime.id, from, to));
 		// Its holds and its timers go with the connection; its rows stay on the device.
 		// Its controlled agents are let go of, never stopped.
 		connection.onDispose(() => {
+			offMoved?.();
 			queues.dispose();
 			native.controlled?.dispose();
 		});
@@ -420,9 +451,12 @@ export function connectionSenders(
 	const agents = native.controlled;
 	const protocolClient = (): PromptClient | null => (agents ? controlledClient(agents) : null);
 	const controlledPane = (paneId: string): boolean => routing()?.controls(paneId) ?? false;
+	// Managed Codex panes go by intent to their App Server (spec 0.12.0, §10.2), never by keys.
+	const managed = (): HcManagedAgents | null => native.managed ?? null;
+	const managedPane = (paneId: string): boolean => managed()?.pane(paneId) != null;
 	// No start defaults: Claude's settings on the host are not read from here.
 	const controls = multiplexerControls(HC_WIRE, client, {
-		guard: controlledGuard(routing),
+		guard: managedGuard(controlledGuard(routing), managed),
 		prompt: ({ typer, keys, status }) => {
 			const delivering = deliveringSender({ client, inner: typer, texts });
 			delivering.interrupt = async (paneId) => {
@@ -451,15 +485,33 @@ export function connectionSenders(
 	// One per agent format, so a pane's change is locked across redraws.
 	const settings = new Map<string, SessionSettingsSender>();
 	const protocolSettings = protocolSessionSettings(protocolClient, () => Promise.resolve(null), 'A controlled agent');
+	const plainSender = agents ? controlledPromptSender(controls.prompt, protocolPromptSender(protocolClient), routing) : controls.prompt;
+	const managedSettings = managedSettingsControls({}, managed);
+	const codexCatalog = managedCommandCatalog(managed);
 	return {
-		sender: agents ? controlledPromptSender(controls.prompt, protocolPromptSender(protocolClient), routing) : controls.prompt,
+		sender: managedPromptSender(plainSender, managed),
 		keySender: controls.keys,
-		responder: protocolResponder(protocolClient),
-		contextUsage: (paneId) => (controlledPane(paneId) ? protocolContextUsage(protocolClient) : null),
-		catalog: (agent) =>
-			agent === 'claude' ? claudeCatalog : { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] },
+		responder: managedResponder(protocolResponder(protocolClient), managed),
+		contextUsage: (paneId) =>
+			managedSettings.contextUsage(paneId) ?? (controlledPane(paneId) ? protocolContextUsage(protocolClient) : null),
+		catalog: (agent) => {
+			if (agent === 'claude') return claudeCatalog;
+			// A managed agent's from its own App Server; any other Codex pane's built-ins.
+			if (agent === 'codex' && managed()) {
+				return {
+					catalog: (cwd, paneId) =>
+						managedPane(paneId ?? '') ? codexCatalog.catalog(cwd, paneId) : (agentFormat(agent)?.commands.builtin() ?? []),
+					prefetch: (cwd, paneId) => {
+						if (managedPane(paneId ?? '')) codexCatalog.prefetch?.(cwd, paneId);
+					},
+				};
+			}
+			return { catalog: () => agentFormat(agent)?.commands.builtin() ?? [] };
+		},
 		// As desktop's herdr-core kind builds them (`multiplexerControls`).
 		sessionSettings: (paneId) => {
+			// A managed agent's change its thread's settings (§17).
+			if (managedPane(paneId)) return managedSessionSettings(managed, paneId);
 			// A controlled agent's by control request, as desktop's.
 			if (controlledPane(paneId)) return protocolSettings;
 			const format = formatOf(paneId);
@@ -474,7 +526,7 @@ export function connectionSenders(
 		// so a pane has one answer in flight at a time (ADR-0009 §5).
 		screen: (paneId) => {
 			// A controlled agent's screen is its protocol: never read for a dialog.
-			if (glance(paneId)?.answeredByProtocol === true || controlledPane(paneId)) return null;
+			if (glance(paneId)?.answeredByProtocol === true || controlledPane(paneId) || managedPane(paneId)) return null;
 			return answerers.forPane({ endpointId, kind: 'herdr-core', paneId, screen: controls.screen, glance: () => glance(paneId) });
 		},
 	};
@@ -1025,15 +1077,18 @@ export const createNativeSurface: SessionSurfaceFactory = (context: SessionSurfa
 		screen: () => senders.screen(context.paneId),
 		sessionSettings: () => senders.sessionSettings(context.paneId),
 		prompt: mobilePromptSource({ app: context.app, paneId: context.paneId, native, senders, cwd, remoteVaultPath }),
-		// The tab's own switch, as the header button does it.
+		// The tab's own switch, as the header button does it; a managed agent's TUI is started first when it is missing.
 		showTerminal: () => {
-			if (context.switchSurface) {
-				context.switchSurface();
-				return;
-			}
-			if (!leaf) return;
-			const state = leaf.getViewState();
-			void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
+			const switchOver = (): void => {
+				if (context.switchSurface) {
+					context.switchSurface();
+					return;
+				}
+				if (!leaf) return;
+				const state = leaf.getViewState();
+				void leaf.setViewState({ ...state, state: { ...(state.state ?? {}), surface: 'terminal' } });
+			};
+			void openInTerminalHere(context, switchOver);
 		},
 		leaf: () => leaf,
 		...(context.phone ? { phone: context.phone } : {}),

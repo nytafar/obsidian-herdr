@@ -55,6 +55,11 @@ export interface SessionSurfaceContext {
 	onChange?: (listener: () => void) => () => void;
 	/** Shows the other surface in this tab, for a switch of the surface's own. */
 	switchSurface?: () => void;
+	/**
+	 * Shows another terminal of the same agent in this tab, on `surface`: a
+	 * managed Codex agent's TUI once "Open in terminal" started it.
+	 */
+	showPane?: (paneId: string, surface?: SessionSurfaceKind) => void;
 	/** This phone's settings as they are now (ADR-0015); absent, every one at its baseline (a test). */
 	phone?: () => PhoneSettings;
 	/** The conversation came up or went: {@link SessionSurface.toc} answers otherwise now. */
@@ -433,6 +438,14 @@ export class MobileSessionView extends ItemView {
 		this.app.workspace.requestSaveLayout();
 	}
 
+	/** Shows `paneId` on `to` in this tab, on the same host, and keeps the choice. */
+	showPane(paneId: string, to: SessionSurfaceKind = this.state.surface): void {
+		if (!paneId || (paneId === this.state.paneId && to === this.state.surface)) return;
+		this.state = { ...this.state, paneId, surface: to };
+		this.remount();
+		this.app.workspace.requestSaveLayout();
+	}
+
 	/** The conversation's moves of the surface in front; null where it shows none. */
 	conversation(): ConversationMoves | null {
 		return this.surface?.conversation?.() ?? null;
@@ -546,6 +559,7 @@ export class MobileSessionView extends ItemView {
 			owner: this,
 			onChange: (listener) => this.host.onChange(listener),
 			switchSurface: () => this.switchTo(),
+			showPane: (pane, to) => this.showPane(pane, to),
 			conversationChanged: () => this.host.conversationChanged?.(),
 			...(this.host.phone ? { phone: this.host.phone } : {}),
 			...(this.host.memory ? { memory: this.host.memory } : {}),

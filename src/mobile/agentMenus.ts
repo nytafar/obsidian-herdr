@@ -22,6 +22,7 @@ import { STALE_TARGET_NOTICE } from '../views/rowDispatch';
 import { ConfirmModal } from '../views/modals';
 import type { MobileConnection } from './connection';
 import { controlledAccessFor } from './nativeSurface';
+import { managedCodexOffered } from './managedCodex';
 import { saveListOptions, storedListOptions } from './device';
 import { MOBILE_SESSION_VIEW_TYPE, sameHost, type SessionSurfaceKind, type SessionViewState } from './sessionView';
 import {
@@ -134,7 +135,8 @@ export class MobileAgents {
 	catalog(connection: MobileConnection): Promise<CatalogEntry[]> {
 		const settings = this.host.settings();
 		const build = (probe: CatalogProbe | null): CatalogEntry[] =>
-			buildCatalog({ runtime: connection.runtime, settings, probe });
+			// "Codex (managed)" once the connection may start one (spec 0.12.0, §13.3): its stream and its preflight.
+			buildCatalog({ runtime: connection.runtime, settings, probe, managedCodex: managedCodexOffered(connection) });
 		if (connection.state !== 'connected') return Promise.resolve(build(null));
 		const programs = programsToProbe('herdr-core', settings);
 		const key = JSON.stringify(programs);
@@ -325,7 +327,7 @@ export class MobileAgents {
 			},
 			defaultAgent: () => this.defaultLaunch(connection),
 		});
-		return new HcActions(host, () => connection.scope, () => controlledAccessFor(connection));
+		return new HcActions(host, () => connection.scope, () => controlledAccessFor(connection), () => connection.managed);
 	}
 
 	/** The tabs showing `paneId` on the host connected now; another host's tab of that address is another agent. */

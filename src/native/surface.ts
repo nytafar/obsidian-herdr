@@ -1028,6 +1028,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.sessionBar?.update({
 			info,
 			start,
+			session,
 			status,
 			connected: model?.connected ?? false,
 			format: model?.format,
