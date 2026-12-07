@@ -24,7 +24,7 @@
  * no request, no late answer. On a break the sink hears `ended` once; on
  * `close()` it hears nothing.
  *
- * It knows nothing about hc, bindings or leases: the owner above decides
+ * It knows nothing about hc or bindings: the agent above decides
  * which socket and which thread, and when to open the next epoch.
  */
 

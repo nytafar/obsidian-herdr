@@ -44,7 +44,7 @@ describe('the Codex vocabulary reaches the timeline through the session model', 
 	it('a command is labelled Command and the plan is the to-do list, not a generic tool', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
-		const { tui, threadId, app } = rig.seedBinding({ holder: a.clientId });
+		const { tui, threadId, app } = rig.seedBinding();
 		const thread = rig.threads.get(threadId);
 		const turn = thread?.turns[0];
 		turn?.items.splice(1, 0, {

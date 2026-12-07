@@ -498,9 +498,9 @@ mode; start it as Codex (managed) for the native view".
 **The first message is the start.** The tab opens in the native view with an
 empty conversation. Nothing exists in Codex yet, and the terminal says "The
 terminal opens when the first message is sent". When you send the first
-message, Gjetr first records in Herdr Core that this window has input, then
-the thread is made, the message runs, and the terminal opens. If Herdr Core
-cannot record that, nothing is sent and nothing is started. If Codex refuses
+message, the thread is made, Gjetr records it in Herdr Core, then the message
+runs and the terminal opens. If Herdr Core cannot record the thread, nothing
+is sent and nothing is started. If Codex refuses
 the thread or says it has no turn, you read "Codex did not confirm the new
 thread. Nothing was started." and your draft stays. If the answer was lost
 and Codex cannot be asked, the agent is kept and the message is "Not
@@ -510,51 +510,37 @@ Codex again as Herdr Core reports changes. If Obsidian closes before Herdr
 Core recorded the new agent, the next Gjetr that lists it as an unfinished
 start asks Codex, and records it once Codex shows the turn.
 
-**One input owner.** Either the native view or the terminal has input, for
-the agent, not for the tab. The strip above the prompt box says who:
+**Shared input.** Nobody owns the input. The native view, the terminal and
+any other Obsidian on the same agent are equal clients of one thread, as the
+native view and the terminal are for Claude: each one sends, steers, stops
+and answers whenever it is connected, and Codex orders the turns. Typing in
+the terminal is just conversation; the view shows it and goes on sending.
+Two prompts sent at the same moment from two places both run, in the order
+Codex receives them.
 
-- "The terminal has input." Typing a prompt in the terminal moves input
-  there ("Something was typed in the terminal. The terminal has input
-  now.").
-- "Another window has input." Another Obsidian, on this machine or another,
-  holds the native view's right.
-- "Cannot confirm who has input." Gjetr could not read the owner from
-  Herdr Core.
-- "An earlier message is not confirmed." See below.
-
-**Take over here** moves input to this view. In a terminal tab, while a
-native view has input, keys do not reach the agent and the strip under the
-terminal says so, with **Take over here** for the terminal. That holds on a
-device where managed Codex is not offered too: the terminal there follows
-the same owner. A message Codex cannot place
-adds a note and leaves input where it was. Between two Obsidians the rule is
-strict: only one sends. The terminal reads its own copy of the owner, so for
-the moment it takes Herdr Core to tell it (about 10–35 ms over SSH) a key
-typed there can still pass.
-
-Queued prompts wait while another surface has input ("Paused: the terminal
-has input", and so on). A prompt sent while a turn runs joins that turn:
-the box says "Added to the running turn". A queued prompt never does: if a
-turn starts in the terminal just as it is about to go, it waits for the
-next one.
+A prompt sent while a turn runs joins that turn: the box says "Added to the
+running turn". A queued prompt never does: if a turn starts in the terminal
+just as it is about to go, it waits for the next one.
 
 **Nothing is sent twice by itself.** A message whose answer was lost is "Not
-confirmed as sent. Check the conversation before sending again." It is
-confirmed only when Codex shows it in the thread, and until then the box
-blocks new sends. **Send anyway** sends what is in the box again and says
-"This may send the message twice." It stays offered for as long as the
-message is unconfirmed, also in a view opened again or after Obsidian
-restarts. If the send anyway goes nowhere, the first message blocks as
-before, unless Codex has shown it in the thread by then. Discard clears the draft, not the block. A steer is confirmed
-only while the connection that sent it is open: after a reconnect it stays
-unconfirmed.
+confirmed as sent. Check the conversation before sending again." in the
+window that sent it, with **Try again** and **Send anyway**. It is confirmed
+when Codex shows it in the thread, and the line goes then. **Try again**
+asks Codex now, connecting again first if the connection is down. **Send
+anyway** sends what is in the box again and says "This may send the message
+twice."; the line goes once it is sent. The line is this window's own:
+other windows never see it, and it blocks nothing. A first message Codex
+could not be asked about offers no Send anyway; Gjetr asks Codex until it
+answers. A steer is confirmed only while the connection that sent it is
+open: after a reconnect it stays unconfirmed.
 
 **The waiting card** answers command approvals through Codex's protocol,
 never by keys on the screen. **Deny** is offered on the tested versions
 (0.172.0 and 0.174.0) or when Codex lists it. When the connection drops after
 an answer and Codex asks again, the card reads "Codex is still asking. Your
 earlier answer may still arrive.", and you can answer again; the same holds
-after the tab or Obsidian was closed. An answer whose command finished
+after the tab was closed. The answer buttons show in every window: the first
+answer wins, and Codex closes the card in the others. An answer whose command finished
 while Obsidian was closed is settled by what the thread shows when it opens
 again. Other requests are shown and answered in the terminal.
 
@@ -566,9 +552,9 @@ thread's model; the mode picker has Codex's presets: **Ask for approval**,
 **Read only**. Settings no preset makes, such as an approval policy from
 `config.toml`, show in words and nothing is checked. A pick changes the
 thread for its next turns, in the terminal too, and shows once Codex says it
-changed; a change made in the terminal shows the same way. Only the window
-with input changes them, and only after the first message, when the thread
-exists. The readout is the context of Codex's latest model call against the
+changed; a change made in the terminal shows the same way. Any window
+changes them, once the thread exists after the first message, and not while
+a turn runs. The readout is the context of Codex's latest model call against the
 model's window, what Codex's `/status` calls used; a click shows that call's
 input, cached input and output.
 

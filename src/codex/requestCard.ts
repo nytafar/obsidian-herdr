@@ -1,10 +1,10 @@
 /**
  * Where a managed Codex request's waiting card stands (spec 0.12.0, §10.4,
- * §11.3, as §21.2 and §21.3 sharpen them), as a value the view draws:
+ * §11.3, as §21.3 and ADR-0023 have them), as a value the view draws:
  *
  * ```
  * [*] --> open: delivered in this epoch
- * open --> sent: the user answers, the permit is given
+ * open --> sent: the user answers here
  * open --> [*]: evidence
  * sent --> [*]: evidence
  * sent --> uncertain: 5 s without evidence, or the link broke
@@ -16,26 +16,24 @@
  * ```
  *
  * "Evidence" (§9.3 as §21.3 has it) removes the request from the
- * conversation, so a card that is gone is no card here. What is left is
- * read off three things the agent holds: the request as the conversation
- * holds it (delivered on the open epoch, or carried), the answers sent to it
- * that are not settled (the ledger), and the input lease's local copy.
+ * conversation, so a card that is gone is no card here: whoever answered,
+ * this window, another one or the TUI, `serverRequest/resolved` closes it.
+ * What is left is read off two things the agent holds: the request as the
+ * conversation holds it (delivered on the open epoch, or carried), and this
+ * client's own answers to it that are not settled (the ledger).
  *
- * Answer buttons only in `open`, only for a supported request (a command
- * approval without a network context, §10.4), only while {@link
- * NATIVE_ANSWERS} is on, and only while this client holds the native view's
- * input with nothing pending, or with only an unconfirmed answer to this
- * very request pending (the same-key exception of §21.2). That answer is
- * read off the lease, not only the ledger, so a request replayed after
- * Obsidian restarted is "still asking" and answerable again too.
+ * Answer buttons in `open`, for a supported request (a command approval
+ * without a network context, §10.4), while {@link NATIVE_ANSWERS} is on.
+ * Nobody owns the input (ADR-0023): if another client answered first,
+ * Codex refuses the second answer and the card closes on
+ * `serverRequest/resolved`.
  *
  * The words are the view's (`../native/waitingCard.ts`). Pure: no link, no
  * timers.
  */
 
-import { requestKeyId, type RequestKey } from '../agentSession/ref';
+import type { RequestKey } from '../agentSession/ref';
 import type { LedgerEntry } from '../agentSession/intent';
-import { pendingUnconfirmed, type InputLease } from '../agentSession/inputLease';
 import type { ManagedRequestCard } from '../native/pendingRequest';
 import { CODEX_METHOD } from './wireContract';
 import { offeredAnswers } from './control';
@@ -73,14 +71,8 @@ export interface HeldRequest {
 export interface CardInput {
 	key: RequestKey;
 	held: HeldRequest;
-	/** The answers to it the ledger holds that are not settled (`IntentLedger.openAnswers`). */
+	/** This client's answers to it that are not settled (`IntentLedger.openAnswers`). */
 	answers: readonly LedgerEntry[];
-	/** The input lease's local copy, or null while it cannot be read. */
-	lease: InputLease | null;
-	/** This Gjetr client. */
-	clientId: string;
-	/** This Obsidian process: a `pending` of this client from another one is an earlier answer whose fate is unknown (§21.2). */
-	session: string;
 	/** The server's Codex version, for the answers it takes (§21.5). */
 	serverVersion: string | null;
 	/** {@link NATIVE_ANSWERS}, unless a test says otherwise. */
@@ -101,7 +93,7 @@ export function supportedRequest(request: CodexServerRequest): boolean {
 
 /** The card's state for one request, by the diagram above. */
 export function managedRequestCard(input: CardInput): ManagedRequestCard {
-	const { held, answers, lease, key } = input;
+	const { held, answers } = input;
 	const supported = supportedRequest(held.request);
 	const asking = supported ? null : askingText(held.request);
 	const base = { supported, asking, stillAsking: false, answers: [] as ManagedRequestCard['answers'] };
@@ -111,22 +103,12 @@ export function managedRequestCard(input: CardInput): ManagedRequestCard {
 	const here = answers.filter((entry) => entry.epoch === held.epoch);
 	if (here.some((entry) => entry.state === 'sent')) return { ...base, state: 'sent', waiting: false };
 	if (here.length) return { ...base, state: 'uncertain', waiting: false };
-	const mine = lease !== null && lease.owner === 'native' && lease.holder === input.clientId && lease.generation === key.generation;
-	const pending = lease?.pending ?? null;
-	// An earlier answer to this very request that may still arrive, as the lease has it: no local history needed, so it holds after a restart too.
-	const earlier =
-		pending !== null &&
-		pending.type === 'answer' &&
-		pending.request === requestKeyId(key) &&
-		pendingUnconfirmed(pending, { clientId: input.clientId, session: input.session });
-	const stillAsking = answers.length > 0 || earlier;
-	const free = pending === null || earlier;
-	const answerable = (input.nativeAnswers ?? NATIVE_ANSWERS) && supported && mine && free;
+	const answerable = (input.nativeAnswers ?? NATIVE_ANSWERS) && supported;
 	return {
 		...base,
 		state: 'open',
 		waiting: false,
-		stillAsking,
+		stillAsking: answers.length > 0,
 		answers: answerable ? offeredAnswers(held.request, input.serverVersion) : [],
 	};
 }

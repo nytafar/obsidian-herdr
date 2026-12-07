@@ -461,9 +461,9 @@ export class PromptBox {
 	/** The strip that shows them, above the text area. */
 	private imagesEl: HTMLElement | null = null;
 	/**
-	 * What became of the last send, over the box (spec 0.12.0, §10.3, §21.2,
+	 * What became of the last send, over the box (spec 0.12.0, §10.3,
 	 * §21.5): "Added to the running turn", or a prompt not confirmed as sent
-	 * with "Send anyway". Hidden while there is nothing to say.
+	 * with "Try again" and "Send anyway". Hidden while there is nothing to say.
 	 */
 	private receiptEl: HTMLElement | null = null;
 	/** The receipt's own listeners, gone with the line. */
@@ -1060,8 +1060,8 @@ export class PromptBox {
 			return;
 		}
 		const queue = this.options.queue?.() ?? null;
-		// "Send anyway" is the user's own act on an unconfirmed prompt (§21.2): it
-		// goes now, past the queue and past the bar the unconfirmed one put up.
+		// "Send anyway" is the user's own act on an unconfirmed prompt (§10.3): it
+		// goes now, past the queue and the pane gate.
 		if (!anyway && queue?.holds(this.status)) {
 			this.showReceipt(null);
 			// Held, not sent (#159): the row is the copy now, so the box empties.
@@ -1114,7 +1114,7 @@ export class PromptBox {
 			// Not known to have arrived (§10.3): the text stays, and only the user sends it again.
 			if (error instanceof PromptUnconfirmed) {
 				this.showReceipt({ text: error.message, anyway: error.intentId, offer: error.sendAnyway });
-				// Where the sender keeps the record (§21.2), the line follows it: proof of delivery later takes Send anyway away.
+				// Where the sender keeps the record (§10.3), the line follows it: proof of delivery later takes Send anyway away.
 				this.receiptFromSender = this.options.sender.unconfirmed !== undefined;
 			} else this.notify(sendFailureMessage(error));
 		} finally {
@@ -1141,12 +1141,24 @@ export class PromptBox {
 		if (!receipt) return;
 		el.createSpan({ cls: 'herdr-native-prompt-receipt-text', text: receipt.text });
 		const intentId = receipt.anyway;
-		// Not offered where the agent takes no "Send anyway" now (a first message only Codex settles, §21.1).
-		if (intentId === undefined || receipt.offer === false) return;
-		el.createSpan({ cls: 'herdr-native-prompt-receipt-warning', text: SEND_TWICE_WARNING });
+		if (intentId === undefined) return;
 		const component = new Component();
 		component.load();
 		this.receiptComponent = component;
+		// "Try again": the agent is asked whether it has the prompt; one found clears the line on the next draw.
+		const sender = this.options.sender;
+		if (sender.recheck) {
+			const againEl = el.createEl('button', { cls: 'herdr-native-prompt-try-again', text: 'Try again' });
+			component.registerDomEvent(againEl, 'click', () => {
+				void (sender.recheck?.(this.options.paneId(), intentId) ?? Promise.resolve(false)).then(
+					() => this.render(),
+					() => this.render(),
+				);
+			});
+		}
+		// Not offered where the agent takes no "Send anyway" now (a first message only Codex settles, §21.1).
+		if (receipt.offer === false) return;
+		el.createSpan({ cls: 'herdr-native-prompt-receipt-warning', text: SEND_TWICE_WARNING });
 		const buttonEl = el.createEl('button', { cls: 'herdr-native-prompt-send-anyway', text: 'Send anyway' });
 		component.registerDomEvent(buttonEl, 'click', () => {
 			void this.send({ sendAnyway: intentId });
@@ -1180,7 +1192,7 @@ export class PromptBox {
 
 	/**
 	 * Keeps "Send anyway" in step with the sender's record of an unconfirmed
-	 * prompt (spec 0.12.0, §21.2): a box mounted after the loss shows it, and
+	 * prompt (spec 0.12.0, §10.3): a box mounted after the loss shows it, and
 	 * a line the record put up, or a send of this box to a sender that keeps
 	 * one, goes once the record has none. Where the sender says that prompt
 	 * was delivered after all (§10.3), the line says so instead, and a draft

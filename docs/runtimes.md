@@ -378,7 +378,7 @@ On a herdr-core runtime the + menu offers Codex twice:
   hidden terminal, and Codex's own TUI as a client of it. The native view is
   a second client of the same thread, so you can switch between them and
   answer from either. See [native-view.md](native-view.md#codex-managed)
-  for input ownership and recovery.
+  for shared input and recovery.
 
 Managed Codex needs a Linux or macOS host, Codex 0.172.0 or newer found in
 the agent's folder (a mise or asdf shim is resolved to the program it runs),

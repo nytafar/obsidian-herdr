@@ -13,17 +13,15 @@
  *    generation, socket and program, but no thread and no `herdr.space`; then
  *    the socket is tried until it answers, at most {@link SERVER_WAIT_MS}.
  *    The start is **uncommitted**: only this client knows it.
- * 2. The first message: the agent writes its permit in the input lease
- *    (E2), then sends the thread's start and its first turn on one link.
- *    Once that turn has started it calls {@link HcManagedCodex.commit} (the
- *    thread label on the server, the commit point; the lease is there
- *    already) and
- *    {@link HcManagedCodex.startTui}: `codex resume --remote` on the same
+ * 2. The first message: the agent sends the thread's start and its first
+ *    turn on one link. Once that turn has started it calls
+ *    {@link HcManagedCodex.commit} (the thread label on the server, the
+ *    commit point) and {@link HcManagedCodex.startTui}: `codex resume --remote` on the same
  *    socket and thread, named `gjetr-codex-<id8>-t`, so `name_taken` keeps a
  *    second client from starting a second TUI.
- * 3. No permit, no confirmation for the new thread, or the App Server gone
- *    before the first turn: {@link HcManagedCodex.abort} removes the server
- *    terminal and the binding's lease, and the user reads {@link NOT_CONFIRMED}. No thread is left behind
+ * 3. No confirmation for the new thread, or the App Server gone before the
+ *    first turn: {@link HcManagedCodex.abort} removes the server terminal,
+ *    and the user reads {@link NOT_CONFIRMED}. No thread is left behind
  *    (measured: a thread without turns leaves no file).
  *
  * **Bindings (§7 rules 1, 2, 3, 7).** {@link collectManagedBindings} sits
@@ -263,30 +261,6 @@ function newestServers(servers: readonly Labelled[]): Labelled[] {
 	return servers.filter((entry) => (entry.codex.generation ?? 0) === newest);
 }
 
-// ---------------------------------------------------------------------------
-// The input lease, as this module needs it
-
-/**
- * What the bootstrap needs of the input lease (§10.1), which
- * `./leaseStore.ts` keeps in an hc document. A placeholder seam: the lease
- * store is built beside this. `create` writes the lease with Native as owner
- * and this client as holder; `remove` drops the binding's lease. Either may
- * fail: a lease that could not be written leaves the owner unknown, and the
- * start goes on (§8.2).
- */
-export interface ManagedLeaseSeam {
-	/** Makes the binding's entry where it has none; an entry there is left as it is. */
-	create(binding: ManagedBinding): Promise<void>;
-	/** Drops the binding's entry; with `only`, while it is still an uncommitted start's own (§21.1). */
-	remove(binding: ManagedBinding, only?: { intentId: string | null }): Promise<void>;
-	/**
-	 * A restart's new generation (§8.3): the old `pending` goes once the old
-	 * server is confirmed ended. Rejects when the binding has a lease that did
-	 * not move: then no TUI of the new generation starts (§21.2).
-	 */
-	advance?(binding: ManagedBinding, oldServerEnded: boolean): Promise<void>;
-}
-
 /** Why no TUI starts while an earlier generation's TUI holds the name (§21.2). */
 export const EARLIER_TUI_OPEN = "The terminal of this agent's earlier App Server is still open. Close it, then open the terminal again.";
 
@@ -310,7 +284,6 @@ export interface HcManagedCodexOptions {
 	probe(socket: string, codex: string): Promise<void>;
 	sleep(ms: number): Promise<void>;
 	now(): number;
-	lease?: ManagedLeaseSeam;
 	/** A fresh binding id; `newBindingId` when left out. */
 	newBindingId?: () => string;
 	serverWaitMs?: number;
@@ -351,8 +324,6 @@ export interface ManagedCommit {
 	ok: boolean;
 	/** Why the thread label was not written; set when `ok` is false. */
 	reason?: string;
-	/** Whether the input lease was written; false leaves the owner unknown (§8.2). */
-	leaseWritten: boolean;
 }
 
 /** Where the TUI goes: the agent's folder, and the space its row belongs to. */
@@ -534,28 +505,17 @@ export class HcManagedCodex {
 	/**
 	 * The commit point (§21.1): the thread label on the server terminal, once
 	 * the first turn has started. From here every client sees the binding.
-	 * Then the input lease, best effort: a lease that could not be written
-	 * leaves the owner unknown, and the start goes on (§8.2).
 	 */
 	async commit(binding: ManagedBinding, threadId: string): Promise<ManagedCommit> {
-		if (!binding.server) return { ok: false, reason: 'the agent has no App Server', leaseWritten: false };
+		if (!binding.server) return { ok: false, reason: 'the agent has no App Server' };
 		try {
 			await this.requester()('terminal.label', { terminal: binding.server, labels: commitLabels(threadId) });
 		} catch (error) {
-			return { ok: false, reason: `the thread could not be recorded: ${describeHcError(error)}`, leaseWritten: false };
+			return { ok: false, reason: `the thread could not be recorded: ${describeHcError(error)}` };
 		}
 		binding.session.sessionId = threadId;
 		this.pending.delete(binding.session.bindingId);
-		let leaseWritten = false;
-		if (this.options.lease) {
-			try {
-				await this.options.lease.create(binding);
-				leaseWritten = true;
-			} catch {
-				// The owner stays unknown: Native does not write, the terminal works (§10.1).
-			}
-		}
-		return { ok: true, leaseWritten };
+		return { ok: true };
 	}
 
 	/**
@@ -564,17 +524,14 @@ export class HcManagedCodex {
 	 * server started with, or nothing (§8.3). A live TUI of the binding
 	 * already there is taken as it is; a finished one under the name is
 	 * removed first. `name_taken` means another client started it between
-	 * our look and the call. `permitted` is the generation the terminal's
-	 * input was taken at (the binding's now when left out): a binding that
-	 * is past it by the run starts no TUI (§21.2).
+	 * our look and the call.
 	 */
-	async startTui(binding: ManagedBinding, placement: TuiPlacement, permitted?: number): Promise<ManagedTui> {
+	async startTui(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedTui> {
 		const thread = binding.session.sessionId;
 		if (!thread) return { ok: false, reason: 'the agent has no thread yet' };
 		const bindingId = binding.session.bindingId;
 		const name = tuiTerminalName(bindingId);
-		const generation = permitted ?? binding.session.generation;
-		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
+		const generation = binding.session.generation;
 		const running = this.liveTui(bindingId, name, (gen) => gen === generation);
 		if (running) {
 			binding.tui = running;
@@ -584,8 +541,6 @@ export class HcManagedCodex {
 		if (this.liveTui(bindingId, name, (gen) => gen !== generation)) return { ok: false, reason: EARLIER_TUI_OPEN };
 		const checked = await this.check(placement.cwd, binding.codex.path);
 		if (!checked.ok) return { ok: false, reason: checked.reason };
-		// A restart seen while the check ran: this TUI was asked for, and its input taken, at the generation before (§21.2).
-		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		if (checked.codex !== binding.codex.path || checked.version !== binding.codex.version) {
 			return { ok: false, reason: CODEX_UPDATED };
 		}
@@ -597,8 +552,6 @@ export class HcManagedCodex {
 		}
 		const stale = this.options.terminals().find((terminal) => terminal.name === name && terminal.state === 'finished');
 		if (stale) await send('terminal.rm', { terminal: stale.address }).catch(() => undefined);
-		// Checked again right before the run: a restart taken in while the ended TUI went would give this TUI its socket and labels.
-		if (binding.session.generation !== generation) return { ok: false, reason: RESTARTED_ELSEWHERE };
 		const labels: Record<string, string> = {
 			[LABEL_SEEN]: '0',
 			[LABEL_AGENT]: MANAGED_AGENT,
@@ -649,11 +602,9 @@ export class HcManagedCodex {
 	 * or the App Server died before the first turn. The server terminal goes;
 	 * the draft stays with the caller, which tells the user {@link NOT_CONFIRMED}.
 	 */
-	async abort(binding: ManagedBinding, intentId: string | null = null): Promise<void> {
+	async abort(binding: ManagedBinding): Promise<void> {
 		this.pending.delete(binding.session.bindingId);
 		if (binding.server && this.options.send()) await this.killAndRemove(this.requester(), binding.server).catch(() => undefined);
-		// The first message's permit, written before any byte went (E2): nothing it permitted ran. Only while the entry is still the start's.
-		await this.options.lease?.remove(binding, { intentId }).catch(() => undefined);
 	}
 
 	/**
@@ -704,12 +655,8 @@ export class HcManagedCodex {
 	 * labelled with the same thread from the start (it is no new start:
 	 * nothing is uncommitted); only once it runs is the old server removed,
 	 * so a new server that does not start leaves the row and its Restart as
-	 * they were. Then the lease moves to the new generation, its old
-	 * `pending` dropped only when every old server is confirmed ended
-	 * (removed, since herdr-core may answer a kill before the process is
-	 * gone); and only once the lease moved, a new TUI on the same thread: the
-	 * lease, the server and the TUI share one generation (§21.2). `binding`
-	 * is updated in place. The thread is never made anew: reopening it is the
+	 * they were. Then a new TUI on the same thread. `binding` is updated in
+	 * place. The thread is never made anew: reopening it is the
 	 * conversation's resume.
 	 */
 	async restart(binding: ManagedBinding, placement: TuiPlacement): Promise<ManagedRestart> {
@@ -767,25 +714,9 @@ export class HcManagedCodex {
 		binding.socket = socket;
 		binding.codex = codex;
 		binding.session.generation = generation;
-		// Confirmed ended only once removed: a kill herdr-core answered after its timeout may have left the process running.
-		let oldEnded = true;
-		for (const ended of old) {
-			try {
-				await this.killAndRemove(send, ended);
-			} catch {
-				oldEnded = false;
-			}
-		}
+		for (const ended of old) await this.killAndRemove(send, ended).catch(() => undefined);
 		const failure = await this.waitForServer(address, socket, codex.path);
 		if (failure !== null) return { ok: false, reason: failure };
-		try {
-			await this.options.lease?.advance?.(binding, oldEnded);
-		} catch (error) {
-			return {
-				ok: false,
-				reason: `the new App Server runs, but the input lease could not be moved to it, so the terminal was not started (${describeHcError(error)}). Take over here moves it`,
-			};
-		}
 		return { ok: true, tui: await this.startTui(binding, placement) };
 	}
 
@@ -818,8 +749,8 @@ export class HcManagedCodex {
 
 	/**
 	 * "Terminate agent" (§8.3): the caller's interrupt of a running turn
-	 * first, then the TUI terminal, then the server terminal, then the
-	 * binding's lease. The thread stays in Codex's history.
+	 * first, then the TUI terminal, then the server terminal. The thread
+	 * stays in Codex's history.
 	 */
 	async terminate(binding: ManagedBinding, interrupt?: () => Promise<void>): Promise<void> {
 		if (interrupt) await interrupt().catch(() => undefined);
@@ -835,7 +766,6 @@ export class HcManagedCodex {
 		const servers = new Set(this.serversOf(binding.session.bindingId));
 		if (binding.server) servers.add(binding.server);
 		for (const address of servers) await this.killAndRemove(send, address);
-		await this.options.lease?.remove(binding).catch(() => undefined);
 	}
 
 	/** The binding's live TUI by its name and label, of a generation `generation` accepts, as the core last reported it. */

@@ -8,12 +8,11 @@
  *
  * - **Before the first message** the start is uncommitted (§21.1): the
  *   conversation is empty, and the first prompt sends the thread's start and
- *   its first turn on one link, once the core holds its permit (E2: the
- *   lease with this client as the native holder, the intent pending). Once
+ *   its first turn on one link. Once
  *   the turn has started (its answer, a `turn/started`, or a resume that
  *   finds it), the bootstrap commits (the thread label, the TUI) and the
  *   agent reads its thread like any other; a label the core did not take is
- *   said and written again. No permit, a thread the core did not record
+ *   said and written again. A thread the core did not record
  *   before the first turn (`gjetr.codex.first`), a refused turn, or a thread
  *   Codex says has no turn aborts the start: the App Server goes, the draft
  *   stays, and nothing is left behind. A turn whose fate nothing can tell is
@@ -22,17 +21,17 @@
  * - **The thread** is read by a {@link ThreadConversation} over one
  *   {@link CodexLink} per epoch, opened while a session model holds the agent
  *   and let go {@link LINGER_MS} after the last one did (§8.3).
- * - **Control** is {@link CodexControl}, behind the input lease the host
- *   gives, with the capabilities read off the server's version.
+ * - **Control** is {@link CodexControl}, with the capabilities read off the
+ *   server's version. Nobody owns the input (ADR-0023): this client sends
+ *   whenever it is connected, as the TUI and any other window do, and what
+ *   it does not know of its own sends stays in its own ledger.
  *
- * No hc and no Obsidian here: the host opens channels, keeps the lease and
- * runs the bootstrap's steps (`../hc/managedAgents.ts`). No Node either: a
+ * No hc and no Obsidian here: the host opens channels and runs the
+ * bootstrap's steps (`../hc/managedAgents.ts`). No Node either: a
  * channel is the host's to open.
  */
 
-import { gjetrMessageId, IntentLedger, messageOrigin, type IntentReceipt } from '../agentSession/intent';
-import { pendingUnconfirmed, type InputLease, type LeaseClient, type OutsideInput } from '../agentSession/inputLease';
-import type { LeasePort, LeaseWrite } from '../agentSession/leaseProtocol';
+import { gjetrMessageId, IntentLedger, type IntentReceipt } from '../agentSession/intent';
 import { CODEX_VOCABULARY } from '../agents/codex/vocabulary';
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
@@ -56,22 +55,6 @@ export const LINGER_MS = 30_000;
 /** How long the first turn's `turn/started` is waited for after `turn/start` answered (§21.1). */
 export const FIRST_TURN_WAIT_MS = 5_000;
 
-/** What the agent needs of its binding's input lease: a {@link LeasePort} with the local copy. */
-export interface ManagedLease extends LeasePort {
-	/** The local copy, for drawing and matching evidence only (E1); null when unread or missing. */
-	lease(): InputLease | null;
-	/** This client in this Obsidian process: whose `pending` is whose (§21.2). */
-	readonly client?: LeaseClient;
-	/**
-	 * E10: a user message from elsewhere, received in server generation
-	 * `generation`, moves the owner to the terminal, by a versioned write
-	 * whose step checks that generation against the lease as read (§21.4).
-	 */
-	yieldTo?(input: OutsideInput, generation: number): Promise<LeaseWrite>;
-	/** E6: the input to `surface`, by a versioned write; what a thread switch in the TUI does (B25). */
-	take?(surface: 'native' | 'terminal', generation: number): Promise<LeaseWrite>;
-}
-
 /** Why the session bar's pickers wait before the first message (§17): there is no thread to change yet. */
 export const SETTINGS_AFTER_FIRST = 'After the first message.';
 
@@ -84,21 +67,14 @@ export const RESUME_FAILED_PREFIX = 'Codex could not reopen this thread';
 /** The view once the TUI moved to another thread (§8.3, B25). */
 export const THREAD_SWITCHED = 'The terminal moved to another thread. This view shows the thread the agent was started with.';
 
-/** What the strip says once a message typed in the terminal moved the input there (E10). */
-export const TYPED_IN_TERMINAL = 'Something was typed in the terminal. The terminal has input now.';
-
-/** What the strip says of a user message whose origin Codex did not say (§21.4): the owner stays. */
-export const UNKNOWN_ORIGIN = 'A message arrived that Gjetr cannot place. Input stays where it was.';
-
 /** How many times a lost first answer's resume probe is tried before its outcome is unknown (§21.1). */
 export const FIRST_PROBE_TRIES = 3;
 const FIRST_PROBE_DELAY_MS = 1_000;
 /** How long an unknown first turn rests before the next read of the core probes it again (§21.1). */
 const FIRST_PROBE_REST_MS = 15_000;
 
-/** Said once the core gave no permit for the first message (E2, §16): nothing reached Codex. */
-export const FIRST_NOT_PERMITTED =
-	'Gjetr could not record in herdr-core that this window has input, so the first message was not sent. Nothing was started.';
+/** How many of the newest turns "Try again" reads for an unconfirmed prompt. */
+const CHECK_TURNS = 5;
 
 /** Said once herdr-core did not record the new thread beside the first turn (§21.1): the turn was not sent. */
 export const FIRST_NOT_RECORDED =
@@ -114,16 +90,12 @@ export const NOT_RECORDED =
 /** The bootstrap's steps around the first message (§21.1), which the host runs over hc. */
 export interface ManagedFirstTurn {
 	/**
-	 * The first turn has started on `threadId`: the commit point, the lease
-	 * and the TUI. Resolves with why the commit failed, or null.
+	 * The first turn has started on `threadId`: the commit point and the
+	 * TUI. Resolves with why the commit failed, or null.
 	 */
 	committed(binding: ManagedBinding, threadId: string): Promise<string | null>;
-	/**
-	 * No confirmation for the new thread: the App Server goes (§21.1), and
-	 * the lease the first permit made, while it is still the start's own:
-	 * this generation, this holder, and `intentId`'s permit or none.
-	 */
-	abort(binding: ManagedBinding, intentId: string | null): Promise<void>;
+	/** No confirmation for the new thread: the App Server goes (§21.1). */
+	abort(binding: ManagedBinding): Promise<void>;
 	/**
 	 * The thread the first message goes to, written before its first
 	 * `turn/start` (`gjetr.codex.first`): never the commit point, but what
@@ -140,13 +112,11 @@ export interface ManagedAgentHost {
 	clientVersion: string;
 	/** A WebSocket to the binding's App Server on its socket now; rejects while it cannot. */
 	channel(binding: ManagedBinding): Promise<MessageChannel>;
-	/** The binding's input lease (`../hc/leaseStore.ts`). */
-	lease: ManagedLease;
 	/** The bootstrap's steps; present for a start this client made and has not committed. */
 	firstTurn?: ManagedFirstTurn;
 	/** The agent's folder, for the first message's `thread/start`. */
 	cwd?: string;
-	/** Something a row or a view shows moved: status, phase, owner. */
+	/** Something a row or a view shows moved: status or phase. */
 	changed?(): void;
 	lingerMs?: number;
 	firstTurnWaitMs?: number;
@@ -202,8 +172,6 @@ export class ManagedAgent {
 	private readonly handles = new Set<AgentConversation>();
 	private lingerTimer: HostTimer | null = null;
 	private disposed = false;
-	/** What moved the input without this client asking, for the strip; null otherwise. */
-	private note: string | null = null;
 	/** The App Server's terminal has ended (§8.3): no link is dialled until a restart. */
 	private stopped = false;
 	/** Why Codex refused `thread/resume`, until the user tries again (B24). */
@@ -213,10 +181,10 @@ export class ManagedAgent {
 	/** The first turn started, and its thread label is still to be written (§21.1). */
 	private commitOwed = false;
 	private committing = false;
-	/** The first message's intent, once its permit was asked for. */
-	private firstIntent: string | null = null;
 	/** The first message's thread and intent while no probe could tell whether its turn started (§21.1). */
 	private firstUnknown: { threadId: string; intentId: string } | null = null;
+	/** Unconfirmed prompts the user sent again with "Send anyway": decided, so no longer offered (§10.3). */
+	private readonly sentAgain = new Set<string>();
 	private probing = false;
 	/** Set while an unknown first turn rests between probes. */
 	private probeRest: HostTimer | null = null;
@@ -303,24 +271,6 @@ export class ManagedAgent {
 		this.host.changed?.();
 	}
 
-	/** What moved the input without this client asking (E10), until this client takes it again. */
-	get inputNote(): string | null {
-		return this.note;
-	}
-
-	/** The user took input somewhere: what the strip said before is over. */
-	clearInputNote(): void {
-		if (this.note === null) return;
-		this.note = null;
-		this.host.changed?.();
-	}
-
-	private setNote(note: string): void {
-		if (this.note === note) return;
-		this.note = note;
-		this.host.changed?.();
-	}
-
 	// ------------------------------------------------------------ the conversation ---
 
 	/** Opens the agent's conversation for one holder (a session model); `close()` lets go. */
@@ -373,11 +323,10 @@ export class ManagedAgent {
 		return { ...facts, sessionInfo: { ...facts.sessionInfo, model: { id: model.id, label: listed.displayName } } };
 	}
 
-	/** Each request with where its card stands (§10.4), from the conversation, the ledger and the lease's local copy. */
+	/** Each request with where its card stands (§10.4), from the conversation and this client's ledger. */
 	private cards(facts: ConversationFacts): ConversationFacts {
 		const thread = this.thread;
 		if (!thread || facts.requests.length === 0) return facts;
-		const lease = this.host.lease.lease();
 		const requests = facts.requests.map((request) => {
 			const held = thread.request(request.id);
 			if (!held) return request;
@@ -385,9 +334,6 @@ export class ManagedAgent {
 				key: held.key,
 				held,
 				answers: this.ledger.openAnswers(held.key),
-				lease,
-				clientId: this.host.clientId,
-				session: this.host.lease.client?.session ?? '',
 				serverVersion: thread.codexVersion(),
 			});
 			return { ...request, managed };
@@ -448,7 +394,6 @@ export class ManagedAgent {
 			clientId: this.host.clientId,
 			bindingId: this.bindingId,
 			thread,
-			lease: this.host.lease,
 			ledger: this.ledger,
 			capabilities: {
 				get steer() {
@@ -489,9 +434,8 @@ export class ManagedAgent {
 		);
 	}
 
-	/** What the thread learns that the agent acts on itself: input typed elsewhere (E10). */
+	/** What the thread learns that the agent acts on itself: the TUI moving to another thread (B25). */
 	private onEvidence(thread: ThreadConversation<CodexLink>, evidence: ThreadEvidence): void {
-		if (evidence.type === 'userMessage') this.outsideInput(thread, evidence);
 		if (evidence.type === 'threadStarted') this.threadStarted(thread, evidence);
 	}
 
@@ -500,7 +444,7 @@ export class ManagedAgent {
 	 * threads, so a lasting `thread/started` with no parent and no agent role,
 	 * on the open epoch, after the commit, is the TUI moving to another
 	 * thread. The view does not follow: it stays on the binding's thread,
-	 * paused, and the input goes to the terminal.
+	 * paused.
 	 */
 	private threadStarted(thread: ThreadConversation<CodexLink>, evidence: Extract<ThreadEvidence, { type: 'threadStarted' }>): void {
 		const started = evidence.thread;
@@ -508,35 +452,8 @@ export class ManagedAgent {
 		if (started.ephemeral || started.parentThreadId !== null || started.agentRole !== null) return;
 		if (started.id === this.binding.session.sessionId || this.switchedAway) return;
 		this.switchedAway = true;
-		void this.host.lease.take?.('terminal', this.binding.session.generation).catch(() => undefined);
 		this.say({ type: 'facts' });
 		this.host.changed?.();
-	}
-
-	/**
-	 * E10 as §21.4 has it: a user message on the open epoch with a client id
-	 * that is not Gjetr's, while the native view owns input, moves the owner
-	 * to the terminal, if the core still has the term this client saw. A
-	 * message with no client id says nothing of where it came from: a note,
-	 * and the owner stays.
-	 */
-	private outsideInput(thread: ThreadConversation<CodexLink>, evidence: Extract<ThreadEvidence, { type: 'userMessage' }>): void {
-		if (!evidence.live || evidence.epoch !== thread.openEpoch()) return;
-		const origin = messageOrigin(evidence.clientId);
-		if (origin === 'gjetr') return;
-		const lease = this.host.lease.lease();
-		if (!lease || lease.owner !== 'native') return;
-		if (origin === 'unknown') {
-			this.setNote(UNKNOWN_ORIGIN);
-			return;
-		}
-		const current = evidence.generation === this.binding.session.generation && lease.generation === evidence.generation;
-		const moved = this.host.lease.yieldTo?.({ clientId: evidence.clientId, current, seenTerm: lease.term }, evidence.generation);
-		void moved
-			?.then((write) => {
-				if (write.status === 'written' && write.lease.owner === 'terminal') this.setNote(TYPED_IN_TERMINAL);
-			})
-			.catch(() => undefined);
 	}
 
 	/** Every delivery of the thread's links passes here first: what the agent itself must know of. */
@@ -598,22 +515,14 @@ export class ManagedAgent {
 
 	/**
 	 * Changes what the thread's next turns run with, as Codex's own pickers
-	 * do (`thread/settings/update`), after the stop check (E5): only the
-	 * window that has input changes it, and nothing is written. Nothing is
-	 * shown as changed here: `thread/settings/updated` says it is. Rejects
-	 * with the reason in words.
+	 * do (`thread/settings/update`). Nothing is shown as changed here:
+	 * `thread/settings/updated` says it is. Rejects with the reason in words.
 	 */
 	async updateSettings(change: ThreadSettingsChange): Promise<void> {
 		const blocked = this.settingsUnavailable();
 		if (blocked) throw new Error(blocked);
-		const thread = this.thread;
-		if (!thread?.link()) throw new Error(rejectText('not-connected'));
-		const generation = thread.generation;
-		const refused = await this.host.lease.stop(generation);
-		if (refused) throw new Error(rejectText(refused));
-		const link = thread.link();
+		const link = this.thread?.link();
 		if (!link) throw new Error(rejectText('not-connected'));
-		if (thread.generation !== generation) throw new Error(rejectText('stale-generation'));
 		try {
 			await link.updateSettings(change);
 		} catch (error) {
@@ -635,10 +544,18 @@ export class ManagedAgent {
 
 	/**
 	 * A prompt from the box or the queue. Before the first message this is
-	 * the start (§21.1); after it, `turn/start` behind the lease, or a steer
-	 * of the running turn when `steer` is asked and one runs.
+	 * the start (§21.1); after it, `turn/start`, or a steer of the running
+	 * turn when `steer` is asked and one runs. `sendAnyway` names the
+	 * unconfirmed prompt this one sends again: once this one is not refused,
+	 * the earlier one's line goes, the user having decided.
 	 */
-	async prompt(text: string, options: { steer?: boolean; sendAnyway?: string; held?: boolean } = {}): Promise<IntentReceipt & { intentId?: string }> {
+	async prompt(text: string, options: { steer?: boolean; held?: boolean; sendAnyway?: string } = {}): Promise<IntentReceipt & { intentId?: string }> {
+		const receipt = await this.promptNow(text, options);
+		if (options.sendAnyway && receipt.status !== 'rejected') this.sentAgain.add(options.sendAnyway);
+		return receipt;
+	}
+
+	private async promptNow(text: string, options: { steer?: boolean; held?: boolean }): Promise<IntentReceipt & { intentId?: string }> {
 		if (this.disposed) return rejected('Not connected to Codex.', 'not-connected');
 		if (this.phaseNow === 'uncommitted') return this.first(text);
 		if (this.phaseNow === 'starting') return rejected('The first message is still being sent.', 'send-pending');
@@ -651,40 +568,60 @@ export class ManagedAgent {
 		const intentId = newIntentId();
 		const running = this.runningTurnId();
 		if (options.steer && running) return { ...(await control.send({ type: 'steer', intentId, turnId: running, text })), intentId };
-		const receipt = await control.send(
-			{ type: 'prompt', intentId, text },
-			{
-				...(options.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {}),
-				...(options.held ? { held: true } : {}),
-			},
-		);
+		const receipt = await control.send({ type: 'prompt', intentId, text }, options.held ? { held: true } : {});
 		return { ...receipt, intentId };
 	}
 
 	/**
-	 * This client's prompt that is not confirmed as sent and blocks new
-	 * sends (§10.3, §21.2), for "Send anyway": read off the lease's local
-	 * copy, so it outlives the box that sent it, a rebuilt view and a restart
-	 * of Obsidian. Null for none, for one still on its way in this process,
-	 * and for another client's.
+	 * This client's newest prompt that is not confirmed as sent (§10.3), for
+	 * the box's "Not confirmed" line with "Try again" and "Send anyway". Read
+	 * off this client's own ledger: nothing of it is shared with another
+	 * client (ADR-0023), and nothing is blocked by it. Null for none.
 	 */
 	unconfirmedPrompt(): { message: string; intentId: string; sendAnyway: boolean } | null {
-		const pending = this.host.lease.lease()?.pending;
-		if (!pending || pending.type !== 'prompt' || pending.by !== this.host.clientId) return null;
-		if (pending.generation !== this.binding.session.generation) return null;
-		const entry = this.ledger.get(pending.intentId);
-		const client = this.host.lease.client;
-		const unconfirmed = entry
-			? entry.state === 'unconfirmed'
-			: client
-				? pendingUnconfirmed(pending, client)
-				: pending.state === 'unconfirmed';
-		if (!unconfirmed) return null;
-		// The first message, which no probe could tell (§21.1): every send is refused until Codex says, "Send anyway" too.
-		if (this.phaseNow === 'unconfirmed' && this.firstUnknown?.intentId === pending.intentId) {
-			return { message: FIRST_UNCONFIRMED, intentId: pending.intentId, sendAnyway: false };
+		const generation = this.binding.session.generation;
+		const entry = this.ledger
+			.all()
+			.reverse()
+			.find((each) => each.intent.type === 'prompt' && each.state === 'unconfirmed' && each.generation === generation && !this.sentAgain.has(each.intent.intentId));
+		if (!entry) return null;
+		// The first message, which no probe could tell (§21.1): only Codex settles it, so no "Send anyway".
+		if (this.phaseNow === 'unconfirmed' && this.firstUnknown?.intentId === entry.intent.intentId) {
+			return { message: FIRST_UNCONFIRMED, intentId: entry.intent.intentId, sendAnyway: false };
 		}
-		return { message: UNCONFIRMED_PROMPT, intentId: pending.intentId, sendAnyway: true };
+		return { message: UNCONFIRMED_PROMPT, intentId: entry.intent.intentId, sendAnyway: true };
+	}
+
+	/**
+	 * "Try again" on a prompt not confirmed as sent: Codex is asked whether
+	 * the thread has it. While not connected, the wait before the next
+	 * connection is cut short, and its snapshot says; while connected, the
+	 * newest turns are read for the prompt's `clientId`. A prompt found is
+	 * delivered (its line clears); one not found stays as it is, since
+	 * absence is no evidence. Resolves with whether it was found.
+	 */
+	async checkPrompt(intentId: string): Promise<boolean> {
+		const entry = this.ledger.get(intentId);
+		if (!entry || entry.intent.type !== 'prompt') return false;
+		if (entry.state === 'accepted') return true;
+		const link = this.thread?.link();
+		if (this.firstUnknown?.intentId === intentId || !link) {
+			this.retry();
+			return false;
+		}
+		const messageId = gjetrMessageId(this.host.clientId, intentId);
+		try {
+			const page = await link.listTurns({ cursor: null, limit: CHECK_TURNS });
+			for (const turn of page.turns) {
+				if (turn.items.some((item) => item.type === 'userMessage' && item.clientId === messageId)) {
+					this.ledger.delivered(intentId, turn.id);
+					return true;
+				}
+			}
+		} catch {
+			// Not known: the line stays.
+		}
+		return false;
 	}
 
 	/**
@@ -699,7 +636,7 @@ export class ManagedAgent {
 		return { text: entry.intent.text };
 	}
 
-	/** Stop: the running turn, behind the stop check (E5). */
+	/** Stop: the running turn. */
 	async interrupt(): Promise<IntentReceipt> {
 		const control = this.control;
 		const turnId = this.runningTurnId();
@@ -755,11 +692,8 @@ export class ManagedAgent {
 		if (!firstTurn || cwd === undefined) return rejected('This agent was started elsewhere and has no thread yet.', 'not-connected');
 		this.setPhase('starting');
 		const intentId = newIntentId();
-		this.firstIntent = intentId;
 		const messageId = gjetrMessageId(this.host.clientId, intentId);
 		const generation = this.binding.session.generation;
-		// No byte without a permit (E2, §16): the core takes the lease and the first intent's permit, or nothing starts.
-		if (!(await this.firstPermit(intentId, generation))) return this.abort(intentId, FIRST_NOT_PERMITTED);
 		const started = new Map<string, WireTurn>();
 		const waiters = new Map<string, () => void>();
 		const sink = (delivery: LinkDelivery): void => {
@@ -798,7 +732,7 @@ export class ManagedAgent {
 			link.close();
 			if (error instanceof RpcCallError) {
 				// Codex answered, so no turn started: refused, or too busy to take it.
-				await firstTurn.abort(this.binding, intentId).catch(() => undefined);
+				await firstTurn.abort(this.binding).catch(() => undefined);
 				this.setPhase('aborted', NOT_CONFIRMED);
 				const receipt: IntentReceipt = rejected(isOverloaded(error) ? NOT_CONFIRMED : `Codex refused the first message: ${rpcWords(error)}`);
 				this.ledger.receipt(intentId, receipt);
@@ -825,8 +759,7 @@ export class ManagedAgent {
 		}
 		link.close();
 		if (!known) {
-			// No probe could tell (§21.1): kept and blocking, and published nowhere until Codex says the thread has its turn.
-			await this.host.lease.unconfirm(intentId).catch(() => undefined);
+			// No probe could tell (§21.1): kept, and published nowhere until Codex says the thread has its turn.
 			const receipt: IntentReceipt = { status: 'unconfirmed', message: FIRST_UNCONFIRMED };
 			this.ledger.receipt(intentId, receipt);
 			const first = { threadId, intentId };
@@ -835,8 +768,6 @@ export class ManagedAgent {
 			if (!this.disposed) this.restThenProbe(first);
 			return { ...receipt, intentId };
 		}
-		// The permit's outcome, as a compare-and-set on its id (E3): settled, the turn is known.
-		await this.host.lease.settle(intentId).catch(() => undefined);
 		const receipt: IntentReceipt = { status: 'accepted', ...(turn ? { turnId: turn.id } : {}) };
 		this.ledger.receipt(intentId, receipt);
 		await this.confirmed(threadId);
@@ -849,24 +780,6 @@ export class ManagedAgent {
 		this.setPhase('thread', null);
 		await this.commit();
 		if (this.handles.size > 0) this.ensureThread();
-	}
-
-	/**
-	 * E2 for the first message (§10.1, §16): the binding's lease written with
-	 * the native view as owner and this client as holder (E6, which makes the
-	 * entry), then the first intent's permit. False when the core took either
-	 * not: then no byte of the message is sent.
-	 */
-	private async firstPermit(intentId: string, generation: number): Promise<boolean> {
-		const lease = this.host.lease;
-		if (!lease.take) return false;
-		try {
-			const made = await lease.take('native', generation);
-			if (made.status === 'rejected') return false;
-			return (await lease.permit({ intentId, type: 'prompt', generation })).granted;
-		} catch {
-			return false;
-		}
 	}
 
 	/**
@@ -898,11 +811,6 @@ export class ManagedAgent {
 	/** Whether the first turn started and its thread label is still to be written (§21.1). */
 	get owesCommit(): boolean {
 		return this.commitOwed;
-	}
-
-	/** The first message's intent, once the start asked for its permit: what an abort may drop the lease of (§21.1). */
-	get firstIntentId(): string | null {
-		return this.firstIntent;
 	}
 
 	/**
@@ -942,7 +850,6 @@ export class ManagedAgent {
 		}
 		// Codex's word that the thread has its turn is the first message's delivery (§10.3).
 		this.ledger.delivered(first.intentId);
-		await this.host.lease.settle(first.intentId).catch(() => undefined);
 		await this.confirmed(first.threadId);
 	}
 
@@ -962,8 +869,7 @@ export class ManagedAgent {
 	 * Another window committed this start (§21.1): the core's thread label
 	 * names the thread this client's unconfirmed first message went to, which
 	 * that window wrote only on Codex's word that the thread has its turn. So
-	 * the first message was taken: its intent is settled (a compare-and-set on
-	 * its id, E3), the phase is over, and the view reads the thread. Nothing is
+	 * the first message was taken: its intent is delivered, the phase is over, and the view reads the thread. Nothing is
 	 * written again; the commit is that window's. False for anything else.
 	 */
 	committedElsewhere(threadId: string): boolean {
@@ -973,7 +879,6 @@ export class ManagedAgent {
 		clearTimer(this.probeRest);
 		this.probeRest = null;
 		this.ledger.delivered(first.intentId);
-		void this.host.lease.settle(first.intentId).catch(() => undefined);
 		this.binding.session.sessionId = threadId;
 		this.setPhase('thread', null);
 		if (this.handles.size > 0) this.ensureThread();
@@ -992,7 +897,7 @@ export class ManagedAgent {
 	}
 
 	private async abort(intentId: string | null = null, problem: string = NOT_CONFIRMED): Promise<IntentReceipt> {
-		await this.host.firstTurn?.abort(this.binding, intentId).catch(() => undefined);
+		await this.host.firstTurn?.abort(this.binding).catch(() => undefined);
 		this.setPhase('aborted', problem);
 		const receipt = rejected(problem, 'not-connected');
 		if (intentId) this.ledger.receipt(intentId, receipt);

@@ -15,9 +15,7 @@ import {
 	hcScopeKey,
 	HcManagedCodex,
 	NOT_CONFIRMED,
-	RESTARTED_ELSEWHERE,
 	SERVER_WAIT_MS,
-	type ManagedLeaseSeam,
 } from '../src/hc/managedCodex';
 import { toHcPaneState } from '../src/hc/model';
 import { HcScope } from '../src/hc/scope';
@@ -53,42 +51,20 @@ function clock(): Clock {
 	};
 }
 
-/** The input lease over a versioned hc document, as small as the bootstrap needs it. */
-function docLease(core: FakeManagedCore, client: string): ManagedLeaseSeam {
-	const send = core.requester(client);
-	const name = (binding: ManagedBinding): string => `gjetr-codex-lease-${binding.session.bindingId}`;
-	return {
-		create: async (binding) => {
-			const doc = await send<{ version?: number } | null>('doc.get', { name: name(binding) });
-			await send('doc.set', {
-				name: name(binding),
-				value: { owner: 'native', holder: client, term: 1, pending: null, generation: binding.session.generation },
-				version: doc?.version ?? 0,
-			});
-		},
-		remove: async (binding) => {
-			const doc = await send<{ version?: number } | null>('doc.get', { name: name(binding) });
-			if (doc) await send('doc.set', { name: name(binding), value: null, version: doc.version });
-		},
-	};
-}
-
 function managed(
 	core: FakeManagedCore,
-	options: { client?: string; ids?: string[]; lease?: ManagedLeaseSeam | null; time?: Clock; frozen?: boolean } = {},
+	options: { client?: string; ids?: string[]; time?: Clock; frozen?: boolean } = {},
 ): HcManagedCodex {
 	const client = options.client ?? 'a';
 	const ids = [...(options.ids ?? [ID_A])];
 	const time = options.time ?? clock();
 	const snapshot = options.frozen ? core.list() : null;
-	const lease = options.lease === undefined ? docLease(core, client) : options.lease;
 	return new HcManagedCodex({
 		send: () => core.requester(client),
 		terminals: () => snapshot ?? core.list(),
 		probe: (socket) => (core.listening.has(socket) ? Promise.resolve() : Promise.reject(new Error('ENOENT'))),
 		sleep: time.sleep,
 		now: time.now,
-		...(lease ? { lease } : {}),
 		newBindingId: () => ids.shift() ?? 'ffffffff-0000-4000-8000-000000000000',
 	});
 }
@@ -274,16 +250,6 @@ describe('§8.2 failure rows, as amended by §21.1', () => {
 		expect(core.methods('b')).not.toContain('terminal.kill');
 	});
 
-	it('lease not writable: the start goes on, with the owner unknown, and the TUI starts', async () => {
-		const core = new FakeManagedCore();
-		core.failNext.set('doc.set', [hcError('doc.set', 'conflict')]);
-		const manager = managed(core);
-		const binding = await started(manager);
-		const after = await manager.afterFirstTurn(binding, 'th-1', PLACEMENT);
-		expect(after.commit).toEqual({ ok: true, leaseWritten: false });
-		expect(after.tui).toEqual({ ok: true, address: 't2', started: true });
-	});
-
 	it('TUI does not start: server and thread stand for the row, and Open in terminal tries again', async () => {
 		const core = new FakeManagedCore();
 		const manager = managed(core);
@@ -314,16 +280,16 @@ describe('§8.2 failure rows, as amended by §21.1', () => {
 });
 
 describe('the commit point and the TUI', () => {
-	it('labels the thread on the server, writes the lease, then starts the TUI on the same program, socket and thread', async () => {
+	it('labels the thread on the server, then starts the TUI on the same program, socket and thread', async () => {
 		const core = new FakeManagedCore();
 		const manager = managed(core);
 		const binding = await started(manager);
 		core.calls.length = 0;
 		const after = await manager.afterFirstTurn(binding, 'th-1', PLACEMENT);
-		expect(after).toEqual({ commit: { ok: true, leaseWritten: true }, tui: { ok: true, address: 't2', started: true } });
-		expect(core.methods()).toEqual(['terminal.label', 'doc.get', 'doc.set', 'machine.exec', 'terminal.run']);
+		expect(after).toEqual({ commit: { ok: true }, tui: { ok: true, address: 't2', started: true } });
+		expect(core.methods()).toEqual(['terminal.label', 'machine.exec', 'terminal.run']);
 		expect(core.calls[0]?.params).toEqual({ terminal: 't1', labels: { 'gjetr.codex.thread': 'th-1' } });
-		expect(core.calls[4]?.params).toEqual({
+		expect(core.calls[2]?.params).toEqual({
 			argv: ['/usr/bin/codex', 'resume', '--remote', `unix://${DIR}/${ID_A}.1.sock`, 'th-1'],
 			cwd: '/home/lasse/hvelv/notes',
 			name: 'gjetr-codex-aaaaaaaa-t',
@@ -338,7 +304,6 @@ describe('the commit point and the TUI', () => {
 				'gjetr.codex.gen': '1',
 			},
 		});
-		expect(core.docs.get(`gjetr-codex-lease-${ID_A}`)?.value).toMatchObject({ owner: 'native', holder: 'a' });
 		expect(manager.inFlight().size).toBe(0);
 		// Every client of the scope now sees the binding with its TUI.
 		const seen = managed(core, { client: 'b' }).bindings(SPACE, 'local');
@@ -376,29 +341,6 @@ describe('the commit point and the TUI', () => {
 		expect(core.terminals.has('t2')).toBe(false);
 	});
 
-	it('a restart taken in while the ended TUI is removed starts no TUI: the permit was for the generation before', async () => {
-		const core = new FakeManagedCore();
-		const manager = managed(core);
-		const binding = await started(manager);
-		await manager.afterFirstTurn(binding, 'th-1', PLACEMENT);
-		core.finish('t2');
-		let release = (): void => undefined;
-		core.holdNext.set('terminal.rm', [new Promise<void>((resolve) => (release = resolve))]);
-		const opening = manager.startTui(binding, PLACEMENT);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(core.methods().at(-1)).not.toBe('terminal.run');
-		// Another window's restart, taken in here meanwhile: generation 2 on its own socket.
-		binding.session.generation = 2;
-		binding.socket = `${DIR}/${ID_A}.2.sock`;
-		release();
-		expect(await opening).toEqual({ ok: false, reason: RESTARTED_ELSEWHERE });
-		expect(core.methods().filter((method) => method === 'terminal.run')).toHaveLength(2);
-		// Asked with the generation its input was taken at, a binding already past it asks nothing.
-		const asked = core.calls.length;
-		expect(await manager.startTui(binding, PLACEMENT, 1)).toEqual({ ok: false, reason: RESTARTED_ELSEWHERE });
-		expect(core.calls.length).toBe(asked);
-	});
-
 	it('does not start a TUI of another version than the server (§8.3)', async () => {
 		const core = new FakeManagedCore();
 		const manager = managed(core);
@@ -410,7 +352,7 @@ describe('the commit point and the TUI', () => {
 		expect(core.methods()).toEqual(['machine.exec']);
 	});
 
-	it('terminate: the interrupt first, then the TUI, then the server, then the lease', async () => {
+	it('terminate: the interrupt first, then the TUI, then the server', async () => {
 		const core = new FakeManagedCore();
 		const manager = managed(core);
 		const binding = await started(manager);
@@ -427,8 +369,6 @@ describe('the commit point and the TUI', () => {
 			'terminal.rm t2',
 			'terminal.kill t1',
 			'terminal.rm t1',
-			`doc.get gjetr-codex-lease-${ID_A}`,
-			`doc.set gjetr-codex-lease-${ID_A}`,
 		]);
 		expect(core.terminals.size).toBe(0);
 	});

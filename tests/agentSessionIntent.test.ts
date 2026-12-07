@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	gjetrMessageId,
 	IntentLedger,
-	messageOrigin,
 	parseGjetrMessageId,
 	type AgentIntent,
 	type LedgerEntry,
@@ -41,12 +40,6 @@ describe('client message ids (§21.4)', () => {
 		expect(parseGjetrMessageId(null)).toBeNull();
 		expect(parseGjetrMessageId('gjetr:')).toBeNull();
 		expect(parseGjetrMessageId('gjetr:client:')).toBeNull();
-	});
-
-	it('tells a Gjetr message, one from elsewhere, and one of unknown origin apart', () => {
-		expect(messageOrigin(gjetrMessageId('c', 'i'))).toBe('gjetr');
-		expect(messageOrigin('2b9f8b8e-tui-uuid')).toBe('elsewhere');
-		expect(messageOrigin(null)).toBe('unknown');
 	});
 });
 

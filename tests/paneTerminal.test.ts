@@ -361,8 +361,6 @@ function harness(options: HarnessOptions = {}) {
 		refusal: null as string | null,
 		/** What the host says instead of an attach (a controlled agent's screen, ADR-0021). */
 		attachRefusal: null as StatusLine | null,
-		/** What the host says of keystrokes its input gate keeps from the pane (a managed agent's, spec 0.12.0 E9). */
-		inputClosed: null as StatusLine | null,
 		// What the settings say right now; read fresh on every mount and on every
 		// effect, exactly as the view's host does (#84).
 		rendererOptions: { engine: 'ghostty-web', theme: 'obsidian' } as RendererOptions,
@@ -380,7 +378,6 @@ function harness(options: HarnessOptions = {}) {
 		onRendererError: (error) => rendererErrors.push(error),
 		onIdentityChanged: ({ switchedPane }) => identityChanges.push(switchedPane),
 		attachRefusal: () => state.attachRefusal,
-		inputClosed: () => state.inputClosed,
 	};
 
 	const terminal = new PaneTerminal({
@@ -501,21 +498,6 @@ describe('PaneTerminal.attach', () => {
 		h.state.attachRefusal = null;
 		await h.terminal.recheckRefusal();
 		expect(h.sessions).toHaveLength(2);
-	});
-
-	it('says in the strip why keystrokes do not reach the pane while its input gate is closed, and stops once it opens (E9)', async () => {
-		const h = harness();
-		await h.terminal.attach(h.hostEl);
-		expect(h.lastStatus().text).toBe('Controlling this pane on local.');
-		const closed: StatusLine = { text: 'The native view has input.', warning: false, detail: null, action: 'input' };
-		h.state.inputClosed = closed;
-		h.terminal.refreshStatus();
-		expect(h.lastStatus()).toBe(closed);
-		// Attached all along: the gate keeps the keys, the session stays.
-		expect(h.sessions).toHaveLength(1);
-		h.state.inputClosed = null;
-		h.terminal.refreshStatus();
-		expect(h.lastStatus().text).toBe('Controlling this pane on local.');
 	});
 
 	it('starts nothing without a pane id', async () => {

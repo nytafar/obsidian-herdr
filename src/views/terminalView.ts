@@ -154,16 +154,16 @@ export const CONTROLLED_SCREEN_STATUS: StatusLine = {
 
 /** What "Open in terminal" does, as steps the view supplies (spec 0.12.0, §10.1). */
 export interface OpenInTerminalSteps {
-	/** Asks the kind: the address to attach to, why there is none, or null for a pane with no input owner. */
+	/** Asks the kind: the address to attach to, why there is none, or null for a pane that only switches. */
 	open(): Promise<{ address: string } | { problem: string } | null>;
 	problem(text: string): void;
 	/** Attaches the tab to the address in control mode. */
 	attach(address: string): Promise<void>;
-	/** Shows the terminal; `moveInput` false when the kind moved the input already. */
-	show(moveInput: boolean): Promise<void>;
+	/** Shows the terminal. */
+	show(): Promise<void>;
 	/** Settles when a keystroke would reach the program: null, or why it would not. */
 	ready(): Promise<string | null>;
-	/** Shows again what the tab showed before, the input left where the kind put it. */
+	/** Shows again what the tab showed before. */
 	back(): Promise<void>;
 	focus(): void;
 }
@@ -174,18 +174,17 @@ export function terminalRefusedText(reason: string): string {
 }
 
 /**
- * "Open in terminal": the kind moves the input and starts the TUI, the tab
- * attaches to it and shows it without moving the input a second time (one
- * versioned write, E6). The switch is done only when the control attach has
- * answered: then the focus goes to the terminal; refused, the tab says so and
- * goes back to what it showed, the card with it (§10.1, step 2). A pane with
- * no input owner is only switched, as the view switch does; a problem
- * switches nothing.
+ * "Open in terminal": the kind starts the agent's TUI when it is missing,
+ * the tab attaches to it and shows it. The switch is done only when the
+ * control attach has answered: then the focus goes to the terminal;
+ * refused, the tab says so and goes back to what it showed, the card with it
+ * (§10.1, step 2). Any other pane is only switched, as the view switch
+ * does; a problem switches nothing.
  */
 export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<void> {
 	const opened = await steps.open();
 	if (opened === null) {
-		await steps.show(true);
+		await steps.show();
 		return;
 	}
 	if ('problem' in opened) {
@@ -193,7 +192,7 @@ export async function openInTerminalSteps(steps: OpenInTerminalSteps): Promise<v
 		return;
 	}
 	await steps.attach(opened.address);
-	await steps.show(false);
+	await steps.show();
 	const refused = await steps.ready();
 	if (refused !== null) {
 		steps.problem(terminalRefusedText(refused));
@@ -225,7 +224,6 @@ export function controlledAttachRefusal(
 const STATUS_ACTION_TEXT: Record<NonNullable<StatusLine['action']>, string> = {
 	control: 'Take control',
 	tui: 'Open as TUI',
-	input: 'Take over here',
 	reconnect: 'Reconnect',
 };
 
@@ -844,12 +842,6 @@ export class TerminalView extends ItemView {
 				const scope = paneId ? this.endpointSession()?.scope : null;
 				return controlledAttachRefusal(scope?.controlledFace?.(paneId), this.controlled(paneId));
 			},
-			// A managed agent's TUI while a native view has its input (spec 0.12.0, E9): the strip says why, with the way out.
-			inputClosed: (paneId) => {
-				const endpoint = this.context.endpoint();
-				const text = endpoint ? (this.context.kind()?.terminalInputClosed?.(endpoint, paneId) ?? null) : null;
-				return text ? { text, warning: false, detail: null, action: 'input' } : null;
-			},
 		};
 	}
 
@@ -1313,11 +1305,6 @@ export class TerminalView extends ItemView {
 			if (paneId === this.paneId) this.detached('native availability', () => this.showSurface());
 		});
 		if (off) this.unbindScope.push(off);
-		// Who has a managed agent's input moved: the strip says whether this tab's keys reach it (spec 0.12.0, E9).
-		const offInput = this.host.endpoints.controls(this.terminal.identity.endpointId)?.input?.on((paneId) => {
-			if (paneId === this.paneId) this.terminal.refreshStatus();
-		});
-		if (offInput) this.unbindScope.push(offInput);
 		// A new connection is a new watcher, which knows nothing of this look yet.
 		this.updateLooking();
 		// A tab that started before this connection's scope could say whether its pane is a controlled agent's.
@@ -1706,7 +1693,7 @@ export class TerminalView extends ItemView {
 	 * it survives a restart. To or from native this is a surface swap; pinning
 	 * the view the tab was following anyway changes nothing on screen.
 	 */
-	async setPaneView(view: PaneView, options: { moveInput?: boolean } = {}): Promise<void> {
+	async setPaneView(view: PaneView): Promise<void> {
 		if (this.storedView === view) return;
 		const before = this.view();
 		this.storedView = view;
@@ -1718,9 +1705,7 @@ export class TerminalView extends ItemView {
 		// this tab has just stopped following it.
 		await this.showSurface();
 		// The kind may move the agent's process with the view (ADR-0007's D2):
-		// told after the swap, so a terminal has let go of the TUI first. Not when
-		// the caller moved it already ("Open in terminal"): one write, not two.
-		if (options.moveInput === false) return;
+		// told after the swap, so a terminal has let go of the TUI first.
 		const paneId = this.terminal.identity.paneId;
 		const endpoint = this.context.endpoint();
 		if (paneId && endpoint) this.context.kind()?.paneViewChosen?.(endpoint, paneId, this.view());
@@ -1728,8 +1713,8 @@ export class TerminalView extends ItemView {
 
 	/**
 	 * "Open in terminal" (spec 0.12.0, §10.1): a terminal that can be typed
-	 * in. For a pane whose agent has an input owner, the kind moves the input
-	 * to the terminal and starts the agent's TUI when it is missing; the tab
+	 * in. For a managed agent's pane, the kind starts the agent's TUI when it
+	 * is missing; the tab
 	 * then attaches to it in control mode, whatever `defaultAttachMode` says,
 	 * shows the terminal and takes the focus. Any other pane only switches.
 	 */
@@ -1750,9 +1735,9 @@ export class TerminalView extends ItemView {
 				this.app.workspace.requestSaveLayout();
 				await this.setIdentity({ ...identity, paneId: address, mode: 'control' });
 			},
-			show: (moveInput) => this.setPaneView('terminal', { moveInput }),
+			show: () => this.setPaneView('terminal'),
 			ready: () => this.terminal.whenWritable(),
-			back: () => this.setPaneView(before, { moveInput: false }),
+			back: () => this.setPaneView(before),
 			focus: () => this.app.workspace.setActiveLeaf(this.leaf, { focus: true }),
 		});
 	}
@@ -1785,8 +1770,8 @@ export class TerminalView extends ItemView {
 		el.createSpan({ cls: 'herdr-terminal-status-text', text: line.text });
 		if (line.detail) el.createSpan({ cls: 'herdr-terminal-status-detail', text: line.detail });
 		const action = line.action;
-		// The header has the eye and Reconnect where the kind has them; the view switch and the input are only here.
-		if (!action || (action !== 'tui' && action !== 'input' && this.attachButtons())) return;
+		// The header has the eye and Reconnect where the kind has them; the view switch is only here.
+		if (!action || (action !== 'tui' && this.attachButtons())) return;
 		const button = el.createEl('button', {
 			cls: 'herdr-terminal-status-action',
 			text: STATUS_ACTION_TEXT[action],
@@ -1794,7 +1779,6 @@ export class TerminalView extends ItemView {
 		button.addEventListener('click', () => {
 			if (action === 'control') this.detached('mode toggle', () => this.toggleMode());
 			else if (action === 'tui') this.detached('controlled switch', () => this.switchControlled('tui'));
-			else if (action === 'input') this.detached('open in terminal', () => this.openInTerminal());
 			else this.detached('reconnect', () => this.terminal.reconnect());
 		});
 	}

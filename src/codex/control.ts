@@ -1,18 +1,19 @@
 /**
- * Codex control (spec 0.12.0, §10.2–§10.4, phase B-4, as §21.2–§21.5
- * sharpen it): an {@link AgentIntent} to JSON-RPC over the open link, behind
- * the input lease.
+ * Codex control (spec 0.12.0, §10.2–§10.4, as ADR-0023 has it): an
+ * {@link AgentIntent} to JSON-RPC over the open link. The native view is
+ * one client of the thread among others, the TUI one more: nothing here
+ * asks who else is sending. Codex orders the turns, and the first answer to
+ * a request wins.
  *
  * - **prompt**: `turn/start` with `clientUserMessageId`
  *   `gjetr:<clientId>:<intentId>` (§21.4). A `turn/start` while a turn runs
  *   is folded into it and answers with that turn (§21.5): the receipt says
  *   `merged`, and nothing is sent again. A queue row (`held`) is checked for
- *   a running turn after its permit, right before the bytes, and held back
- *   with `turn-running` instead.
+ *   a running turn right before the bytes, and held back with
+ *   `turn-running` instead.
  * - **steer**: `turn/steer`, behind a capability. A turn that has ended is
  *   `stale-turn`; nothing is sent as a new prompt here.
- * - **interrupt**: `turn/interrupt` after the stop check (E5), which writes
- *   nothing and needs no empty `pending`.
+ * - **interrupt**: `turn/interrupt`.
  * - **answer**: command approvals only, with the id exactly as delivered:
  *   `accept`, `decline` (announced, or the server is a tested version) or
  *   `acceptForSession` (announced). Anything else is `unsupported`, and for
@@ -20,21 +21,18 @@
  *
  * The rules that hold every byte:
  *
- * - no byte without a permit (E2) for prompt, steer and answer, and none
- *   without the stop check for interrupt;
  * - an answer to another generation's request is `stale-generation` before
- *   anything is asked or sent (§10.3);
+ *   anything is sent (§10.3): a restarted server reuses id 0;
  * - an answer goes only to a request delivered on the epoch open now, with
- *   no tombstone, checked again right before the bytes go out, after the
- *   permit (§21.3); otherwise the permit is settled and nothing is sent;
+ *   no tombstone (§21.3);
  * - an intent is sent once (B15). A lost receipt is `unconfirmed` until the
  *   thread's evidence settles it: a user message carrying the intent's id
  *   accepts a prompt or steer, the request resolved or its item ended
- *   settles an answer (§21.2). The lease's `pending` follows the same
- *   evidence, by compare-and-set on the intent id.
+ *   settles an answer (§21.2). What is unconfirmed is this client's own,
+ *   kept in its ledger and shared with nobody (ADR-0023).
  *
- * It knows the link, the conversation's requests and the lease only through
- * the small ports below; no hc, no Obsidian.
+ * It knows the link and the conversation's requests only through the small
+ * ports below; no hc, no Obsidian.
  */
 
 import {
@@ -46,9 +44,7 @@ import {
 	type LedgerEntry,
 	type RejectCode,
 } from '../agentSession/intent';
-import type { PendingSend } from '../agentSession/inputLease';
-import type { LeasePort } from '../agentSession/leaseProtocol';
-import { parseRequestKeyId, requestKeyId, type RequestKey, type WireId } from '../agentSession/ref';
+import type { RequestKey, WireId } from '../agentSession/ref';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { WaitingAnswer } from '../native/pendingRequest';
 import { TESTED_CODEX_VERSIONS } from './managed';
@@ -108,7 +104,6 @@ export interface CodexControlOptions {
 	clientId: string;
 	bindingId: string;
 	thread: ControlThread;
-	lease: LeasePort;
 	ledger: IntentLedger;
 	/** What is measured on this server: steer and interrupt are behind these (§10.2). */
 	capabilities: { steer: boolean; interrupt: boolean };
@@ -117,20 +112,15 @@ export interface CodexControlOptions {
 }
 
 export interface SendOptions {
-	/** "Send anyway" on the unconfirmed prompt with this intent id (§21.2). */
-	sendAnyway?: string;
 	/**
-	 * A row of the plugin's queue (B16, E7): checked for a running turn right
-	 * before its bytes, after the permit (§21.5), and held back with
-	 * `turn-running` if one runs, so a row never joins a turn it was not
-	 * typed for.
+	 * A row of the plugin's queue (B16): checked for a running turn right
+	 * before its bytes (§21.5), and held back with `turn-running` if one
+	 * runs, so a row never joins a turn it was not typed for.
 	 */
 	held?: boolean;
 }
 
 const REJECT_TEXT: Record<RejectCode, string> = {
-	'not-owner': 'Another window or the terminal has input.',
-	'owner-unknown': 'Cannot confirm who has input.',
 	'send-pending': 'An earlier message is not confirmed.',
 	'stale-generation': 'Codex was restarted since this was asked.',
 	'stale-epoch': 'The connection to Codex changed. Check the conversation and answer again.',
@@ -211,7 +201,7 @@ export class CodexControl {
 		}
 	}
 
-	/** Where the answers to `key` stand: one sent and not settled makes a replayed card say so (§21.2). */
+	/** Where this client's answers to `key` stand: one sent and not settled makes a replayed card say so (§21.2). */
 	answerState(key: RequestKey): 'none' | 'sent' | 'unconfirmed' {
 		const open = this.options.ledger.openAnswers(key);
 		if (open.some((entry) => entry.state === 'sent')) return 'sent';
@@ -230,35 +220,17 @@ export class CodexControl {
 	// ---------------------------------------------------------------- prompt and steer ---
 
 	private async message(intent: Extract<AgentIntent, { type: 'prompt' | 'steer' }>, sendOptions: SendOptions): Promise<IntentReceipt> {
-		const { thread, lease, ledger, clientId } = this.options;
+		const { thread, ledger, clientId } = this.options;
 		if (intent.type === 'steer' && !this.options.capabilities.steer) return rejected('unsupported');
-		if (!thread.link()) return rejected('not-connected');
-		const generation = thread.generation;
-		const permit = await lease.permit({
-			intentId: intent.intentId,
-			type: intent.type,
-			generation,
-			...(sendOptions.sendAnyway !== undefined ? { sendAnyway: sendOptions.sendAnyway } : {}),
-		});
-		if (!permit.granted) return rejected(permit.code);
-		// What the permit took the place of ("Send anyway"): it comes back if this one goes nowhere.
-		const replaced = permit.replaced;
-		// Right before the bytes: a link open now, on the generation the permit was for.
 		const link = thread.link();
-		const gone = !link ? 'not-connected' : thread.generation !== generation ? 'stale-generation' : null;
-		if (!link || gone) {
-			await lease.withdraw(intent.intentId, this.restoreOf(replaced));
-			return rejected(gone ?? 'not-connected');
-		}
+		if (!link) return rejected('not-connected');
 		const before = thread.runningTurnId();
-		// The queue's last status check (§21.5) comes here, after E2: a turn the TUI started meanwhile holds the row back.
-		// The thread goes `active` before `turn/started` names the turn, and `idle` before `turn/completed` ends it
-		// (0.174.0 recording): either one saying a turn runs holds the row.
+		// A queue row's last status check (§21.5): a turn the TUI started meanwhile holds the row back. The thread goes
+		// `active` before `turn/started` names the turn (0.174.0 recording): either one saying a turn runs holds the row.
 		if (sendOptions.held && intent.type === 'prompt' && (before !== null || thread.threadStatus()?.type === 'active')) {
-			await lease.withdraw(intent.intentId, this.restoreOf(replaced));
 			return rejected('turn-running');
 		}
-		ledger.record(intent, generation, link.epoch);
+		ledger.record(intent, thread.generation, link.epoch);
 		const messageId = gjetrMessageId(clientId, intent.intentId);
 		let receipt: IntentReceipt;
 		try {
@@ -271,22 +243,17 @@ export class CodexControl {
 		} catch (error) {
 			receipt = this.failure(error, intent.type);
 		}
-		return this.conclude(intent.intentId, receipt, replaced);
+		return this.conclude(intent.intentId, receipt);
 	}
 
 	// ---------------------------------------------------------------- interrupt ---
 
 	private async interrupt(intent: Extract<AgentIntent, { type: 'interrupt' }>): Promise<IntentReceipt> {
-		const { thread, lease, ledger } = this.options;
+		const { thread, ledger } = this.options;
 		if (!this.options.capabilities.interrupt) return rejected('unsupported');
-		if (!thread.link()) return rejected('not-connected');
-		const generation = thread.generation;
-		const refused = await lease.stop(generation);
-		if (refused) return rejected(refused);
 		const link = thread.link();
 		if (!link) return rejected('not-connected');
-		if (thread.generation !== generation) return rejected('stale-generation');
-		ledger.record(intent, generation, link.epoch);
+		ledger.record(intent, thread.generation, link.epoch);
 		let receipt: IntentReceipt;
 		try {
 			await link.interruptTurn(intent.turnId);
@@ -300,43 +267,25 @@ export class CodexControl {
 
 	// ---------------------------------------------------------------- answer ---
 
-	private async answer(intent: Extract<AgentIntent, { type: 'answer' }>): Promise<IntentReceipt> {
-		const { thread, lease, ledger, bindingId } = this.options;
+	private answer(intent: Extract<AgentIntent, { type: 'answer' }>): Promise<IntentReceipt> {
+		const { thread, ledger, bindingId } = this.options;
 		const key = intent.request;
-		if (key.bindingId !== bindingId || key.generation !== thread.generation) return rejected('stale-generation');
-		const goneOrCarried = (): RejectCode | null =>
-			thread.tombstoned(key) || !thread.request(key) ? 'request-gone' : thread.delivered(key) ? null : 'stale-epoch';
-		const before = goneOrCarried();
-		if (before) return rejected(before);
-		const held = thread.delivered(key) as ControlRequest;
-		if (held.request.type !== 'commandApproval') return rejected('unsupported');
-		const decision = commandDecision(intent.answer, held.request, thread.codexVersion());
-		if (!decision) return rejected('unsupported');
-		const epoch = held.epoch;
-		const permit = await lease.permit({
-			intentId: intent.intentId,
-			type: 'answer',
-			generation: key.generation,
-			request: requestKeyId(key),
-			// What settles it in a client that never holds the request: their outcome in a snapshot (§9.3).
-			turn: held.request.turnId,
-			item: held.request.itemId,
-		});
-		if (!permit.granted) return rejected(permit.code);
-		// An earlier answer to the same request the permit took the place of may still arrive: its block comes back if this one goes nowhere (§21.2).
-		const replaced = permit.replaced;
-		// Right before the bytes (§21.3): still delivered, on the same open epoch, with no tombstone.
+		if (key.bindingId !== bindingId || key.generation !== thread.generation) return Promise.resolve(rejected('stale-generation'));
+		if (thread.tombstoned(key) || !thread.request(key)) return Promise.resolve(rejected('request-gone'));
+		const held = thread.delivered(key);
 		const link = thread.link();
-		const now = goneOrCarried() ?? (!link || link.epoch !== epoch || thread.delivered(key)?.epoch !== epoch ? 'stale-epoch' : null);
-		if (now || !link) {
-			await lease.withdraw(intent.intentId, now === 'request-gone' ? null : this.restoreOf(replaced));
-			return rejected(now ?? 'not-connected');
-		}
+		if (!held || !link || link.epoch !== held.epoch) return Promise.resolve(rejected('stale-epoch'));
+		if (held.request.type !== 'commandApproval') return Promise.resolve(rejected('unsupported'));
+		const decision = commandDecision(intent.answer, held.request, thread.codexVersion());
+		if (!decision) return Promise.resolve(rejected('unsupported'));
 		ledger.record(intent, key.generation, link.epoch);
 		if (!link.answerCommandApproval(key.requestId, decision)) {
-			return this.conclude(intent.intentId, rejected('request-gone'), replaced);
+			const gone = rejected('request-gone');
+			ledger.receipt(intent.intentId, gone);
+			return Promise.resolve(gone);
 		}
-		// A JSON-RPC answer has no receipt of its own: only evidence settles it.
+		// A JSON-RPC answer has no receipt of its own: only evidence settles it. Another client's answer may have
+		// come first; `serverRequest/resolved` closes the card either way.
 		return new Promise<IntentReceipt>((resolve) => {
 			const entry = ledger.get(intent.intentId);
 			if (entry && entry.state !== 'sent') {
@@ -346,9 +295,7 @@ export class CodexControl {
 			const timer = setTimer(() => {
 				const wait = this.waiting.get(intent.intentId);
 				if (wait) wait.timer = null;
-				if (ledger.receipt(intent.intentId, { status: 'unconfirmed', message: UNCONFIRMED_ANSWER })) {
-					void lease.unconfirm(intent.intentId);
-				}
+				ledger.receipt(intent.intentId, { status: 'unconfirmed', message: UNCONFIRMED_ANSWER });
 			}, this.options.answerConfirmMs ?? DEFAULT_ANSWER_CONFIRM_MS);
 			this.waiting.set(intent.intentId, { resolve, timer });
 		});
@@ -367,32 +314,13 @@ export class CodexControl {
 		return { status: 'unconfirmed', message: UNCONFIRMED_PROMPT };
 	}
 
-	/**
-	 * What a withdrawn permit gives back: the `pending` it replaced, unless
-	 * evidence for that one's outcome came meanwhile (its settle found the
-	 * successor's `pending` and changed nothing), so a settled send never
-	 * blocks again.
-	 */
-	private restoreOf(replaced: PendingSend | null): PendingSend | null {
-		if (!replaced) return null;
-		const state = this.options.ledger.get(replaced.intentId)?.state;
-		return state === 'accepted' || state === 'settled' || state === 'rejected' ? null : replaced;
-	}
-
-	/**
-	 * Records a prompt's or steer's receipt, and settles or marks the lease by
-	 * it. A refusal gives the permit back to what it `replaced`: the send
-	 * before it is as possible as it was (§21.2).
-	 */
-	private async conclude(intentId: string, receipt: IntentReceipt, replaced: PendingSend | null): Promise<IntentReceipt> {
-		const { ledger, lease } = this.options;
+	/** Records a prompt's or steer's receipt; evidence that came first wins over a call that said nothing. */
+	private conclude(intentId: string, receipt: IntentReceipt): IntentReceipt {
+		const { ledger } = this.options;
 		const entry = ledger.get(intentId);
 		// Evidence may have come first: a user message with our id is acceptance whatever the call says.
 		if (entry && entry.state === 'accepted' && receipt.status === 'unconfirmed') receipt = entry.receipt ?? receipt;
 		ledger.receipt(intentId, receipt);
-		if (receipt.status === 'unconfirmed') await lease.unconfirm(intentId);
-		else if (receipt.status === 'rejected') await lease.withdraw(intentId, this.restoreOf(replaced));
-		else await lease.settle(intentId);
 		return receipt;
 	}
 
@@ -404,60 +332,35 @@ export class CodexControl {
 		wait.resolve(entry.receipt);
 	}
 
-	/**
-	 * §9.3 points 2 and 3 for a pending answer the conversation does not hold
-	 * as a request (sent before Obsidian or the tab was closed): its turn has
-	 * an outcome, or its item ended, so it is settled. On a snapshot the core
-	 * is read for it; on a live end, only when the local copy shows one.
-	 */
-	private settleByOutcome(read: boolean): void {
-		const { thread, lease, ledger } = this.options;
-		const gone = (pending: PendingSend): boolean =>
-			pending.type === 'answer' &&
-			pending.generation === thread.generation &&
-			thread.ended({ turnId: pending.turn ?? null, itemId: pending.item ?? null });
-		const local = lease.pending();
-		const known = local !== null && gone(local);
-		if (known && local.request !== undefined) {
-			const key = parseRequestKeyId(local.request);
-			if (key) ledger.resolved(key);
+	/** §9.3 points 2 and 3: an answer of this client's whose turn has an outcome, or whose item ended, is settled. */
+	private settleByOutcome(): void {
+		const { thread, ledger } = this.options;
+		for (const entry of ledger.all()) {
+			if (entry.intent.type !== 'answer' || entry.generation !== thread.generation) continue;
+			if (entry.state !== 'sent' && entry.state !== 'unconfirmed') continue;
+			const request = thread.request(entry.intent.request)?.request;
+			if (request && thread.ended({ turnId: request.turnId, itemId: request.itemId })) ledger.resolved(entry.intent.request);
 		}
-		if (read || known) void lease.settleWhere(gone);
 	}
 
 	private onEvidence(evidence: ThreadEvidence): void {
-		const { ledger, lease } = this.options;
+		const { ledger } = this.options;
 		switch (evidence.type) {
 			case 'userMessage': {
 				const ours = parseGjetrMessageId(evidence.clientId);
-				if (!ours) return;
-				ledger.delivered(ours.intentId, evidence.turnId);
-				// Known to the lease port first, so that no withdrawal waiting on the core brings it back (§21.2).
-				lease.outcome({ intentId: ours.intentId });
-				// Evidence settles a pending with this intent id, whoever set it (E3).
-				const known = ledger.get(ours.intentId);
-				if (known || lease.pending()?.intentId === ours.intentId) void lease.settle(ours.intentId);
+				if (ours) ledger.delivered(ours.intentId, evidence.turnId);
 				return;
 			}
-			case 'requestGone': {
-				if (evidence.reason !== 'resolved' && evidence.reason !== 'item') return;
-				lease.outcome({ request: requestKeyId(evidence.key) });
-				for (const entry of ledger.resolved(evidence.key)) void lease.settle(entry.intent.intentId);
-				const pending = lease.pending();
-				if (pending?.type === 'answer' && pending.request === requestKeyId(evidence.key)) void lease.settle(pending.intentId);
+			case 'requestGone':
+				// Resolved by whoever answered, or ended with its item or turn: every answer of ours to it is settled.
+				if (evidence.reason !== 'generation') ledger.resolved(evidence.key);
 				return;
-			}
 			case 'snapshot':
-				// A fresh look at the thread: the answer the core holds may have its outcome in it, read afresh from the core.
-				this.settleByOutcome(true);
-				return;
 			case 'ended':
-				this.settleByOutcome(false);
+				this.settleByOutcome();
 				return;
 			case 'linkEnded':
-				for (const entry of ledger.broken(evidence.epoch, (entry) => (entry.intent.type === 'answer' ? UNCONFIRMED_ANSWER : UNCONFIRMED_PROMPT))) {
-					if (entry.intent.type !== 'interrupt') void lease.unconfirm(entry.intent.intentId);
-				}
+				ledger.broken(evidence.epoch, (entry) => (entry.intent.type === 'answer' ? UNCONFIRMED_ANSWER : UNCONFIRMED_PROMPT));
 				return;
 			default:
 				return;

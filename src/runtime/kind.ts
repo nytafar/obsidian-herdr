@@ -523,10 +523,9 @@ export interface RuntimeKindAdapter<
 	 */
 	paneViewChosen?(endpoint: Endpoint, paneId: string, view: 'native' | 'terminal'): void;
 	/**
-	 * "Open in terminal" on a pane whose agent has an input owner (spec
-	 * 0.12.0, §10.1): the input moved to the terminal, and the terminal to
-	 * attach, started when it was missing; why there is none; or null for a
-	 * pane that opens as any other.
+	 * "Open in terminal" on a managed agent's pane (spec 0.12.0, §10.1): the
+	 * terminal to attach, started when it was missing; why there is none; or
+	 * null for a pane that opens as any other.
 	 */
 	openInTerminal?(endpoint: Endpoint, paneId: string): Promise<{ address: string } | { problem: string } | null>;
 	/**
@@ -535,13 +534,6 @@ export interface RuntimeKindAdapter<
 	 * alone (spec 0.12.0, §7 rule 2). Read whenever the surface is chosen.
 	 */
 	terminalPlaceholder?(endpoint: Endpoint, paneId: string): string | null;
-	/**
-	 * Why a terminal tab's keystrokes do not reach the pane now, for its
-	 * strip, or null when they do: herdr-core's managed Codex TUI while a
-	 * native view has its input (spec 0.12.0, E9). Read whenever the strip is
-	 * drawn; the strip offers "Open in terminal" to take the input.
-	 */
-	terminalInputClosed?(endpoint: Endpoint, paneId: string): string | null;
 	/**
 	 * A terminal tab closed whose runtime is no longer in the registry, so no
 	 * endpoint names it: the `claude` kind ends a shell that is still its own

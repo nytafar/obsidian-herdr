@@ -93,7 +93,6 @@ export class HcScope implements ConnectionScope {
 	private statusSeq = 0;
 	private readonly handlers = new Map<string, Set<(...args: never) => void>>();
 	private readonly docListeners = new Set<() => void>();
-	private readonly anyDocListeners = new Set<(name: string) => void>();
 	private readonly tabListeners = new Set<() => void>();
 	private readonly ingestListeners = new Set<IngestListener>();
 	private readonly resolvedListeners = new Set<() => void>();
@@ -225,7 +224,6 @@ export class HcScope implements ConnectionScope {
 		if (event.type === 'doc') {
 			const name = (event.data as { name?: unknown } | null)?.name;
 			if (name === 'herdr-app') for (const listener of [...this.docListeners]) listener();
-			if (typeof name === 'string') for (const listener of [...this.anyDocListeners]) listener(name);
 			return;
 		}
 		if (!this.store.apply(event)) return;
@@ -267,12 +265,6 @@ export class HcScope implements ConnectionScope {
 	onResolved(listener: () => void): Unsubscribe {
 		this.resolvedListeners.add(listener);
 		return () => this.resolvedListeners.delete(listener);
-	}
-
-	/** Called with the name of every document the core says changed (the input lease's, spec 0.12.0, §10.1). */
-	onDoc(listener: (name: string) => void): Unsubscribe {
-		this.anyDocListeners.add(listener);
-		return () => this.anyDocListeners.delete(listener);
 	}
 
 	/** Called when the `herdr-app` document changed and should be read again. */

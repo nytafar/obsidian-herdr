@@ -15,7 +15,7 @@
  *   parser could not pair, not a prompt waiting.
  * - **Queued**: the plugin's own rows (`./promptQueue.ts`), with Send now,
  *   Edit and Discard, under why they wait while the queue is paused
- *   (`PaneQueue.pausedReason`, spec 0.12.0 E7).
+ *   (`PaneQueue.pausedReason`, spec 0.12.0 §7 rule 8).
  *
  * Guidelines: no `innerHTML`, no inline styles, every listener on a
  * `Component` that goes with the draw.
@@ -91,7 +91,7 @@ export class QueueRows {
 		const queue = this.options.queue();
 		const rows = queue?.rows ?? [];
 		const pending = this.options.pending?.() ?? [];
-		// Why the plugin's rows wait (E7, §7 rule 8), over them; only while there are rows.
+		// Why the plugin's rows wait (§7 rule 8), over them; only while there are rows.
 		const paused = rows.length ? (queue?.pausedReason ?? null) : null;
 		const shown = JSON.stringify([
 			paused,

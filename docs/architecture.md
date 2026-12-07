@@ -3116,14 +3116,10 @@ clients of that one thread.
   meet on `name_taken`. A restart ends only its own generation and older
   ones: one that finds a newer generation once its preflight answered
   stops nothing and follows it. The newest generation's server is the
-  binding's; the lease moves to it before its TUI starts, and its old
-  `pending` goes only once the old servers are confirmed ended (removed,
-  or reported finished by hc: herdr-core can answer `terminal.kill` after
-  its timeout with the process still running). Whoever sees that later
-  clears it then, also when the lease already reached the new generation.
-  No TUI of another generation is ever taken for this one, and "Open in
-  terminal" starts none while the core did not take its switch of the
-  input. The socket is
+  binding's, and the old ones are removed once it runs (herdr-core can
+  answer `terminal.kill` after its timeout with the process still
+  running). No TUI of another generation is ever taken for this one. The
+  socket is
   `<binding>.<generation>.sock` under
   `${XDG_RUNTIME_DIR:-$HOME/.cache}/gjetr/codex`, and answered after
   0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
@@ -3203,16 +3199,16 @@ clients of that one thread.
 - **Beside the user's daemon.** A private server on the same `~/.codex`
   answers `account/read` without a new sign-in, runs the user's hooks, and
   makes the title call. The daemon kept its pid and start time.
-- **The input lease document.** Herdr Core's `doc.set` at a version is the
-  one arbiter between Gjetr clients: 1000 of 1000 local races and 200 of 200
+- **The input lease document** (measured for ADR-0022, unused since
+  ADR-0023). Herdr Core's `doc.set` at a version is the one arbiter between
+  Gjetr clients: 1000 of 1000 local races and 200 of 200
   over SSH had exactly one winner. A `doc` event reaches the other client
   p50 11 ms, p95 35 ms, max about 100 ms over SSH; it carries no value, so
   the store reads the document again. Not measured: a core restart in the
   middle of a write, a document that cannot be saved, more than two clients.
 
 Built on those facts (`src/codex/`, `src/agentSession/`,
-`src/hc/managedCodex.ts`, `managedAgents.ts`, `managedWatcher.ts`,
-`leaseStore.ts`):
+`src/hc/managedCodex.ts`, `managedAgents.ts`, `managedWatcher.ts`):
 
 - **Labels are the binding.** The server terminal carries `gjetr.codex`
   (binding id), `gjetr.codex.role=server`, `.scope` (`space:<id>` or
@@ -3235,11 +3231,10 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   could tell is published nowhere, not even by the client that sent it,
   until a probe finds the turn or another window commits it; the starting
   client asks again every 15 s on its own timer, and at once on Try again.
-  A start still in its grace, a rest over and a refused drop of an old
-  generation's `pending` are read again on a timer, since a quiet core
-  sends nothing then. Remove reads the server's labels from the core right
+  A start still in its grace and a rest over are read again on a timer,
+  since a quiet core sends nothing then. Remove reads the server's labels from the core right
   before it kills it. The TUI carries binding, role `tui`, scope, thread
-  and generation. Every call the bootstrap and the lease store make waits
+  and generation. Every call the bootstrap makes waits
   15 s for its answer (the preflight's `machine.exec` its own 40 s on top),
   then counts as a lost answer: a mark the core never answers ends the start
   with "could not record the new thread", and a server whose cleanup failed
@@ -3261,31 +3256,21 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   connection's preflight passed too; until it answered, and when it failed,
   only plain Codex is there. An agent's own check of its program, for its
   TUI or a restart, never stands for the connection's.
-- **The lease** is the document `gjetr-codex` on the agent's core,
-  `{ v: 1, leases: { [bindingId]: { owner, holder, term, generation,
-  pending } } }`. Every send from the native view (prompt, steer, answer)
-  first writes `pending` at the version read; no write, no bytes. The first
-  message too: the entry (this client the native holder) and its `pending`
-  are written before `thread/start`, and a lost `turn/start` answer counts
-  a `turn/started` already seen, then a resume that finds the turn, as
-  proof; a resume Codex refuses with `-32600 no rollout found` is the only
-  "no turn", and any other refusal is unknown. A commit written again only
-  makes the entry where there is none, so it never takes input back from a
-  window that took it, and an aborted start drops the entry only while it
-  is still the start's own (its generation, this holder, its first
-  intent's `pending` or none). Stop needs
-  no empty `pending`. The local copy is for drawing only. A permit that goes
-  nowhere gives back the `pending` it replaced, unless evidence of that
-  one's outcome is known by then, or came while the write waited (it is
-  settled next). A write the core could not take is owed and written again;
-  an older call's answer never drops a newer call's debt for the same
-  intent. A queued prompt is held back while the status is `active` or the
-  newest turn has no outcome.
-- **Message ids** are `gjetr:<client>:<intent>`. A `userMessage` in the
-  current generation and epoch whose `clientId` is neither `null` nor
-  `gjetr:` moves input to the terminal; `null` only adds a note.
-- Gjetr's terminal surface reads the local copy of the lease, so it is best
-  effort while a `doc` event is under way (the 10–35 ms above).
+- **No input owner** (ADR-0023, replacing ADR-0022's lease). The native
+  view, the TUI and every other Gjetr window are equal clients of the
+  thread: each prompts, steers, stops and answers whenever it is connected,
+  and Gjetr writes no hc document for it. A lost `turn/start` answer on the
+  first message counts a `turn/started` already seen, then a resume that
+  finds the turn, as proof; a resume Codex refuses with `-32600 no rollout
+  found` is the only "no turn", and any other refusal is unknown. A prompt
+  whose answer was lost is unconfirmed in the window that sent it only,
+  until a `userMessage` with its id shows in the thread. Two answers to one
+  request from two windows: Codex takes the first, and the other's card
+  closes on `serverRequest/resolved`. A queued prompt is held back while
+  the status is `active` or the newest turn has no outcome.
+- **Message ids** are `gjetr:<client>:<intent>`: the evidence a prompt or
+  steer arrived. A `userMessage` with another `clientId` is the TUI's, and
+  is conversation only.
 
 ## Windows, WSL and where programs are (issue #121)
 
