@@ -66,6 +66,8 @@ export interface SessionSurfaceContext {
 	conversationChanged?: () => void;
 	/** What this phone kept from last time (`./phoneMemory.ts`); absent, nothing is kept. */
 	memory?: PhoneMemory;
+	/** Runs this tab's controlled Claude agent (ADR-0021) as its TUI or controlled again; absent in a test. */
+	switchControlled?: (to: 'stream' | 'tui') => void;
 }
 
 /** One way of showing the agent. Mounted once into an empty container, then unmounted. */
@@ -164,6 +166,8 @@ export interface SessionViewHost {
 	starting?(): boolean;
 	/** What this phone kept from last time, handed to each surface. */
 	memory?: PhoneMemory;
+	/** The view switch of a controlled Claude agent (ADR-0021), handed to each surface for its own pane. */
+	switchControlled?(paneId: string, to: 'stream' | 'tui'): void;
 }
 
 function parseState(state: unknown): SessionViewState {
@@ -563,6 +567,7 @@ export class MobileSessionView extends ItemView {
 			conversationChanged: () => this.host.conversationChanged?.(),
 			...(this.host.phone ? { phone: this.host.phone } : {}),
 			...(this.host.memory ? { memory: this.host.memory } : {}),
+			...(this.host.switchControlled ? { switchControlled: (to: 'stream' | 'tui') => this.host.switchControlled?.(paneId, to) } : {}),
 		});
 		this.surface.mount(this.contentEl.createDiv({ cls: `herdr-mobile-surface herdr-mobile-surface-${surface}` }));
 		const key = `${connection.hostId}\n${paneId}`;

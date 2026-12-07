@@ -13,7 +13,7 @@ import type { RuntimeConfig } from '../src/runtimes';
 
 const VAULT = '/home/lasse/hvelv';
 
-function rig(remoteVaultPath = VAULT) {
+function rig(remoteVaultPath = VAULT, records: Record<string, unknown>[] = []) {
 	const runtime: RuntimeConfig = {
 		id: 'oma',
 		name: 'oma',
@@ -27,7 +27,7 @@ function rig(remoteVaultPath = VAULT) {
 	};
 	const scope = new HcScope({ space: '', vaultPath: VAULT, vaultName: 'hvelv', remoteVaultPath: VAULT });
 	scope.setSpaces([]);
-	scope.reset(1, []);
+	scope.reset(1, records);
 	const calls: { method: string; params: Record<string, unknown> }[] = [];
 	const client = {
 		request: <T,>(method: string, params: unknown): Promise<T> => {
@@ -39,6 +39,7 @@ function rig(remoteVaultPath = VAULT) {
 	const connection = { runtime, scope, client, state: 'connected' } as unknown as MobileConnection;
 	const openAgent = vi.fn(() => Promise.resolve());
 	const closeTabs = vi.fn();
+	const retargetTabs = vi.fn(() => Promise.resolve());
 	const notices: string[] = [];
 	const host = mobileActionHost(connection, {
 		settings: () => mobileSettings({ agentNamePattern: '{folder}', openTerminalAfterStart: false }),
@@ -46,9 +47,10 @@ function rig(remoteVaultPath = VAULT) {
 		notice: (message) => notices.push(message),
 		openAgent,
 		closeTabs,
+		retargetTabs,
 	});
 	const actions = new HcActions(host, () => scope);
-	return { actions, calls, openAgent, closeTabs, notices };
+	return { actions, calls, openAgent, closeTabs, retargetTabs, notices };
 }
 
 describe('herdr-core actions from a phone', () => {
@@ -79,5 +81,30 @@ describe('herdr-core actions from a phone', () => {
 		expect(await actions.closePane('t1', 'oma')).toBe(true);
 		expect(calls.map((call) => call.method)).toEqual(['terminal.kill', 'terminal.rm']);
 		expect(closeTabs).toHaveBeenCalledWith('t1');
+	});
+
+	it("runs a controlled agent as its TUI and back, moving this phone's tabs to the new address (ADR-0021)", async () => {
+		const session = '11111111-2222-4333-8444-555555555555';
+		const controlled = (view: string): Record<string, unknown> => ({
+			address: 't1',
+			name: 'notes',
+			cwd: `${VAULT}/notes`,
+			state: 'live',
+			labels: { 'gjetr.stream': session, 'gjetr.stream.view': view },
+			foreground: { pid: 5, name: 'sh', argv: ['sh'] },
+			status: { app: 'claude-code', state: 'idle' },
+		});
+		const toTui = rig(VAULT, [controlled('stream')]);
+		expect(await toTui.actions.switchControlledView('t1', 'oma', 'tui')).toBe('t9');
+		expect(toTui.calls.map((call) => call.method)).toEqual(['terminal.kill', 'terminal.rm', 'terminal.run']);
+		expect(toTui.calls[2]?.params.labels).toMatchObject({ 'gjetr.stream': session, 'gjetr.stream.view': 'tui' });
+		expect(toTui.retargetTabs).toHaveBeenCalledWith('t1', 't9', 'terminal');
+		expect(toTui.openAgent).toHaveBeenCalledWith('t9', 'terminal');
+
+		const back = rig(VAULT, [controlled('tui')]);
+		expect(await back.actions.switchControlledView('t1', 'oma', 'stream')).toBe('t9');
+		expect(back.calls[2]?.params.labels).toMatchObject({ 'gjetr.stream': session, 'gjetr.stream.view': 'stream' });
+		expect(back.retargetTabs).toHaveBeenCalledWith('t1', 't9', 'native');
+		expect(back.openAgent).not.toHaveBeenCalled();
 	});
 });

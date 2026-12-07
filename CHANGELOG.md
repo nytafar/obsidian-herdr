@@ -39,6 +39,10 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 - **Start Claude Code (controlled) from the phone.** The phone's agent
   menus offer it on a herdr-core runtime as desktop's + menu does, and it
   opens in the native view.
+- **Open as TUI from the phone.** A controlled Claude agent's terminal tab
+  on the phone has an "Open as TUI" button, and its row menu offers "Open
+  as TUI" and "Run controlled again", as desktop does; the phone's tabs
+  follow the agent to its new terminal.
 - **Why Codex (managed) is or is not offered** shows in the herdr-core
   runtime's status in the settings: offered with the Codex it runs, being
   checked, or the reason it is not (this device, or the check of Codex on

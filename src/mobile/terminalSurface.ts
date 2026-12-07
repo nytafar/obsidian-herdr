@@ -99,6 +99,8 @@ export const COPY_REFUSED_MESSAGE = "Couldn't copy: the clipboard refused.";
 export interface MobileStatus {
 	text: string;
 	detail: string | null;
+	/** The strip's button: "Reconnect" unless the line names another. */
+	action?: 'tui';
 }
 
 /** The desktop strip's words, shown only when the user has something to see. */
@@ -106,7 +108,7 @@ export function mobileStatus(line: StatusLine): MobileStatus | null {
 	if (!line.warning) return null;
 	// "Reconnect" is a header action on desktop; here it is the strip's button.
 	const text = line.text.replace(/ Reconnect to attach again\.$/, '');
-	return { text, detail: line.detail };
+	return { text, detail: line.detail, ...(line.action === 'tui' ? { action: 'tui' as const } : {}) };
 }
 
 /**
@@ -115,9 +117,10 @@ export function mobileStatus(line: StatusLine): MobileStatus | null {
  * typed there reaches the protocol, or a shell after a rapid loss.
  */
 export const MOBILE_CONTROLLED_STATUS: StatusLine = {
-	text: "This agent runs controlled: its terminal carries Claude's protocol, which is never typed into. Use the native view.",
+	text: "This agent runs controlled: its terminal carries Claude's protocol, which is never typed into. Use the native view, or open it as a TUI.",
 	warning: true,
 	detail: null,
+	action: 'tui',
 };
 
 /** The refusal for a pane by the face its record says, or null; undefined (not listed yet) is asked again later. */
@@ -427,6 +430,14 @@ export class MobileTerminalSurface implements SessionSurface {
 		}
 		const text = el.createDiv({ cls: 'herdr-mobile-terminal-status-text', text: status.text });
 		if (status.detail) text.createDiv({ cls: 'herdr-mobile-terminal-status-detail', text: status.detail });
+		if (status.action === 'tui') {
+			// A controlled agent's stream face: attaching again changes nothing, the switch does.
+			const switchControlled = this.context.switchControlled;
+			if (!switchControlled) return;
+			const open = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Open as TUI' });
+			open.addEventListener('click', () => switchControlled('tui'));
+			return;
+		}
 		const button = el.createEl('button', { cls: 'herdr-mobile-terminal-reconnect', text: 'Reconnect' });
 		button.addEventListener('click', () => this.reconnect());
 	}

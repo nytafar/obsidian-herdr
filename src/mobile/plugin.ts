@@ -360,6 +360,7 @@ export default class GjetrMobilePlugin extends Plugin {
 					},
 					starting: () => this.connecting(),
 					memory: this.memory,
+					switchControlled: (paneId, to) => void this.agents.switchControlled(paneId, to),
 				}),
 		);
 		// A tablet keeps the list in a sidebar, as the desktop does (ADR-0013); a phone may.
