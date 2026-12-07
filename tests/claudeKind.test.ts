@@ -787,6 +787,21 @@ describe('the claude kind over a fake claude', () => {
 		expect(h.scope.get(paneId)).toMatchObject({ name: 'Plan the release', sessionName: 'Plan the release', terminalName });
 	});
 
+	it('lets a new session after /clear go without the old one’s name', async () => {
+		const h = harness();
+		const paneId = await started(h);
+		const terminalName = h.scope.get(paneId)?.name;
+		const actions = h.kind.createActions(actionHost(h));
+		expect(await actions.renameAgent(paneId, 'Plan the release')).toBe(true);
+		await waitFor(() => h.stored[h.runtimeId]?.[0]?.sessionName === 'Plan the release', 'the stored name');
+		await waitFor(() => status(h, paneId) === 'done', 'done');
+		const before = h.stored[h.runtimeId]?.[0]?.sessionId;
+		await prompt(h, paneId, '/clear');
+		await waitFor(() => h.stored[h.runtimeId]?.[0]?.sessionId !== before, 'the rotation');
+		expect(h.stored[h.runtimeId]?.[0]?.sessionName).toBeUndefined();
+		expect(h.scope.get(paneId)?.name).toBe(terminalName);
+	});
+
 	it('refuses a rename mid-turn, and an empty name, and says why', async () => {
 		const h = harness();
 		const paneId = await started(h);

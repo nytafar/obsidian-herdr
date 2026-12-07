@@ -490,6 +490,25 @@ describe('the controlled agents after the review of #216', () => {
 		expect(writes.at(-1)).toEqual({ address: 't1', labels: { 'gjetr.session.name': 'Plan the release' } });
 	});
 
+	it('takes the old session’s name off the label when a /clear moves to a new session', async () => {
+		const writes: { address: string; labels: Record<string, string> }[] = [];
+		const t = setupWith(
+			{
+				localTranscripts: true,
+				writeLabels: (address, labels) => {
+					writes.push({ address, labels });
+					return Promise.resolve(null);
+				},
+			},
+			controlledRecord('t1', { labels: { [LABEL_STREAM]: SESSION, 'gjetr.session.name': 'Plan the release' } }),
+		);
+		t.watcher.follow?.('t1');
+		await t.child('t1').tail([initLine(SESSION)]);
+		expect(writes.some((write) => 'gjetr.session.name' in write.labels)).toBe(false);
+		t.child('t1').line(initLine(CLEARED));
+		expect(writes.at(-1)).toEqual({ address: 't1', labels: { [LABEL_STREAM]: CLEARED, 'gjetr.session.name': '' } });
+	});
+
 	it('keeps the stream label on the session a /clear moved to, and the mode label on the mode, once each', async () => {
 		const writes: { address: string; labels: Record<string, string> }[] = [];
 		const t = setupWith(

@@ -103,7 +103,8 @@ import type { PtyPlatform, PtySpawn, PtyTools } from './pty';
 import { SharedPty, type PtyAttachment, type PtyOpenHow, type PtyViewer } from './sharedPty';
 import { planViewSwitch, TUI_BUSY, type ClaudeProcessMode } from './viewSwitch';
 import { nodeCrypto, nodeOs, nodePath } from '../nodeOnDemand';
-import { cleanSessionName, renameCommand, RENAME_WHILE_WORKING } from '../agentName';
+import { cleanSessionName, renameCommand, RENAME_WHILE_WORKING, sessionNameFromTitle } from '../agentName';
+import { stripTitleSpinner } from '../herdr/scope';
 
 type PlatformPath = import('node:path').PlatformPath;
 
@@ -1169,6 +1170,8 @@ export class ClaudeAgents {
 				// transcript is written by then (measured 2026-11-06).
 				if (event.sessionId && SESSION_ID_RE.test(event.sessionId) && event.sessionId !== record.stored.sessionId) {
 					record.stored.sessionId = event.sessionId;
+					// The name was the old session's: a new one has none until it is named.
+					delete record.stored.sessionName;
 					this.persist(runtimeId);
 					moved = true;
 				}
@@ -1555,6 +1558,13 @@ export class ClaudeAgents {
 		if (record.tui !== tui) return;
 		// Claude reports its status only to a terminal that says it can read it.
 		if (scan.probe) tui.write(PROGRAM_STATUS_REPLY);
+		// The TUI titles itself with the session's name, a `/rename` typed there included (finding agent-names).
+		const named = scan.title === undefined ? null : sessionNameFromTitle('claude', stripTitleSpinner(scan.title));
+		if (named && named !== record.stored.sessionName) {
+			record.stored.sessionName = named;
+			this.persist(runtimeId);
+			this.emit(runtimeId, record.stored.id, 'status');
+		}
 		const report = scan.reports.at(-1);
 		if (!report) return;
 		if (scan.reports.some((each) => each.state === 'working')) {

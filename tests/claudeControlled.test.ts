@@ -107,6 +107,10 @@ describe('the stream ledger', () => {
 		const titled = (title: string): string => JSON.stringify({ type: 'system', subtype: 'session_title_changed', title, session_id: SESSION });
 		expect(fold([init()]).title).toBe('');
 		expect(fold([init(), titled('First'), titled('Second')]).title).toBe('Second');
+		// `/clear`: the new session has no name until it is given one.
+		expect(fold([init(), titled('First'), init(CLEARED)]).title).toBe('');
+		expect(fold([init(), titled('First'), init(CLEARED), titled('Third')]).title).toBe('Third');
+		expect(fold([init(), titled('First'), wrapperStart(SESSION)]).title).toBe('First');
 	});
 
 	it('drops what a process before left waiting when the wrapper starts again, on the session it names', () => {

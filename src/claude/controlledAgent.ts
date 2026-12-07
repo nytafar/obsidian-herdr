@@ -122,18 +122,18 @@ export class StreamLedger {
 				this.title = event.title;
 				return false;
 			case 'init':
-				if (SESSION_ID_RE.test(event.sessionId)) this.sessionId = event.sessionId;
+				this.session(event.sessionId);
 				// A turn starts only once the one before it ended.
 				return this.clear();
 			case 'result':
-				if (SESSION_ID_RE.test(event.sessionId)) this.sessionId = event.sessionId;
+				this.session(event.sessionId);
 				return this.clear();
 			case 'permission':
 				this.pending.set(event.request.requestId, event.request);
 				return true;
 			case 'wrapper-start':
 				// A new process: what the scrollback shows of the one before no longer waits.
-				if (SESSION_ID_RE.test(event.sessionId)) this.sessionId = event.sessionId;
+				this.session(event.sessionId);
 				return this.clear();
 			case 'cancel':
 			case 'wrapper-answered':
@@ -151,6 +151,13 @@ export class StreamLedger {
 			default:
 				return false;
 		}
+	}
+
+	/** Takes Claude's session id; a different one is a new session (`/clear`), which the old one's name is not. */
+	private session(id: string): void {
+		if (!SESSION_ID_RE.test(id)) return;
+		if (this.sessionId && id !== this.sessionId) this.title = '';
+		this.sessionId = id;
 	}
 
 	private clear(): boolean {
@@ -369,7 +376,7 @@ export class ControlledClaude {
 		}
 		// Kept where the tail says nothing newer: an effort set here, a window asked for.
 		if (!rebuilt.sessionId) rebuilt.sessionId = this.ledger.sessionId;
-		if (!rebuilt.title) rebuilt.title = this.ledger.title;
+		if (!rebuilt.title && rebuilt.sessionId === this.ledger.sessionId) rebuilt.title = this.ledger.title;
 		rebuilt.info = mergeInfo(this.ledger.info, rebuilt.info);
 		const before = { session: this.ledger.sessionId, info: this.ledger.info, title: this.ledger.title };
 		const moved = !samePending(this.ledger.pending, rebuilt.pending);

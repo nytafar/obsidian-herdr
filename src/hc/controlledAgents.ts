@@ -388,6 +388,8 @@ export class HcControlledAgents {
 		// The session's name, which a stream face's title never carries (finding agent-names).
 		const title = agent.sessionTitle.trim();
 		if (title && terminal.labels[LABEL_SESSION_NAME] !== title) wanted[LABEL_SESSION_NAME] = title;
+		// A new session (`/clear`) has no name yet: the old one's goes with the label's session.
+		else if (!title && wanted[LABEL_STREAM] && terminal.labels[LABEL_SESSION_NAME]) wanted[LABEL_SESSION_NAME] = '';
 		const before = this.written.get(address) ?? {};
 		const fresh = Object.entries(wanted).filter(([key, value]) => before[key] !== value);
 		if (fresh.length === 0) return;

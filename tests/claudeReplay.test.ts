@@ -194,6 +194,16 @@ describe('OSC 7501 from the TUI', () => {
 		expect(scanner.push(bytes('\x1b]7501;state=done\x07')).reports).toEqual([{ state: 'done', kind: null }]);
 	});
 
+	it('reads the window title the TUI sets, UTF-8 and split across chunks, the newest kept', () => {
+		const scanner = new ProgramStatusScanner();
+		expect(scanner.push(bytes('\x1b]0;Claude Code\x07')).title).toBe('Claude Code');
+		expect(scanner.push(bytes('x')).title).toBeUndefined();
+		const name = Buffer.from('\x1b]2;Prosjektplan for våren\x1b\\', 'utf8');
+		expect(scanner.push(name.subarray(0, 12)).title).toBeUndefined();
+		expect(scanner.push(name.subarray(12)).title).toBe('Prosjektplan for våren');
+		expect(scanner.push(bytes('\x1b]0;one\x07\x1b]7501;state=idle\x07\x1b]0;two\x07')).title).toBe('two');
+	});
+
 	it('answers with the states and kinds it reads, as herdr-core does', () => {
 		expect(PROGRAM_STATUS_REPLY).toBe('\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\');
 		expect(parseProgramStatus('state=bogus')).toBeNull();
