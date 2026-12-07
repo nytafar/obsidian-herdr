@@ -1,0 +1,1030 @@
+{
+  "codex": {
+    "path": "/opt/homebrew/bin/codex",
+    "version": "codex-cli 0.174.0"
+  },
+  "scenarios": {
+    "g1-b10-tui-on-empty-thread": {
+      "rolloutsBeforeTui": 0,
+      "tui": {
+        "live": false,
+        "state": {
+          "state": "finished",
+          "status": null,
+          "pid": 15488,
+          "exit": 1,
+          "reason": "exited"
+        },
+        "error": "Error: Failed to resume session from /rig/codex/sessions/2026/12/07/rollout-2026-12-07T00-59-50-01a24dcc-b213-76f3-9876-856c431d1ac1.jsonl: thread/resume failed during TUI bootstrap: thread/resume failed: no rollout found for thread id 01a24dcc-b213-76f3-9876-856c431d1ac1 (code -32600)"
+      },
+      "loaded": 1,
+      "ok": false,
+      "why": "TUI did not survive on a thread without turns: Error: Failed to resume session from /rig/codex/sessions/2026/12/07/rollout-2026-12-07T00-59-50-01a24dcc-b213-76f3-9876-856c431d1ac1.jsonl: thread/resume failed during TUI bootstrap: thread/resume failed: no rollout found for thread id 01a24dcc-b213-76f3-9876-856c431d1ac1 (code -32600)"
+    },
+    "g1-reserve2-tui-first": {
+      "loadedBefore": [],
+      "loadedAfterTui": [
+        "01a24dcc-c7b8-7443-aacd-171caf651df6"
+      ],
+      "tui": {
+        "live": true,
+        "state": {
+          "state": "live",
+          "status": {
+            "app": "codex",
+            "state": "idle"
+          },
+          "pid": 15649,
+          "exit": null,
+          "reason": null
+        },
+        "error": null
+      },
+      "adopt": {
+        "error": {
+          "code": -32600,
+          "message": "no rollout found for thread id 01a24dcc-c7b8-7443-aacd-171caf651df6"
+        }
+      },
+      "ok": false,
+      "why": "loaded 1, adopt {\"error\":{\"code\":-32600,\"message\":\"no rollout found for thread id 01a24dcc-c7b8-7443-aacd-171caf651df6\"}}, TUI live undefined"
+    },
+    "pre-first-turn-new-link": {
+      "loaded": [
+        "01a24dcc-d2c2-7413-91cf-724028004fa4"
+      ],
+      "stillLoaded": true,
+      "read": {
+        "ok": true,
+        "turns": 0
+      },
+      "resume": {
+        "error": {
+          "code": -32600,
+          "message": "no rollout found for thread id 01a24dcc-d2c2-7413-91cf-724028004fa4"
+        }
+      },
+      "turnStart": {
+        "ok": true,
+        "turnId": "01a24dcc-d40b-7480-a3c3-467a72f9b159"
+      },
+      "eventsWithoutResume": false,
+      "resumeAfterFirstTurn": {
+        "ok": true
+      },
+      "tui": {
+        "live": true,
+        "state": {
+          "state": "live",
+          "status": {
+            "app": "codex",
+            "state": "idle"
+          },
+          "pid": 15966,
+          "exit": null,
+          "reason": null
+        },
+        "error": null
+      },
+      "oneThread": 1,
+      "ok": true
+    },
+    "g1-reserve1-tui-after-first-turn": {
+      "socketUpMs": 107,
+      "threadId": "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+      "threadStartKeys": [
+        "thread",
+        "model",
+        "modelProvider",
+        "serviceTier",
+        "disabledPluginIds",
+        "cwd",
+        "runtimeWorkspaceRoots",
+        "instructionSources",
+        "approvalPolicy",
+        "approvalsReviewer",
+        "sandbox",
+        "activePermissionProfile",
+        "reasoningEffort",
+        "multiAgentMode"
+      ],
+      "serverPid": 16060,
+      "loadedAfterStart": [
+        "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201"
+      ],
+      "rolloutAtTurnStarted": 1,
+      "firstTurn": {
+        "turnId": "01a24dcc-faaa-7181-b2a8-62ec92ca8ad3",
+        "status": "completed"
+      },
+      "tui": {
+        "live": true,
+        "state": {
+          "state": "live",
+          "status": {
+            "app": "codex",
+            "state": "idle"
+          },
+          "pid": 16085,
+          "exit": null,
+          "reason": null
+        },
+        "error": null
+      },
+      "tuiShowsReply": true,
+      "tuiPid": 16085,
+      "clientIdEcho": [
+        "intent-124942ca-3c7e-41f9-a83a-785c4dfcbe0b"
+      ],
+      "clientIdMatches": true,
+      "tuiShowsSecond": true,
+      "loadedAfterTurns": [
+        "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201"
+      ],
+      "rolloutsForThread": 1,
+      "oneThread": true,
+      "ok": true
+    },
+    "h1-preconnected": {
+      "label": "h1",
+      "request": {
+        "id": 0,
+        "idType": "number",
+        "itemId": "call-h1-4",
+        "turnId": "01a24dcd-07fe-7fb0-a67e-a13d113a4fb0",
+        "sameTurn": true
+      },
+      "tuiPid": 16085,
+      "resolved": {
+        "threadId": "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+        "requestId": 0
+      },
+      "turnStatus": "completed",
+      "executions": 1,
+      "ok": true
+    },
+    "h2-kill-and-resume": {
+      "label": "h2",
+      "request": {
+        "id": 1,
+        "idType": "number",
+        "itemId": "call-h2-7",
+        "turnId": "01a24dcd-09ca-7ec1-8817-5d5d599c1db7",
+        "sameTurn": true
+      },
+      "resolvedWhileDetached": false,
+      "tuiPid": 16241,
+      "resolved": {
+        "threadId": "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+        "requestId": 1
+      },
+      "turnStatus": "completed",
+      "executions": 1,
+      "ok": true
+    },
+    "h3-tui-after-request": {
+      "label": "h3",
+      "request": {
+        "id": 2,
+        "idType": "number",
+        "itemId": "call-h3-9",
+        "turnId": "01a24dcd-16c3-7ed2-ab0f-f2aea9c9ec1e",
+        "sameTurn": true
+      },
+      "tuiPid": 16287,
+      "resolved": {
+        "threadId": "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+        "requestId": 2
+      },
+      "turnStatus": "completed",
+      "executions": 1,
+      "ok": true
+    },
+    "g3-replay-to-native": {
+      "original": {
+        "id": 3,
+        "idType": "number"
+      },
+      "initialTurnsPage": {
+        "turns": 5,
+        "backwardsCursor": "{\"requestedThreadId\":\"01a24dcc-fa63-7b40-88bd-bdc6ac1dd201\",\"rolloutOrdinal\":71,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+      },
+      "snapshotTurn": {
+        "status": "inProgress",
+        "items": [
+          "userMessage:",
+          "commandExecution:inProgress"
+        ]
+      },
+      "threadStatusInResume": {
+        "type": "active",
+        "activeFlags": [
+          "waitingOnApproval"
+        ]
+      },
+      "replayed": {
+        "id": 3,
+        "idType": "number",
+        "sameId": true,
+        "msAfterResume": 0.4
+      },
+      "turnStatus": "completed",
+      "mergedEqualsRead": true,
+      "merged": {
+        "id": "01a24dcd-1977-7961-a1cf-8730b262926b",
+        "status": "completed",
+        "items": [
+          {
+            "id": "01a24dcd-1989-7cc1-ae93-61a9ac553ca8",
+            "type": "userMessage",
+            "status": null,
+            "text": null
+          },
+          {
+            "id": "call-g3-11",
+            "type": "commandExecution",
+            "status": "completed",
+            "text": null
+          },
+          {
+            "id": "msg-12",
+            "type": "agentMessage",
+            "status": null,
+            "text": "done call-g3-11"
+          }
+        ]
+      },
+      "read": {
+        "id": "01a24dcd-1977-7961-a1cf-8730b262926b",
+        "status": "completed",
+        "items": [
+          {
+            "id": "01a24dcd-1989-7cc1-ae93-61a9ac553ca8",
+            "type": "userMessage",
+            "status": null,
+            "text": null
+          },
+          {
+            "id": "call-g3-11",
+            "type": "commandExecution",
+            "status": "completed",
+            "text": null
+          },
+          {
+            "id": "msg-12",
+            "type": "agentMessage",
+            "status": null,
+            "text": "done call-g3-11"
+          }
+        ]
+      },
+      "executions": 1,
+      "ok": true
+    },
+    "g3-no-experimental": {
+      "resumeError": null,
+      "replayed": {
+        "id": 4,
+        "sameId": true,
+        "msAfterResume": 0.8
+      },
+      "executions": 1,
+      "ok": true,
+      "replayWithoutExperimental": true
+    },
+    "n1-accept": {
+      "decision": "accept",
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": [
+              "/bin/zsh",
+              "-lc",
+              "echo n1a >> /rig/count && echo 42"
+            ]
+          }
+        },
+        "cancel"
+      ],
+      "resolved": true,
+      "turnStatus": "completed",
+      "itemStatus": "completed",
+      "tuiDialogClosed": true,
+      "executions": 1,
+      "tuiNextPrompt": true,
+      "typedInTuiSeenAs": {
+        "clientId": "22aae150-bf25-42fd-a61c-e4e93ee3cc3a",
+        "content": [
+          {
+            "type": "text",
+            "text": "typed in tui after n1a",
+            "text_elements": []
+          }
+        ]
+      },
+      "typedInTuiMethods": [
+        "thread/readState/changed",
+        "thread/settings/updated",
+        "warning",
+        "thread/status/changed",
+        "turn/started",
+        "item/started",
+        "item/completed",
+        "thread/tokenUsage/updated",
+        "account/rateLimits/updated",
+        "turn/completed"
+      ],
+      "tuiSamePid": true,
+      "ok": true
+    },
+    "n1-decline": {
+      "decision": "decline",
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": [
+              "/bin/zsh",
+              "-lc",
+              "echo n1d >> /rig/count && echo 42"
+            ]
+          }
+        },
+        "cancel"
+      ],
+      "resolved": true,
+      "turnStatus": "completed",
+      "itemStatus": "declined",
+      "tuiDialogClosed": true,
+      "executions": 0,
+      "tuiNextPrompt": true,
+      "typedInTuiSeenAs": {
+        "clientId": "1f5cc839-409a-4650-8be0-6c05f35329d1",
+        "content": [
+          {
+            "type": "text",
+            "text": "typed in tui after n1d",
+            "text_elements": []
+          }
+        ]
+      },
+      "typedInTuiMethods": [
+        "thread/readState/changed",
+        "warning",
+        "thread/status/changed",
+        "turn/started",
+        "item/started",
+        "item/completed",
+        "thread/tokenUsage/updated",
+        "account/rateLimits/updated",
+        "turn/completed"
+      ],
+      "tuiSamePid": true,
+      "ok": true
+    },
+    "break-after-answer": {
+      "resumeOk": true,
+      "replayedAfterAnswer": false,
+      "turnStatus": "completed",
+      "executions": 1,
+      "ok": true
+    },
+    "break-before-answer-native-answers-replay": {
+      "replayedId": 8,
+      "tuiDialogClosed": true,
+      "executions": 1,
+      "ok": true
+    },
+    "snapshot-mid-text-and-interrupt": {
+      "snapshotTurnStatus": "inProgress",
+      "snapshotAgentMessage": null,
+      "observerGetsDeltas": true,
+      "threadStatusMidTurn": {
+        "type": "active",
+        "activeFlags": []
+      },
+      "interrupt1": {
+        "result": {}
+      },
+      "turnStatus": "interrupted",
+      "interrupt2": {
+        "error": {
+          "code": -32600,
+          "message": "no active turn to interrupt"
+        }
+      },
+      "ok": true
+    },
+    "steer": {
+      "steer": {
+        "result": {
+          "turnId": "01a24dcd-90f6-73e2-ad74-d197da130c7e"
+        }
+      },
+      "turnStatus": "completed",
+      "userMessagesInTurn": 2,
+      "steerMessageId": "gjetr:rig:steer-c9c33372-bf78-4cdd-b7a9-6fb349d06dc4",
+      "userMessageClientIds": [
+        {
+          "method": "item/started",
+          "id": "01a24dcd-9100-7d03-93ca-17825d4cbbd7",
+          "clientId": "intent-7c0fffbc-5d6b-4a50-9f37-800a6b2238ce"
+        },
+        {
+          "method": "item/completed",
+          "id": "01a24dcd-9100-7d03-93ca-17825d4cbbd7",
+          "clientId": "intent-7c0fffbc-5d6b-4a50-9f37-800a6b2238ce"
+        },
+        {
+          "method": "item/started",
+          "id": "01a24dcd-91dd-7372-a110-b2e5612054d4",
+          "clientId": "gjetr:rig:steer-c9c33372-bf78-4cdd-b7a9-6fb349d06dc4"
+        },
+        {
+          "method": "item/completed",
+          "id": "01a24dcd-91dd-7372-a110-b2e5612054d4",
+          "clientId": "gjetr:rig:steer-c9c33372-bf78-4cdd-b7a9-6fb349d06dc4"
+        }
+      ],
+      "steerEchoesClientId": true,
+      "snapshotUserClientIds": [
+        "intent-7c0fffbc-5d6b-4a50-9f37-800a6b2238ce"
+      ],
+      "steerAfterEnd": {
+        "error": {
+          "code": -32600,
+          "message": "no active turn to steer"
+        }
+      },
+      "ok": true
+    },
+    "turn-start-during-turn": {
+      "second": {
+        "turnId": "01a24dcd-91f9-7eb3-a20f-2de9432129e8",
+        "sameTurn": true
+      },
+      "turnsStarted": [
+        "01a24dcd-91f9-7eb3-a20f-2de9432129e8"
+      ],
+      "ok": true
+    },
+    "file-change-request-form": {
+      "method": "item/fileChange/requestApproval",
+      "params": [
+        "threadId",
+        "turnId",
+        "itemId",
+        "startedAtMs",
+        "reason",
+        "grantRoot"
+      ],
+      "sample": {
+        "threadId": "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+        "turnId": "01a24dcd-92f5-7c53-b522-dbb725b04324",
+        "itemId": "call-pf-30",
+        "startedAtMs": 1796601647886,
+        "reason": null,
+        "grantRoot": null
+      },
+      "ok": true
+    },
+    "tui-new-thread": {
+      "methodsSeen": [
+        "thread/readState/changed",
+        "thread/started"
+      ],
+      "threadStarted": [
+        {
+          "id": "01a24dcd-9452-73b1-9ac1-b9a56cb08bdf",
+          "ephemeral": false
+        }
+      ],
+      "loadedBefore": [
+        "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201"
+      ],
+      "loadedAfter": [
+        "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+        "01a24dcd-9452-73b1-9ac1-b9a56cb08bdf"
+      ],
+      "detectable": true,
+      "ok": true
+    },
+    "server-restart": {
+      "oldServerPid": 16060,
+      "resume": {
+        "ok": true,
+        "turns": 3
+      },
+      "newServerPid": 17453,
+      "firstRequestIdOnNewServer": {
+        "id": 0,
+        "type": "number"
+      },
+      "executions": 1,
+      "resumeUnknownThread": {
+        "error": {
+          "code": -32600,
+          "message": "no rollout found for thread id 00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "loaded": [
+        "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201"
+      ],
+      "ok": true
+    },
+    "aborted-start": {
+      "extraThread": "01a24dcd-b9d2-71c0-bf4d-aa8a8504bc00",
+      "rolloutsBefore": 2,
+      "rolloutsAfterStartNoTurn": 2,
+      "fileForEmptyThread": false,
+      "ok": true
+    }
+  },
+  "counters": {
+    "restarts": 1,
+    "interrupts": 1,
+    "nativeAnswers": 4,
+    "keyAnswers": 7
+  },
+  "commit": "da8459c2c6ce309ea6cac1570cf578f224b25a60",
+  "command": "node scripts/codex/s-codex.mjs --codex /opt/homebrew/bin/codex --max-seconds 560 --out /home/user/scratch/g12r/out",
+  "platform": {
+    "os": "darwin",
+    "arch": "arm64",
+    "node": "v26.6.0"
+  },
+  "isolation": "NO network namespace: own hc session, scratch XDG paths and HOME, scratch Codex home whose only provider is the stub",
+  "core": {
+    "version": "0.1.23",
+    "pid": 15443
+  },
+  "ephemeralThreads": [
+    "01a24dcd-07ef-76a2-b200-d215a15aecd5"
+  ],
+  "ids": {
+    "bindingId": "f0481cb2c03449bf9774060b16ef32e5",
+    "threadId": "01a24dcc-fa63-7b40-88bd-bdc6ac1dd201",
+    "generation": 2,
+    "serverAddress": "t12",
+    "tuiAddress": "t13",
+    "serverPid": 17453,
+    "tuiPid": 17493
+  },
+  "totalExecutions": 9,
+  "stub": [
+    {
+      "n": 1,
+      "at": 1796601599066,
+      "decision": "ok",
+      "lastUser": "hello pf",
+      "outputs": []
+    },
+    {
+      "n": 2,
+      "at": 1796601608976,
+      "decision": "ok",
+      "lastUser": "hello first",
+      "outputs": []
+    },
+    {
+      "n": 3,
+      "at": 1796601612263,
+      "decision": "ok",
+      "lastUser": "hello second",
+      "outputs": []
+    },
+    {
+      "n": 4,
+      "at": 1796601612301,
+      "decision": "exec:call-h1-4",
+      "lastUser": "run h1",
+      "outputs": []
+    },
+    {
+      "n": 5,
+      "at": 1796601612310,
+      "decision": "title",
+      "lastUser": "Generate a concise, single-line task title of at most 36 characters and under fi",
+      "outputs": []
+    },
+    {
+      "n": 6,
+      "at": 1796601612411,
+      "decision": "done:call-h1-4",
+      "lastUser": "run h1",
+      "outputs": [
+        "call-h1-4"
+      ]
+    },
+    {
+      "n": 7,
+      "at": 1796601612775,
+      "decision": "exec:call-h2-7",
+      "lastUser": "run h2",
+      "outputs": [
+        "call-h1-4"
+      ]
+    },
+    {
+      "n": 8,
+      "at": 1796601615188,
+      "decision": "done:call-h2-7",
+      "lastUser": "run h2",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7"
+      ]
+    },
+    {
+      "n": 9,
+      "at": 1796601616097,
+      "decision": "exec:call-h3-9",
+      "lastUser": "run h3",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7"
+      ]
+    },
+    {
+      "n": 10,
+      "at": 1796601616425,
+      "decision": "done:call-h3-9",
+      "lastUser": "run h3",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9"
+      ]
+    },
+    {
+      "n": 11,
+      "at": 1796601616786,
+      "decision": "exec:call-g3-11",
+      "lastUser": "run g3",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9"
+      ]
+    },
+    {
+      "n": 12,
+      "at": 1796601617098,
+      "decision": "done:call-g3-11",
+      "lastUser": "run g3",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11"
+      ]
+    },
+    {
+      "n": 13,
+      "at": 1796601617131,
+      "decision": "exec:call-g3b-13",
+      "lastUser": "run g3b",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11"
+      ]
+    },
+    {
+      "n": 14,
+      "at": 1796601617418,
+      "decision": "done:call-g3b-13",
+      "lastUser": "run g3b",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13"
+      ]
+    },
+    {
+      "n": 15,
+      "at": 1796601617672,
+      "decision": "exec:call-n1a-15",
+      "lastUser": "run n1a",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13"
+      ]
+    },
+    {
+      "n": 16,
+      "at": 1796601617740,
+      "decision": "done:call-n1a-15",
+      "lastUser": "run n1a",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15"
+      ]
+    },
+    {
+      "n": 17,
+      "at": 1796601618797,
+      "decision": "ok",
+      "lastUser": "typed in tui after n1a",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15"
+      ]
+    },
+    {
+      "n": 18,
+      "at": 1796601618851,
+      "decision": "exec:call-n1d-18",
+      "lastUser": "run n1d",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15"
+      ]
+    },
+    {
+      "n": 19,
+      "at": 1796601619942,
+      "decision": "done:call-n1d-18",
+      "lastUser": "run n1d",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18"
+      ]
+    },
+    {
+      "n": 20,
+      "at": 1796601621017,
+      "decision": "ok",
+      "lastUser": "typed in tui after n1d",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18"
+      ]
+    },
+    {
+      "n": 21,
+      "at": 1796601621063,
+      "decision": "exec:call-brk-21",
+      "lastUser": "run brk",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18"
+      ]
+    },
+    {
+      "n": 22,
+      "at": 1796601622152,
+      "decision": "done:call-brk-21",
+      "lastUser": "run brk",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21"
+      ]
+    },
+    {
+      "n": 23,
+      "at": 1796601645408,
+      "decision": "exec:call-brk2-23",
+      "lastUser": "run brk2",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21"
+      ]
+    },
+    {
+      "n": 24,
+      "at": 1796601645683,
+      "decision": "done:call-brk2-23",
+      "lastUser": "run brk2",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 25,
+      "at": 1796601645725,
+      "decision": "slow:s1",
+      "lastUser": "slow s1",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 26,
+      "at": 1796601647370,
+      "decision": "slow:s2",
+      "lastUser": "slow s2",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 27,
+      "at": 1796601647592,
+      "decision": "ok",
+      "lastUser": "steered text",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 28,
+      "at": 1796601647624,
+      "decision": "slow:s3",
+      "lastUser": "slow s3",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 29,
+      "at": 1796601647845,
+      "decision": "ok",
+      "lastUser": "second while running",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 30,
+      "at": 1796601647880,
+      "decision": "patch:call-pf-30",
+      "lastUser": "patch pf",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23"
+      ]
+    },
+    {
+      "n": 31,
+      "at": 1796601647951,
+      "decision": "done:call-pf-30",
+      "lastUser": "patch pf",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23",
+        "call-pf-30"
+      ]
+    },
+    {
+      "n": 32,
+      "at": 1796601657360,
+      "decision": "exec:call-gen2-32",
+      "lastUser": "run gen2",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23",
+        "call-pf-30"
+      ]
+    },
+    {
+      "n": 33,
+      "at": 1796601657719,
+      "decision": "done:call-gen2-32",
+      "lastUser": "run gen2",
+      "outputs": [
+        "call-h1-4",
+        "call-h2-7",
+        "call-h3-9",
+        "call-g3-11",
+        "call-g3b-13",
+        "call-n1a-15",
+        "call-n1d-18",
+        "call-brk-21",
+        "call-brk2-23",
+        "call-pf-30",
+        "call-gen2-32"
+      ]
+    }
+  ],
+  "rollouts": [
+    "/sessions/2026/12/07/rollout-2026-12-07T00-59-58-01a24dcc-d2c2-7413-91cf-724028004fa4.jsonl",
+    "/sessions/2026/12/07/rollout-2026-12-07T01-00-08-01a24dcc-fa63-7b40-88bd-bdc6ac1dd201.jsonl"
+  ],
+  "executions": [
+    "h1",
+    "h2",
+    "h3",
+    "g3",
+    "g3b",
+    "n1a",
+    "brk",
+    "brk2",
+    "gen2"
+  ]
+}
