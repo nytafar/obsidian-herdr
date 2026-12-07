@@ -327,7 +327,10 @@ follows whichever native view is active, and a click scrolls to that heading.
 Each tab shows either the native view or a terminal, and remembers its choice.
 
 - The **header button** on a tab toggles between the two. The tab menu offers
-  the same, plus the terminal engine.
+  the same, plus the terminal engine, and **Rename agent**, which names the
+  session without a message to the model
+  ([usage.md](usage.md#agent-names)). The header shows the same name as the
+  agent list.
 - **Gjetr: Switch render mode** in the command palette does it for the active
   tab.
 - **Settings → Gjetr → Views → Default view** sets what a tab shows until it chooses

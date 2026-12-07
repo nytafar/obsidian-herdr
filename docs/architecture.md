@@ -530,9 +530,14 @@ machine and 0.1.17 on `asher` on 2026-11-05:
   terminals: it labels only agents it starts.
   The scope stays unresolved until the document has been read once. Terminals
   addressed `machine/tN` (federated) are left out on both targets, and so are
-  finished ones. Rows group by `herdr.tab`, labelled with the space's tab
-  names, or the tab's 1-based position when unnamed, as herdr-app writes
-  `where` ("sysadmin / 1").
+  finished ones. Rows group by the tab that holds the terminal in
+  herdr-app's layout (`tabs[].root`, nested `children` down to
+  `content.terminal`), falling back to the `herdr.tab` label only for a
+  terminal the layout does not place: herdr-app writes no `herdr.tab` on the
+  terminals it places (measured on oma 2026-12-07, none of the terminals in
+  a space had it). Groups are labelled with the space's tab names, or the
+  tab's 1-based position when unnamed, as herdr-app writes `where`
+  ("sysadmin / 1").
 - **Agents and status.** A terminal is an agent when it reported `status.app`
   (`claude-code` is shown as `claude`) or its foreground program is a known
   agent, looking through `node`/`bun`/`python`/`env`. Measured on asher: `t7`
@@ -1708,6 +1713,79 @@ runtime was removed while the tab was open
 (`HerdrPlugin.terminalTabReleased`, deferred so a tab moved to another
 window keeps it). Measured: `echo hi` ran and printed `hi`, and a typed
 `echo typed-$((40+2))` printed `typed-42`. Shells are not stored.
+
+## Agent names and rename (finding `agent-names`, 0.12.0)
+
+What an agent is called is resolved in `src/agentName.ts`, the same for the
+desktop list, the phone list, the native view's header and the terminal tab
+(the resolved name is the row's `name`). The highest layer that exists wins:
+
+1. **The Herdr app tab's name**, only for an agent in a Herdr space that is
+   alone in its tab and whose tab the user named. Gjetr reads it from the
+   layout document and never writes it: it no longer names a tab after the
+   folder at start (#176's `nameAdoptedTab` is gone), because herdr-app
+   shows an unnamed tab with the agent's session name and stops following it
+   once the tab has a name.
+2. **The session name the agent owns**: Claude's `custom-title` or
+   `ai-title`, Codex's thread name. Read off the terminal title where the
+   agent's TUI sets it, else from the label `gjetr.session.name` that Gjetr
+   keeps where no title carries it (a controlled Claude's stream face, a
+   managed Codex App Server), or from `data.json` for the claude kind.
+3. **The terminal name** from the name pattern, fixed for the terminal's
+   life (herdr-core has no rename; `name` is set by `terminal.run`).
+
+Measured on oma, 2026-12-07 (Claude Code 2.1.337, Codex 0.174.0, hc 0.1.23,
+`oh-test-*` terminals and the isolated rig in `scripts/codex/`):
+
+- **Claude Code's TUI title** is `Claude Code` until the session has a
+  name, then the name: `ai-title` from Claude itself after a model turn, or
+  `custom-title` from `/rename`. `/rename <name>` typed into an idle TUI
+  answers "Session renamed to: <name>" locally (no model request), writes
+  `custom-title` and `agent-name` to the transcript, and the title follows
+  within 300 ms. hc counts it as a turn: `turn` went 0 to 1 and the status
+  went working then idle. A named session shows its name in the prompt's
+  top rule (`─── name ─`), which the screen parser takes as the prompt.
+  `claude --resume <id>` starts with the session's name as its title;
+  `--name <n>` on resume names the session as `/rename` does.
+- **`hc send` from inside an hc terminal** wraps the text as
+  `<hc from="tN">…</hc>`, which Claude takes as a message from another
+  agent: a model turn, not a command. Gjetr's own `terminal.send` from the
+  plugin carries no sender and arrives as typed.
+- **Headless Claude** (controlled, claude kind) names nothing by itself:
+  no `ai-title` 25 s after the first answer, and its terminal title is
+  empty. `/rename <name>` as a stream-json user message gives
+  `system/session_title_changed {title}`, a synthetic assistant reply
+  "Session renamed to: <name>" and a `result` of `num_turns: 0` and no
+  tokens; the transcript gets `custom-title`.
+- **Codex**: `thread/name/set {threadId, name}` answers `{}` and sends
+  `thread/name/updated {threadId, threadName}` to every client; a connected
+  TUI's title becomes `<name> | <folder>` within 5 ms and its status line
+  ends `· <name>`. The TUI's own `/rename <name>` reaches the App Server's
+  other clients as the same notification, makes no model request (the
+  Responses stub counted none), and a fresh TUI on the thread starts with
+  the name in its title. Before a name the title is the folder alone. An
+  App Server with no TUI does not name the thread after its first turn.
+- **Codex's composer** on screen: the last line starting `›`, followed by
+  the status line (`  model · folder[ · name]`). Empty it shows a grey
+  suggestion (`› Ask Codex to do anything`); a draft shows its text, and
+  `ctrl+u` clears it. A text read cannot tell the suggestion from the same
+  words typed (`src/agents/codex/composer.ts`).
+
+**Rename** writes layer 2 through the agent, never as a model turn:
+
+| Agent | How |
+| --- | --- |
+| Managed Codex | the App Server's thread name call; `/rename` in the native view does the same |
+| Controlled Claude (stream face), claude kind | `/rename <name>` as a stream-json user message, refused mid-turn |
+| Claude Code or plain Codex in an hc terminal | `/rename <name>` typed by `terminal.send` (with `if: idle` when idle), only when the status is idle or done and a fresh screen read shows the input empty or holding the suggestion; otherwise nothing is typed and the notice says to run `/rename` in the terminal |
+| herdr kind | `agent.rename`, as before |
+
+The claude kind refuses while the agent shows its TUI (the user runs
+`/rename` there). The TUI rename watches the title for 3 s and, when Claude
+counted the command as a turn the user had seen before, moves `herdr.seen`
+on so the row does not light up as done and unseen. On the view switch a
+controlled Claude's TUI title is carried to the stream face's
+`gjetr.session.name`.
 
 ## The settings tab
 
@@ -3205,9 +3283,13 @@ clients of that one thread.
   0.1–0.4 s. It speaks WebSocket (HTTP upgrade) on the socket. Never
   `ws://`.
 - **The TUI.** `<codex> resume --remote unix://<socket> <thread>`, the same
-  absolute program path as the server, in a terminal named
-  `gjetr-codex-<id8>-t`. hc's `name_taken` keeps two clients from starting
-  two.
+  absolute program path as the server, in a terminal named from the name
+  pattern as every other agent (`<folder>-n`), chosen at the first start and
+  kept as `gjetr.codex.name` on the server's terminal. hc's `name_taken`
+  keeps two clients from starting two: a TUI of the binding under the name
+  is the one; another terminal holding it moves the TUI to `<name>-2`,
+  `-3`, … (the same list on every client) and the label follows. A binding
+  from before has no label and keeps `gjetr-codex-<id8>-t`.
 - **The transport.** On the agent's machine, the Unix socket. From another
   machine, `ssh -T -o BatchMode=yes <host> <codex> app-server proxy --sock
   <path>` over child_process pipes, no shell and no PTY on the client side;

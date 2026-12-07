@@ -24,6 +24,29 @@ and pairs a phone ([mobile.md](mobile.md#setting-it-up)).
 Clicking a row opens the agent. On herdr, the button that appears on hover
 jumps to the pane in the herdr TUI, and a setting swaps the two.
 
+### Agent names
+
+On herdr-core and Claude run by Obsidian an agent shows the best name it
+has, the same in the list, on the phone, in the native view and on the
+terminal tab:
+
+1. the name you gave its tab in the Herdr app, when the agent is alone in
+   that tab;
+2. else the session's own name: what Claude or Codex named the
+   conversation, or what you named it;
+3. else the name it started with, from **Agent name pattern** (the folder
+   and a number).
+
+**Rename agent** (row menu, the native view's tab menu, the terminal tab's
+menu) names the session itself, so the name also shows in the Herdr app, in
+Claude's and Codex's own session lists and when the session is resumed. It
+never sends the model a message: managed Codex names its thread, a Claude
+that Gjetr runs gets `/rename`, and a Claude or Codex in its own terminal
+gets `/rename` typed only while it is idle and its input is empty. If the
+agent is working, wait for the turn to end; if there is text in its input,
+the notice tells you to run `/rename <name>` in the terminal yourself.
+Gjetr does not name Herdr tabs.
+
 ## Terminals
 
 A terminal tab attaches to the agent's pane in one of two modes, switchable

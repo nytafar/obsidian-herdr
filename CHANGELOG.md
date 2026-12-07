@@ -55,8 +55,33 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   agent is a live managed one before it connects; the phone never names a
   path. A phone with an older relay works as before, without managed Codex.
 
+- **Agents show the best name they have**, the same in the list, on the
+  phone, in the native view and on the terminal tab: the name you gave the
+  agent's tab in the Herdr app when it is alone there, else the name of the
+  session (what Claude or Codex named it, or you did), else the name it
+  started with from the name pattern.
+- **Rename agent names the session** on herdr-core and Claude run by
+  Obsidian, from the row menu on desktop and phone, the native view's and
+  the terminal's tab menu, so the name follows the session into the Herdr
+  app, Claude's and Codex's own session lists and a resume. It never sends
+  the model a message: managed Codex names its thread (also with `/rename` in
+  the native view), a Claude that Gjetr runs gets `/rename`, and a Claude or
+  Codex in its own terminal gets `/rename` typed only while it is idle with
+  an empty input; otherwise the notice says to run it there.
+
 Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
 Linux or macOS host, with Obsidian on that machine for now.
+
+### Changed
+
+- **Gjetr no longer names Herdr tabs.** A tab Gjetr made for an agent was
+  named after its folder, so the Herdr app stopped showing the session's
+  name on it. Tabs you named are read, never written.
+- **A managed Codex agent's terminal is named from the name pattern** like
+  every other agent, instead of `gjetr-codex-…-t`. Agents started before
+  keep their old name.
+- **Agents in the list are grouped by the Herdr tab they are in** as the
+  Herdr app lays them out; terminals the app placed were not grouped before.
 
 ### Fixed
 

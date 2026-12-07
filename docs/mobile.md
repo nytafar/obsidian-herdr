@@ -29,7 +29,8 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   gear for [the phone's settings](#the-phones-settings). The status line at
   the bottom names the runtime and switches between runtimes when the phone
   knows several. A long press on a row offers the native view, the terminal,
-  pin and terminate. A phone can keep the list in the left or right sidebar
+  pin, rename and terminate; rename names the session as on desktop
+  ([usage.md](usage.md#agent-names)). A phone can keep the list in the left or right sidebar
   instead (**Agent list** in the phone's settings): swipe it in, or tap the
   agents button, which opens that sidebar on the agents whatever it showed
   before. On a tablet the list always sits in a sidebar, the

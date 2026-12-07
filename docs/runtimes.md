@@ -347,8 +347,9 @@ the same way as for herdr.
   or the native view, marks it seen in herdr-app's shared `herdr.seen` label,
   so its "done" clears here, in herdr-app and on the phone.
 
-herdr-core has no tabs, splits, rename or pane focus, so those are left out
-rather than offered and refused.
+herdr-core has no tabs, splits or pane focus, so those are left out rather
+than offered and refused. Rename names the agent's session rather than the
+terminal, whose name is fixed ([usage.md](usage.md#agent-names)).
 
 - **The native view** works on herdr-core, on this machine and over SSH,
   for a Claude whose terminal carries the session hook's label (below). It
@@ -611,8 +612,10 @@ run and how many are stopped.
   does not stop them: their rows come back live when you switch back, and an
   agent left waiting on a permission waits for you.
 - **This machine only.** Over SSH, use herdr or herdr-core.
-- **No tabs, splits, focus or rename.** The row name is the folder's, made
-  unique like herdr's agent names.
+- **No tabs, splits or focus.** The row name is the folder's, made unique
+  like herdr's agent names, until the session has a name: **Rename agent**
+  sends Claude `/rename` (not while it works, and not while it shows its
+  terminal view, where you run `/rename` yourself).
 - **"Always allow in this project"** writes to the `.claude/settings.local.json`
   of the agent's git repository, not of its folder: in a vault that is a git
   repository, that is the vault's root, and the rule applies to every agent
