@@ -193,6 +193,33 @@ describe('the rows (§7 rule 2, §8.3)', () => {
 		expect(a.scope.list().find((pane) => pane.paneId === seeded.server)?.title).toBe(SERVER_STOPPED);
 	});
 
+	it('a TUI moved to another Herdr space keeps its row where the binding started, and is no row in the other (§7 rule 1)', async () => {
+		const rig = new ManagedRig();
+		const spaces = [
+			{ id: 'sp1', name: 'one', folder: VAULT, tabs: [], firstTerminal: null },
+			{ id: 'sp2', name: 'two', folder: '/elsewhere', tabs: [], firstTerminal: null },
+		];
+		const a = rig.client('a', { space: { setting: 'sp1', spaces } });
+		const b = rig.client('b', { space: { setting: 'sp2', spaces } });
+		const seeded = rig.seedBinding({ holder: a.clientId, scope: 'space:sp1', space: 'sp1' });
+		await settle();
+		const tui = seeded.tui ?? '';
+		const listed = (client: RigClient): string[] => client.scope.list().map((pane) => pane.paneId);
+		expect(listed(a)).toEqual([tui]);
+		expect(listed(b)).toEqual([]);
+		// The user moves the TUI into the other space in the Herdr app.
+		const raw = rig.core.terminals.get(tui);
+		if (raw) raw.labels = { ...raw.labels, 'herdr.space': 'sp2' };
+		rig.sync();
+		await settle();
+		expect(listed(a)).toEqual([tui]);
+		expect(a.agents.pane(tui)?.role).toBe('tui');
+		expect(a.scope.list()[0]).toMatchObject({ agent: 'codex', title: '' });
+		// Never plain Codex in the space it moved to, where closing would stop only the TUI.
+		expect(listed(b)).toEqual([]);
+		expect(b.watcher.snapshot(tui)).toBeNull();
+	});
+
 	it('a TUI with its server running is an ordinary Codex row', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');

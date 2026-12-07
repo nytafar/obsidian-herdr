@@ -332,14 +332,23 @@ export class HcManagedAgents implements ConversationSource {
 	 * The rows the scope's own rule does not make (§7 rule 2, §8.3), read off
 	 * the terminals now: the App Server alone, "Terminal closed", while its
 	 * TUI is gone; "App Server stopped" over whichever row is left once it
-	 * ended.
+	 * ended. A binding's TUI stays a row where the binding started, also
+	 * moved to another Herdr space, and a TUI started in another scope is
+	 * never a row here (§7 rule 1).
 	 */
 	rows(): ManagedRow[] {
-		const collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
+		const terminals = this.options.scope.terminals();
+		const key = this.scopeKey();
+		const collected = collectManagedBindings(terminals, key, this.options.endpointId, {
 			platformIssue: this.platformIssue(),
 		});
 		const rows: ManagedRow[] = [];
+		for (const terminal of terminals) {
+			const codex = readCodexLabels(terminal.labels);
+			if (codex?.role === 'tui' && codex.scope !== key) rows.push({ address: terminal.address, title: '', agentStatus: 'unknown', lay: 'drop' });
+		}
 		for (const binding of collected.bindings) {
+			if (binding.serverRunning && binding.tui) rows.push({ address: binding.tui, title: '', agentStatus: 'unknown', lay: 'keep' });
 			if (!binding.serverRunning) {
 				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true });
 			} else if (!binding.tui) {

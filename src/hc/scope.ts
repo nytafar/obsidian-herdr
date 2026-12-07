@@ -70,6 +70,15 @@ export interface ManagedRow {
 	serverStopped?: boolean;
 	/** Codex was updated under a running App Server: the row offers "Restart" for the new version (§8.3). */
 	canRestart?: boolean;
+	/**
+	 * How the row is laid: `state` (the default) puts the title and flags
+	 * over the row; `keep` is a binding's TUI, a row as the scope's own rule
+	 * would make it, kept here where the binding started when that rule
+	 * leaves it out (moved to another Herdr space, §7 rule 1); `drop` is a
+	 * TUI of a binding started in another scope, which is never a row here,
+	 * least of all a plain Codex one whose close stops only the TUI.
+	 */
+	lay?: 'state' | 'keep' | 'drop';
 }
 
 export class HcScope implements ConnectionScope {
@@ -403,9 +412,21 @@ export class HcScope implements ConnectionScope {
 			return;
 		}
 		for (const managedRow of managed) {
+			if (managedRow.lay === 'drop') {
+				next.delete(managedRow.address);
+				continue;
+			}
 			const terminal = this.store.get(managedRow.address);
 			if (!terminal) continue;
 			const old = this.rows.get(managedRow.address);
+			if (managedRow.lay === 'keep') {
+				if (next.has(managedRow.address)) continue;
+				const kept = toHcPaneState(terminal, scopeId, old?.statusChangedSeq ?? 0);
+				if (!kept) continue;
+				if (old && old.agentStatus !== kept.agentStatus) kept.statusChangedSeq = ++this.statusSeq;
+				next.set(kept.paneId, kept);
+				continue;
+			}
 			const row: PaneState = next.get(managedRow.address) ?? {
 				paneId: terminal.address,
 				workspaceId: scopeId,
