@@ -62,14 +62,23 @@ export interface PromptSent {
  * anyway" for this intent.
  */
 export class PromptUnconfirmed extends Error {
+	/**
+	 * `sendAnyway` false: the agent takes no "Send anyway" for it now (a
+	 * managed Codex agent's first message, which only a probe of Codex
+	 * settles, §21.1); the box says so without the button.
+	 */
 	constructor(
 		message: string,
 		readonly intentId: string,
+		readonly sendAnyway = true,
 	) {
 		super(message);
 		this.name = 'PromptUnconfirmed';
 	}
 }
+
+/** What "Send anyway" says it may do (spec 0.12.0, §21.2), in the box and on a queued row. */
+export const SEND_TWICE_WARNING = 'This may send the message twice.';
 
 /** What Send now hands over with: at the agent's next tool boundary (#159). */
 export const SEND_NOW: PromptSendOptions = {};
@@ -131,7 +140,7 @@ export interface PromptSender {
 	 * is none. The agent keeps it, not the box, so a view rebuilt or opened
 	 * after the loss offers it too.
 	 */
-	unconfirmed?(paneId: string): { message: string; intentId: string } | null;
+	unconfirmed?(paneId: string): { message: string; intentId: string; sendAnyway?: boolean } | null;
 	/**
 	 * A prompt of this client's that was unconfirmed and is now known to be
 	 * delivered (spec 0.12.0, §10.3), with the words it went with, so the box

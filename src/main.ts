@@ -499,6 +499,11 @@ export default class HerdrPlugin extends Plugin {
 	}
 
 	/** The registry changed: redraw what names it (`ListRuntime.refreshRuntimes`). */
+	/** The hidden managed Codex preview moved in `data.json` (spec 0.12.0, §8.1). */
+	codexPreviewChanged(): void {
+		this.listRuntime.settingsChanged();
+	}
+
 	refreshRuntimes(): void {
 		this.listRuntime.refreshRuntimes();
 	}

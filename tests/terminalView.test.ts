@@ -19,6 +19,7 @@ import {
 	lookingAt,
 	NativeLook,
 	openInTerminalSteps,
+	terminalRefusedText,
 	type TitleContext,
 } from '../src/views/terminalView';
 import type { SessionWatcher } from '../src/native/sessionWatcher';
@@ -1000,7 +1001,7 @@ describe('controlled agents in a terminal tab (#216)', () => {
 });
 
 describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
-	function steps(opened: { address: string } | { problem: string } | null) {
+	function steps(opened: { address: string } | { problem: string } | null, ready: Promise<string | null> = Promise.resolve(null)) {
 		const calls: string[] = [];
 		return {
 			calls,
@@ -1009,6 +1010,8 @@ describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
 				problem: (text: string) => void calls.push(`problem:${text}`),
 				attach: (address: string) => (calls.push(`attach:${address}`), Promise.resolve()),
 				show: (moveInput: boolean) => (calls.push(`show:${moveInput ? 'moves input' : 'view only'}`), Promise.resolve()),
+				ready: () => (calls.push('ready?'), ready),
+				back: () => (calls.push('back'), Promise.resolve()),
 				focus: () => void calls.push('focus'),
 			},
 		};
@@ -1017,7 +1020,27 @@ describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
 	it('moves the input once: the kind took it, so the switch to the terminal writes nothing again (E6)', async () => {
 		const run = steps({ address: 't21' });
 		await openInTerminalSteps(run.steps);
-		expect(run.calls).toEqual(['attach:t21', 'show:view only', 'focus']);
+		expect(run.calls).toEqual(['attach:t21', 'show:view only', 'ready?', 'focus']);
+	});
+
+	it('takes the focus only once the control attach answered, and goes back to the card when it is refused', async () => {
+		let answer!: (reason: string | null) => void;
+		const slow = steps({ address: 't21' }, new Promise((resolve) => (answer = resolve)));
+		const opening = openInTerminalSteps(slow.steps);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(slow.calls).toEqual(['attach:t21', 'show:view only', 'ready?']);
+		answer(null);
+		await opening;
+		expect(slow.calls.at(-1)).toBe('focus');
+		const refused = steps({ address: 't21' }, Promise.resolve('terminal t21 not found'));
+		await openInTerminalSteps(refused.steps);
+		expect(refused.calls).toEqual([
+			'attach:t21',
+			'show:view only',
+			'ready?',
+			`problem:${terminalRefusedText('terminal t21 not found')}`,
+			'back',
+		]);
 	});
 
 	it('a pane with no input owner is only switched, as the switch does; a problem switches nothing', async () => {

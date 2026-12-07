@@ -17,6 +17,7 @@ import { HcManagedCodex, hcScopeKey } from '../../src/hc/managedCodex';
 import { managedGuard, managedPromptSender, managedResponder } from '../../src/hc/managedSenders';
 import { managedSessionWatcher } from '../../src/hc/managedWatcher';
 import { HcScope } from '../../src/hc/scope';
+import type { HcSpace } from '../../src/hc/model';
 import { hcSessionWatcher } from '../../src/hc/sessionWatcher';
 import type { PromptSender } from '../../src/native/promptSender';
 import type { SessionWatcher } from '../../src/native/sessionWatcher';
@@ -90,7 +91,9 @@ export class ManagedRig {
 			/** How long a call to the core is waited for, by the bootstrap and the leases. */
 			callDeadlineMs?: number;
 			/** The connection's own preflight wiring, as the herdr-core kind gives it. */
-			preflight?: Pick<HcManagedAgentsOptions, 'preflightCwd' | 'live' | 'offerChanged'>;
+			preflight?: Pick<HcManagedAgentsOptions, 'preflightCwd' | 'live' | 'offerChanged' | 'startsChanged'>;
+			/** The runtime's Herdr space setting, and the spaces the core's `herdr-app` document lists. */
+			space?: { setting: string; spaces: HcSpace[] };
 		} = {},
 	): RigClient {
 		const base = this.core.requester(name);
@@ -102,8 +105,8 @@ export class ManagedRig {
 			if (method === 'doc.set') void Promise.resolve().then(() => this.docChanged());
 			return result;
 		};
-		const scope = new HcScope({ space: '', vaultPath: VAULT, vaultName: 'hvelv' });
-		if (!options.spacesLater) scope.setSpaces([]);
+		const scope = new HcScope({ space: options.space?.setting ?? '', vaultPath: VAULT, vaultName: 'hvelv' });
+		if (!options.spacesLater) scope.setSpaces(options.space?.spaces ?? []);
 		scope.reset(this.seq++, [...this.core.terminals.values()]);
 		const clientId = `client-${name}`;
 		// The client object is made below; its switch is read through this holder.
@@ -213,7 +216,16 @@ export class ManagedRig {
 	 * otherwise, and its lease with `owner` held by `holder`.
 	 */
 	seedBinding(
-		options: { exchanges?: [string, string][]; tui?: boolean; owner?: 'native' | 'terminal'; holder?: string | null; generation?: number } = {},
+		options: {
+			exchanges?: [string, string][];
+			tui?: boolean;
+			owner?: 'native' | 'terminal';
+			holder?: string | null;
+			generation?: number;
+			/** The scope key it was started in ({@link SCOPE_KEY} unless told), and the Herdr space its TUI is in. */
+			scope?: string;
+			space?: string;
+		} = {},
 	): { binding: ManagedBinding; server: string; tui: string | null; threadId: string; app: FakeAppServer } {
 		const bindingId = this.bindingId();
 		const generation = options.generation ?? 1;
@@ -227,10 +239,10 @@ export class ManagedRig {
 			name: serverTerminalName(bindingId),
 			cwd: `${VAULT}/notes`,
 			argv: ['codex', 'app-server'],
-			labels: { ...serverLabels({ bindingId, scope: SCOPE_KEY, generation, socket, codex, startedAt: this.now }), ...commitLabels(threadId) },
+			labels: { ...serverLabels({ bindingId, scope: options.scope ?? SCOPE_KEY, generation, socket, codex, startedAt: this.now }), ...commitLabels(threadId) },
 		});
 		const binding: ManagedBinding = {
-			session: { agent: 'codex', endpointId: 'local', scope: SCOPE_KEY, bindingId, sessionId: threadId, generation },
+			session: { agent: 'codex', endpointId: 'local', scope: options.scope ?? SCOPE_KEY, bindingId, sessionId: threadId, generation },
 			socket,
 			codex,
 			server: server.address,
@@ -242,7 +254,12 @@ export class ManagedRig {
 				name: tuiTerminalName(bindingId),
 				cwd: `${VAULT}/notes`,
 				argv: ['codex', 'resume'],
-				labels: { 'obsidian-herdr.agent': 'codex', 'obsidian-herdr.seen': '0', ...tuiLabels(binding) },
+				labels: {
+					'obsidian-herdr.agent': 'codex',
+					'obsidian-herdr.seen': '0',
+					...(options.space ? { 'herdr.space': options.space } : {}),
+					...tuiLabels(binding),
+				},
 			}).address;
 			binding.tui = tui;
 		}

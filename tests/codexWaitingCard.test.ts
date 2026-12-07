@@ -272,6 +272,80 @@ describe('§10.4 end to end, against the fake App Server', () => {
 		model.dispose();
 	});
 
+	it('a break in the link keeps the card and Open in terminal: a request stays until evidence it is gone (§21.3)', async () => {
+		for (const tui of [true, false]) {
+			const rig = new ManagedRig();
+			const a = rig.client('a', { agentOptions: { reconnectDelay: () => 60_000 } });
+			const seed = rig.seedBinding({ holder: a.clientId, tui });
+			await settle();
+			const address = seed.tui ?? seed.server;
+			const model = view(a, address);
+			await settle();
+			seed.app.autoComplete = false;
+			seed.app.askApproval(seed.threadId);
+			await settle();
+			expect(model.agentStatus).toBe('blocked');
+			// The link breaks (the TUI closed, Codex unreachable): no evidence the request went.
+			seed.app.dropConnections();
+			await settle();
+			expect(model.agentStatus).toBe('blocked');
+			expect(a.watcher.snapshot(address)?.agentStatus).toBe('blocked');
+			expect(model.request?.managed).toMatchObject({ state: 'carried', answers: [] });
+			const { el, host } = hostEl();
+			const card = new WaitingCardView({
+				model: () => model,
+				paneId: () => address,
+				keySender: { sendKeys: async () => {} },
+				responder: a.responder,
+				autoTrustFolders: () => false,
+				openInTerminal: () => {},
+				vaultPath: () => '/vault',
+				renderMarkdown: async () => {},
+				setPromptHidden: () => {},
+				notify: () => {},
+			});
+			card.update(host, model.agentStatus);
+			expect(el.findAll('herdr-native-waiting-action').map((button) => button.textContent)).toEqual(['Open in terminal']);
+			expect(el.findAll('herdr-native-waiting-hint').map((hint) => hint.textContent)).toEqual(['Checking…']);
+			model.dispose();
+		}
+	});
+
+	it('a late permit nothing was sent for is withdrawn, and the card gets its answer buttons back (§21.2)', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a', { callDeadlineMs: 30 });
+		const seed = rig.seedBinding({ holder: a.clientId });
+		await settle();
+		const address = seed.tui ?? '';
+		const model = view(a, address);
+		await settle();
+		seed.app.autoComplete = false;
+		seed.app.resolveOnAnswer = false;
+		seed.app.askApproval(seed.threadId);
+		await settle();
+		const request = model.request as PendingRequest;
+		expect(request.managed?.answers).toEqual(['allow', 'deny', 'allow-session']);
+		// The permit's write reaches the core only after its deadline: nothing is sent for it.
+		let land!: () => void;
+		rig.core.holdNext.set('doc.set', [new Promise<void>((resolve) => (land = resolve))]);
+		await a.responder.respond(address, request.id, { type: 'allow' }).catch(() => undefined);
+		await settle();
+		expect(seed.app.answers).toEqual([]);
+		// What the view hears: the surface draws the card again when the input moves (the
+		// connection's input listeners, which the agents' changes feed, as herdrCoreKind wires them).
+		const drawn: string[][] = [];
+		a.agents.onChange((moved) => {
+			if (moved === address) drawn.push([...(model.request?.managed?.answers ?? [])]);
+		});
+		land();
+		await settle(20);
+		const id = seed.binding.session.bindingId;
+		expect(rig.leaseDoc()?.leases[id]?.pending).toBeNull();
+		expect(drawn).toContainEqual([]);
+		expect(drawn.at(-1)).toEqual(['allow', 'deny', 'allow-session']);
+		model.dispose();
+	});
+
 	it('the terminal holds the input: the card is open, with no answer buttons', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');

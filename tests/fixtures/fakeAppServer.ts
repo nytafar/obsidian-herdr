@@ -195,6 +195,11 @@ export class FakeAppServer {
 		this.complete(thread, turn, 'completed');
 	}
 
+	/** Any notification, as the server sends it to every client on the thread (`turn/plan/updated`, ...). */
+	announce(threadId: string, method: string, params: Json): void {
+		this.notify(threadId, method, params);
+	}
+
 	/** Lets the answers and events under way arrive. */
 	settle(): Promise<void> {
 		return flush();

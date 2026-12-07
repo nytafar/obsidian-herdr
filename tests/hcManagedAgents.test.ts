@@ -31,6 +31,8 @@ import { effectivePaneView } from '../src/native/paneSurface';
 import { SessionModel } from '../src/native/sessionModel';
 import { codexProxyArgv } from '../src/runtime/herdrCoreKind';
 import { withPaneReason } from '../src/views/paneContext';
+import { PromptBox, PROMPT_DELIVERED } from '../src/native/promptBox';
+import { hostEl } from './fixtures/dom';
 import type { WireGuard } from '../src/native/agentControls';
 import { hcError, preflightOutput } from './fixtures/fakeManagedHc';
 import { ManagedRig, SCOPE_KEY, settle, SOCKET_DIR, VAULT, type RigClient } from './fixtures/managedRig';
@@ -90,6 +92,20 @@ describe('a managed pane in the native view (§6.1, §6.4)', () => {
 		expect(textOf(model)).toContain('hi there');
 		expect(textOf(model)).toContain('hello');
 		expect(model.loaded).toBe(true);
+		model.dispose();
+	});
+
+	it('tells the view the thread\'s status once the link is live, not hc\'s from before it (§9.4)', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const seeded = rig.seedBinding();
+		await settle();
+		const tui = seeded.tui ?? '';
+		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
+		model.start();
+		await settle(12);
+		expect(a.watcher.snapshot(tui)?.agentStatus).toBe('idle');
+		expect(model.agentStatus).toBe('idle');
 		model.dispose();
 	});
 
@@ -177,6 +193,33 @@ describe('the rows (§7 rule 2, §8.3)', () => {
 		rig.core.finish(seeded.server);
 		rig.sync();
 		expect(a.scope.list().find((pane) => pane.paneId === seeded.server)?.title).toBe(SERVER_STOPPED);
+	});
+
+	it('a TUI moved to another Herdr space keeps its row where the binding started, and is no row in the other (§7 rule 1)', async () => {
+		const rig = new ManagedRig();
+		const spaces = [
+			{ id: 'sp1', name: 'one', folder: VAULT, tabs: [], firstTerminal: null },
+			{ id: 'sp2', name: 'two', folder: '/elsewhere', tabs: [], firstTerminal: null },
+		];
+		const a = rig.client('a', { space: { setting: 'sp1', spaces } });
+		const b = rig.client('b', { space: { setting: 'sp2', spaces } });
+		const seeded = rig.seedBinding({ holder: a.clientId, scope: 'space:sp1', space: 'sp1' });
+		await settle();
+		const tui = seeded.tui ?? '';
+		const listed = (client: RigClient): string[] => client.scope.list().map((pane) => pane.paneId);
+		expect(listed(a)).toEqual([tui]);
+		expect(listed(b)).toEqual([]);
+		// The user moves the TUI into the other space in the Herdr app.
+		const raw = rig.core.terminals.get(tui);
+		if (raw) raw.labels = { ...raw.labels, 'herdr.space': 'sp2' };
+		rig.sync();
+		await settle();
+		expect(listed(a)).toEqual([tui]);
+		expect(a.agents.pane(tui)?.role).toBe('tui');
+		expect(a.scope.list()[0]).toMatchObject({ agent: 'codex', title: '' });
+		// Never plain Codex in the space it moved to, where closing would stop only the TUI.
+		expect(listed(b)).toEqual([]);
+		expect(b.watcher.snapshot(tui)).toBeNull();
 	});
 
 	it('a TUI with its server running is an ordinary Codex row', async () => {
@@ -614,6 +657,53 @@ describe('the first message is the start (§21.1)', () => {
 		expect(a.prompt.delivered?.(server, intentId)).toEqual({ text: 'first words' });
 	});
 
+	it('the prompt box offers no Send anyway for a first message no probe could tell, and says once it was delivered (§21.1, §21.2)', async () => {
+		const rig = new ManagedRig();
+		const a = rig.client('a');
+		const started = await a.agents.start(START, PLACEMENT);
+		if (!started.ok) throw new Error(started.reason);
+		const server = started.binding.server ?? '';
+		const app = rig.server(started.binding.socket);
+		const { el, host } = hostEl();
+		const notices: string[] = [];
+		// The tab follows the row to the TUI once it starts (§7 rule 8), and the box with it.
+		let address = server;
+		a.agents.onMoved((from, to) => {
+			if (from === address) address = to;
+		});
+		const box = new PromptBox({ paneId: () => address, sender: a.prompt, notify: (message) => notices.push(message) });
+		box.mount(host);
+		box.setStatus('idle');
+		app.muteAfter.add('turn/start');
+		el.find('herdr-native-prompt-input').value = 'first words';
+		const sending = box.send();
+		await settle();
+		app.muteAfter.clear();
+		app.mute = false;
+		a.codexRefused = true;
+		app.dropConnections();
+		await sending;
+		await settle();
+		const agent = a.agents.agent(started.binding);
+		expect(agent.phase).toBe('unconfirmed');
+		box.refresh();
+		const receipt = el.find('herdr-native-prompt-receipt');
+		expect(receipt.hasClass('herdr-is-hidden')).toBe(false);
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(FIRST_UNCONFIRMED);
+		// The agent refuses every send in this phase, Send anyway too: the box does not offer it. Try again stays on the problem line.
+		expect(el.findAll('herdr-native-prompt-send-anyway')).toHaveLength(0);
+		expect(el.findAll('herdr-native-prompt-receipt-warning')).toHaveLength(0);
+		expect(el.find('herdr-native-prompt-input').value).toBe('first words');
+		a.codexRefused = false;
+		await wait(80);
+		await settle();
+		expect(agent.phase).toBe('thread');
+		box.refresh();
+		expect(receipt.find('herdr-native-prompt-receipt-text').textContent).toBe(PROMPT_DELIVERED);
+		expect(el.find('herdr-native-prompt-input').value).toBe('');
+		expect(notices).toEqual([]);
+	});
+
 	it('Try again in the unconfirmed phase asks Codex now, without waiting out the rest', async () => {
 		const rig = new ManagedRig();
 		// A rest between probes far longer than the test: only Try again can ask.
@@ -774,7 +864,7 @@ describe('the first message is the start (§21.1)', () => {
 		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
 	});
 
-	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI, no timer for it; it lists it for Remove', async () => {
+	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI; once the grace ends on a quiet core it lists it for Remove and tells the settings', async () => {
 		const rig = new ManagedRig();
 		const bindingId = rig.bindingId();
 		const threadId = 'thread-left';
@@ -792,25 +882,40 @@ describe('the first message is the start (§21.1)', () => {
 			},
 		}).address;
 		const woken: number[] = [];
+		let told = 0;
 		const mac = rig.client('mac', {
 			platformIssue: () => MANAGED_UNAVAILABLE,
 			wakeDelay: (ms) => (woken.push(ms), Math.min(ms, 5)),
+			preflight: { startsChanged: () => void told++ },
 		});
 		await settle();
-		// Inside the grace: no read of the core is set up for when it ends.
-		expect(woken).toEqual([]);
+		// Inside the grace: nothing for Remove yet, and a read of the core is set up for when it ends.
+		expect(mac.agents.bindings().unfinished).toEqual([]);
+		expect(mac.agents.unfinishedStarts()).toEqual([]);
+		// (The rig's clock stands still while the shortened wait passes, so the wake finds the grace running and asks again.)
+		expect(woken.length).toBeGreaterThan(0);
+		expect(new Set(woken)).toEqual(new Set([UNFINISHED_GRACE_MS]));
+		// The grace ends. The settings drawn before the wake read the list as it is now, not as last read.
 		rig.now += UNFINISHED_GRACE_MS;
-		rig.sync();
+		expect(mac.agents.unfinishedStarts()).toEqual([{ address: server, bindingId }]);
+		// The core stays quiet; the wake reads it, and the settings hear of it.
 		await wait(40);
 		await settle(20);
 		expect(app.requests.filter((request) => request.method === 'thread/resume')).toHaveLength(0);
 		expect(rig.labels(server)?.thread).toBeNull();
 		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toHaveLength(0);
 		expect(mac.agents.bindings().unfinished).toEqual([{ address: server, bindingId }]);
-		expect(woken).toEqual([]);
+		expect(told).toBe(1);
+		// No recovery means nothing more to wake for.
+		const wakes = woken.length;
+		await wait(40);
+		expect(woken).toHaveLength(wakes);
 		// Remove works from here: the server goes, and nothing was published.
 		expect(await mac.bootstrap.removeUnfinished(server)).toBe(true);
 		expect(rig.core.terminals.has(server)).toBe(false);
+		await settle(10);
+		expect(mac.agents.unfinishedStarts()).toEqual([]);
+		expect(told).toBe(2);
 	});
 
 	it('a probe that came before the first turn reached Codex is asked again after a rest: the turn that landed is committed', async () => {

@@ -531,6 +531,10 @@ export class ManagedAgent {
 		}
 		sink(delivery);
 		if (delivery.type === 'snapshot' || delivery.type === 'ended') this.host.changed?.();
+		// The link is live only once its snapshot has been handed over: the
+		// status the row shows from then on (§9.4) is told again after that,
+		// when the epoch no longer reads as closed.
+		if (delivery.type === 'snapshot') void Promise.resolve().then(() => this.host.changed?.());
 	}
 
 	// ------------------------------------------------------------ control ---
@@ -580,7 +584,7 @@ export class ManagedAgent {
 	 * of Obsidian. Null for none, for one still on its way in this process,
 	 * and for another client's.
 	 */
-	unconfirmedPrompt(): { message: string; intentId: string } | null {
+	unconfirmedPrompt(): { message: string; intentId: string; sendAnyway: boolean } | null {
 		const pending = this.host.lease.lease()?.pending;
 		if (!pending || pending.type !== 'prompt' || pending.by !== this.host.clientId) return null;
 		if (pending.generation !== this.binding.session.generation) return null;
@@ -591,7 +595,12 @@ export class ManagedAgent {
 			: client
 				? pendingUnconfirmed(pending, client)
 				: pending.state === 'unconfirmed';
-		return unconfirmed ? { message: UNCONFIRMED_PROMPT, intentId: pending.intentId } : null;
+		if (!unconfirmed) return null;
+		// The first message, which no probe could tell (§21.1): every send is refused until Codex says, "Send anyway" too.
+		if (this.phaseNow === 'unconfirmed' && this.firstUnknown?.intentId === pending.intentId) {
+			return { message: FIRST_UNCONFIRMED, intentId: pending.intentId, sendAnyway: false };
+		}
+		return { message: UNCONFIRMED_PROMPT, intentId: pending.intentId, sendAnyway: true };
 	}
 
 	/**
@@ -626,13 +635,17 @@ export class ManagedAgent {
 
 	/**
 	 * The status a row and a view show (§9.4): the thread's while a link is
-	 * open, else hc's for the terminal (`fallback`).
+	 * open, else hc's for the terminal (`fallback`). A request the thread
+	 * still holds keeps it `blocked` while the link is down: a break is no
+	 * evidence the request is gone (§21.3), so its card and "Open in
+	 * terminal" stay.
 	 */
 	status(fallback: AgentStatus): AgentStatus {
 		const thread = this.thread;
 		if (this.phaseNow === 'starting') return 'working';
 		if (this.stopped) return 'unknown';
-		if (!thread || thread.openEpoch() === null) return fallback;
+		if (!thread) return fallback;
+		if (thread.openEpoch() === null) return thread.facts().requests.length > 0 ? 'blocked' : fallback;
 		const status = thread.threadStatus();
 		const facts = thread.facts();
 		if (facts.requests.length > 0 || facts.waiting) return 'blocked';

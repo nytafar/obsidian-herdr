@@ -181,7 +181,7 @@ describe('E3, E4: settling, and the block on an unconfirmed send', () => {
 		const id = seeded.binding.session.bindingId;
 		const pending = rig.leaseDoc()?.leases[id]?.pending as { intentId: string };
 		// What a prompt box mounted now reads: no intent id of its own needed.
-		expect(a.prompt.unconfirmed?.(tui)).toEqual({ message: 'Not confirmed as sent. Check the conversation before sending again.', intentId: pending.intentId });
+		expect(a.prompt.unconfirmed?.(tui)).toEqual({ message: 'Not confirmed as sent. Check the conversation before sending again.', intentId: pending.intentId, sendAnyway: true });
 		await a.prompt.send(tui, 'lost on the way', undefined, { sendAnyway: pending.intentId });
 		await settle();
 		expect(turnStarts(rig, socket)).toEqual(['lost on the way', 'lost on the way']);

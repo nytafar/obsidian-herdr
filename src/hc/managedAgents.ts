@@ -141,6 +141,8 @@ export interface HcManagedAgentsOptions {
 	live?(): boolean;
 	/** The connection's preflight answered: what offers "Codex (managed)" or says why not draws again. */
 	offerChanged?(): void;
+	/** The unfinished starts listed for Remove changed with a read: the settings' status lines draw again. */
+	startsChanged?(): void;
 	/** Overrides for the agents, in tests. */
 	agentOptions?: Partial<Pick<ManagedAgentHost, 'lingerMs' | 'firstTurnWaitMs' | 'reconnectDelay' | 'checkingMs' | 'answerConfirmMs'>>;
 }
@@ -258,6 +260,17 @@ export class HcManagedAgents implements ConversationSource {
 		return run;
 	}
 
+	/**
+	 * What the platform rule reads moved (the hidden preview turned on or
+	 * off while connected, §8.1): the bindings are read again under it now,
+	 * not at the next terminal event, and whoever shows the offer is told.
+	 */
+	platformChanged(): void {
+		if (this.disposed) return;
+		this.sync();
+		this.options.offerChanged?.();
+	}
+
 	/** The connection went: what its check found, or is still finding, is not the next one's. */
 	forgetPreflight(): void {
 		this.preflightGeneration++;
@@ -329,17 +342,44 @@ export class HcManagedAgents implements ConversationSource {
 	}
 
 	/**
+	 * The unfinished starts for Remove (§8.2), read off the terminals now
+	 * rather than as the last read left them: a start whose grace ended
+	 * since is listed even before the wake for it reads the core.
+	 */
+	unfinishedStarts(): CollectedBindings['unfinished'] {
+		if (this.disposed) return [];
+		return this.collect().unfinished;
+	}
+
+	private collect(): CollectedBindings {
+		return collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
+			platformIssue: this.platformIssue(),
+			inFlight: new Set(this.inFlight.keys()),
+			now: this.now(),
+		});
+	}
+
+	/**
 	 * The rows the scope's own rule does not make (§7 rule 2, §8.3), read off
 	 * the terminals now: the App Server alone, "Terminal closed", while its
 	 * TUI is gone; "App Server stopped" over whichever row is left once it
-	 * ended.
+	 * ended. A binding's TUI stays a row where the binding started, also
+	 * moved to another Herdr space, and a TUI started in another scope is
+	 * never a row here (§7 rule 1).
 	 */
 	rows(): ManagedRow[] {
-		const collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
+		const terminals = this.options.scope.terminals();
+		const key = this.scopeKey();
+		const collected = collectManagedBindings(terminals, key, this.options.endpointId, {
 			platformIssue: this.platformIssue(),
 		});
 		const rows: ManagedRow[] = [];
+		for (const terminal of terminals) {
+			const codex = readCodexLabels(terminal.labels);
+			if (codex?.role === 'tui' && codex.scope !== key) rows.push({ address: terminal.address, title: '', agentStatus: 'unknown', lay: 'drop' });
+		}
 		for (const binding of collected.bindings) {
+			if (binding.serverRunning && binding.tui) rows.push({ address: binding.tui, title: '', agentStatus: 'unknown', lay: 'keep' });
 			if (!binding.serverRunning) {
 				rows.push({ address: binding.tui ?? binding.server, title: SERVER_STOPPED, agentStatus: 'unknown', serverStopped: true });
 			} else if (!binding.tui) {
@@ -716,11 +756,8 @@ export class HcManagedAgents implements ConversationSource {
 	sync(): void {
 		if (this.disposed) return;
 		const before = new Set(this.collected.bindings.map((binding) => binding.session.bindingId));
-		this.collected = collectManagedBindings(this.options.scope.terminals(), this.scopeKey(), this.options.endpointId, {
-			platformIssue: this.platformIssue(),
-			inFlight: new Set(this.inFlight.keys()),
-			now: this.options.now?.() ?? Date.now(),
-		});
+		const startsBefore = startsKey(this.collected);
+		this.collected = this.collect();
 		const changed = new Set<string>();
 		// A binding that came or went with this read is news to whoever reads its panes, with or without an agent.
 		const after = new Set(this.collected.bindings.map((binding) => binding.session.bindingId));
@@ -770,6 +807,7 @@ export class HcManagedAgents implements ConversationSource {
 		for (const binding of this.collected.bindings) this.dropOlderPending(binding);
 		// Another window's start still in its grace is read again when the grace ends: a quiet core sends nothing then.
 		if (this.collected.graceEnds !== undefined) this.wakeBy(this.collected.graceEnds);
+		if (startsKey(this.collected) !== startsBefore) this.options.startsChanged?.();
 	}
 
 	/**
@@ -950,6 +988,11 @@ export class HcManagedAgents implements ConversationSource {
 }
 
 export { MANAGED_UNAVAILABLE };
+
+/** What the settings list for Remove, as one value to compare reads by. */
+function startsKey(collected: CollectedBindings): string {
+	return collected.unfinished.map((start) => start.address).join('\n');
+}
 
 /** Each connection's managed agents, by its scope: what the kind and the plugin look up. */
 const registries = new WeakMap<object, HcManagedAgents>();

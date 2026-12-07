@@ -317,6 +317,17 @@ export class ListRuntime {
 		await this.reconnect();
 	}
 
+	/**
+	 * A setting the kinds read per call changed outside the settings tab
+	 * (the hidden `codexManagedRemotePreview`, spec 0.12.0, §8.1): each kind
+	 * decides again, and the list and the settings draw what it decided.
+	 */
+	settingsChanged(): void {
+		for (const kind of Object.values(this.kinds)) kind.settingsChanged?.();
+		this.connectionChanged();
+		this.hooks.refreshList();
+	}
+
 	/** The registry changed (a name, the list, the active one): redraw what names it. */
 	refreshRuntimes(): void {
 		const runtimes = this.env.settings().runtimes;

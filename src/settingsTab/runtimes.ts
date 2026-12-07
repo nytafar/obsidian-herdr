@@ -476,9 +476,20 @@ export function runtimePage(
 					desc: 'What the + button in the agent list and the folder menus start on this runtime.',
 					// Claude run by Obsidian has Claude only, so it has no choice to make.
 					visible: when((r) => RUNTIME_KIND_FACTS[r.kind].agents !== 'claude'),
+					// Drawn again when the connection moves: a preflight that answered
+					// puts "Codex (managed)" on offer, or takes it away (spec 0.12.0, §11.1).
 					render: (setting) => {
-						const current = runtime();
-						if (current) host.drawDefaultAgent(blockOf(setting), current);
+						const el = blockOf(setting);
+						let drawn = false;
+						const draw = (): void => {
+							const current = runtime();
+							if (!current) return;
+							if (drawn) el.empty();
+							drawn = true;
+							host.drawDefaultAgent(el, current);
+						};
+						draw();
+						return host.connection.onChange(draw);
 					},
 				},
 				problemsDefinition(id, runtime, host),

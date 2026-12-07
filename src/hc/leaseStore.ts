@@ -26,7 +26,6 @@ import {
 	LEASE_DOC,
 	leaseOf,
 	readLeaseDoc,
-	sameLease,
 	takeOver,
 	withLease,
 	yieldToTerminal,
@@ -142,30 +141,24 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 	lease(bindingId: string): BindingLease {
 		const known = this.held.get(bindingId);
 		if (known) return known.view;
-		const port = leasePort(this.doc, bindingId, this.options.client, this.options.now);
-		const track = async <T,>(run: () => Promise<T>): Promise<T> => {
-			const before = port.lease();
-			try {
-				return await run();
-			} finally {
-				if (!sameLease(before, port.lease())) this.emit(bindingId);
-			}
+		// Every move of the local copy is told, also one the port makes by itself
+		// with no call waiting on it (a late permit withdrawn after a doc event):
+		// a copy moved before the next read would otherwise read the same and tell nobody.
+		const port = leasePort(this.doc, bindingId, this.options.client, this.options.now, () => this.emit(bindingId));
+		const write = async (step: (lease: InputLease | null) => InputLease | 'owner-unknown'): Promise<LeaseWrite> => {
+			const result = await updateLease(this.doc, bindingId, step);
+			if (result.status !== 'rejected' && result.lease) port.observe(this.wrap(bindingId, result.lease));
+			return result;
 		};
-		const write = (step: (lease: InputLease | null) => InputLease | 'owner-unknown'): Promise<LeaseWrite> =>
-			track(async () => {
-				const result = await updateLease(this.doc, bindingId, step);
-				if (result.status !== 'rejected' && result.lease) port.observe(this.wrap(bindingId, result.lease));
-				return result;
-			});
 		const view: BindingLease = {
-			permit: (ask) => track(() => port.permit(ask)),
-			settle: (intentId) => track(() => port.settle(intentId)),
-			unconfirm: (intentId) => track(() => port.unconfirm(intentId)),
-			withdraw: (intentId, restore) => track(() => port.withdraw(intentId, restore)),
+			permit: (ask) => port.permit(ask),
+			settle: (intentId) => port.settle(intentId),
+			unconfirm: (intentId) => port.unconfirm(intentId),
+			withdraw: (intentId, restore) => port.withdraw(intentId, restore),
 			outcome: (of) => port.outcome(of),
-			settleWhere: (gone) => track(() => port.settleWhere(gone)),
+			settleWhere: (gone) => port.settleWhere(gone),
 			client: this.options.client,
-			stop: (generation) => track(() => port.stop(generation)),
+			stop: (generation) => port.stop(generation),
 			pending: () => port.pending(),
 			lease: () => port.lease(),
 			read: () => this.loaded,
@@ -221,11 +214,8 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 				}
 				this.loaded = true;
 				this.lastValue = value;
-				for (const [bindingId, { port }] of this.held) {
-					const before = port.lease();
-					port.observe(value);
-					if (!sameLease(before, port.lease())) this.emit(bindingId);
-				}
+				// Each port tells of its own binding when its copy moved.
+				for (const { port } of this.held.values()) port.observe(value);
 			} while (this.again);
 		};
 		this.reading = run().finally(() => {
@@ -293,11 +283,7 @@ export class HcLeaseStore implements ManagedLeaseSeam {
 				// A lost reply: the next read says whether it landed.
 			}
 		}
-		const held = this.held.get(bindingId);
-		if (held) {
-			held.port.observe(null);
-			this.emit(bindingId);
-		}
+		this.held.get(bindingId)?.port.observe(null);
 	}
 
 	/** Whether an entry is still what an uncommitted start's first permit made of it (§21.1). */

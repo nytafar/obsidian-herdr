@@ -440,6 +440,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					preflightCwd: agentsRoot,
 					live: () => client.state === 'connected',
 					offerChanged: () => host.managedCodexChanged?.(),
+					startsChanged: () => host.managedCodexChanged?.(),
 					channel: (binding) => openWebSocket(transport(binding.socket, binding.codex.path)),
 					bootstrap: new HcManagedCodex({
 						send,
@@ -543,6 +544,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			for (const { link } of links.values()) link.dispose();
 			links.clear();
 			return Promise.resolve();
+		},
+		// The hidden preview moved (§8.1): each connection's bindings are read again under it.
+		settingsChanged: () => {
+			for (const agents of managedByEndpoint.values()) agents.platformChanged();
 		},
 		// A runtime gone from the registry takes its link along.
 		registryChanged: (runtimes) => {

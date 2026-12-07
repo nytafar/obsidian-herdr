@@ -100,7 +100,7 @@ import {
 	promptBoxStyleClass,
 	type PromptBoxStyle,
 } from './composerLook';
-import { imagesUnavailable, PromptUnconfirmed, type PromptSender } from './promptSender';
+import { imagesUnavailable, PromptUnconfirmed, SEND_TWICE_WARNING, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import type { PaneQueue } from './promptQueue';
@@ -410,8 +410,7 @@ export function sendButtonLabel(
 	return alwaysIcons || iconsOnly(style) ? words : null;
 }
 
-/** What "Send anyway" says it may do (spec 0.12.0, §21.2). */
-export const SEND_TWICE_WARNING = 'This may send the message twice.';
+export { SEND_TWICE_WARNING };
 
 /** What the line says once a prompt that was not confirmed turns out delivered (spec 0.12.0, §10.3). */
 export const PROMPT_DELIVERED = 'This message was delivered.';
@@ -473,6 +472,8 @@ export class PromptBox {
 	private receiptAnyway: string | null = null;
 	/** Whether the line came from the sender's own record ({@link PromptSender.unconfirmed}), which a redraw keeps in step. */
 	private receiptFromSender = false;
+	/** Whether the line offers "Send anyway" for {@link receiptAnyway}. */
+	private receiptOffers = false;
 	/** The strip's remove buttons' listeners, replaced on every draw. */
 	private imagesComponent: Component | null = null;
 	private status: AgentStatus = 'unknown';
@@ -1053,7 +1054,8 @@ export class PromptBox {
 		const images = this.images;
 		if (text.trim() === '' && !images.length) return;
 		// "Send anyway" only for a prompt the sender still holds unconfirmed: one found delivered since is not sent again.
-		if (anyway && this.options.sender.unconfirmed && this.options.sender.unconfirmed(this.options.paneId())?.intentId !== anyway.sendAnyway) {
+		const record = anyway && this.options.sender.unconfirmed ? this.options.sender.unconfirmed(this.options.paneId()) : undefined;
+		if (anyway && record !== undefined && (record?.intentId !== anyway.sendAnyway || record.sendAnyway === false)) {
 			this.render();
 			return;
 		}
@@ -1111,7 +1113,7 @@ export class PromptBox {
 			pending?.failed();
 			// Not known to have arrived (§10.3): the text stays, and only the user sends it again.
 			if (error instanceof PromptUnconfirmed) {
-				this.showReceipt({ text: error.message, anyway: error.intentId });
+				this.showReceipt({ text: error.message, anyway: error.intentId, offer: error.sendAnyway });
 				// Where the sender keeps the record (§21.2), the line follows it: proof of delivery later takes Send anyway away.
 				this.receiptFromSender = this.options.sender.unconfirmed !== undefined;
 			} else this.notify(sendFailureMessage(error));
@@ -1126,19 +1128,21 @@ export class PromptBox {
 	 * With `anyway`, the prompt is not confirmed as sent: "Send anyway" sends
 	 * the box's text again, saying in so many words that it may arrive twice.
 	 */
-	private showReceipt(receipt: { text: string; anyway?: string } | null): void {
+	private showReceipt(receipt: { text: string; anyway?: string; offer?: boolean } | null): void {
 		const el = this.receiptEl;
 		if (!el) return;
 		this.receiptComponent?.unload();
 		this.receiptComponent = null;
 		this.receiptAnyway = receipt?.anyway ?? null;
+		this.receiptOffers = receipt?.anyway !== undefined && receipt.offer !== false;
 		this.receiptFromSender = false;
 		el.empty();
 		el.toggleClass('herdr-is-hidden', receipt === null);
 		if (!receipt) return;
 		el.createSpan({ cls: 'herdr-native-prompt-receipt-text', text: receipt.text });
 		const intentId = receipt.anyway;
-		if (intentId === undefined) return;
+		// Not offered where the agent takes no "Send anyway" now (a first message only Codex settles, §21.1).
+		if (intentId === undefined || receipt.offer === false) return;
 		el.createSpan({ cls: 'herdr-native-prompt-receipt-warning', text: SEND_TWICE_WARNING });
 		const component = new Component();
 		component.load();
@@ -1188,8 +1192,9 @@ export class PromptBox {
 		if (!sender.unconfirmed || this.sending || !this.receiptEl) return;
 		const now = sender.unconfirmed(this.options.paneId());
 		if (now) {
-			if (this.receiptAnyway === now.intentId) return;
-			this.showReceipt({ text: now.message, anyway: now.intentId });
+			const offer = now.sendAnyway !== false;
+			if (this.receiptAnyway === now.intentId && this.receiptOffers === offer) return;
+			this.showReceipt({ text: now.message, anyway: now.intentId, offer });
 			this.receiptFromSender = true;
 		} else if (this.receiptFromSender) {
 			const intentId = this.receiptAnyway;

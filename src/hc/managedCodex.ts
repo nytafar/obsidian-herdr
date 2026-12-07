@@ -200,8 +200,9 @@ export function collectManagedBindings(
 			refuse('its App Server was started for another vault');
 			continue;
 		}
-		// A client the platform rule refuses recovers no start and wakes for no grace (§8.1): its unfinished starts are
-		// listed for Remove only, without the first message's thread anything could commit them from.
+		// A client the platform rule refuses recovers no start (§8.1): its unfinished starts are listed for Remove only,
+		// without the first message's thread anything could commit them from. It still wakes when a young one's grace
+		// ends, or a start abandoned while young would never be offered for Remove on a quiet core.
 		const platformIssue = options.platformIssue ?? null;
 		const thread = server.codex.thread;
 		if (!thread) {
@@ -211,7 +212,7 @@ export function collectManagedBindings(
 				if (!young) {
 					const first = platformIssue === null ? server.codex.first : null;
 					out.unfinished.push({ address: server.terminal.address, bindingId, ...(first ? { first } : {}) });
-				} else if (startedAt !== null && platformIssue === null) {
+				} else if (startedAt !== null) {
 					out.graceEnds = Math.min(out.graceEnds ?? Number.POSITIVE_INFINITY, startedAt + UNFINISHED_GRACE_MS);
 				}
 			}

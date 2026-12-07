@@ -199,8 +199,8 @@ export class HerdrSettingTab extends PluginSettingTab {
 			managedStarts: {
 				unfinished: (id) =>
 					managedAgentsOf(plugin.endpoints.session(id)?.scope)
-						?.bindings()
-						.unfinished.map((start) => start.address) ?? [],
+						?.unfinishedStarts()
+						.map((start) => start.address) ?? [],
 				remove: async (id, address) =>
 					(await managedAgentsOf(plugin.endpoints.session(id)?.scope)?.bootstrap.removeUnfinished(address)) ?? false,
 			},

@@ -492,6 +492,17 @@ describe('a runtime’s page', () => {
 		expect(recorded.calls).toEqual(['drawDefaultAgent']);
 	});
 
+	it('draws the default agent again when the connection moves: a preflight that answered offers Codex (managed) there too', () => {
+		const recorded = recordRuntimesHost();
+		const { setting, cleanup } = rendered(named(pageOf(settingsOf(), recorded.host, 'local'), 'Default agent'));
+		expect(recorded.calls).toEqual(['drawDefaultAgent']);
+		recorded.connection.changed();
+		expect(recorded.calls).toEqual(['drawDefaultAgent', 'drawDefaultAgent']);
+		expect(setting.settingEl.emptied).toBe(2);
+		(cleanup as () => void)();
+		expect(recorded.connection.listeners.size).toBe(0);
+	});
+
 	it('switches to the runtime from its page, and reconnects the active one', async () => {
 		const settings = twoRuntimes();
 		const { calls, host } = recordRuntimesHost();

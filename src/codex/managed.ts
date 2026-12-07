@@ -244,6 +244,9 @@ export function socketPath(dir: string, bindingId: string, generation: number): 
 	return `${dir.replace(/\/+$/, '')}/${socketFileName(bindingId, generation)}`;
 }
 
+/** A binding id as long as every one is (a UUID), for the preflight's check of the socket path a start would use. */
+const SAMPLE_BINDING_ID = '00000000-0000-4000-8000-000000000000';
+
 /** The longest socket path a Unix socket takes here, in bytes (§8.1, under 100). */
 export const MAX_SOCKET_PATH_BYTES = 99;
 
@@ -463,6 +466,12 @@ export function parsePreflight(stdout: string, program: string): PreflightResult
 	if (facts.get('remote') !== '1') return { ok: false, reason: `Codex ${version} cannot open a remote session in its TUI` };
 	const dir = (facts.get('dir') ?? '').replace(/\/+$/, '');
 	if (!dir.startsWith('/')) return { ok: false, reason: 'the socket folder on the agent host is not an absolute path' };
+	// The whole path a start would listen on, not the folder alone: a folder that leaves no room is no offer (§8.1).
+	const longest = socketPath(dir, SAMPLE_BINDING_ID, 1);
+	const bytes = new TextEncoder().encode(longest).length;
+	if (bytes > MAX_SOCKET_PATH_BYTES) {
+		return { ok: false, reason: `the socket path in ${dir} would be ${bytes} bytes, more than a Unix socket takes` };
+	}
 	return { ok: true, codex, version, dir, note: TESTED_CODEX_VERSIONS.includes(version) ? null : UNTESTED_VERSION };
 }
 
