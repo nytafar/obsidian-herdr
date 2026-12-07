@@ -232,8 +232,8 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 		expect(statusDrawn).toBeGreaterThan(0);
 	});
 
-	it('an SSH runtime from a Mac offers it with the hidden preview on, once the preflight answered', async () => {
-		const r = rig(OMA, 'darwin', { codexManagedRemotePreview: true });
+	it('an SSH runtime from a Mac offers it once the preflight answered', async () => {
+		const r = rig(OMA, 'darwin');
 		await connect(r);
 		expect(stateOf(r)).toBe('connected');
 		expect(r.preflights).toHaveLength(1);
@@ -247,8 +247,8 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 		expect(r.runtime.endpoints.managedCodexReason(OMA)).toBeNull();
 	});
 
-	it('an SSH runtime from a Mac without the preview says the platform rule, and asks no preflight', async () => {
-		const r = rig(OMA, 'darwin');
+	it('an SSH runtime from Windows says the platform rule, and asks no preflight', async () => {
+		const r = rig(OMA, 'win32');
 		await connect(r);
 		expect(r.preflights).toHaveLength(0);
 		expect(await r.menu()).not.toContain('Codex (managed)');
@@ -268,7 +268,7 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 	});
 
 	it('a failed preflight leaves plain Codex and gives its reason', async () => {
-		const r = rig(OMA, 'darwin', { codexManagedRemotePreview: true });
+		const r = rig(OMA, 'darwin');
 		await connect(r);
 		await answerPreflights(r, PREFLIGHT_PASSED.replace('ver=codex-cli 0.174.0', 'ver=codex-cli 0.160.0'));
 		const menu = await r.menu();
@@ -281,7 +281,7 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 		});
 	});
 
-	it('the preview turned on while connected makes an existing binding managed at once, with no terminal event (§8.1)', async () => {
+	it('an existing binding on a Linux host over SSH from a Mac is managed as the connection comes up (§8.1)', async () => {
 		const bindingId = '0000000a-0000-4000-8000-000000000000';
 		const scope = 'space:s1';
 		const socket = '/run/user/1000/gjetr/codex/0000000a-1.sock';
@@ -307,10 +307,6 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 		await connect(r);
 		const agents = managedAgentsOf(r.runtime.current?.scope);
 		expect(agents?.scopeKey()).toBe(scope);
-		expect(agents?.pane('t2')).toBeNull();
-		r.settings.codexManagedRemotePreview = true;
-		// What main.ts runs when data.json changed under it (onExternalSettingsChange).
-		r.runtime.settingsChanged();
 		expect(agents?.pane('t2')?.role).toBe('tui');
 	});
 
@@ -332,8 +328,8 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 			// Another window's start, just begun: no thread yet, and its window went.
 			const labels = serverLabels({ bindingId, scope, generation: 1, socket, codex, startedAt: Date.now() });
 			const server = { address: 't1', name: 'gjetr-codex-0000000b', state: 'live', cwd: '/home/lasse/hvelv', cols: 80, rows: 24, turn: 0, status: { state: 'idle' }, labels };
-			// A Mac without the preview: refused.
-			const r = rig(OMA, 'darwin', {}, [server]);
+			// Windows over SSH: refused.
+			const r = rig(OMA, 'win32', {}, [server]);
 			await connect(r);
 			// What the settings tab reads for its status lines, and hears change by (src/settingsTab/tab.ts).
 			const unfinished = (): string[] =>
@@ -355,18 +351,5 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 			vi.useRealTimers();
 			useHostTimers({ set: (handler, ms) => setTimer(handler, ms), clear: (timer) => clearTimer(timer as Parameters<typeof clearTimer>[0]) });
 		}
-	});
-
-	it('the preview turned on while connected asks the preflight then, not only on the next connection', async () => {
-		const r = rig(OMA, 'darwin');
-		await connect(r);
-		expect(r.preflights).toHaveLength(0);
-		r.settings.codexManagedRemotePreview = true;
-		// Opening the menu, or the settings, is what notices.
-		expect(await r.menu()).not.toContain('Codex (managed)');
-		for (let tick = 0; tick < 8; tick++) await settle();
-		expect(r.preflights).toHaveLength(1);
-		await answerPreflights(r, PREFLIGHT_PASSED);
-		expect(await r.menu()).toContain('Codex (managed)');
 	});
 });

@@ -158,8 +158,6 @@ export interface SettingsHost {
 	refreshNativeViews(): void;
 	/** A runtime's name or place changed: retitle the switcher and the status bar. */
 	refreshRuntimes(): void;
-	/** The hidden `codexManagedRemotePreview` moved (spec 0.12.0, §8.1): bindings and the offer are decided again. */
-	codexPreviewChanged?(): void;
 }
 
 /** The value at a dotted key, or undefined when a step is missing. */
@@ -279,8 +277,6 @@ export function applyExternalChange(before: HerdrSettings, after: HerdrSettings,
 			once('reconnect', () => host.scheduleReconnect());
 		}
 	}
-	// Only in data.json, never in the tab: a sync or a hand edit is the only way it moves.
-	if (before.codexManagedRemotePreview !== after.codexManagedRemotePreview) once('codex-preview', () => host.codexPreviewChanged?.());
 	if (
 		!same(before.pinnedPanes, after.pinnedPanes) ||
 		!same(before.agentProfiles, after.agentProfiles) ||

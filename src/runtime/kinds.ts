@@ -47,7 +47,6 @@ export function createKinds(env: PluginEnv, published: PublishedScope): Record<R
 			currentScope: () => published.current(),
 			clientId: () => env.clientId?.() ?? '',
 			clientVersion: () => env.pluginVersion?.() ?? '0.0.0',
-			codexRemotePreview: () => env.settings().codexManagedRemotePreview === true,
 			managedCodexChanged: () => published.changed?.(),
 		}),
 		claude: createClaudeKind({

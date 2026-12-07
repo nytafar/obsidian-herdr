@@ -141,8 +141,6 @@ export interface HerdrCoreKindHost {
 	clientId?(): string;
 	/** The plugin's version, for what Codex's App Server is told it is. */
 	clientVersion?(): string;
-	/** The hidden `codexManagedRemotePreview` setting (§8.1): managed Codex over SSH before it is offered. */
-	codexRemotePreview?(): boolean;
 	/** A connection's managed Codex preflight answered: the + menu's default and the settings' status draw again. */
 	managedCodexChanged?(): void;
 }
@@ -170,7 +168,6 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			target: runtime.target,
 			device: 'desktop',
 			clientOs: host.platform ?? process.platform,
-			preview: host.codexRemotePreview?.() === true,
 		});
 	/** The local `hc` each runtime's last discovery found, by runtime id. */
 	const discovered = new Map<string, string>();
@@ -421,8 +418,7 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 				});
 				if (runtime.target === 'ssh') sshScopes.add(scope);
 				// Managed Codex (spec 0.12.0, §8): its App Server's socket on this
-				// machine, or through `codex app-server proxy` over SSH where the
-				// hidden preview opens that path (§8.1, S3).
+				// machine, or through `codex app-server proxy` over SSH (§8.1, S3).
 				const transport = (socket: string, codex: string): ByteDuplex => {
 					if (runtime.target === 'local') return unixSocketDuplex(socket);
 					if (runtime.target === 'ssh') return processDuplex(codexProxyArgv(runtime.host, codex, socket), host.spawnEnv());
@@ -537,10 +533,6 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			for (const { link } of links.values()) link.dispose();
 			links.clear();
 			return Promise.resolve();
-		},
-		// The hidden preview moved (§8.1): each connection's bindings are read again under it.
-		settingsChanged: () => {
-			for (const agents of managedByEndpoint.values()) agents.platformChanged();
 		},
 		// A runtime gone from the registry takes its link along.
 		registryChanged: (runtimes) => {

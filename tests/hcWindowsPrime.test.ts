@@ -55,7 +55,9 @@ async function connected(runtime: RuntimeConfig, os: string) {
 	});
 	await coordinator.connect();
 	for (let tick = 0; tick < 4; tick++) await settle();
-	const execs = () => (cores[0]?.calls ?? []).filter((call) => call.method === 'machine.exec');
+	// The Windows question only: a Linux desktop also asks the managed Codex preflight of an SSH core.
+	const execs = () =>
+		(cores[0]?.calls ?? []).filter((call) => call.method === 'machine.exec' && (call.params as { line?: unknown } | undefined)?.line === 'echo %OS%');
 	const client = coordinator.current?.client;
 	if (!client) throw new Error('not connected');
 	const request = <T,>(method: string, params: unknown) => client.request<T>(method, params);

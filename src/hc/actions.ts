@@ -435,7 +435,7 @@ export class HcActions implements RuntimeActions {
 		const runtime = this.host.runtime();
 		const platform = this.host.platform?.();
 		const access = this.managed();
-		// The connection's own answer when it has one (it knows the hidden preview), else the table's.
+		// The connection's own answer when it has one, else the table's.
 		const refused = access?.platformIssue
 			? access.platformIssue()
 			: managedPlatform({

@@ -574,12 +574,6 @@ export interface RuntimeKindAdapter<
 	 * stops those of a runtime that is gone.
 	 */
 	registryChanged?(runtimes: readonly Readonly<RuntimeConfig>[]): void;
-	/**
-	 * A plugin setting the kind reads per call changed outside the settings
-	 * tab (the hidden `codexManagedRemotePreview`, written in `data.json`):
-	 * what the kind decided from it is decided again now.
-	 */
-	settingsChanged?(): void;
 	/** Folder and row actions over the plugin's action host. */
 	createActions(host: ActionHost): RuntimeActions;
 	/**

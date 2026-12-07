@@ -422,6 +422,11 @@ describe('withoutRemovedSettings (#99)', () => {
 		).toEqual({ nativeToolGroups: 'collapse' });
 	});
 
+	it('drops the managed Codex over SSH preview of the 0.12.0 betas, now on for everyone', () => {
+		expect(withoutRemovedSettings({ codexManagedRemotePreview: true, agentNamePattern: '{folder}' })).toEqual({ agentNamePattern: '{folder}' });
+		expect('codexManagedRemotePreview' in DEFAULT_SETTINGS).toBe(false);
+	});
+
 	it('leaves a stored file that never had it alone', () => {
 		const stored = { defaultView: 'native', terminalEngine: 'xterm.js' };
 		expect(withoutRemovedSettings(stored)).toEqual(stored);

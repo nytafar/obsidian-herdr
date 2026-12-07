@@ -656,10 +656,12 @@ describe('Start agent here with managed', () => {
 		expect(titles.slice(titles.indexOf('Codex'), titles.indexOf('Codex') + 2)).toEqual(['Codex', 'Codex (managed)']);
 		const item = linux.find((entry) => entry.title === 'Codex (managed)');
 		expect(item?.launch).toEqual({ kind: 'codex', managed: true, label: 'Codex (managed)' });
-		// Not on Windows or over SSH, where the rule says no yet (§8.1): plain Codex only.
-		expect(menuOn('win32').map((item) => item.title)).not.toContain('Codex (managed)');
+		// Over SSH from Linux or a Mac too (§8.1); not from Windows, where the rule says no yet: plain Codex only.
 		const ssh = { ...newRuntime('herdr-core', 'ssh', [], () => 0.5), host: 'lasse@xl' };
-		expect(menuOn('linux', ssh).map((item) => item.title)).not.toContain('Codex (managed)');
+		expect(menuOn('linux', ssh).map((item) => item.title)).toContain('Codex (managed)');
+		expect(menuOn('darwin', ssh).map((item) => item.title)).toContain('Codex (managed)');
+		expect(menuOn('win32').map((item) => item.title)).not.toContain('Codex (managed)');
+		expect(menuOn('win32', ssh).map((item) => item.title)).not.toContain('Codex (managed)');
 		// The item, as the menu hands it to the start: the managed start, not plain Codex.
 		const core = new FakeManagedCore();
 		const { host, opened } = actionHost(core);

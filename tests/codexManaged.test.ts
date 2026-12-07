@@ -150,13 +150,14 @@ describe('names and command lines', () => {
 });
 
 describe('platform rule', () => {
-	it('offers managed Codex for a local core on Linux or macOS, for now', () => {
+	it('offers managed Codex for a local core on Linux or macOS, and a Linux host over SSH from either', () => {
 		expect(managedPlatform({ target: 'local', device: 'desktop', clientOs: 'linux' })).toBeNull();
 		expect(managedPlatform({ target: 'local', device: 'desktop', clientOs: 'darwin' })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux' })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin' })).toBeNull();
 		for (const query of [
 			{ target: 'local', device: 'desktop', clientOs: 'win32' },
-			{ target: 'ssh', device: 'desktop', clientOs: 'linux' },
-			{ target: 'ssh', device: 'desktop', clientOs: 'darwin' },
+			{ target: 'ssh', device: 'desktop', clientOs: 'win32' },
 			{ target: 'ssh', device: 'desktop', clientOs: 'linux', hostOs: 'Darwin' },
 			{ target: 'wsl', device: 'desktop', clientOs: 'win32' },
 			{ target: 'local', device: 'phone', clientOs: 'linux' },
@@ -172,8 +173,8 @@ describe('platform rule', () => {
 		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: true, hostOs: 'Darwin' })).toBeNull();
 		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: true, hostOs: 'Windows_NT' })).toBe(MANAGED_UNAVAILABLE);
 		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: null, appServerStreams: false })).toBe(MANAGED_UNAVAILABLE);
-		// A desktop is not offered it by a stream.
-		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux', appServerStreams: true })).toBe(MANAGED_UNAVAILABLE);
+		// A desktop is offered it by its platform row, never by a stream.
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'win32', appServerStreams: true })).toBe(MANAGED_UNAVAILABLE);
 	});
 });
 

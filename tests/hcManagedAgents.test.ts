@@ -961,12 +961,14 @@ describe('senders for managed panes (§10.2)', () => {
 });
 
 describe('platform and transport', () => {
-	it('the hidden preview opens a Linux host over SSH from a Linux or macOS desktop, and nothing else', () => {
-		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin' })).toBe(MANAGED_UNAVAILABLE);
-		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin', preview: true })).toBeNull();
-		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux', preview: true })).toBeNull();
-		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'win32', preview: true })).toBe(MANAGED_UNAVAILABLE);
-		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: 'darwin', preview: true })).toBe(MANAGED_UNAVAILABLE);
+	it('offers a Linux host over SSH from a Linux or macOS desktop, and not from Windows, into WSL or to a Mac host', () => {
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin' })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux' })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'linux', hostOs: 'Linux' })).toBeNull();
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'darwin', hostOs: 'Darwin' })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'ssh', device: 'desktop', clientOs: 'win32' })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'wsl', device: 'desktop', clientOs: 'win32' })).toBe(MANAGED_UNAVAILABLE);
+		expect(managedPlatform({ target: 'ssh', device: 'phone', clientOs: 'darwin' })).toBe(MANAGED_UNAVAILABLE);
 		expect(managedPlatform({ target: 'local', device: 'desktop', clientOs: 'linux' })).toBeNull();
 	});
 

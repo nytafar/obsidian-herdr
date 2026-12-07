@@ -233,9 +233,10 @@ export class HcManagedAgents implements ConversationSource {
 	}
 
 	/**
-	 * What the platform rule reads moved (the hidden preview turned on or
-	 * off while connected, §8.1): the bindings are read again under it now,
-	 * not at the next terminal event, and whoever shows the offer is told.
+	 * What the platform rule reads moved while connected (a phone's relay
+	 * saying whether it carries App Server streams, §8.1): the bindings are
+	 * read again under it now, not at the next terminal event, and whoever
+	 * shows the offer is told.
 	 */
 	platformChanged(): void {
 		if (this.disposed) return;
@@ -254,9 +255,9 @@ export class HcManagedAgents implements ConversationSource {
 	 * Whether "Codex (managed)" is on offer on this connection now (§8.1,
 	 * §11.1). A read that finds the preflight not run while the connection
 	 * is up asks it: the platform rule may have said no when the connection
-	 * came up and yes since, as when the hidden preview is turned on in
-	 * `data.json` while Obsidian runs. One check per connection; its answer
-	 * calls `offerChanged`.
+	 * came up and yes since, as when a phone's relay answers that it carries
+	 * App Server streams. One check per connection; its answer calls
+	 * `offerChanged`.
 	 */
 	offer(): ManagedOffer {
 		const platform = this.platformIssue();

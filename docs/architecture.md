@@ -3411,10 +3411,12 @@ Built on those facts (`src/codex/`, `src/agentSession/`,
   bytes. A version outside 0.172.0 and 0.174.0 starts with "not tested with
   this Codex version".
 - **Where it is offered** is one table in `src/codex/managed.ts`: a local
-  Linux core from a Linux desktop. Linux over SSH from Linux or a Mac waits
-  for the main test there; the hidden `codexManagedRemotePreview` in
-  `data.json` opens it for that test. Mac or Windows hosts, WSL and phones
-  are not offered. The + menu offers "Codex (managed)" only once the
+  core from a desktop on the same machine (Linux, macOS), a Linux host over
+  SSH from a Linux or macOS desktop (`codex app-server proxy`, on for
+  everyone since 0.12.0; the betas' hidden `codexManagedRemotePreview` is
+  gone and a stored value is dropped on load), and a phone whose relay
+  carries App Server streams. A Windows desktop, WSL and a Mac host over
+  SSH are not offered. The + menu offers "Codex (managed)" only once the
   connection's preflight passed too; until it answered, and when it failed,
   only plain Codex is there. An agent's own check of its program, for its
   TUI or a restart, never stands for the connection's.

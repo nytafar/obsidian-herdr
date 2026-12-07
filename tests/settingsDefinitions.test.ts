@@ -58,7 +58,6 @@ function hostRecorder(): { calls: string[]; host: SettingsHost } {
 			applyTerminalSetting: (setting) => calls.push(`applyTerminalSetting:${setting}`),
 			refreshNativeViews: () => calls.push('refreshNativeViews'),
 			refreshRuntimes: () => calls.push('refreshRuntimes'),
-			codexPreviewChanged: () => calls.push('codexPreviewChanged'),
 		},
 	};
 }
@@ -679,13 +678,6 @@ describe('a data.json changed by a vault sync (ADR-0015)', () => {
 			'applyTerminalSetting:terminalCursorBlink',
 			'applyTerminalSetting:terminalFontSize',
 		]);
-	});
-
-	it('has the kinds decide again when the hidden managed Codex preview moved (spec 0.12.0, §8.1)', () => {
-		const { calls, host } = hostRecorder();
-		const before = settingsOf();
-		applyExternalChange(before, { ...structuredClone(before), codexManagedRemotePreview: true }, host);
-		expect(calls).toEqual(['codexPreviewChanged']);
 	});
 
 	it('reconnects when the active runtime or its config changed, and only redraws for another runtime', () => {

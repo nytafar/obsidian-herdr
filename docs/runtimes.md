@@ -381,10 +381,11 @@ On a herdr-core runtime the + menu offers Codex twice:
   answer from either. See [native-view.md](native-view.md#codex-managed)
   for shared input and recovery.
 
-Managed Codex needs a Linux or macOS host, Codex 0.172.0 or newer found in
-the agent's folder (a mise or asdf shim is resolved to the program it runs),
-and for now Obsidian on the same machine as the core (Linux or macOS). Every other
-combination says "managed Codex is not available from this device yet". A
+Managed Codex needs Codex 0.172.0 or newer found in the agent's folder (a
+mise or asdf shim is resolved to the program it runs), and either Obsidian
+on the same machine as the core (Linux or macOS) or a Linux host reached over
+SSH from Obsidian on Linux or macOS. Every other combination, Windows and
+WSL included, says "managed Codex is not available from this device yet". A
 check runs on the host before each start, and a failed check says why in the
 agent table and on the refused start.
 

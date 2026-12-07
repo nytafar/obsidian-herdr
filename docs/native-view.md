@@ -602,8 +602,11 @@ permissions are the session bar's. Plain Codex has no `/` list.
   Server. The thread stays in Codex's history.
 
 **Where.** A local herdr-core on Linux or macOS, from Obsidian on the same
-machine. Over SSH, on Windows, WSL or a phone, managed Codex is "not available from
-this device yet"; plain Codex still runs there. Codex 0.172.0 or newer;
+machine; a Linux host over SSH from Obsidian on Linux or macOS (Codex's
+`app-server proxy` carries the connection); and a phone through a relay
+that carries managed Codex ([mobile.md](mobile.md)). From Windows, in WSL
+or to a Mac over SSH, managed Codex is "not available from this device
+yet"; plain Codex still runs there. Codex 0.172.0 or newer;
 another version than the two tested starts with "not tested with this Codex
 version".
 

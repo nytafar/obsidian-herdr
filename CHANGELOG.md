@@ -69,8 +69,10 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   Codex in its own terminal gets `/rename` typed only while it is idle with
   an empty input; otherwise the notice says to run it there.
 
-Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
-Linux or macOS host, with Obsidian on that machine for now.
+Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0), on
+a Linux or macOS host with Obsidian on that machine, or on a Linux host over
+SSH from Obsidian on Linux or macOS. The betas' hidden
+`codexManagedRemotePreview` setting is gone; over SSH is on for everyone.
 
 ### Changed
 
