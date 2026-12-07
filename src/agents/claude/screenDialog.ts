@@ -690,6 +690,17 @@ const PICKER_LAYOUTS: readonly PickerLayout[] = [
 		},
 		true,
 	),
+	// 2.1.337 put `↑/↓ to navigate` before the model picker's hint; the rest is 2.1.332's.
+	pickerLayout(
+		'2.1.337',
+		'  ',
+		{
+			modelHint: '↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel',
+			effortHint: '←/→ to adjust · s to use this session only · Enter to save · Esc to cancel',
+			switchHint: 'Enter to confirm · Esc to cancel',
+		},
+		true,
+	),
 ];
 
 /** Whether `line` is one of the layout's: its indent, then a word. */

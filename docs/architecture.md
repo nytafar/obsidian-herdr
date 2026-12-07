@@ -2786,6 +2786,45 @@ holds a screen to one release's indent and hints together
 (`PICKER_LAYOUTS` in `src/agents/claude/screenDialog.ts`), so a mix is no
 picker. Not measured at a narrow width.
 
+**Claude 2.1.337 reworded the model picker's hint** (measured 2026-12-07 over
+herdr 0.9.5 and hc 0.1.23, `oh-test-pick*`, fresh sessions before any prompt;
+fixtures in `tests/fixtures/screens/claude-2.1.337/`): it is now `↑/↓ to
+navigate · s to use this session only · Enter to save · Esc to cancel`.
+Everything else reads as 2.1.332 (indent, rows, `▸ More models`, the effort
+picker, the line under the echo). Without its own layout every model pick
+failed with "the model picker did not open after /model". With it, a model
+and an effort picked on a fresh session (herdr: Sonnet 5.5 and low; hc:
+Sonnet 5.5, low and plan) were the first turn's: the transcript's first reply
+was `claude-sonnet-5-5` with effort `low`. A fresh session needs nothing
+else: herdr reports `idle` and the `agent_session` at `agent start`, hc
+reports `idle` (OSC 7501) and the hook label at once, the input holds only
+Claude's suggestion (dim on herdr's styled read), and `/model` creates the
+transcript, so the session's own info names the model from then on. On hc
+0.1.23 with 2.1.337 the transcript's `permissionMode` read `default` on
+every prompt, in auto and in plan alike (a `plan_mode` attachment showed plan
+was on), where herdr's said `auto` and `plan`; not explained yet.
+
+**A pick before the first message (2026-12-07), on every kind.** The bar
+(`src/native/sessionBar.ts`) keeps what a sender took, per pane and session,
+and shows it where the session's own info states nothing for that field, over
+the start values and without "as the session started"; the session's own value
+replaces it field by field, as it replaces a start value. A refusal keeps
+nothing and is the usual notice, and a "no" to the agent's question on the way
+keeps nothing either. Status `unknown` (nothing heard yet) disables the
+pickers only for a sender that waits for idle or done (`midTurn: false`, the
+screen drivers); a sender that changes settings at any status (the `claude`
+kind's, a controlled agent's) takes the pick and refuses in its own words
+when it cannot. Over stream-json, measured on 2.1.337 with a `claude -p` that
+had no prompt yet: `set_model haiku` was answered at once, and the first
+turn's `system:init` and reply were `claude-haiku-5-5`; `set_permission_mode
+plan` with it made the init say `plan`, but Claude ran that plan-mode turn on
+`claude-sonnet-5-5` (Claude's own choice for Haiku in plan mode, not the
+plugin's). Not carried across a process restart before the first message: a
+new process (the view switch to the TUI and back) starts with the session's
+defaults again, with no `--model` or `--effort`, while an open bar still
+shows its picks until the first turn's `system:init` says otherwise. A
+reloaded view keeps no picks.
+
 Since the safety review of #169 and #170:
 
 - **The pane gate** (`src/native/paneGate.ts`). A change claims its pane for

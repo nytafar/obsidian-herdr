@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 with high effort · CVP: Defense Access · Claude Team
+ ▝▝   ▝▝   /tmp/oh-test-pickcwd
+
+
+❯ /model
+  ⎿  Kept model as Opus 5.5
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Effort
+
+                                       Faster                             Smarter
+                                       ────────────────────▲─────────────────────
+                                       low     medium     high     xhigh      max
+                                    ~1.5x the estimated cost of medium (the default)
+
+
+  ←/→ to adjust · s to use this session only · Enter to save · Esc to cancel

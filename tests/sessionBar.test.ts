@@ -634,6 +634,86 @@ describe('before the first turn: what the session started with (Lasse, 2026-11-2
 		await surface.detach();
 	});
 
+	it('shows a pick made before the first turn at once, as the session’s, until the session states its own', async () => {
+		const model = new FakeModel();
+		model.path = null;
+		const sender = new FakeSender();
+		sender.readStart = async () => START;
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+		expect((picker(el, 'model') as unknown as { disabled: boolean }).disabled).toBe(false);
+
+		const bar = (surface as unknown as { sessionBar: { pick(s: string, v: string, scope: SettingScope): Promise<void> } }).sessionBar;
+		await bar.pick('model', 'sonnet', 'session');
+		await bar.pick('effort', 'low', 'session');
+		await bar.pick('mode', 'plan', 'session');
+		expect(sender.calls).toEqual(['model w4:p1 sonnet session', 'effort w4:p1 low session', 'mode w4:p1 plan']);
+		expect(shown(el, 'model')).toBe('Sonnet');
+		expect(shown(el, 'effort')).toBe('○ low');
+		expect(shown(el, 'mode')).toBe('Plan');
+		// The pick is what the first turn runs with, not a start value: no "as the session started".
+		expect(picker(el, 'model').getAttribute('aria-label')).toBe('Model: Sonnet');
+		expect(picker(el, 'effort').getAttribute('aria-label')).toBe('Effort: ○ low');
+		expect(picker(el, 'mode').getAttribute('aria-label')).toBe('Permission mode: Plan');
+
+		// The session speaks: its own values win, field by field.
+		model.path = '/transcript.jsonl';
+		model.read(LINES.slice(0, 3));
+		expect(shown(el, 'effort')).toBe('◐ medium');
+		expect(shown(el, 'mode')).toBe('Manual');
+		await surface.detach();
+	});
+
+	it('shows nothing as picked when the change is refused, and says why', async () => {
+		const model = new FakeModel();
+		model.path = null;
+		const sender = new FakeSender();
+		sender.readStart = async () => START;
+		sender.failWith = "Model 'sonnet' not found";
+		const { surface, el, host, notices } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+		const bar = (surface as unknown as { sessionBar: { pick(s: string, v: string, scope: SettingScope): Promise<void> } }).sessionBar;
+		await bar.pick('model', 'sonnet', 'session');
+		expect(shown(el, 'model')).toBe('Opus 5.5');
+		expect(notices).toEqual(["Gjetr: could not change the model (Model 'sonnet' not found)"]);
+		await surface.detach();
+	});
+
+	it('keeps nothing as picked when the agent’s question on the way was answered no', async () => {
+		const model = new FakeModel();
+		model.path = null;
+		const sender = new FakeSender();
+		sender.readStart = async () => START;
+		sender.setMode = async (_paneId: string, _mode: string, ask?: (question: SettingQuestion) => Promise<boolean>) => {
+			await ask?.({ title: 'Full access?', body: '', confirm: 'Yes', cancel: 'No' });
+		};
+		const { surface, el, host } = surfaceOn(model, sender, { confirmSetting: async () => false });
+		await surface.attach(host);
+		await settle();
+		const bar = (surface as unknown as { sessionBar: { pick(s: string, v: string, scope: SettingScope): Promise<void> } }).sessionBar;
+		await bar.pick('mode', 'plan', 'session');
+		expect(shown(el, 'mode')).toBe('Auto');
+		await surface.detach();
+	});
+
+	it('takes a pick before anything was heard of the agent, on a kind that changes settings at any status', async () => {
+		const model = new FakeModel();
+		model.path = null;
+		model.agentStatus = 'unknown';
+		const sender = new FakeSender();
+		const { surface, el, host } = surfaceOn(model, sender);
+		await surface.attach(host);
+		await settle();
+		expect((picker(el, 'model') as unknown as { disabled: boolean }).disabled).toBe(false);
+		sender.midTurn = false;
+		model.emit();
+		expect((picker(el, 'model') as unknown as { disabled: boolean }).disabled).toBe(true);
+		expect(picker(el, 'model').getAttribute('aria-label')).toBe(`Model: —. ${NO_AGENT_REASON}`);
+		await surface.detach();
+	});
+
 	it('keeps — where nothing could be read', async () => {
 		const model = new FakeModel();
 		const sender = new FakeSender();
@@ -769,7 +849,12 @@ describe('session settings helpers (#161)', () => {
 	it('words why a picker is disabled, in the order the reader fixes things', () => {
 		expect(pickerBlock(base)).toBeNull();
 		expect(pickerBlock({ ...base, connected: false })).toBe(NO_AGENT_REASON);
-		expect(pickerBlock({ ...base, status: 'unknown' })).toBe(NO_AGENT_REASON);
+		// Nothing heard yet: a kind that changes a setting at any status takes it
+		// (before the first message, Lasse 2026-12-07); one that waits for idle cannot.
+		expect(pickerBlock({ ...base, status: 'unknown' })).toBeNull();
+		expect(pickerBlock({ ...base, status: 'unknown', sender: plain({ midTurn: false }) })).toBe(NO_AGENT_REASON);
+		expect(pickerBlock({ ...base, status: 'unknown', sender: null })).toBe(NO_AGENT_REASON);
+		expect(pickerBlock({ ...base, status: 'unknown', paneId: '' })).toBe(NO_AGENT_REASON);
 		expect(pickerBlock({ ...base, sender: null })).toBe(NO_SENDER_REASON);
 		expect(pickerBlock({ ...base, status: 'blocked' })).toBe(BLOCKED_REASON);
 		expect(pickerBlock({ ...base, status: 'working' })).toBeNull();
