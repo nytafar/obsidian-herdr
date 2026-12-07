@@ -146,10 +146,10 @@ describe('names and command lines', () => {
 });
 
 describe('platform rule', () => {
-	it('offers managed Codex for a local Linux core from Linux only, for now', () => {
+	it('offers managed Codex for a local core on Linux or macOS, for now', () => {
 		expect(managedPlatform({ target: 'local', device: 'desktop', clientOs: 'linux' })).toBeNull();
+		expect(managedPlatform({ target: 'local', device: 'desktop', clientOs: 'darwin' })).toBeNull();
 		for (const query of [
-			{ target: 'local', device: 'desktop', clientOs: 'darwin' },
 			{ target: 'local', device: 'desktop', clientOs: 'win32' },
 			{ target: 'ssh', device: 'desktop', clientOs: 'linux' },
 			{ target: 'ssh', device: 'desktop', clientOs: 'darwin' },
@@ -181,7 +181,8 @@ describe('preflight answer', () => {
 			const result = parsePreflight(preflightOutput(fields), 'codex');
 			return result.ok ? 'ok' : result.reason;
 		};
-		expect(reason({ os: 'Darwin' })).toContain('needs a Linux host');
+		expect(reason({ os: 'Darwin' })).toBe('ok');
+		expect(reason({ os: 'FreeBSD' })).toContain('needs a Linux or macOS host');
 		expect(reason({ bin: '' })).toBe('codex was not found on the agent host');
 		expect(reason({ bin: '', shim: '/home/u/.local/share/mise/shims/codex' })).toContain("version manager's shim");
 		expect(reason({ ver: '' })).toContain('did not say its version');

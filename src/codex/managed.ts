@@ -302,17 +302,20 @@ export interface ManagedPlatformQuery {
 /**
  * The combinations managed Codex is offered on, as one table (§8.1). A row is
  * offered only after its run has passed: a local Linux core from Linux once
- * phase S was green; Linux over SSH waits for the main test over SSH, and a
+ * phase S was green, and a local macOS core from macOS once phase S passed
+ * there (2026-12-07); Linux over SSH waits for the main test over SSH, and a
  * Mac for the main test from a Mac. macOS or Windows as host, WSL and phones
  * are not offered in 0.12.0.
  */
 export const MANAGED_PLATFORMS: readonly {
-	host: 'Linux';
+	host: 'Linux' | 'Darwin';
 	client: 'linux' | 'darwin';
 	path: 'socket' | 'ssh';
 	offered: boolean;
 }[] = [
 	{ host: 'Linux', client: 'linux', path: 'socket', offered: true },
+	// Phase S on macOS passed on 2026-12-07 (Codex 0.174.0, hc 0.1.23): tests/fixtures/codex-app-server/darwin-0.174.0.
+	{ host: 'Darwin', client: 'darwin', path: 'socket', offered: true },
 	{ host: 'Linux', client: 'linux', path: 'ssh', offered: false },
 	{ host: 'Linux', client: 'darwin', path: 'ssh', offered: false },
 ];
@@ -322,7 +325,8 @@ export function managedPlatform(query: ManagedPlatformQuery): string | null {
 	if (query.device !== 'desktop' || !query.clientOs) return MANAGED_UNAVAILABLE;
 	if (query.target === 'wsl') return MANAGED_UNAVAILABLE;
 	const path = query.target === 'local' ? 'socket' : 'ssh';
-	const host = query.target === 'local' ? (query.clientOs === 'linux' ? 'Linux' : query.clientOs) : (query.hostOs ?? 'Linux');
+	const local = query.clientOs === 'linux' ? 'Linux' : query.clientOs === 'darwin' ? 'Darwin' : query.clientOs;
+	const host = query.target === 'local' ? local : (query.hostOs ?? 'Linux');
 	const row = MANAGED_PLATFORMS.find((entry) => entry.host === host && entry.client === query.clientOs && entry.path === path);
 	if (row?.offered) return null;
 	return query.preview === true && path === 'ssh' && row ? null : MANAGED_UNAVAILABLE;
@@ -439,7 +443,7 @@ export function parsePreflight(stdout: string, program: string): PreflightResult
 		if (at > 0) facts.set(line.slice(0, at), line.slice(at + 1));
 	}
 	const os = facts.get('os') ?? '';
-	if (os !== 'Linux') return { ok: false, reason: `managed Codex needs a Linux host, and this one is ${os || 'unknown'}` };
+	if (os !== 'Linux' && os !== 'Darwin') return { ok: false, reason: `managed Codex needs a Linux or macOS host, and this one is ${os || 'unknown'}` };
 	const codex = facts.get('bin') ?? '';
 	if (!codex.startsWith('/')) {
 		const shim = facts.get('shim');

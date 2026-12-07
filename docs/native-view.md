@@ -580,8 +580,8 @@ again. Other requests are shown and answered in the terminal.
 - **Terminate agent** stops a running turn and ends the terminal and the App
   Server. The thread stays in Codex's history.
 
-**Where.** A local herdr-core on Linux, from Obsidian on Linux. Over SSH,
-from a Mac, on Windows, WSL or a phone, managed Codex is "not available from
+**Where.** A local herdr-core on Linux or macOS, from Obsidian on the same
+machine. Over SSH, on Windows, WSL or a phone, managed Codex is "not available from
 this device yet"; plain Codex still runs there. Codex 0.172.0 or newer;
 another version than the two tested starts with "not tested with this Codex
 version".

@@ -28,7 +28,7 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   the agent host and what it found).
 
 Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0) on a
-Linux host, with Obsidian on that machine for now.
+Linux or macOS host, with Obsidian on that machine for now.
 
 ## 0.11.3 — 2026-12-06
 
