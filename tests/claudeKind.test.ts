@@ -549,6 +549,28 @@ describe('the claude kind over a fake claude', () => {
 			expect(await settings(auto).readStart?.(await started(auto))).toEqual({ permissionMode: 'auto' });
 		});
 
+		it('runs the first turn with a model, effort and mode picked before the first message (Lasse, 2026-12-07)', async () => {
+			const h = harness();
+			const paneId = await started(h);
+			// No prompt yet: the process idles, and the pickers may be used.
+			expect(status(h, paneId)).toBe('idle');
+			await settings(h).setModel(paneId, 'sonnet', 'session');
+			await settings(h).setEffort(paneId, 'low', 'session');
+			await settings(h).setMode(paneId, 'plan');
+			await prompt(h, paneId, 'hello');
+			await waitFor(() => status(h, paneId) === 'done', 'done');
+			// The controls went before the prompt, on the same process.
+			const order = stdin(h.log).map((message) =>
+				message.type === 'control_request' ? (message.request as { subtype: string }).subtype : message.type,
+			);
+			expect(order).toEqual(['set_model', 'apply_flag_settings', 'set_permission_mode', 'user']);
+			expect(starts(h.log)).toHaveLength(1);
+			// The first turn's own init says it ran on them.
+			expect(info(h, paneId)?.model?.id).toBe('claude-sonnet-5-5');
+			expect(info(h, paneId)?.permissionMode).toBe('plan');
+			expect(info(h, paneId)?.effort).toBe('low');
+		});
+
 		it('says what it can: every setting, this session only, mid-turn too', () => {
 			const sender = settings(harness());
 			expect(sender.scopes).toEqual(['session']);

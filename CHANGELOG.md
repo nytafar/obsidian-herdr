@@ -55,6 +55,11 @@ Linux or macOS host, with Obsidian on that machine for now.
   terminal on Claude Code 2.1.337**, before the first message and after:
   Claude reworded its model picker's hint, and every pick ended in "the
   model picker did not open after /model".
+- **A model, effort or mode picked before the first message shows at once**
+  as what the first turn runs with, until the agent says its own. Where
+  Gjetr talks to Claude over its protocol (Claude run by Obsidian, Claude
+  Code controlled), the pickers no longer wait for a first status from the
+  agent.
 
 ## 0.11.3 — 2026-12-06
 
