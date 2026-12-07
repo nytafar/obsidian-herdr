@@ -254,6 +254,17 @@ describe('Codex (managed) in the + menu, wired as the plugin wires it (§8.1, §
 		expect(managedLine(r)).toEqual({ text: 'Codex (managed): not offered, managed Codex is not available from this device yet.' });
 	});
 
+	it('a socket folder too deep for a Unix socket path is no offer: the verdict checks the whole path a start would use', async () => {
+		const r = rig(LOCAL, 'linux');
+		await connect(r);
+		const deep = `/run/user/1000/${'very-long-runtime-folder-'.repeat(3)}/gjetr/codex`;
+		await answerPreflights(r, PREFLIGHT_PASSED.replace('dir=/run/user/1000/gjetr/codex', `dir=${deep}`));
+		expect(await r.menu()).not.toContain('Codex (managed)');
+		const reason = r.runtime.endpoints.managedCodexReason(LOCAL);
+		expect(reason).toMatch(/^the socket path in \/run\/user\/1000\/.* would be \d+ bytes, more than a Unix socket takes$/);
+		expect(managedLine(r)?.text).toBe(`Codex (managed): not offered, ${reason}.`);
+	});
+
 	it('a failed preflight leaves plain Codex and gives its reason', async () => {
 		const r = rig(OMA, 'darwin', { codexManagedRemotePreview: true });
 		await connect(r);
