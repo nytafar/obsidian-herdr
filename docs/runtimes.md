@@ -382,10 +382,12 @@ On a herdr-core runtime the + menu offers Codex twice:
   for shared input and recovery.
 
 Managed Codex needs Codex 0.172.0 or newer found in the agent's folder (a
-mise or asdf shim is resolved to the program it runs), and either Obsidian
-on the same machine as the core (Linux or macOS) or a Linux host reached over
-SSH from Obsidian on Linux or macOS. Every other combination, Windows and
-WSL included, says "managed Codex is not available from this device yet". A
+mise or asdf shim is resolved to the program it runs), and one of: Obsidian
+on the same machine as the core (Linux or macOS), a Linux host reached over
+SSH from Obsidian on Linux or macOS, or a phone through a `gjetr-relay` on a
+Linux or macOS host that carries the App Server (see
+[mobile.md](mobile.md)). Every other combination, Windows and WSL included,
+says "managed Codex is not available from this device yet". A
 check runs on the host before each start, and a failed check says why in the
 agent table and on the refused start.
 
@@ -396,8 +398,9 @@ thread. A start another Obsidian began but never finished appears after two
 minutes as "Unfinished managed start" in the settings, with **Remove**.
 **Terminate agent** ends both terminals; the thread stays in Codex's history.
 
-Who has input is kept in Herdr Core (a document named `gjetr-codex`), so
-every Obsidian connected to the core agrees on it.
+Nobody owns the input: the native view and the terminal are equal clients of
+the thread, in every Obsidian connected to the core, and either can send at
+any time.
 
 ### The Claude session hook
 

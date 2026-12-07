@@ -51,7 +51,7 @@ internet. Each phone is paired with it once, from Gjetr on the desktop.
   and the queue is kept on the phone. The waiting card answers Claude's
   questions, permissions and plans, and **Stop** interrupts a running turn.
 - **Terminal tabs**: the header button switches the tab to the agent's live
-  terminal, for Codex, Pi, Copilot or anything else that is not Claude Code,
+  terminal, for plain Codex, Pi, Copilot or anything else without a native view,
   and for Claude when you want its own screen. A key bar gives what a phone
   keyboard lacks (Esc, Tab, Ctrl, the arrows, and more behind **More keys**);
   hold to select text, then **Copy**. A prompt you were writing in the

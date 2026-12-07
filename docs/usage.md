@@ -38,14 +38,19 @@ terminal tab:
    and a number).
 
 **Rename agent** (row menu, the native view's tab menu, the terminal tab's
-menu) names the session itself, so the name also shows in the Herdr app, in
-Claude's and Codex's own session lists and when the session is resumed. It
-never sends the model a message: managed Codex names its thread, a Claude
+menu) names the session itself, so the name also shows in Claude's and
+Codex's own session lists and when the session is resumed, and in the Herdr
+app wherever the agent's own screen titles its terminal. It never sends the model a message: managed Codex names its thread, a Claude
 that Gjetr runs gets `/rename`, and a Claude or Codex in its own terminal
 gets `/rename` typed only while it is idle and its input is empty. If the
 agent is working, wait for the turn to end; if there is text in its input,
 the notice tells you to run `/rename <name>` in the terminal yourself.
 Gjetr does not name Herdr tabs.
+
+A Claude Code (controlled) agent in the native view has no screen of its
+own to title: the Herdr app shows its name once you open it as a TUI. A new
+session after `/clear` starts without a name, and a `/rename` you type in an
+agent's own terminal shows in Gjetr too.
 
 ## Terminals
 

@@ -556,8 +556,10 @@ thread's model; the mode picker has Codex's presets: **Ask for approval**,
 `config.toml`, show in words and nothing is checked. A pick changes the
 thread for its next turns, in the terminal too, and shows once Codex says it
 changed; a change made in the terminal shows the same way. Any window
-changes them, once the thread exists after the first message, and not while
-a turn runs. The readout is the context of Codex's latest model call against the
+changes them, though not while a turn runs. They work before the first
+message too: the bar shows what the first turn will run with, from your
+picks over Codex's own config, and the first message starts the thread with
+them. The readout is the context of Codex's latest model call against the
 model's window, what Codex's `/status` calls used; a click shows that call's
 input, cached input and output. Codex reports usage only after a model call,
 so Gjetr remembers each thread's last one while Obsidian runs: a tab closed
@@ -567,8 +569,8 @@ after Obsidian starts the readout waits for the next call.
 **Typing `/`** lists the thread's skills, read from the agent's own App Server
 for its folder (Codex's `skills/list`: the repository's, your own in the
 Codex home, and the ones Codex bundles; turned-off skills are left out), and
-two of Codex's commands, **/compact** and **/review**. Ranking and the use
-counts are as for Claude. A skill is sent the way Codex's own composer sends
+three of Codex's commands, **/compact**, **/rename** and **/review**.
+Ranking and the use counts are as for Claude. A skill is sent the way Codex's own composer sends
 one picked with `$`: `/name rest` goes as `$name rest` with the skill beside
 the text, and Codex gives the model the skill's `SKILL.md`. **/compact** and
 **/review** send no text: they run Codex's own calls, and the conversation
@@ -576,6 +578,8 @@ shows what Codex makes of them, "Context compacted", or "Code review started:
 …", the review and "Code review finished". `/review` alone reviews the
 uncommitted changes; with words after it, it reviews what they ask. Both wait
 for a running turn to end and the first message to have started the thread.
+**/rename** names the thread, as Rename agent does, and never reaches the
+model, even where a skill has that name.
 Codex's other slash commands are its terminal's: the model and the
 permissions are the session bar's. Plain Codex has no `/` list.
 

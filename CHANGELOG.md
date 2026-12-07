@@ -62,12 +62,16 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   started with from the name pattern.
 - **Rename agent names the session** on herdr-core and Claude run by
   Obsidian, from the row menu on desktop and phone, the native view's and
-  the terminal's tab menu, so the name follows the session into the Herdr
-  app, Claude's and Codex's own session lists and a resume. It never sends
-  the model a message: managed Codex names its thread (also with `/rename` in
-  the native view), a Claude that Gjetr runs gets `/rename`, and a Claude or
+  the terminal's tab menu, so the name follows the session into Claude's and
+  Codex's own session lists, a resume, and the Herdr app wherever the agent's
+  own screen titles its terminal (a controlled Claude shows it there once
+  opened as a TUI). It never sends the model a message: managed Codex names
+  its thread (also with `/rename` in the native view, even where a skill is
+  called `rename`), a Claude that Gjetr runs gets `/rename`, and a Claude or
   Codex in its own terminal gets `/rename` typed only while it is idle with
-  an empty input; otherwise the notice says to run it there.
+  an empty input; otherwise the notice says to run it there. A `/rename`
+  typed in Claude's own terminal shows in Gjetr too, and a new session after
+  `/clear` starts without the old one's name.
 
 Managed Codex needs Codex 0.172.0 or newer (tested: 0.172.0, 0.174.0), on
 a Linux or macOS host with Obsidian on that machine, or on a Linux host over
@@ -94,7 +98,16 @@ SSH from Obsidian on Linux or macOS. The betas' hidden
   conversation is kept. The same holds on the phone.
 - **Open as TUI on a controlled agent that has had no message yet** starts
   Claude on that session instead of failing with "No conversation found"
-  and leaving a shell. The way back does the same.
+  and leaving a shell, from the phone's agent list too. The way back does
+  the same. On Windows, where only the Claude session hook tells, Gjetr
+  says so instead of switching an agent it cannot check.
+- **The phone starts agents on a Windows host with Windows' own command.**
+  It took every host for macOS or Linux, so an agent started, or opened as
+  a TUI, from the phone on a Windows host did not start. It now asks the
+  host, as the desktop does over SSH.
+- **A prompt being written on the phone stays** when the tab moves to the
+  agent's other terminal, such as a controlled Claude opened as a TUI and
+  back.
 - **The model picker works again for Claude in a herdr or herdr-core
   terminal on Claude Code 2.1.337**, before the first message and after:
   Claude reworded its model picker's hint, and every pick ended in "the
