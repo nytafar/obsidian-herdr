@@ -178,7 +178,7 @@ describe('§10.4 end to end, against the fake App Server', () => {
 	});
 
 	it('sent --> uncertain --> open ("still asking") --> [*]: an answer the server never took', async () => {
-		const { a, app, model, address, threadId } = await seeded({ answerConfirmMs: 20, reconnectDelay: () => 0 });
+		const { a, app, model, address, threadId } = await seeded({ answerConfirmMs: 300, reconnectDelay: () => 0 });
 		app.autoComplete = false;
 		app.resolveOnAnswer = false;
 		app.askApproval(threadId);
@@ -187,7 +187,7 @@ describe('§10.4 end to end, against the fake App Server', () => {
 		const sent = a.responder.respond(address, request.id, { type: 'allow' });
 		await settle();
 		expect(model.request?.managed?.state).toBe('sent');
-		await wait(40);
+		await wait(400);
 		await sent;
 		expect(model.request?.managed).toMatchObject({ state: 'uncertain', answers: [] });
 		// The link breaks and comes back: the server replays what it still asks.

@@ -196,7 +196,8 @@ function actionHost(rig: Awaited<ReturnType<typeof sshKind>>): { host: ActionHos
 	return { host, notices };
 }
 
-describe('controlled Claude on a herdr-core over SSH', () => {
+// The core's machine is POSIX (sh, symlinks); the test plays it on this one.
+describe.skipIf(process.platform === 'win32')('controlled Claude on a herdr-core over SSH', () => {
 	it('reaches the native view with no hook label, takes a prompt by protocol and shows the turn from the remote transcript', async () => {
 		const files = new Map<string, string>();
 		const rig = await sshKind([controlledRecord('t1')], files);
@@ -262,7 +263,7 @@ describe('controlled Claude on a herdr-core over SSH', () => {
 	});
 });
 
-describe('the view switch of a controlled agent over SSH', () => {
+describe.skipIf(process.platform === 'win32')('the view switch of a controlled agent over SSH', () => {
 	it('starts the TUI on the session with --session-id while Claude has written no transcript for it', async () => {
 		const files = new Map<string, string>();
 		const rig = await sshKind([controlledRecord('t1')], files);

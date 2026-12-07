@@ -39,7 +39,8 @@ function collect(duplex: ByteDuplex): { data: () => string; ended: Promise<Duple
 	return { data: () => Buffer.concat(chunks).toString('utf8'), ended };
 }
 
-describe('unixSocketDuplex', () => {
+// A Unix socket on the agent's machine: managed Codex never runs on a Windows host.
+describe.skipIf(process.platform === 'win32')('unixSocketDuplex', () => {
 	it('carries bytes both ways, and the server closing ends it', async () => {
 		const socketPath = tempSocketPath();
 		await listen(socketPath, (socket) => {

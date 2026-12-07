@@ -201,8 +201,10 @@ describe('preflight answer', () => {
 	});
 });
 
-describe('preflight script under sh', () => {
-	const dir = mkdtempSync(path.join(tmpdir(), 'gjetr-preflight-'));
+// A POSIX host's script: managed Codex never runs on a Windows host. The folder is under /tmp, not the
+// platform's temp folder: macOS's is long enough to make the socket path too long for a Unix socket.
+describe.skipIf(process.platform === 'win32')('preflight script under sh', () => {
+	const dir = mkdtempSync(path.join(process.platform === 'win32' ? tmpdir() : '/tmp', 'gjetr-preflight-'));
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 	/** A stand-in Codex: its version and the two help texts the preflight greps. */
