@@ -1,0 +1,51 @@
+[   0.01] codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex (codex-cli 0.172.0); stub http://127.0.0.1:41515; commit b9ac0669e59b38b3dec60b34572487f17dc79645
+[   0.01] command scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex --only g1-reserve1-tui-after-first-turn,parity --out /rig/out --max-seconds 300
+[   0.01] platform linux x64, node v26.13.0; isolation: network namespace (loopback only), own hc session, scratch XDG paths and Codex home
+[   0.03] isolated hc core 0.1.23 pid 3453562 session g12c, scratch /rig
+[   0.03] ===== g1-reserve1-tui-after-first-turn =====
+[   0.06] server terminal t1 name gjetr-codex-35995df0 gen 1
+[   0.69] TUI terminal t2 name gs-tui-1
+[   0.70] stub #1 ok (user: hello first)
+[   3.88] stub #2 ok (user: hello second)
+[   3.91] stub #3 title (user: Generate a concise, single-line task tit)
+[   4.04] ----- g1-reserve1-tui-after-first-turn: ok 
+[   4.04] ===== parity =====
+[   9.97] hc send t2 "/status" -> {"started":false,"status":"done","turn":1}
+[  11.50] hc keys t2 Escape -> {"status":"idle","turn":1}
+[  12.02] stub #4 ok (user: hello parity1)
+[  12.54] stub #5 ok (user: hello parity2)
+[  18.76] hc send t2 "/status" -> {"started":false,"status":"done","turn":3}
+[  20.30] hc keys t2 Escape -> {"status":"idle","turn":3}
+[  26.00] hc send t2 "/permissions" -> {"started":false,"status":"idle","turn":3}
+[  27.54] hc keys t2 Escape -> {"status":"idle","turn":3}
+[  33.24] hc send t2 "/model" -> {"started":false,"status":"idle","turn":3}
+[  34.78] hc keys t2 Escape -> {"status":"idle","turn":3}
+[  40.48] hc send t2 "/permissions" -> {"started":false,"status":"idle","turn":3}
+[  42.32] hc keys t2 Enter -> {"status":"idle","turn":3}
+[  44.04] hc send t2 "hello preset1" -> {"started":true,"status":"idle","turn":3}
+[  44.05] stub #6 ok (user: hello preset1)
+[  49.56] hc send t2 "/permissions" -> {"started":false,"status":"done","turn":4}
+[  51.09] hc keys t2 Down -> {"status":"idle","turn":4}
+[  51.43] hc keys t2 Enter -> {"status":"idle","turn":4}
+[  53.14] hc send t2 "hello preset2" -> {"started":true,"status":"idle","turn":4}
+[  53.16] stub #7 ok (user: hello preset2)
+[  58.67] hc send t2 "/permissions" -> {"started":false,"status":"done","turn":5}
+[  60.20] hc keys t2 Down -> {"status":"idle","turn":5}
+[  60.24] hc keys t2 Down -> {"status":"idle","turn":5}
+[  60.57] hc keys t2 Enter -> {"status":"idle","turn":5}
+[  62.29] hc send t2 "hello preset3" -> {"started":true,"status":"idle","turn":5}
+[  62.30] stub #8 ok (user: hello preset3)
+[  67.81] hc send t2 "/permissions" -> {"started":false,"status":"done","turn":6}
+[  69.35] hc keys t2 Down -> {"status":"idle","turn":6}
+[  69.38] hc keys t2 Down -> {"status":"idle","turn":6}
+[  69.41] hc keys t2 Down -> {"status":"idle","turn":6}
+[  69.75] hc keys t2 Enter -> {"status":"idle","turn":6}
+[  76.45] hc send t2 "hello preset4" -> {"started":false,"status":"idle","turn":6}
+[  90.29] stub #9 ok (user: hello parity3)
+[  90.50] hc send t2 "/permissions" -> {"started":true,"status":"working","turn":6}
+[  92.04] hc keys t2 Escape -> {"status":"idle","turn":7}
+[  97.74] hc send t2 "/approvals" -> {"started":false,"status":"idle","turn":7}
+[  99.28] hc keys t2 Escape -> {"status":"idle","turn":7}
+[  99.78] ----- parity: ok 
+[  99.83] core stopped: true
+[  99.83] wrote /rig/out

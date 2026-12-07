@@ -14,9 +14,13 @@ import { createServer } from 'node:http';
 
 const sseEvent = (ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`;
 const created = (id) => ({ type: 'response.created', response: { id } });
-const completed = (id) => ({
+// Usage grows with the request, so a client's context readout has numbers to show.
+const completed = (id, inputTokens = 0) => ({
 	type: 'response.completed',
-	response: { id, usage: { input_tokens: 0, input_tokens_details: null, output_tokens: 0, output_tokens_details: null, total_tokens: 0 } },
+	response: {
+		id,
+		usage: { input_tokens: inputTokens, input_tokens_details: null, output_tokens: inputTokens ? 12 : 0, output_tokens_details: null, total_tokens: inputTokens ? inputTokens + 12 : 0 },
+	},
 });
 const message = (id, text) => ({
 	type: 'response.output_item.done',
@@ -57,37 +61,40 @@ export function startStub({ countFile, log = () => {} }) {
 			const lastUser = textOf(users[users.length - 1]).trim();
 			const n = ++seq;
 			const rid = `resp-${n}`;
+			// A rough token count of the request: what the stub reports as input usage.
+			const inputTokens = Math.ceil(body.length / 4);
 			let decision;
 			let events;
 			let slow = false;
 			if (lastUser.startsWith('Generate a concise')) {
 				decision = 'title';
-				events = [created(rid), message(`msg-${n}`, 'Test title'), completed(rid)];
+				events = [created(rid), message(`msg-${n}`, 'Test title'), completed(rid, inputTokens)];
 			} else if (last?.type === 'function_call_output') {
 				decision = `done:${last.call_id}`;
-				events = [created(rid), message(`msg-${n}`, `done ${last.call_id}`), completed(rid)];
+				events = [created(rid), message(`msg-${n}`, `done ${last.call_id}`), completed(rid, inputTokens)];
 			} else {
 				const m = /^(run|patch|slow)\s+(\S+)/.exec(lastUser.split('\n').pop() ?? '') ?? /^(run|patch|slow)\s+(\S+)/.exec(lastUser);
 				if (m && m[1] === 'run') {
 					const callId = `call-${m[2]}-${n}`;
 					decision = `exec:${callId}`;
-					events = [created(rid), functionCall(callId, { cmd: `echo ${m[2]} >> ${countFile} && echo 42`, yield_time_ms: 5000 }), completed(rid)];
+					events = [created(rid), functionCall(callId, { cmd: `echo ${m[2]} >> ${countFile} && echo 42`, yield_time_ms: 5000 }), completed(rid, inputTokens)];
 				} else if (m && m[1] === 'patch') {
 					const callId = `call-${m[2]}-${n}`;
 					decision = `patch:${callId}`;
 					const patch = `*** Begin Patch\n*** Add File: ${m[2]}.txt\n+hello ${m[2]}\n*** End Patch`;
-					events = [created(rid), functionCall(callId, { cmd: `apply_patch <<'EOF'\n${patch}\nEOF\n` }), completed(rid)];
+					events = [created(rid), functionCall(callId, { cmd: `apply_patch <<'EOF'\n${patch}\nEOF\n` }), completed(rid, inputTokens)];
 				} else if (m && m[1] === 'slow') {
 					decision = `slow:${m[2]}`;
 					slow = true;
 					events = [];
 				} else {
 					decision = 'ok';
-					events = [created(rid), message(`msg-${n}`, `ok ${lastUser.slice(0, 40)}`), completed(rid)];
+					events = [created(rid), message(`msg-${n}`, `ok ${lastUser.slice(0, 40)}`), completed(rid, inputTokens)];
 				}
 			}
 			const outputs = input.filter((i) => i.type === 'function_call_output').map((i) => i.call_id);
-			const entry = { n, at: Date.now(), decision, lastUser: lastUser.slice(0, 80), outputs };
+			// What the model request asked for: whether a turn's model and effort overrides reached it.
+			const entry = { n, at: Date.now(), decision, lastUser: lastUser.slice(0, 80), outputs, model: json.model ?? null, reasoning: json.reasoning ?? null };
 			requests.push(entry);
 			log(`stub #${n} ${decision} (user: ${entry.lastUser.slice(0, 40)})`);
 			res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -114,7 +121,7 @@ export function startStub({ countFile, log = () => {} }) {
 					return;
 				}
 				clearInterval(timer);
-				res.end(sseEvent(message(id, words.join('').trim())) + sseEvent(completed(rid)));
+				res.end(sseEvent(message(id, words.join('').trim())) + sseEvent(completed(rid, inputTokens)));
 			}, 200);
 			// res, not req: a request's 'close' fires once its body is read.
 			res.on('close', () => clearInterval(timer));

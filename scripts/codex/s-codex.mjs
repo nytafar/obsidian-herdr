@@ -635,6 +635,171 @@ await scenario('aborted-start', async (r) => {
 	r.ok = true;
 });
 
+// ---------------------------------------------------------------- parity: the session bar's settings and context
+// What the native view's pickers and context readout can stand on: model/list,
+// the settings a thread answers with, whether a turn's overrides stay for the
+// next turn and a resume, the usage notification, and what the TUI shows.
+const settingsOf = (res) =>
+	res && {
+		model: res.model ?? null,
+		reasoningEffort: res.reasoningEffort ?? null,
+		approvalPolicy: res.approvalPolicy ?? null,
+		sandbox: res.sandbox ?? null,
+		approvalsReviewer: res.approvalsReviewer ?? null,
+		threadModel: res.thread?.model ?? null,
+		threadReasoningEffort: res.thread?.reasoningEffort ?? null,
+	};
+async function tuiPopup(command, label) {
+	rig.send(tui, command);
+	await sleep(1500);
+	const screen = rig.saveScreen(tui, label);
+	rig.keys(tui, 'Escape');
+	await sleep(500);
+	return screen.split('\n').filter((line) => line.trim()).slice(-24);
+}
+
+await scenario('parity', async (r) => {
+	await rig.waitScreen(tui, (s) => !s.includes('Would you like') && tuiReady(s), 8000).catch(() => null);
+	const list = await native.request('model/list', {});
+	r.modelList = list.error
+		? { error: list.error }
+		: {
+				keys: Object.keys(list.result),
+				nextCursor: list.result.nextCursor ?? null,
+				models: list.result.data.map((m) => ({
+					id: m.id,
+					model: m.model,
+					displayName: m.displayName,
+					isDefault: m.isDefault,
+					hidden: m.hidden,
+					defaultReasoningEffort: m.defaultReasoningEffort,
+					supportedReasoningEfforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort),
+				})),
+				first: list.result.data[0] ?? null,
+			};
+	const hidden = await native.request('model/list', { includeHidden: true });
+	r.modelListHiddenCount = hidden.error ? { error: hidden.error } : hidden.result.data.length;
+	const listed = list.result?.data ?? [];
+	const pick = listed.find((m) => !m.isDefault) ?? listed[0] ?? null;
+	const overrideModel = pick?.model ?? 'parity-model';
+	const overrideEffort = pick?.supportedReasoningEfforts?.at(-1)?.reasoningEffort ?? 'high';
+	r.override = { model: overrideModel, effort: overrideEffort, approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly' } };
+
+	const read0 = await native.request('thread/read', { threadId, includeTurns: false });
+	r.readBefore = read0.error ? { error: read0.error } : { model: read0.result.thread.model ?? null, reasoningEffort: read0.result.thread.reasoningEffort ?? null };
+	r.tuiBefore = await tuiPopup('/status', 'parity-status-before');
+
+	const mark = native.messages.length;
+	const stubMark = stub.requests.length;
+	const first = await startTurn(native, 'hello parity1', { model: overrideModel, effort: overrideEffort, approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly' } });
+	await turnDone(native, first.turnId);
+	await sleep(500);
+	const notes = native.since(mark);
+	r.settingsUpdated = notes.filter((m) => m.method === 'thread/settings/updated').map((m) => {
+		const s = m.params.threadSettings;
+		return { model: s.model, effort: s.effort ?? null, approvalPolicy: s.approvalPolicy, sandboxPolicy: s.sandboxPolicy, collaborationMode: s.collaborationMode?.mode ?? null };
+	});
+	r.settingsUpdatedBeforeTurnStarted = (() => {
+		const a = notes.findIndex((m) => m.method === 'thread/settings/updated');
+		const b = notes.findIndex((m) => m.method === 'turn/started');
+		return a >= 0 && b >= 0 ? a < b : null;
+	})();
+	r.tokenUsage = notes.filter((m) => m.method === 'thread/tokenUsage/updated').map((m) => m.params.tokenUsage);
+	r.methodsSeen = [...new Set(notes.map((m) => m.method))];
+
+	const second = await startTurn(native, 'hello parity2');
+	await turnDone(native, second.turnId);
+	await sleep(500);
+	r.settingsUpdatedOnPlainTurn = native.since(mark).filter((m) => m.method === 'thread/settings/updated').length - r.settingsUpdated.length;
+	r.stubRequests = stub.requests.slice(stubMark).map((e) => ({ decision: e.decision, lastUser: e.lastUser, model: e.model, reasoning: e.reasoning }));
+
+	const read1 = await native.request('thread/read', { threadId, includeTurns: false });
+	r.readAfter = read1.error ? { error: read1.error } : { model: read1.result.thread.model ?? null, reasoningEffort: read1.result.thread.reasoningEffort ?? null };
+	const other = await rig.connect(server.socket, 'native-parity');
+	const resumed = await other.request('thread/resume', { threadId, excludeTurns: true });
+	r.resumeAfter = resumed.error ? { error: resumed.error } : settingsOf(resumed.result);
+	r.resumeCarriesUsage = resumed.error ? null : Object.keys(resumed.result).filter((k) => /usage|token/i.test(k));
+	// Overrides on a resume of a loaded thread: taken, or ignored?
+	const mark2 = native.messages.length;
+	const resumeOverride = await other.request('thread/resume', { threadId, excludeTurns: true, model: 'parity-resume-model', approvalPolicy: 'on-request' });
+	r.resumeWithOverride = resumeOverride.error ? { error: resumeOverride.error } : settingsOf(resumeOverride.result);
+	await sleep(500);
+	r.settingsUpdatedAfterResumeOverride = native.since(mark2).filter((m) => m.method === 'thread/settings/updated').map((m) => m.params.threadSettings.model);
+	const again = await other.request('thread/resume', { threadId, excludeTurns: true });
+	r.resumeAfterOverride = again.error ? { error: again.error } : settingsOf(again.result);
+	other.close();
+
+	r.tuiAfter = await tuiPopup('/status', 'parity-status-after');
+	r.tuiPermissions = await tuiPopup('/permissions', 'parity-permissions');
+	r.tuiModel = await tuiPopup('/model', 'parity-model');
+	// Each preset the TUI's /permissions offers, picked there, then a prompt
+	// typed there: the settings its turn/start carries are the preset's pair.
+	r.presets = [];
+	for (let i = 0; i < 4; i++) {
+		const p = { index: i + 1 };
+		// From before the pick: the TUI applies a preset when it is picked, not with its next turn.
+		const mark = native.messages.length;
+		rig.send(tui, '/permissions');
+		await sleep(1500);
+		for (let k = 0; k < i; k++) rig.keys(tui, 'Down');
+		await sleep(300);
+		p.picked = (rig.screen(tui).split('\n').find((l) => l.includes('›') && /\d\./.test(l)) ?? '').trim();
+		rig.keys(tui, 'Enter');
+		await sleep(1500);
+		p.afterPick = rig.saveScreen(tui, `parity-preset-${i + 1}-picked`).split('\n').filter((l) => l.trim()).slice(-8);
+		// A confirmation (Full Access): take the first, affirmative choice.
+		if (/enter (select|confirm)/i.test(p.afterPick.join('\n'))) {
+			rig.keys(tui, 'Enter');
+			await sleep(1000);
+			p.confirmed = rig.saveScreen(tui, `parity-preset-${i + 1}-confirmed`).split('\n').filter((l) => l.trim()).slice(-8);
+		}
+		p.updatedBeforePrompt = native.since(mark).some((m) => m.method === 'thread/settings/updated');
+		rig.send(tui, `hello preset${i + 1}`);
+		const started = await native.waitFor((m) => native.messages.indexOf(m) >= mark && m.method === 'turn/started', 10000).catch(() => null);
+		if (started) await turnDone(native, started.params.turn.id).catch(() => null);
+		await sleep(300);
+		p.settings = native.since(mark).filter((m) => m.method === 'thread/settings/updated').map((m) => {
+			const s = m.params.threadSettings;
+			return { approvalPolicy: s.approvalPolicy, approvalsReviewer: s.approvalsReviewer, sandboxPolicy: s.sandboxPolicy, activePermissionProfile: s.activePermissionProfile ?? null };
+		});
+		r.presets.push(p);
+	}
+	// The TUI changes settings without a turn: the experimental thread/settings/update.
+	// Does it take a change from another client, at once, and does the TUI follow?
+	const settingsCalls = [
+		{ model: listed[0]?.model ?? 'parity-model', effort: 'medium', approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: ':read-only' },
+		{ approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', permissions: ':workspace' },
+		{ approvalPolicy: 'never', approvalsReviewer: 'user', permissions: ':danger-full-access' },
+		{ approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'workspaceWrite' } },
+		{ model: 'parity-unlisted-model' },
+	];
+	r.settingsUpdate = [];
+	for (const [i, change] of settingsCalls.entries()) {
+		const mark = native.messages.length;
+		const res = await native.request('thread/settings/update', { threadId, ...change });
+		await sleep(700);
+		const s = native.since(mark).filter((m) => m.method === 'thread/settings/updated').map((m) => m.params.threadSettings);
+		r.settingsUpdate.push({
+			sent: change,
+			answer: res.error ? { error: res.error } : { result: res.result },
+			updated: s.map((x) => ({ model: x.model, effort: x.effort ?? null, approvalPolicy: x.approvalPolicy, approvalsReviewer: x.approvalsReviewer, sandboxPolicy: x.sandboxPolicy, activePermissionProfile: x.activePermissionProfile ?? null })),
+			tuiFooter: rig.saveScreen(tui, `parity-settings-update-${i + 1}`).split('\n').filter((l) => l.trim()).slice(-3),
+		});
+	}
+	{
+		const stubMark2 = stub.requests.length;
+		const t = await startTurn(native, 'hello parity3');
+		await turnDone(native, t.turnId).catch(() => null);
+		r.turnAfterSettingsUpdate = stub.requests.slice(stubMark2).map((e) => ({ lastUser: e.lastUser, model: e.model, reasoning: e.reasoning }));
+	}
+	r.tuiPermissionsAfterUpdate = await tuiPopup('/permissions', 'parity-permissions-after-update');
+	// Last: a version without it leaves the text in the composer.
+	r.tuiApprovals = await tuiPopup('/approvals', 'parity-approvals');
+	r.persisted = r.resumeAfter?.model === overrideModel && r.stubRequests.at(-1)?.model === overrideModel;
+	r.ok = !list.error && r.settingsUpdated.length > 0;
+	if (!r.ok) r.why = `model/list ${JSON.stringify(list.error ?? null)}, settings updates ${r.settingsUpdated.length}`;
+});
+
 // ---------------------------------------------------------------- S3: hold the server for a client over SSH
 // With --hold-ssh, write ssh-ready.json and wait (≤ 180 s) for ssh-done: a client
 // outside this namespace reaches the socket through `codex app-server proxy`.
