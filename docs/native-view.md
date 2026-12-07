@@ -556,7 +556,10 @@ changed; a change made in the terminal shows the same way. Any window
 changes them, once the thread exists after the first message, and not while
 a turn runs. The readout is the context of Codex's latest model call against the
 model's window, what Codex's `/status` calls used; a click shows that call's
-input, cached input and output.
+input, cached input and output. Codex reports usage only after a model call,
+so Gjetr remembers each thread's last one while Obsidian runs: a tab closed
+and opened again shows it at once. Nothing of it is written to disk, and
+after Obsidian starts the readout waits for the next call.
 
 **Typing `/`** lists the thread's skills, read from the agent's own App Server
 for its folder (Codex's `skills/list`: the repository's, your own in the

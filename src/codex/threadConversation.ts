@@ -202,6 +202,20 @@ function requestScope(request: CodexServerRequest): { turnId: string | null; ite
 	return { turnId: request.turnId, itemId: request.itemId };
 }
 
+/**
+ * The newest usage each thread reported, by thread id, for as long as the
+ * plugin runs: no thread, turn or resume answer carries usage, only
+ * `thread/tokenUsage/updated` after a model call (parity recordings), so a
+ * tab reopened on a thread shows its readout from here at once rather than
+ * after the next call. Never written to disk.
+ */
+const LAST_USAGE = new Map<string, WireTokenUsage>();
+
+/** Forgets every thread's remembered usage (for tests). */
+export function forgetThreadUsage(): void {
+	LAST_USAGE.clear();
+}
+
 export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Conversation {
 	readonly state: ThreadState = emptyThread();
 	/** The binding's current server generation. */
@@ -239,6 +253,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 		this.bindingId = session.bindingId;
 		this.threadId = session.sessionId;
 		this.generation = session.generation;
+		this.usage = LAST_USAGE.get(session.sessionId) ?? null;
 		this.changed = changed;
 		this.options = options;
 		this.connect();
@@ -507,6 +522,7 @@ export class ThreadConversation<L extends ThreadLink = ThreadLink> implements Co
 				return;
 			case 'tokenUsage':
 				this.usage = event.usage;
+				LAST_USAGE.set(this.threadId, event.usage);
 				this.say({ type: 'facts' });
 				return;
 			case 'serverRequestResolved': {

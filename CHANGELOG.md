@@ -21,6 +21,9 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   read from the agent's own Codex, and `/compact` and `/review`. A skill goes
   as Codex sends one picked with `$`; `/compact` and `/review` run Codex's
   own calls, and the conversation shows the compaction and the review.
+- **The context readout of a reopened Codex tab** shows the thread's last
+  usage at once, remembered while Obsidian runs, instead of waiting for the
+  next model call.
 - **Shared input, as for Claude.** The native view, the terminal and any
   other Obsidian on the agent are equal: each sends, steers, stops and
   answers whenever it is connected, and Codex orders the turns.
