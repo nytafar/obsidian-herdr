@@ -58,7 +58,7 @@ describe('herdr-core actions from a phone', () => {
 		expect(started).toMatchObject({ paneId: 't9', name: 'notes', kind: 'claude' });
 		const run = calls.find((call) => call.method === 'terminal.run')?.params;
 		expect(run).toMatchObject({ cwd: `${VAULT}/notes`, name: 'notes', labels: { 'herdr.seen': '0', 'obsidian-herdr.agent': 'claude' } });
-		expect(openAgent).toHaveBeenCalledWith('t9');
+		expect(openAgent).toHaveBeenCalledWith('t9', undefined);
 	});
 
 	it('refuses to start without a vault path on the host, and says why', async () => {

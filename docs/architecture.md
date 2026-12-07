@@ -1184,7 +1184,9 @@ after; and on a tty through util-linux `script` in
 
 - **Start.** A catalog entry, "Claude Code (controlled)"
   (`claude-controlled`, `src/agents/catalog.ts`), listed on herdr-core right
-  after Claude Code wherever Claude Code was found, never on the phone. It is
+  after Claude Code wherever Claude Code was found, the phone's catalog
+  included (`src/mobile/agentMenus.ts`; the mobile connection keeps
+  `HcScope.coreVersion` from each `hello` as desktop's kind does). It is
   a start mode, not a kind: the + menu picks it per start and a runtime's
   default agent can be it. `HcActions.startAgentHere` runs the wrapper
   (`src/hc/controlled.ts`: the sh one, or the PowerShell one on a core

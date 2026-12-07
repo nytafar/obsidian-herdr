@@ -36,6 +36,9 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 - **Recovery.** A managed agent outlives Obsidian. A closed terminal opens
   again on the same thread; a stopped App Server is restarted only when you
   choose **Restart**, never as a new thread.
+- **Start Claude Code (controlled) from the phone.** The phone's agent
+  menus offer it on a herdr-core runtime as desktop's + menu does, and it
+  opens in the native view.
 - **Why Codex (managed) is or is not offered** shows in the herdr-core
   runtime's status in the settings: offered with the Codex it runs, being
   checked, or the reason it is not (this device, or the check of Codex on
