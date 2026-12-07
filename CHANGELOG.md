@@ -16,7 +16,10 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 - **Model, effort and mode pickers and the context readout for managed
   Codex**, as for Claude: the models and efforts Codex offers, Codex's
   permission presets, and the context of its latest call. A change reaches
-  the terminal too, and one made there shows in the view.
+  the terminal too, and one made there shows in the view. They work before
+  the first message too: the bar shows what the first turn will run with,
+  from your Codex config, and what you pick goes with the first message. If
+  Codex refuses the picked settings, nothing is sent and the draft stays.
 - **The `/` list for managed Codex.** Typing `/` offers the thread's skills,
   read from the agent's own Codex, and `/compact` and `/review`. A skill goes
   as Codex sends one picked with `$`; `/compact` and `/review` run Codex's

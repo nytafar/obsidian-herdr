@@ -17,6 +17,9 @@ export const PARITY_RECORDINGS = ['parity-0.172.0', 'parity-0.174.0'] as const;
 /** The slash scenario's recordings (skills, compact and review), per version. */
 export const SLASH_RECORDINGS = ['slash-0.172.0', 'slash-0.174.0'] as const;
 
+/** The pickers recordings (`pickers-<version>/`): settings before the first message. */
+export const PICKERS_RECORDINGS = ['pickers-0.172.0', 'pickers-0.174.0'] as const;
+
 export type RecordedMessage = Record<string, unknown> & { id?: string | number; method?: string; params?: unknown };
 
 export interface RecordedLine {

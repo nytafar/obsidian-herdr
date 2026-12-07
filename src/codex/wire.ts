@@ -410,6 +410,42 @@ export interface WireModel {
 	hidden: boolean;
 	/** The reasoning efforts this model takes, in the server's order. */
 	efforts: string[];
+	/** Whether a thread runs it when the user's config names no model (pickers recordings). */
+	isDefault: boolean;
+	/** The effort it runs with when the thread names none; null where the server does not say. */
+	defaultEffort: string | null;
+}
+
+/**
+ * What the user's Codex config says a new thread runs with (`config/read`,
+ * pickers recordings): each null where the config is silent. A new thread
+ * with no overrides answers the same; a null model is `model/list`'s default,
+ * a null effort the model's own default.
+ */
+export interface WireStartConfig {
+	model: string | null;
+	effort: string | null;
+	/** Null for a granular policy too. */
+	approvalPolicy: string | null;
+	approvalsReviewer: string | null;
+	/** As the config writes it: `read-only`, `workspace-write`, `danger-full-access`. */
+	sandboxMode: string | null;
+}
+
+export function parseConfigReadResult(value: unknown): WireStartConfig {
+	const config = need(record(record(value)?.config), CODEX_METHOD.configRead);
+	return {
+		model: text(config.model),
+		effort: text(config.model_reasoning_effort),
+		approvalPolicy: text(config.approval_policy),
+		approvalsReviewer: text(config.approvals_reviewer),
+		sandboxMode: text(config.sandbox_mode),
+	};
+}
+
+/** `config/read` for the folder a new thread starts in; no layers. */
+export function configReadParams(cwd: string | null): Json {
+	return cwd ? { cwd } : {};
 }
 
 export interface ModelListResult {
@@ -431,6 +467,8 @@ export function parseModelListResult(value: unknown): ModelListResult {
 			efforts: list(model.supportedReasoningEfforts)
 				.map((option) => text(record(option)?.reasoningEffort))
 				.filter((effort): effort is string => effort !== null),
+			isDefault: model.isDefault === true,
+			defaultEffort: text(model.defaultReasoningEffort),
 		});
 	}
 	return { models, nextCursor: text(result.nextCursor) };

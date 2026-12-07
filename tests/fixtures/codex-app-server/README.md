@@ -92,3 +92,33 @@ are rewritten to `/rig`, the home directory to `/home/user`.
 
 The findings and decisions drawn from these are in the vault docs root,
 `findings/codex-app-server.md`.
+
+- `pickers-<version>/`: the `pickers` scenario alone, recorded 2026-12-07 on Oma
+  against 0.174.0 (`~/.local/bin/codex`) and 0.172.0 (the standalone release),
+  what the session bar's pickers stand on before the first message. Each case
+  on a fresh App Server with no thread, its config written before it started.
+  The same on both versions:
+  - `model/list`'s `isDefault` (`gpt-6.2-sol`) is the thread's model only when
+    the config names none: with `model = "mock-model"` (unlisted) or
+    `model = "gpt-6.1-terra"` in the config, `thread/start` answers that model.
+  - `config/read {cwd}` answers `{config, origins}` (no layers unless asked)
+    with the user's `model`, `model_reasoning_effort`, `approval_policy`,
+    `approvals_reviewer`, `sandbox_mode`, `default_permissions` and `projects`
+    (trust per folder), each null where the config is silent. It needs no
+    thread, and `thread/start` with no overrides answers what it says.
+  - Effort: `thread/start` answers the config's `model_reasoning_effort`, else
+    null; a null effort runs the model's `defaultReasoningEffort` (the stub saw
+    `low` for `gpt-6.2-sol`).
+  - Mode with nothing in the config: `on-request`, reviewer `user`, and
+    `workspaceWrite` (`:workspace`) in a trusted folder, `readOnly`
+    (`:read-only`) in one the config does not trust.
+  - `thread/settings/update` right after `thread/start` and before
+    `turn/start` answers `{}`, emits `thread/settings/updated` before
+    `turn/started`, and the first turn runs with it (model, effort; `ultra`
+    reaches the model as `xhigh`); a TUI started on the thread afterwards
+    shows the pick in its footer. It takes an unknown effort (`bogus`)
+    without complaint; an unknown thread is `-32600 thread not found`.
+  - `thread/start` takes `model`, `approvalPolicy`, `approvalsReviewer` and
+    `permissions` itself, and an effort only as a config override
+    (`config: {model_reasoning_effort}`); its answer carries them, with no
+    `thread/settings/updated`.

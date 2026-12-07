@@ -20,6 +20,9 @@
  *   from the models the App Server lists with each model's own efforts, and
  *   Codex's `/permissions` presets; the readout's breakdown is the newest
  *   call's usage. Nothing is shown as changed until Codex says it is.
+ *   Before the first message they show what its turn will run with, and a
+ *   pick is held by the agent and shown at once, until the first message
+ *   carries it to the new thread.
  * - the `/` list (slash recordings): the thread's skills from its own App
  *   Server, and `/compact` and `/review`, which `prompt.send` runs as their
  *   calls (`ManagedAgent.prompt`). A Codex pane that is not managed has none.

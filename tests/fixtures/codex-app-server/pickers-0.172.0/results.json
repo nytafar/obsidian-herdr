@@ -1,0 +1,595 @@
+{
+  "codex": {
+    "path": "/home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/codex",
+    "version": "codex-cli 0.172.0"
+  },
+  "scenarios": {
+    "pickers": {
+      "configModelUnlisted": {
+        "config": [
+          "model = \"mock-model\"",
+          "approval_policy = \"on-request\"",
+          "sandbox_mode = \"danger-full-access\""
+        ],
+        "trusted": true,
+        "modelListDefault": {
+          "model": "gpt-6.2-sol",
+          "defaultReasoningEffort": "low"
+        },
+        "configRead": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": "mock-model",
+          "model_reasoning_effort": null,
+          "approval_policy": "on-request",
+          "approvals_reviewer": null,
+          "sandbox_mode": "danger-full-access",
+          "default_permissions": null,
+          "origins": {
+            "sandbox_mode": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "model": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "approval_policy": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            }
+          }
+        },
+        "configReadNoCwd": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": "mock-model",
+          "model_reasoning_effort": null,
+          "approval_policy": "on-request",
+          "approvals_reviewer": null,
+          "sandbox_mode": "danger-full-access",
+          "default_permissions": null,
+          "origins": {
+            "model": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "approval_policy": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "sandbox_mode": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            }
+          }
+        },
+        "loadedBeforeStart": 0,
+        "threadStart": {
+          "model": "mock-model",
+          "reasoningEffort": null,
+          "approvalPolicy": "on-request",
+          "approvalsReviewer": "user",
+          "sandbox": {
+            "type": "dangerFullAccess"
+          },
+          "activePermissionProfile": null
+        },
+        "update": {
+          "sent": {
+            "model": "gpt-6.2-astra",
+            "effort": "ultra",
+            "approvalPolicy": "on-request",
+            "approvalsReviewer": "user",
+            "permissions": ":read-only"
+          },
+          "answer": {}
+        },
+        "updated": [
+          {
+            "model": "gpt-6.2-astra",
+            "effort": "ultra",
+            "approvalPolicy": "on-request",
+            "approvalsReviewer": "user",
+            "sandboxPolicy": "readOnly",
+            "activePermissionProfile": {
+              "id": ":read-only",
+              "extends": null
+            }
+          }
+        ],
+        "order": [
+          "thread/settings/updated",
+          "turn/started"
+        ],
+        "firstTurnModel": [
+          {
+            "model": "gpt-6.2-astra",
+            "reasoning": {
+              "effort": "xhigh",
+              "context": "all_turns"
+            }
+          }
+        ],
+        "resumeAfter": {
+          "model": "gpt-6.2-astra",
+          "reasoningEffort": "ultra",
+          "approvalPolicy": "on-request",
+          "approvalsReviewer": "user",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "activePermissionProfile": {
+            "id": ":read-only",
+            "extends": null
+          }
+        },
+        "tuiFooter": [
+          "» Ask Codex to do anything",
+          "  GPT-6.2-Astra ultra · /rig/work space",
+          "  ← for agents · ? for shortcuts"
+        ],
+        "updateBadEffort": {
+          "result": {}
+        },
+        "updateUnknownThread": {
+          "error": {
+            "code": -32600,
+            "message": "thread not found: 00000000-0000-0000-0000-000000000000"
+          }
+        }
+      },
+      "configModelListed": {
+        "config": [
+          "model = \"gpt-6.1-terra\"",
+          "model_reasoning_effort = \"high\"",
+          "approval_policy = \"never\"",
+          "sandbox_mode = \"read-only\""
+        ],
+        "trusted": true,
+        "modelListDefault": {
+          "model": "gpt-6.2-sol",
+          "defaultReasoningEffort": "low"
+        },
+        "configRead": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": "gpt-6.1-terra",
+          "model_reasoning_effort": "high",
+          "approval_policy": "never",
+          "approvals_reviewer": null,
+          "sandbox_mode": "read-only",
+          "default_permissions": null,
+          "origins": {
+            "model": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            },
+            "model_reasoning_effort": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            },
+            "sandbox_mode": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            },
+            "approval_policy": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            }
+          }
+        },
+        "configReadNoCwd": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": "gpt-6.1-terra",
+          "model_reasoning_effort": "high",
+          "approval_policy": "never",
+          "approvals_reviewer": null,
+          "sandbox_mode": "read-only",
+          "default_permissions": null,
+          "origins": {
+            "model": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            },
+            "model_reasoning_effort": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            },
+            "approval_policy": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            },
+            "sandbox_mode": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:29bf415132cc37b63bab111059cc176d5270456c0878f0b7ed8a520cb0cfbf3d"
+            }
+          }
+        },
+        "loadedBeforeStart": 0,
+        "threadStart": {
+          "model": "gpt-6.1-terra",
+          "reasoningEffort": "high",
+          "approvalPolicy": "never",
+          "approvalsReviewer": "user",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "activePermissionProfile": null
+        }
+      },
+      "configEmpty": {
+        "config": [],
+        "trusted": true,
+        "modelListDefault": {
+          "model": "gpt-6.2-sol",
+          "defaultReasoningEffort": "low"
+        },
+        "configRead": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": null,
+          "model_reasoning_effort": null,
+          "approval_policy": null,
+          "approvals_reviewer": null,
+          "sandbox_mode": null,
+          "default_permissions": null,
+          "origins": {}
+        },
+        "configReadNoCwd": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": null,
+          "model_reasoning_effort": null,
+          "approval_policy": null,
+          "approvals_reviewer": null,
+          "sandbox_mode": null,
+          "default_permissions": null,
+          "origins": {}
+        },
+        "loadedBeforeStart": 0,
+        "threadStart": {
+          "model": "gpt-6.2-sol",
+          "reasoningEffort": null,
+          "approvalPolicy": "on-request",
+          "approvalsReviewer": "user",
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "activePermissionProfile": {
+            "id": ":workspace",
+            "extends": null
+          }
+        },
+        "firstTurnModel": [
+          {
+            "model": "gpt-6.2-sol",
+            "reasoning": {
+              "effort": "low",
+              "context": "all_turns"
+            }
+          }
+        ]
+      },
+      "configEmptyUntrusted": {
+        "config": [],
+        "trusted": false,
+        "modelListDefault": {
+          "model": "gpt-6.2-sol",
+          "defaultReasoningEffort": "low"
+        },
+        "configRead": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": null,
+          "model_reasoning_effort": null,
+          "approval_policy": null,
+          "approvals_reviewer": null,
+          "sandbox_mode": null,
+          "default_permissions": null,
+          "origins": {}
+        },
+        "configReadNoCwd": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": null,
+          "model_reasoning_effort": null,
+          "approval_policy": null,
+          "approvals_reviewer": null,
+          "sandbox_mode": null,
+          "default_permissions": null,
+          "origins": {}
+        },
+        "loadedBeforeStart": 0,
+        "threadStart": {
+          "model": "gpt-6.2-sol",
+          "reasoningEffort": null,
+          "approvalPolicy": "on-request",
+          "approvalsReviewer": "user",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "activePermissionProfile": {
+            "id": ":read-only",
+            "extends": null
+          }
+        }
+      },
+      "startParams": {
+        "config": [
+          "model = \"mock-model\"",
+          "approval_policy = \"on-request\"",
+          "sandbox_mode = \"danger-full-access\""
+        ],
+        "trusted": true,
+        "modelListDefault": {
+          "model": "gpt-6.2-sol",
+          "defaultReasoningEffort": "low"
+        },
+        "configRead": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": "mock-model",
+          "model_reasoning_effort": null,
+          "approval_policy": "on-request",
+          "approvals_reviewer": null,
+          "sandbox_mode": "danger-full-access",
+          "default_permissions": null,
+          "origins": {
+            "approval_policy": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "sandbox_mode": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "model": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            }
+          }
+        },
+        "configReadNoCwd": {
+          "keys": [
+            "config",
+            "origins"
+          ],
+          "model": "mock-model",
+          "model_reasoning_effort": null,
+          "approval_policy": "on-request",
+          "approvals_reviewer": null,
+          "sandbox_mode": "danger-full-access",
+          "default_permissions": null,
+          "origins": {
+            "sandbox_mode": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "approval_policy": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            },
+            "model": {
+              "name": {
+                "type": "user",
+                "file": "/rig/codex/config.toml",
+                "profile": null
+              },
+              "version": "sha256:5899e8ac034338470e5a106ef4432607e05337131c9b8eb0755b5bd80200f7be"
+            }
+          }
+        },
+        "loadedBeforeStart": 0,
+        "sent": {
+          "cwd": "/rig/work space",
+          "model": "gpt-6.2-astra",
+          "approvalPolicy": "on-request",
+          "approvalsReviewer": "user",
+          "permissions": ":read-only",
+          "config": {
+            "model_reasoning_effort": "high"
+          }
+        },
+        "threadStart": {
+          "model": "gpt-6.2-astra",
+          "reasoningEffort": "high",
+          "approvalPolicy": "on-request",
+          "approvalsReviewer": "user",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "activePermissionProfile": {
+            "id": ":read-only",
+            "extends": null
+          }
+        },
+        "updatedOnStart": [],
+        "firstTurnModel": [
+          {
+            "model": "gpt-6.2-astra",
+            "reasoning": {
+              "effort": "high",
+              "context": "all_turns"
+            }
+          }
+        ]
+      },
+      "ok": true
+    }
+  },
+  "counters": {
+    "restarts": 0,
+    "interrupts": 0,
+    "nativeAnswers": 0,
+    "keyAnswers": 0
+  },
+  "commit": "f68a3e444291ec1e5af7b10f7ede1adcebc5ac5d",
+  "command": "scripts/codex/run-isolated.sh scripts/codex/s-codex.mjs --codex /home/user/.codex/packages/standalone/releases/0.172.0-x86_64-unknown-linux-musl/codex --only pickers --out /rig/out",
+  "platform": {
+    "os": "linux",
+    "arch": "x64",
+    "node": "v26.13.0"
+  },
+  "isolation": "network namespace (loopback only), own hc session, scratch XDG paths and Codex home",
+  "core": {
+    "version": "0.1.23",
+    "pid": 437252
+  },
+  "ids": {
+    "bindingId": "3ebd5ebc297b4a3e981865531cbc2bf2",
+    "threadId": null,
+    "generation": 1,
+    "tuiAddress": null,
+    "serverPid": null,
+    "tuiPid": null
+  },
+  "totalExecutions": 0,
+  "stub": [
+    {
+      "n": 1,
+      "at": 1796615437763,
+      "decision": "ok",
+      "lastUser": "hello pickers",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "xhigh",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 2,
+      "at": 1796615440399,
+      "decision": "ok",
+      "lastUser": "hello defaults",
+      "outputs": [],
+      "model": "gpt-6.2-sol",
+      "reasoning": {
+        "effort": "low",
+        "context": "all_turns"
+      }
+    },
+    {
+      "n": 3,
+      "at": 1796615441146,
+      "decision": "ok",
+      "lastUser": "hello start params",
+      "outputs": [],
+      "model": "gpt-6.2-astra",
+      "reasoning": {
+        "effort": "high",
+        "context": "all_turns"
+      }
+    }
+  ],
+  "rollouts": [
+    "/sessions/2026/12/07/rollout-2026-12-07T04-50-37-01a24e9f-fd4d-7160-b0ed-a77d269623aa.jsonl",
+    "/sessions/2026/12/07/rollout-2026-12-07T04-50-40-01a24ea0-07f1-7b23-9c44-eb13759c84fe.jsonl",
+    "/sessions/2026/12/07/rollout-2026-12-07T04-50-41-01a24ea0-0ade-7fd0-a7e8-6bf30cf2b1d2.jsonl"
+  ],
+  "executions": []
+}

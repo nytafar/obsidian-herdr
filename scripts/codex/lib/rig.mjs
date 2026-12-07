@@ -41,13 +41,15 @@ export class Rig {
 		appendFileSync(this.logFile, `${s}\n`);
 	}
 
-	writeConfig(stubUrl) {
+	/**
+	 * The scratch Codex home's config; `top` replaces the model and permission
+	 * lines, and `trusted: false` leaves the work folder untrusted (the pickers scenario).
+	 */
+	writeConfig(stubUrl, top = ['model = "mock-model"', 'approval_policy = "on-request"', 'sandbox_mode = "danger-full-access"'], { trusted = true } = {}) {
 		writeFileSync(
 			`${this.codexHome}/config.toml`,
 			[
-				'model = "mock-model"',
-				'approval_policy = "on-request"',
-				'sandbox_mode = "danger-full-access"',
+				...top,
 				'model_provider = "mock_provider"',
 				'check_for_update_on_startup = false',
 				'',
@@ -59,9 +61,7 @@ export class Rig {
 				'stream_max_retries = 0',
 				'supports_websockets = false',
 				'',
-				`[projects."${this.work}"]`,
-				'trust_level = "trusted"',
-				'',
+				...(trusted ? [`[projects."${this.work}"]`, 'trust_level = "trusted"', ''] : []),
 			].join('\n'),
 		);
 	}
