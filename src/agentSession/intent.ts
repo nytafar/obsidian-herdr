@@ -12,8 +12,9 @@
  * happened, and what the evidence says later.
  *
  * Every message Gjetr sends carries `gjetr:<clientId>:<intentId>` as the
- * agent's client message id ({@link gjetrMessageId}, §21.4), so every Gjetr
- * client tells a Gjetr message from one typed elsewhere without shared state.
+ * agent's client message id ({@link gjetrMessageId}, §21.4): the `userMessage`
+ * that echoes it is the proof the intent arrived. What the ledger holds is
+ * this client's own and is never shared (ADR-0023).
  *
  * Pure data and functions. Import rule 2 (§6.0): nothing from `src/codex/`,
  * `src/hc/`, `src/claude/` or `src/voice/`.
@@ -31,8 +32,6 @@ export type AgentIntent =
 
 /** Why an intent was turned down, here or by the agent. */
 export type RejectCode =
-	| 'not-owner'
-	| 'owner-unknown'
 	| 'send-pending'
 	| 'stale-generation'
 	| 'stale-epoch'
@@ -99,17 +98,6 @@ export function parseGjetrMessageId(id: string | null | undefined): { clientId: 
 	}
 	const intentId = body.slice(colon + 1);
 	return intentId ? { clientId, intentId } : null;
-}
-
-/**
- * Where a user message came from, by its client message id (§21.4):
- * `gjetr` for one a Gjetr client sent, `elsewhere` for one with an id of its
- * own (the TUI writes a UUID), `unknown` for none (`null`), which never moves
- * the owner.
- */
-export function messageOrigin(clientId: string | null | undefined): 'gjetr' | 'elsewhere' | 'unknown' {
-	if (clientId === null || clientId === undefined) return 'unknown';
-	return clientId.startsWith(GJETR_MESSAGE_PREFIX) ? 'gjetr' : 'elsewhere';
 }
 
 /** States an intent never leaves. */

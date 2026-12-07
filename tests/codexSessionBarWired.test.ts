@@ -14,7 +14,8 @@
  *   once `thread/settings/updated` says it;
  * - a change made in the TUI reaches the bar the same way;
  * - full access asks first, and a "no" sends nothing;
- * - nothing is sent from a window that does not have input.
+ * - any window changes them: nobody owns the input (ADR-0023); the pickers
+ *   wait only while a turn runs.
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -69,13 +70,13 @@ function open(el: FakeElement, setting: 'model' | 'effort' | 'mode') {
 	return Menu.shown.slice(before)[0]?.items ?? [];
 }
 
-async function attached(holder: 'a' | 'b' = 'a') {
+async function attached(window: 'a' | 'b' = 'a') {
 	const rig = new ManagedRig();
 	const a = rig.client('a');
 	const b = rig.client('b');
-	const seed = rig.seedBinding({ holder: holder === 'a' ? a.clientId : b.clientId });
+	const seed = rig.seedBinding();
 	await settle();
-	const view = surfaceOver(a, seed.tui ?? '');
+	const view = surfaceOver(window === 'a' ? a : b, seed.tui ?? '');
 	await view.surface.attach(view.host);
 	await settle(12);
 	return { rig, a, b, seed, ...view };
@@ -174,7 +175,7 @@ describe('a managed Codex pane’s session bar', () => {
 		let answer = false;
 		const rig = new ManagedRig();
 		const a = rig.client('a');
-		const seed = rig.seedBinding({ holder: a.clientId });
+		const seed = rig.seedBinding();
 		await settle();
 		const { model, surface, el, host } = surfaceOver(a, seed.tui ?? '', (question) => {
 			asked.push(question);
@@ -197,13 +198,30 @@ describe('a managed Codex pane’s session bar', () => {
 		model.dispose();
 	});
 
-	it('changes nothing from a window that does not have input', async () => {
+	it('changes the thread from any window: nobody owns the input', async () => {
 		const { seed, model, surface, el } = await attached('b');
-		expect(picker(el, 'model').disabled).toBe(true);
-		expect(picker(el, 'model').getAttribute('aria-label')).toMatch(/^Model: GPT-6\.2-Sol\. /);
+		expect(picker(el, 'model').disabled).toBe(false);
 		open(el, 'model')[1]?.click?.();
 		await settle(12);
-		expect(seed.app.requests.some((request) => request.method === 'thread/settings/update')).toBe(false);
+		expect(seed.app.requests.filter((request) => request.method === 'thread/settings/update').map((request) => request.params)).toEqual([
+			{ threadId: seed.threadId, model: 'gpt-6.1-terra' },
+		]);
+		await surface.detach();
+		model.dispose();
+	});
+
+	it('waits while a turn runs, and is back once it ends', async () => {
+		const { a, seed, model, surface, el } = await attached();
+		seed.app.autoComplete = false;
+		await a.prompt.send(seed.tui ?? '', 'go on');
+		seed.app.announce(seed.threadId, 'thread/status/changed', { threadId: seed.threadId, status: { type: 'active', activeFlags: [] } });
+		await settle(12);
+		expect(model.agentStatus).toBe('working');
+		expect(picker(el, 'model').disabled).toBe(true);
+		seed.app.finish(seed.threadId);
+		seed.app.announce(seed.threadId, 'thread/status/changed', { threadId: seed.threadId, status: { type: 'idle' } });
+		await settle(12);
+		expect(picker(el, 'model').disabled).toBe(false);
 		await surface.detach();
 		model.dispose();
 	});

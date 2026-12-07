@@ -10,7 +10,7 @@ are rewritten to `/rig`, the home directory to `/home/user`.
   `{ t, client, epoch, dir, msg }` (`dir` is `in`, `out` or `close`; `client`
   names the connection, a new one per reconnect).
 - `<version>/results.json`: the facts per scenario; `run.log`: the run log.
-- `lease/run.log`: S5, two clients racing versioned `doc.set` on one core.
+- `lease/run.log`: S5, two clients racing versioned `doc.set` on one core (for the input lease of ADR-0022, unused since ADR-0023).
 - `darwin-0.174.0/`: the same run on macOS (Mac host and client, Darwin arm64,
   Codex 0.174.0 from Homebrew, hc 0.1.23, Node 26), recorded 2026-12-07 with
   `node scripts/codex/s-codex.mjs --codex /opt/homebrew/bin/codex`. macOS has

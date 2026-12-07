@@ -1,17 +1,14 @@
 /**
  * Managed Codex end to end, in memory (spec 0.12.0, §6–§10): one fake
- * herdr-core (`FakeManagedCore`, with its versioned documents), one fake App
- * Server per socket (`FakeAppServer`), and any number of Gjetr clients, each
- * with its own scope, input leases, bootstrap, managed agents, watcher and
- * senders, as `herdrCoreKind` wires them. Every terminal change one client
- * makes reaches every client's scope, and every lease write is a `doc`
- * event to every client, as hc sends them.
+ * herdr-core (`FakeManagedCore`), one fake App Server per socket
+ * (`FakeAppServer`), and any number of Gjetr clients, each with its own
+ * scope, bootstrap, managed agents, watcher and senders, as `herdrCoreKind`
+ * wires them. Every terminal change one client makes reaches every client's
+ * scope, as hc sends them.
  */
 
 import type { Requester } from '../../src/actions';
-import { LEASE_DOC } from '../../src/agentSession/inputLease';
 import { readCodexLabels, serverLabels, commitLabels, tuiLabels, tuiTerminalName, serverTerminalName, socketPath, type ManagedBinding } from '../../src/codex/managed';
-import { HcLeaseStore } from '../../src/hc/leaseStore';
 import { HcManagedAgents, type HcManagedAgentsOptions } from '../../src/hc/managedAgents';
 import { HcManagedCodex, hcScopeKey } from '../../src/hc/managedCodex';
 import { managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../../src/hc/managedSenders';
@@ -41,7 +38,6 @@ export interface RigClient {
 	name: string;
 	clientId: string;
 	scope: HcScope;
-	leases: HcLeaseStore;
 	bootstrap: HcManagedCodex;
 	agents: HcManagedAgents;
 	watcher: SessionWatcher;
@@ -52,8 +48,6 @@ export interface RigClient {
 	/** What the plain sender under the managed one was asked: never a managed pane's. */
 	plain: string[];
 	requester: Requester;
-	/** While true, the core's `doc` events do not reach this client: its local copy goes stale. */
-	deaf: boolean;
 	/** While true, every channel this client opens to an App Server is refused (Codex unreachable from this window only). */
 	codexRefused: boolean;
 	/** The connection to the core went (and came back with `connect`). */
@@ -91,7 +85,7 @@ export class ManagedRig {
 			spacesLater?: boolean;
 			/** The real wait for a read of the core due on the rig's clock (`HcManagedAgentsOptions.wakeDelay`). */
 			wakeDelay?: HcManagedAgentsOptions['wakeDelay'];
-			/** How long a call to the core is waited for, by the bootstrap and the leases. */
+			/** How long a call to the core is waited for, by the bootstrap. */
 			callDeadlineMs?: number;
 			/** The connection's own preflight wiring, as the herdr-core kind gives it. */
 			preflight?: Pick<HcManagedAgentsOptions, 'preflightCwd' | 'live' | 'offerChanged' | 'startsChanged'>;
@@ -105,7 +99,6 @@ export class ManagedRig {
 			if (!connected) throw new Error('not connected to herdr-core');
 			const result = await base<T>(method, params);
 			if (method.startsWith('terminal.') && method !== 'terminal.get' && method !== 'terminal.read') this.sync();
-			if (method === 'doc.set') void Promise.resolve().then(() => this.docChanged());
 			return result;
 		};
 		const scope = new HcScope({ space: options.space?.setting ?? '', vaultPath: VAULT, vaultName: 'hvelv' });
@@ -114,10 +107,6 @@ export class ManagedRig {
 		const clientId = `client-${name}`;
 		// The client object is made below; its switch is read through this holder.
 		const refused = { codexRefused: false };
-		const leases = new HcLeaseStore({ send: () => (connected ? requester : null), client: { clientId, session: `session-${name}` },
-			now: () => this.now,
-			...(options.callDeadlineMs !== undefined ? { callDeadlineMs: options.callDeadlineMs } : {}),
-		});
 		const bootstrap = new HcManagedCodex({
 			send: () => (connected ? requester : null),
 			terminals: () => scope.terminals(),
@@ -128,14 +117,13 @@ export class ManagedRig {
 				return flush();
 			},
 			now: () => this.now,
-			lease: leases,
 			newBindingId: () => this.bindingId(),
 			...(options.callDeadlineMs !== undefined ? { callDeadlineMs: options.callDeadlineMs } : {}),
 		});
 		const agents = new HcManagedAgents({
 			scope,
 			bootstrap,
-			leases,
+			clientId,
 			endpointId: 'local',
 			clientVersion: '0.12.0',
 			platformIssue: options.platformIssue ?? (() => null),
@@ -163,7 +151,6 @@ export class ManagedRig {
 			name,
 			clientId,
 			scope,
-			leases,
 			bootstrap,
 			agents,
 			watcher,
@@ -172,7 +159,6 @@ export class ManagedRig {
 			settings: managedSettingsControls({}, () => agents),
 			plain,
 			requester,
-			deaf: false,
 			get codexRefused() {
 				return refused.codexRefused;
 			},
@@ -181,15 +167,13 @@ export class ManagedRig {
 			},
 			disconnect: () => {
 				connected = false;
-				leases.disconnected();
 			},
 			connect: async () => {
 				connected = true;
 				scope.reset(this.seq++, [...this.core.terminals.values()]);
-				await leases.refresh();
+				await Promise.resolve();
 			},
 		};
-		void leases.refresh();
 		this.clients.push(client);
 		return client;
 	}
@@ -199,16 +183,6 @@ export class ManagedRig {
 		for (const client of this.clients) client.scope.reset(this.seq++, [...this.core.terminals.values()]);
 	}
 
-	/** The lease document changed: every client hears it, as hc's `doc` event. */
-	docChanged(): void {
-		for (const client of this.clients) if (!client.deaf) client.leases.docChanged(LEASE_DOC);
-	}
-
-	/** The lease document as the core holds it. */
-	leaseDoc(): { v: number; leases: Record<string, Record<string, unknown>> } | null {
-		return (this.core.docs.get(LEASE_DOC)?.value as { v: number; leases: Record<string, Record<string, unknown>> } | undefined) ?? null;
-	}
-
 	bindingId(): string {
 		this.ids += 1;
 		return `${this.ids.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -216,15 +190,13 @@ export class ManagedRig {
 
 	/**
 	 * A committed binding on the core, as an earlier start left it: its App
-	 * Server listening with a thread of `exchanges`, its TUI unless told
-	 * otherwise, and its lease with `owner` held by `holder`.
+	 * Server listening with a thread of `exchanges`, and its TUI unless told
+	 * otherwise.
 	 */
 	seedBinding(
 		options: {
 			exchanges?: [string, string][];
 			tui?: boolean;
-			owner?: 'native' | 'terminal';
-			holder?: string | null;
 			generation?: number;
 			/** The scope key it was started in ({@link SCOPE_KEY} unless told), and the Herdr space its TUI is in. */
 			scope?: string;
@@ -267,17 +239,7 @@ export class ManagedRig {
 			}).address;
 			binding.tui = tui;
 		}
-		const lease = {
-			owner: options.owner ?? 'native',
-			holder: options.holder === undefined ? (options.owner === 'terminal' ? null : 'client-a') : options.holder,
-			term: 1,
-			pending: null,
-			generation,
-		};
-		const doc = this.leaseDoc() ?? { v: 1, leases: {} };
-		this.core.docs.set(LEASE_DOC, { value: { v: 1, leases: { ...doc.leases, [bindingId]: lease } }, version: (this.core.docs.get(LEASE_DOC)?.version ?? 0) + 1 });
 		this.sync();
-		this.docChanged();
 		return { binding, server: server.address, tui, threadId, app };
 	}
 

@@ -67,12 +67,10 @@ import { appServerAnswers } from '../codex/probe';
 import { processDuplex, unixSocketDuplex, type ByteDuplex } from '../codex/duplex';
 import { openWebSocket } from '../codex/wsClient';
 import { managedPlatform } from '../codex/managed';
-import { HcLeaseStore } from '../hc/leaseStore';
 import type { Requester } from '../actions';
 import { HcManagedAgents, managedAgentsOf, PREFLIGHT_NOT_RUN, registerManagedAgents, type ManagedOffer } from '../hc/managedAgents';
 import { managedSessionWatcher } from '../hc/managedWatcher';
 import { managedGuard, managedPromptSender, managedResponder, managedSettingsControls } from '../hc/managedSenders';
-import { InputListeners, managedInputOwnership } from '../hc/managedInput';
 import { shellQuote, sshHost } from '../remoteLaunch';
 import { HC_SSH_OPTIONS } from '../hc/client';
 import {
@@ -138,7 +136,7 @@ export interface HerdrCoreKindHost {
 	/** This machine's OS and whether a path exists, for the WSL target; the real ones otherwise. */
 	platform?: HostOs;
 	exists?: (path: string) => boolean;
-	/** This Gjetr client's id, the input lease's holder (spec 0.12.0, §10.1); empty where there is none. */
+	/** This Gjetr client's id, in its messages' `clientId` (spec 0.12.0, §21.4); empty where there is none. */
 	clientId?(): string;
 	/** The plugin's version, for what Codex's App Server is told it is. */
 	clientVersion?(): string;
@@ -184,18 +182,14 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 	 * when the connection is retired or the plugin unloads.
 	 */
 	const controlled = new WeakMap<object, HcControlledAgents>();
-	/** This Obsidian process, for the input lease's `pending` (spec 0.12.0, §21.2). */
-	const processSession = crypto.randomUUID();
 	/** The managed Codex agents of the published connection, by the client a sender is given. */
 	const managedOfClient = (client: () => PromptClient | null) => (): HcManagedAgents | null => {
 		const current = client();
 		return current ? (managedByClient.get(current) ?? null) : null;
 	};
 	const managedByClient = new WeakMap<object, HcManagedAgents>();
-	/** Each runtime's managed agents on its connection now: the terminal gate and the view switch read them (E9, E6). */
+	/** Each runtime's managed agents on its connection now: "Open in terminal" and the placeholder read them. */
 	const managedByEndpoint = new Map<string, HcManagedAgents>();
-	/** Input changes of every connection's managed panes, for listeners that outlive a reconnect. */
-	const inputListeners = new InputListeners();
 	const liveControlled = new Set<HcControlledAgents>();
 	const controlledOf = (client: PromptClient | null): HcControlledAgents | null =>
 		client ? (controlled.get(client) ?? null) : null;
@@ -428,12 +422,11 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 					throw new Error('the App Server is on another machine');
 				};
 				const send = (): Requester => <T,>(method: string, params: unknown) => client.request<T>(method, params);
-				const leases = new HcLeaseStore({ send, client: { clientId: host.clientId?.() ?? '', session: processSession } });
 				// The preflight runs from the vault's folder on the agents' host (§8.1).
 				const agentsRoot = (isRemoteTarget(runtime.target) ? runtimeVaultPath(runtime, host.vaultPath()) : undefined) || host.vaultPath();
 				const codexAgents = new HcManagedAgents({
 					scope,
-					leases,
+					clientId: host.clientId?.() ?? '',
 					endpointId: endpoint.id,
 					clientVersion: host.clientVersion?.() ?? '0.0.0',
 					platformIssue: () => managedCodexIssue(runtime),
@@ -448,22 +441,17 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 						probe: (socket, codex) => appServerAnswers(() => transport(socket, codex)),
 						sleep: (ms) => new Promise((resolve) => setTimer(resolve, ms)),
 						now: () => Date.now(),
-						lease: leases,
 					}),
 				});
 				registerManagedAgents(scope, codexAgents);
 				scope.managedRows = () => codexAgents.rows();
 				managedByEndpoint.get(endpoint.id)?.dispose();
 				managedByEndpoint.set(endpoint.id, codexAgents);
-				codexAgents.onChange((address) => inputListeners.emit(address));
 				// The preflight, once per connection (§8.1): "Codex (managed)" is offered only once it passed (§11.1).
 				// A read finding it not run while connected asks it too (`HcManagedAgents.offer`).
 				client.on('connected', () => void codexAgents.checkPreflight(agentsRoot).catch(() => undefined));
 				client.on('disconnected', () => codexAgents.forgetPreflight());
 				managedByClient.set(client, codexAgents);
-				scope.onDoc((name) => leases.docChanged(name));
-				client.on('connected', () => void leases.refresh());
-				client.on('disconnected', () => leases.disconnected());
 				const agents = controlled.get(client);
 				if (agents) {
 					agents.setTerminals(
@@ -515,8 +503,6 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			if (isRemoteTarget(runtime.target)) remoteArgv(runtime);
 			return new HcTerminalSession({
 				link: linkFor(runtime),
-				// E9: a managed TUI takes keystrokes from a Gjetr tab only while the terminal has input.
-				inputGate: (address) => managedByEndpoint.get(endpoint.id)?.terminalInputOpen(address) ?? true,
 				target: options.target,
 				mode: options.mode,
 				cols: options.cols,
@@ -622,8 +608,6 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			});
 			return {
 				...base,
-				// Who has a managed Codex pane's input (spec 0.12.0, §10.1).
-				input: managedInputOwnership(codex, inputListeners),
 				// A managed Codex pane's prompts, Stop and answers are intents (spec 0.12.0, §10.2).
 				prompt: managedPromptSender(controlledPromptSender(base.prompt, protocolPromptSender(viaProtocol), routing), codex),
 				// A controlled agent's cards come with its requests (`PaneSnapshot.request`).
@@ -645,16 +629,10 @@ export function createHerdrCoreKind(host: HerdrCoreKindHost): HerdrCoreKind {
 			};
 		},
 		createTabLabels: (connection) => new HcTabLabels(connection.scope),
-		// The view switch moves a managed agent's input with it (§11.5, E6).
-		paneViewChosen: (endpoint, paneId, view) => {
-			void managedByEndpoint.get(endpoint.id)?.take(paneId, view).catch(() => undefined);
-		},
-		// "Open in terminal" on a managed pane: the input, then its TUI (§10.1).
+		// "Open in terminal" on a managed pane: its TUI, started when it is missing (§10.1).
 		openInTerminal: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.openTerminal(paneId) ?? Promise.resolve(null),
 		// The App Server alone is no terminal to show (§7 rule 2).
 		terminalPlaceholder: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalPlaceholder(paneId) ?? null,
-		// Why the terminal tab's keys do not reach a managed TUI now (E9).
-		terminalInputClosed: (endpoint, paneId) => managedByEndpoint.get(endpoint.id)?.terminalInputClosed(paneId) ?? null,
 		sessionHookMachine: ({ client }) => hcHookMachine((method, params) => client.request(method, params)),
 		dictationHost: ({ endpoint, client }, localVaultPath) => ({
 			id: endpoint.id,

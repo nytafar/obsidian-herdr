@@ -1,33 +1,27 @@
 /**
- * Codex control (spec 0.12.0, §10.2–§10.4, phase B-4, as §21.2–§21.5 sharpen
- * them). Every row of §10.3, amended by §21.2, is a test here, and so are
- * the two rules under all of them: no byte without a permit, and no byte for
- * a request not delivered on the open epoch.
+ * Codex control (spec 0.12.0, §10.2–§10.4, as §21.2–§21.5 and ADR-0023 have
+ * them). Every row of §10.3 is a test here, and so is the rule under the
+ * answers: no byte for a request not delivered on the open epoch. Nobody
+ * owns the input: nothing here waits on anyone else.
  *
  * The pieces are the real ones: `CodexLink` over an in-memory channel to a
  * scripted App Server (every byte the link writes is counted on the server),
- * `ThreadConversation` over those links, the lease protocol over an
- * in-memory versioned document, and the intent ledger.
+ * `ThreadConversation` over those links, and the intent ledger.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IntentLedger, type AgentIntent } from '../src/agentSession/intent';
-import type { InputLease } from '../src/agentSession/inputLease';
-import { takeOver } from '../src/agentSession/inputLease';
-import { leasePort } from '../src/agentSession/leaseProtocol';
-import { requestKeyId, type RequestKey } from '../src/agentSession/ref';
+import type { RequestKey } from '../src/agentSession/ref';
 import { CODEX_VOCABULARY } from '../src/agents/codex/vocabulary';
 import { CodexControl, commandDecision, offeredAnswers } from '../src/codex/control';
 import { CodexLink } from '../src/codex/link';
 import { threadConversations, threadKey, type ThreadConversation } from '../src/codex/threadConversation';
 import type { CommandApprovalRequest } from '../src/codex/wire';
 import { memoryChannelPair, type ChannelServer } from './fixtures/codexServer';
-import { MemoryDoc } from './fixtures/versionedDoc';
 
 const B = 'binding-1';
 const T = 'thread-1';
-const A = { clientId: 'client-a', session: 'proc-a' };
-const OTHER = { clientId: 'client-b', session: 'proc-b' };
+const A = { clientId: 'client-a' };
 
 const flush = async (): Promise<void> => {
 	for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -137,29 +131,21 @@ const key = (requestId: number | string, generation = 1): RequestKey => ({ bindi
 
 interface Rig {
 	app: App;
-	doc: MemoryDoc;
 	ledger: IntentLedger;
 	thread: ThreadConversation<CodexLink>;
 	control: CodexControl;
-	/** The lease port control writes through; absent in the fake-timer rig. */
-	port?: ReturnType<typeof leasePort>;
-	lease(): InputLease | null;
 	/** Breaks the link, opens the next epoch and waits for its snapshot. */
 	reconnect(): Promise<void>;
 }
 
-const holderLease = (holder = A.clientId, generation = 1): InputLease => ({ owner: 'native', holder, term: 1, generation, pending: null });
-
 async function rig(
-	setup: (app: App, doc: MemoryDoc) => void = () => {},
+	setup: (app: App) => void = () => {},
 	options: { capabilities?: { steer: boolean; interrupt: boolean }; client?: typeof A } = {},
 ): Promise<Rig> {
 	const app = new App();
 	app.turns.push(turnJson('t1', 'inProgress', [userJson('u1', 'run it'), commandJson('c1', 'inProgress')]));
 	app.status = { type: 'active', activeFlags: [] };
-	const doc = new MemoryDoc();
-	doc.put(holderLease(), B);
-	setup(app, doc);
+	setup(app);
 	const thread = threadConversations<CodexLink>({
 		connect: ({ epoch }, sink) => app.connect(epoch, sink),
 		reconnectDelay: () => 60_000,
@@ -174,12 +160,10 @@ async function rig(
 	);
 	const client = options.client ?? A;
 	const ledger = new IntentLedger();
-	const port = leasePort(doc, B, client, () => 1000);
 	const control = new CodexControl({
 		clientId: client.clientId,
 		bindingId: B,
 		thread,
-		lease: port,
 		ledger,
 		capabilities: options.capabilities ?? { steer: true, interrupt: true },
 		answerConfirmMs: 5_000,
@@ -188,12 +172,9 @@ async function rig(
 	expect(thread.link()).not.toBeNull();
 	return {
 		app,
-		doc,
 		ledger,
 		thread,
 		control,
-		port,
-		lease: () => doc.lease(B),
 		async reconnect() {
 			app.drop();
 			await flush();
@@ -219,7 +200,7 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('prompt', () => {
-	it('turn/start with clientUserMessageId gjetr:<client>:<intent>, accepted with its turn, pending settled', async () => {
+	it('turn/start with clientUserMessageId gjetr:<client>:<intent>, accepted with its turn', async () => {
 		const r = await rig((app) => {
 			app.turns[1] = turnJson('t1', 'completed', [userJson('u1', 'run it')]);
 		});
@@ -231,7 +212,6 @@ describe('prompt', () => {
 			method: 'turn/start',
 			params: { threadId: T, clientUserMessageId: 'gjetr:client-a:i1', input: [{ type: 'text', text: 'hi there' }] },
 		});
-		expect(r.lease()?.pending).toBeNull();
 		expect(r.ledger.get('i1')).toMatchObject({ state: 'accepted', turnId: 't2', generation: 1, epoch: 1 });
 	});
 
@@ -240,35 +220,37 @@ describe('prompt', () => {
 		r.app.server.answer.set('turn/start', turnResult('t1'));
 		expect(await r.control.send(prompt('i1'))).toEqual({ status: 'accepted', turnId: 't1', merged: true });
 		expect(r.app.bytes).toHaveLength(1);
-		expect(r.lease()?.pending).toBeNull();
 	});
 
-	it('refused as overloaded (-32001): rejected, agent-refused, pending settled', async () => {
+	it('refused as overloaded (-32001): rejected, agent-refused', async () => {
 		const r = await rig();
 		r.app.server.answer.set('turn/start', () => ({ error: { code: -32001, message: 'Server overloaded; retry later' } }));
 		expect(await r.control.send(prompt('i1'))).toMatchObject({ status: 'rejected', code: 'agent-refused' });
-		expect(r.lease()?.pending).toBeNull();
+		expect(r.ledger.get('i1')?.state).toBe('rejected');
 	});
 });
 
-describe('§10.3 as §21.2 amends it', () => {
-	it('turn/start sent, the connection broke before the answer: unconfirmed, and E4 holds every send', async () => {
+describe('§10.3: what is known of a send', () => {
+	it('turn/start sent, the connection broke before the answer: unconfirmed, this client\'s own, and it blocks nothing', async () => {
 		const r = await rig();
 		const sending = r.control.send(prompt('i1'));
 		await flush();
 		r.app.drop();
 		expect(await sending).toMatchObject({ status: 'unconfirmed', message: 'Not confirmed as sent. Check the conversation before sending again.' });
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
+		expect(r.ledger.get('i1')?.state).toBe('unconfirmed');
 		await r.reconnect();
-		const before = r.app.bytes.length;
-		expect(await r.control.send(prompt('i2'))).toMatchObject({ status: 'rejected', code: 'send-pending' });
+		r.app.server.answer.set('turn/start', turnResult('t2'));
+		expect(await r.control.send(prompt('i2'))).toMatchObject({ status: 'accepted', turnId: 't2' });
 		r.app.ask(approvalJson(0));
 		await flush();
-		expect(await r.control.send(answer('a1', 0))).toMatchObject({ status: 'rejected', code: 'send-pending' });
-		expect(r.app.bytes.length).toBe(before);
+		void r.control.send(answer('a1', 0));
+		await flush();
+		expect(r.app.server.sent.map((m) => m.method ?? 'answer')).toEqual(['turn/start', 'answer']);
+		// The first is still not known: only evidence settles it.
+		expect(r.ledger.get('i1')?.state).toBe('unconfirmed');
 	});
 
-	it('... the message in the next snapshot, carrying the intent id, accepts it and lifts the block', async () => {
+	it('... the message in the next snapshot, carrying the intent id, accepts it', async () => {
 		const r = await rig();
 		const sending = r.control.send(prompt('i1'));
 		await flush();
@@ -278,7 +260,6 @@ describe('§10.3 as §21.2 amends it', () => {
 		await r.reconnect();
 		await flush();
 		expect(r.ledger.get('i1')).toMatchObject({ state: 'accepted', turnId: 't2' });
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('... not in the snapshot: still unconfirmed; it shows up later in an event, and is accepted then', async () => {
@@ -289,29 +270,9 @@ describe('§10.3 as §21.2 amends it', () => {
 		await sending;
 		await r.reconnect();
 		expect(r.ledger.get('i1')?.state).toBe('unconfirmed');
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
 		r.app.note('item/started', { turnId: 't1', item: userJson('u9', 'hello', 'gjetr:client-a:i1') });
 		await flush();
 		expect(r.ledger.get('i1')?.state).toBe('accepted');
-		expect(r.lease()?.pending).toBeNull();
-	});
-
-	it('no client id comes back: only the user decides; "Send anyway" sends again, knowingly', async () => {
-		const r = await rig();
-		const sending = r.control.send(prompt('i1'));
-		await flush();
-		r.app.drop();
-		await sending;
-		await r.reconnect();
-		r.app.server.answer.set('turn/start', turnResult('t2'));
-		const before = r.app.bytes.length;
-		expect(await r.control.send(prompt('i2', 'hello'))).toMatchObject({ code: 'send-pending' });
-		expect(r.app.bytes.length).toBe(before);
-		expect(await r.control.send(prompt('i2', 'hello'), { sendAnyway: 'i1' })).toMatchObject({ status: 'accepted', turnId: 't2' });
-		expect(r.app.bytes.length).toBe(before + 1);
-		expect(r.lease()?.pending).toBeNull();
-		// The first may still arrive: it is evidence then, and accepted.
-		expect(r.ledger.get('i1')?.state).toBe('unconfirmed');
 	});
 
 	it('answer sent, serverRequest/resolved comes: settled, and the card goes', async () => {
@@ -321,12 +282,11 @@ describe('§10.3 as §21.2 amends it', () => {
 		const answering = r.control.send(answer('a1', 0));
 		await flush();
 		expect(r.app.bytes).toEqual([{ id: 0, result: { decision: 'accept' } }]);
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1', type: 'answer', state: 'sent' });
+		expect(r.ledger.get('a1')?.state).toBe('sent');
 		r.app.note('serverRequest/resolved', { requestId: 0 });
 		expect(await answering).toEqual({ status: 'settled' });
 		await flush();
 		expect(r.thread.facts().requests).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('answer sent, no evidence within 5 s, the link alive: unconfirmed, nothing sent again; the item\'s outcome settles it later', async () => {
@@ -339,12 +299,11 @@ describe('§10.3 as §21.2 amends it', () => {
 		vi.advanceTimersByTime(5_000);
 		expect(await answering).toEqual({ status: 'unconfirmed', message: 'Sent. Waiting for Codex to confirm.' });
 		await flushFake();
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1', state: 'unconfirmed' });
+		expect(r.ledger.get('a1')?.state).toBe('unconfirmed');
 		expect(r.app.bytes).toHaveLength(1);
 		r.app.note('item/completed', { turnId: 't1', item: commandJson('c1', 'completed') });
 		await flushFake();
 		expect(r.ledger.get('a1')?.state).toBe('settled');
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('answer sent, the connection broke, the request is delivered again: still unconfirmed (not "not registered"), and the same key may be answered again', async () => {
@@ -360,14 +319,7 @@ describe('§10.3 as §21.2 amends it', () => {
 		expect(r.thread.delivered(key(8))).toMatchObject({ replayed: true });
 		expect(r.ledger.get('a1')?.state).toBe('unconfirmed');
 		expect(r.control.answerState(key(8))).toBe('unconfirmed');
-		// Other keys and prompts stay blocked.
-		r.app.ask(approvalJson(9, undefined, { itemId: 'c2' }));
-		await flush();
-		const before = r.app.bytes.length;
-		expect(await r.control.send(answer('b1', 9))).toMatchObject({ code: 'send-pending' });
-		expect(await r.control.send(prompt('p1'))).toMatchObject({ code: 'send-pending' });
-		expect(r.app.bytes.length).toBe(before);
-		// The same key goes past E4, on the new link, with the id as it came.
+		// The same key may be answered again, on the new link, with the id as it came.
 		const again = r.control.send(answer('a2', 8, 'deny'));
 		await flush();
 		expect(r.app.server.sent).toEqual([{ id: 8, result: { decision: 'decline' } }]);
@@ -375,7 +327,6 @@ describe('§10.3 as §21.2 amends it', () => {
 		expect(await again).toEqual({ status: 'settled' });
 		await flush();
 		expect(r.ledger.get('a1')?.state).toBe('settled');
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('answer sent, the connection broke, not delivered again: carried until evidence, then settled', async () => {
@@ -395,7 +346,6 @@ describe('§10.3 as §21.2 amends it', () => {
 		await flush();
 		expect(r.thread.request(key(8))).toBeNull();
 		expect(r.ledger.get('a1')?.state).toBe('settled');
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('delivered again, then resolved: the card goes, and an answer after it sends nothing', async () => {
@@ -408,17 +358,14 @@ describe('§10.3 as §21.2 amends it', () => {
 		expect(r.thread.facts().requests).toEqual([]);
 		expect(await r.control.send(answer('a1', 4))).toMatchObject({ status: 'rejected', code: 'request-gone' });
 		expect(r.app.bytes).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
 	});
 
-	it('an answer to an old generation\'s request: stale-generation, nothing asked or sent', async () => {
+	it('an answer to an old generation\'s request: stale-generation, nothing sent', async () => {
 		const r = await rig();
 		r.app.ask(approvalJson(0));
 		await flush();
-		const sets = r.doc.sets;
 		expect(await r.control.send(answer('a1', 0, 'allow', 0))).toMatchObject({ status: 'rejected', code: 'stale-generation' });
 		expect(r.app.bytes).toEqual([]);
-		expect(r.doc.sets).toBe(sets);
 	});
 
 	it('an answer to a request not delivered on the open epoch: stale-epoch, nothing sent', async () => {
@@ -428,35 +375,30 @@ describe('§10.3 as §21.2 amends it', () => {
 		await r.reconnect();
 		expect(await r.control.send(answer('a1', 3))).toMatchObject({ status: 'rejected', code: 'stale-epoch' });
 		expect(r.app.bytes).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
 	});
 
-	it('two tabs of one client answer at once: one answer goes out, the other sends nothing', async () => {
+	it('two tabs of one window answer at once: the link answers a request once, the other is request-gone', async () => {
 		const r = await rig();
 		r.app.ask(approvalJson(0));
 		await flush();
 		const first = r.control.send(answer('a1', 0));
 		const second = r.control.send(answer('a2', 0, 'deny'));
 		await flush();
-		expect(await second).toMatchObject({ status: 'rejected', code: 'send-pending' });
+		expect(await second).toMatchObject({ status: 'rejected', code: 'request-gone' });
 		expect(r.app.bytes).toEqual([{ id: 0, result: { decision: 'accept' } }]);
 		r.app.note('serverRequest/resolved', { requestId: 0 });
 		expect(await first).toEqual({ status: 'settled' });
 	});
 
-	it('two clients answer at once: only the holder\'s permit is written; the other gets not-owner and sends nothing', async () => {
-		const holder = await rig();
-		holder.app.ask(approvalJson(0));
+	it('another client answered first: resolved closes this client\'s card, and its answer after that sends nothing', async () => {
+		const r = await rig();
+		r.app.ask(approvalJson(0));
 		await flush();
-		// Client B believes it holds input (a stale copy); the core says A does.
-		const other = await rig((app, doc) => {
-			doc.put(holderLease(A.clientId), B);
-			void app;
-		}, { client: OTHER });
-		other.app.ask(approvalJson(0));
+		r.app.note('serverRequest/resolved', { requestId: 0 });
 		await flush();
-		expect(await other.control.send(answer('b1', 0))).toMatchObject({ status: 'rejected', code: 'not-owner' });
-		expect(other.app.bytes).toEqual([]);
+		expect(r.thread.facts().requests).toEqual([]);
+		expect(await r.control.send(answer('a1', 0))).toMatchObject({ status: 'rejected', code: 'request-gone' });
+		expect(r.app.bytes).toEqual([]);
 	});
 
 	it('serverRequest/resolved for a key Gjetr does not hold settles nothing else', async () => {
@@ -468,7 +410,6 @@ describe('§10.3 as §21.2 amends it', () => {
 		r.app.note('serverRequest/resolved', { requestId: '0' });
 		await flush();
 		expect(r.ledger.get('a1')?.state).toBe('sent');
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1' });
 		r.app.note('serverRequest/resolved', { requestId: 0 });
 		expect(await answering).toEqual({ status: 'settled' });
 	});
@@ -480,74 +421,31 @@ describe('§10.3 as §21.2 amends it', () => {
 		expect(receipt).toMatchObject({ status: 'rejected', code: 'stale-turn' });
 		expect(r.app.bytes.map((m) => m.method)).toEqual(['turn/steer']);
 		expect(r.app.bytes[0]).toMatchObject({ params: { expectedTurnId: 't1', clientUserMessageId: 'gjetr:client-a:s1' } });
-		expect(r.lease()?.pending).toBeNull();
 	});
 });
 
-describe('no byte without a permit', () => {
-	it.each([
-		['the terminal owns input', (doc: MemoryDoc) => doc.put(takeOver(doc.lease(B), { surface: 'terminal', clientId: A.clientId, generation: 1 }), B), 'not-owner'],
-		['another client holds it', (doc: MemoryDoc) => doc.put(holderLease(OTHER.clientId), B), 'not-owner'],
-		['the owner is unknown', (doc: MemoryDoc) => doc.put(null, B), 'owner-unknown'],
-		['the lease is at another generation', (doc: MemoryDoc) => doc.put(holderLease(A.clientId, 2), B), 'stale-generation'],
-	] as const)('%s: prompt, steer, answer and stop send nothing', async (_name, arrange, code) => {
-		const r = await rig((_app, doc) => arrange(doc));
-		r.app.ask(approvalJson(0));
-		await flush();
-		const intents: AgentIntent[] = [
-			prompt('p1'),
-			{ type: 'steer', intentId: 's1', turnId: 't1', text: 'x' },
-			answer('a1', 0),
-			{ type: 'interrupt', intentId: 'x1', turnId: 't1' },
-		];
-		for (const intent of intents) expect(await r.control.send(intent)).toMatchObject({ status: 'rejected', code });
-		expect(r.app.bytes).toEqual([]);
-	});
-
-	it('the core unreachable: nothing is sent', async () => {
-		const r = await rig();
-		r.doc.failGet = true;
-		expect(await r.control.send(prompt('p1'))).toMatchObject({ code: 'owner-unknown' });
-		expect(await r.control.send({ type: 'interrupt', intentId: 'x1', turnId: 't1' })).toMatchObject({ code: 'owner-unknown' });
-		expect(r.app.bytes).toEqual([]);
-	});
-
-	it('a lost doc.set reply gives no permit unless the lease shows ours (§21.2)', async () => {
-		const r = await rig();
-		r.doc.lose = 'dropped';
-		expect(await r.control.send(prompt('p1'))).toMatchObject({ status: 'rejected', code: 'owner-unknown' });
-		expect(r.app.bytes).toEqual([]);
-		r.doc.lose = 'landed';
-		r.app.server.answer.set('turn/start', turnResult('t2'));
-		expect(await r.control.send(prompt('p2'))).toMatchObject({ status: 'accepted' });
-		expect(r.app.bytes).toHaveLength(1);
-	});
-
-	it('not connected: nothing is asked of the core, nothing sent', async () => {
+describe('what is sent only on an open link', () => {
+	it('not connected: nothing sent', async () => {
 		const r = await rig();
 		r.app.drop();
 		await flush();
-		const sets = r.doc.sets;
 		expect(await r.control.send(prompt('p1'))).toMatchObject({ code: 'not-connected' });
-		expect(r.doc.sets).toBe(sets);
+		expect(await r.control.send({ type: 'interrupt', intentId: 'x1', turnId: 't1' })).toMatchObject({ code: 'not-connected' });
+		expect(r.ledger.all()).toEqual([]);
 	});
 
-	it('capabilities off: steer and stop are unsupported, nothing asked or sent', async () => {
+	it('capabilities off: steer and stop are unsupported, nothing sent', async () => {
 		const r = await rig(undefined, { capabilities: { steer: false, interrupt: false } });
-		const sets = r.doc.sets;
 		expect(await r.control.send({ type: 'steer', intentId: 's1', turnId: 't1', text: 'x' })).toMatchObject({ code: 'unsupported' });
 		expect(await r.control.send({ type: 'interrupt', intentId: 'x1', turnId: 't1' })).toMatchObject({ code: 'unsupported' });
-		expect(r.doc.sets).toBe(sets);
 		expect(r.app.bytes).toEqual([]);
 	});
 });
 
 describe('no byte for a request not delivered', () => {
-	it('a request never delivered: request-gone, nothing asked or sent', async () => {
+	it('a request never delivered: request-gone, nothing sent', async () => {
 		const r = await rig();
-		const sets = r.doc.sets;
 		expect(await r.control.send(answer('a1', 5))).toMatchObject({ code: 'request-gone' });
-		expect(r.doc.sets).toBe(sets);
 		expect(r.app.bytes).toEqual([]);
 	});
 
@@ -559,49 +457,13 @@ describe('no byte for a request not delivered', () => {
 		expect(r.app.bytes).toEqual([]);
 	});
 
-	it('the epoch changes while E2 waits on the core: the permit is settled, nothing sent (§21.3)', async () => {
-		const r = await rig();
-		r.app.ask(approvalJson(0));
-		await flush();
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const answering = r.control.send(answer('a1', 0));
-		await flush();
-		// While the core has not answered: the link breaks, the next epoch replays the request.
-		r.app.replay = [approvalJson(0)];
-		await r.reconnect();
-		expect(r.thread.delivered(key(0))?.epoch).toBe(2);
-		release();
-		expect(await answering).toMatchObject({ status: 'rejected', code: 'stale-epoch' });
-		expect(r.app.bytes).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
-	});
-
-	it('resolved while E2 waits on the core: the tombstone is seen right before sending, nothing sent (§21.3)', async () => {
-		const r = await rig();
-		r.app.ask(approvalJson(0));
-		await flush();
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const answering = r.control.send(answer('a1', 0));
-		await flush();
-		r.app.note('serverRequest/resolved', { requestId: 0 });
-		await flush();
-		release();
-		expect(await answering).toMatchObject({ status: 'rejected', code: 'request-gone' });
-		expect(r.app.bytes).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
-	});
-
 	it('B20: a request this view cannot answer gets nothing back, not even an error', async () => {
 		const r = await rig();
 		r.app.ask({ id: 3, method: 'item/fileChange/requestApproval', params: { threadId: T, turnId: 't1', itemId: 'f1', reason: null, grantRoot: null } });
 		r.app.ask({ id: 4, method: 'item/tool/requestUserInput', params: { threadId: T, turnId: 't1', itemId: 'q1', questions: [] } });
 		r.app.ask(approvalJson(5, ['accept'], { networkApprovalContext: { host: 'example.invalid' } }));
 		await flush();
-		const sets = r.doc.sets;
 		for (const id of [3, 4, 5]) expect(await r.control.send(answer(`a${id}`, id))).toMatchObject({ code: 'unsupported' });
-		expect(r.doc.sets).toBe(sets);
 		expect(r.app.bytes).toEqual([]);
 	});
 
@@ -623,37 +485,25 @@ describe('a queued row is never folded into a running turn (§21.5, B16)', () =>
 		app.status = { type: 'idle' };
 	};
 
-	it('the last check comes after E2: a turn the TUI started while the permit was written holds the row back, nothing sent', async () => {
+	it('a turn the TUI started holds the row back right before its bytes, nothing sent', async () => {
 		const r = await rig(idle);
 		r.app.server.answer.set('turn/start', turnResult('t9'));
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const sending = r.control.send(prompt('q1', 'queued'), { held: true });
-		await flush();
 		r.app.note('turn/started', { turn: turnJson('t9', 'inProgress') });
 		await flush();
 		expect(r.thread.runningTurnId()).toBe('t9');
-		release();
-		expect(await sending).toMatchObject({ status: 'rejected', code: 'turn-running' });
+		expect(await r.control.send(prompt('q1', 'queued'), { held: true })).toMatchObject({ status: 'rejected', code: 'turn-running' });
 		expect(r.app.bytes).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('the thread active before turn/started, as the recording shows: the row is held back, nothing sent', async () => {
 		const r = await rig(idle);
 		r.app.server.answer.set('turn/start', turnResult('t9'));
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const sending = r.control.send(prompt('q1', 'queued'), { held: true });
-		await flush();
 		// 0.174.0: thread/status/changed to active comes first, turn/started after it.
 		r.app.note('thread/status/changed', { status: { type: 'active', activeFlags: [] } });
 		await flush();
 		expect(r.thread.runningTurnId()).toBeNull();
-		release();
-		expect(await sending).toMatchObject({ status: 'rejected', code: 'turn-running' });
+		expect(await r.control.send(prompt('q1', 'queued'), { held: true })).toMatchObject({ status: 'rejected', code: 'turn-running' });
 		expect(r.app.bytes).toEqual([]);
-		expect(r.lease()?.pending).toBeNull();
 	});
 
 	it('the turn still without its outcome after the thread went idle: the row waits for turn/completed', async () => {
@@ -673,212 +523,23 @@ describe('a queued row is never folded into a running turn (§21.5, B16)', () =>
 	it('a prompt the user sends is not held: it joins the running turn, as §21.5 says', async () => {
 		const r = await rig(idle);
 		r.app.server.answer.set('turn/start', turnResult('t9'));
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const sending = r.control.send(prompt('p1', 'now'));
-		await flush();
 		r.app.note('turn/started', { turn: turnJson('t9', 'inProgress') });
 		await flush();
-		release();
-		expect(await sending).toEqual({ status: 'accepted', turnId: 't9', merged: true });
+		expect(await r.control.send(prompt('p1', 'now'))).toEqual({ status: 'accepted', turnId: 't9', merged: true });
 		expect(r.app.bytes).toHaveLength(1);
 	});
 });
 
-describe('a permit that goes nowhere never lifts the block before it (§21.2)', () => {
-	const unconfirmedPrompt = async (r: Rig): Promise<void> => {
-		const sending = r.control.send(prompt('i1'));
-		await flush();
-		r.app.drop();
-		expect(await sending).toMatchObject({ status: 'unconfirmed' });
-		await r.reconnect();
-	};
-
-	it('a re-answer to the same request, its epoch changed while E2 waited: the earlier answer blocks again', async () => {
-		const r = await rig();
-		r.app.ask(approvalJson(8));
-		await flush();
-		const first = r.control.send(answer('a1', 8));
-		await flush();
-		r.app.drop();
-		expect(await first).toMatchObject({ status: 'unconfirmed' });
-		r.app.replay = [approvalJson(8)];
-		await r.reconnect();
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const again = r.control.send(answer('a2', 8, 'deny'));
-		await flush();
-		await r.reconnect();
-		release();
-		expect(await again).toMatchObject({ status: 'rejected', code: 'stale-epoch' });
-		await flush();
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1', type: 'answer', state: 'unconfirmed' });
-		const before = r.app.bytes.length;
-		expect(await r.control.send(prompt('p1'))).toMatchObject({ code: 'send-pending' });
-		expect(r.app.bytes.length).toBe(before);
-	});
-
-	it('"Send anyway" whose link went before the bytes: the unconfirmed prompt blocks again', async () => {
-		const r = await rig();
-		await unconfirmedPrompt(r);
-		let release = (): void => {};
-		r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-		const anyway = r.control.send(prompt('i2'), { sendAnyway: 'i1' });
-		await flush();
-		r.app.drop();
-		await flush();
-		release();
-		expect(await anyway).toMatchObject({ status: 'rejected', code: 'not-connected' });
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
-	});
-
-	it('"Send anyway" refused after the first one showed up meanwhile: nothing settled comes back to block', async () => {
-		const r = await rig();
-		await unconfirmedPrompt(r);
-		r.app.server.answer.set('turn/start', () => {
-			r.app.note('item/started', { turnId: 't1', item: userJson('u9', 'hello', 'gjetr:client-a:i1') });
-			return { error: { code: -32001, message: 'Server overloaded; retry later' } };
-		});
-		expect(await r.control.send(prompt('i2'), { sendAnyway: 'i1' })).toMatchObject({ code: 'agent-refused' });
-		await flush();
-		expect(r.ledger.get('i1')?.state).toBe('accepted');
-		expect(r.lease()?.pending).toBeNull();
-	});
-
-	it('"Send anyway" refused, the first one showing up while the withdrawal waits on the core: it does not come back to block', async () => {
-		const r = await rig();
-		await unconfirmedPrompt(r);
-		let release = (): void => {};
-		r.app.server.answer.set('turn/start', () => {
-			// The withdrawal's write is the next one: the core is slow to take it.
-			r.doc.holdSet = () => new Promise<void>((resolve) => (release = resolve));
-			return { error: { code: -32001, message: 'Server overloaded; retry later' } };
-		});
-		const anyway = r.control.send(prompt('i2'), { sendAnyway: 'i1' });
-		await flush();
-		expect(r.lease()?.pending?.intentId).toBe('i2');
-		r.app.note('item/started', { turnId: 't1', item: userJson('u9', 'hello', 'gjetr:client-a:i1') });
-		await flush();
-		release();
-		expect(await anyway).toMatchObject({ code: 'agent-refused' });
-		await flush();
-		expect(r.ledger.get('i1')?.state).toBe('accepted');
-		expect(r.lease()?.pending).toBeNull();
-	});
-
-	it('"Send anyway" that Codex refused: the unconfirmed prompt blocks again', async () => {
-		const r = await rig();
-		await unconfirmedPrompt(r);
-		r.app.server.answer.set('turn/start', () => ({ error: { code: -32001, message: 'Server overloaded; retry later' } }));
-		expect(await r.control.send(prompt('i2'), { sendAnyway: 'i1' })).toMatchObject({ status: 'rejected', code: 'agent-refused' });
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'i1', state: 'unconfirmed' });
-	});
-});
-
-describe('a lease write the core could not take is owed, not lost', () => {
-	const idle = (app: App): void => {
-		app.turns[1] = turnJson('t1', 'completed', [userJson('u1', 'run it')]);
-	};
-
-	it('a lost doc.set reply, and the re-read fails too: nothing is sent, and the permit is withdrawn once the core answers', async () => {
-		const r = await rig(idle);
-		r.doc.lose = 'landed';
-		r.doc.beforeSet = () => {
-			r.doc.failGet = true;
-		};
-		expect(await r.control.send(prompt('p1'))).toMatchObject({ status: 'rejected', code: 'owner-unknown' });
-		expect(r.app.bytes).toEqual([]);
-		r.doc.failGet = false;
-		// The permit landed, for a prompt nothing was sent for.
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'p1', by: A.clientId, session: A.session, state: 'sent' });
-		// The next fresh copy (a doc event) pays it.
-		r.port?.observe(r.doc.value);
-		await flush();
-		expect(r.lease()?.pending).toBeNull();
-		r.app.server.answer.set('turn/start', turnResult('t2'));
-		expect(await r.control.send(prompt('p2'))).toMatchObject({ status: 'accepted' });
-		expect(r.app.bytes).toHaveLength(1);
-	});
-
-	it('... and with no doc event, the next permit pays it first', async () => {
-		const r = await rig(idle);
-		r.doc.lose = 'landed';
-		r.doc.beforeSet = () => {
-			r.doc.failGet = true;
-		};
-		await r.control.send(prompt('p1'));
-		r.doc.failGet = false;
-		r.app.server.answer.set('turn/start', turnResult('t2'));
-		expect(await r.control.send(prompt('p2'))).toMatchObject({ status: 'accepted' });
-		expect(r.lease()?.pending).toBeNull();
-	});
-
-	it('a settle the core could not take is written once it answers', async () => {
-		const r = await rig(idle);
-		r.app.server.answer.set('turn/start', () => {
-			r.doc.failGet = true;
-			return turnResult('t2')();
-		});
-		expect(await r.control.send(prompt('p1'))).toMatchObject({ status: 'accepted' });
-		r.doc.failGet = false;
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'p1', state: 'sent' });
-		r.port?.observe(r.doc.value);
-		await flush();
-		expect(r.lease()?.pending).toBeNull();
-	});
-});
-
-describe('an answer from before Obsidian closed (§9.3, §21.2)', () => {
-	/** The lease as an earlier Obsidian process of this client left it: an answer to request 8 on t1/c1, its outcome never heard. */
-	const leftBehind = (state: 'sent' | 'unconfirmed' = 'sent'): InputLease => ({
-		...holderLease(),
-		pending: { intentId: 'a0', type: 'answer', by: A.clientId, session: 'proc-before', generation: 1, at: 0, state, request: requestKeyId(key(8)), turn: 't1', item: 'c1' },
-	});
-
-	it('the permit stores the request\'s turn and item', async () => {
-		const r = await rig();
-		r.app.ask(approvalJson(0));
-		await flush();
-		void r.control.send(answer('a1', 0));
-		await flush();
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'a1', type: 'answer', turn: 't1', item: 'c1' });
-	});
-
-	it('its item ended while Obsidian was closed: the snapshot settles it, though this client never held the request', async () => {
-		const r = await rig((app, doc) => {
-			app.turns[1] = turnJson('t1', 'completed', [userJson('u1', 'run it'), commandJson('c1', 'completed')]);
-			app.status = { type: 'idle' };
-			doc.put(leftBehind(), B);
-		});
-		await flush();
-		expect(r.lease()?.pending).toBeNull();
-	});
-
-	it('its item still runs: the block stays (absence is not evidence), and it goes when the item ends live', async () => {
-		const r = await rig((_app, doc) => {
-			doc.put(leftBehind('unconfirmed'), B);
-		});
-		await flush();
-		expect(r.lease()?.pending).toMatchObject({ intentId: 'a0' });
-		r.port?.observe(r.doc.value);
-		r.app.note('item/completed', { turnId: 't1', item: commandJson('c1', 'completed') });
-		await flush();
-		expect(r.lease()?.pending).toBeNull();
-	});
-});
-
-describe('stop (E5)', () => {
-	it('works while a prompt is unconfirmed, writes nothing, and a second stop is harmless', async () => {
+describe('stop', () => {
+	it('works while a prompt is unconfirmed, and a second stop is harmless', async () => {
 		const r = await rig();
 		const sending = r.control.send(prompt('i1'));
 		await flush();
 		r.app.drop();
 		await sending;
 		await r.reconnect();
-		const sets = r.doc.sets;
 		r.app.server.answer.set('turn/interrupt', () => ({ result: {} }));
 		expect(await r.control.send({ type: 'interrupt', intentId: 'x1', turnId: 't1' })).toEqual({ status: 'accepted', turnId: 't1' });
-		expect(r.doc.sets).toBe(sets);
 		r.app.server.answer.set('turn/interrupt', () => ({ error: { code: -32600, message: 'no active turn to interrupt' } }));
 		expect(await r.control.send({ type: 'interrupt', intentId: 'x2', turnId: 't1' })).toMatchObject({ code: 'stale-turn' });
 		expect(r.app.server.sent.map((m) => m.method)).toEqual(['turn/interrupt', 'turn/interrupt']);
@@ -936,8 +597,6 @@ async function flushFake(): Promise<void> {
 async function rigFake(): Promise<Rig> {
 	const app = new App();
 	app.turns.push(turnJson('t1', 'inProgress', [userJson('u1', 'run it'), commandJson('c1', 'inProgress')]));
-	const doc = new MemoryDoc();
-	doc.put(holderLease(), B);
 	const thread = threadConversations<CodexLink>({ connect: ({ epoch }, sink) => app.connect(epoch, sink), reconnectDelay: () => 60_000 }).open(
 		{
 			via: 'thread',
@@ -952,7 +611,6 @@ async function rigFake(): Promise<Rig> {
 		clientId: A.clientId,
 		bindingId: B,
 		thread,
-		lease: leasePort(doc, B, A, () => 1000),
 		ledger,
 		capabilities: { steer: true, interrupt: true },
 	});
@@ -960,11 +618,9 @@ async function rigFake(): Promise<Rig> {
 	expect(thread.link()).not.toBeNull();
 	return {
 		app,
-		doc,
 		ledger,
 		thread,
 		control,
-		lease: () => doc.lease(B),
 		reconnect: () => Promise.reject(new Error('not with fake timers')),
 	};
 }

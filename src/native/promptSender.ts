@@ -45,7 +45,9 @@ export interface PromptSendOptions {
 	held?: boolean;
 	/**
 	 * "Send anyway" on the prompt whose sending was not confirmed, by its
-	 * intent id (spec 0.12.0, §21.2): sent again, knowing it may arrive twice.
+	 * intent id (spec 0.12.0, §10.3): sent again, knowing it may arrive
+	 * twice. The box sends it past its queue; the agent sends it as any
+	 * prompt.
 	 */
 	sendAnyway?: string;
 }
@@ -58,8 +60,8 @@ export interface PromptSent {
 
 /**
  * A prompt went, and nothing confirmed that the agent got it (spec 0.12.0,
- * §10.3, §21.2): the box keeps the text with the message, and offers "Send
- * anyway" for this intent.
+ * §10.3): the box keeps the text with the message, and offers "Try again"
+ * and "Send anyway" for this intent.
  */
 export class PromptUnconfirmed extends Error {
 	/**
@@ -77,7 +79,7 @@ export class PromptUnconfirmed extends Error {
 	}
 }
 
-/** What "Send anyway" says it may do (spec 0.12.0, §21.2), in the box and on a queued row. */
+/** What "Send anyway" says it may do (spec 0.12.0, §10.3), in the box and on a queued row. */
 export const SEND_TWICE_WARNING = 'This may send the message twice.';
 
 /** What Send now hands over with: at the agent's next tool boundary (#159). */
@@ -135,10 +137,11 @@ export interface PromptSender {
 	blocked?(paneId: string): string | null;
 	/**
 	 * A prompt of this client's to the pane's agent whose sending is not
-	 * confirmed and still blocks new sends (spec 0.12.0, §10.3, §21.2), with
-	 * the words to show and its intent id for "Send anyway"; null when there
-	 * is none. The agent keeps it, not the box, so a view rebuilt or opened
-	 * after the loss offers it too.
+	 * confirmed (spec 0.12.0, §10.3), with the words to show and its intent
+	 * id for "Try again" and "Send anyway"; null when there is none. This
+	 * window's agent keeps it, not the box, so a view of it rebuilt after the
+	 * loss offers it too. It blocks nothing, and no other client sees it
+	 * (ADR-0023).
 	 */
 	unconfirmed?(paneId: string): { message: string; intentId: string; sendAnyway?: boolean } | null;
 	/**
@@ -147,6 +150,12 @@ export interface PromptSender {
 	 * says so and clears a draft still the same; null otherwise.
 	 */
 	delivered?(paneId: string, intentId: string): { text: string } | null;
+	/**
+	 * "Try again" on a prompt not confirmed (spec 0.12.0, §10.3): the agent
+	 * is asked whether it has it. Resolves with whether it was found; a
+	 * prompt found turns {@link delivered}.
+	 */
+	recheck?(paneId: string, intentId: string): Promise<boolean>;
 }
 
 /**

@@ -2,15 +2,14 @@
  * Managed Codex on herdr-core, wired as the kind wires it (spec 0.12.0, C2):
  * a managed pane reads as its thread in the native view, a plain Codex pane
  * stays a terminal and says why, the first message is the start (§21.1),
- * the server stands for the row while the TUI is gone (§7 rule 2), the
- * input lease lives in hc's versioned document, and an unfinished start
- * waits out its grace before another client lists it.
+ * the server stands for the row while the TUI is gone (§7 rule 2), and an
+ * unfinished start waits out its grace before another client lists it.
+ * Nobody owns the input (ADR-0023): no test here writes or reads an owner.
  */
 
 import { describe, expect, it } from 'vitest';
 import { HC_SSH_OPTIONS } from '../src/hc/client';
-import { hcLeaseDoc, HcLeaseStore } from '../src/hc/leaseStore';
-import { COMMIT_RETRY_MS, PLAIN_CODEX_REASON, PREFLIGHT_NOT_RUN, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED, TERMINAL_INPUT_ELSEWHERE, TERMINAL_INPUT_NATIVE } from '../src/hc/managedAgents';
+import { COMMIT_RETRY_MS, PLAIN_CODEX_REASON, PREFLIGHT_NOT_RUN, RECOVER_REST_MS, SERVER_STOPPED, TERMINAL_CLOSED } from '../src/hc/managedAgents';
 import { MANAGED_NO_KEYS } from '../src/hc/managedSenders';
 import { managedGuard } from '../src/hc/managedSenders';
 import {
@@ -26,7 +25,6 @@ import {
 } from '../src/codex/managed';
 import { codexCapabilities, FIRST_NOT_RECORDED, FIRST_PROBE_TRIES, FIRST_UNCONFIRMED, NOT_RECORDED } from '../src/codex/managedAgent';
 import { PromptUnconfirmed } from '../src/native/promptSender';
-import { LEASE_DOC } from '../src/agentSession/inputLease';
 import { effectivePaneView } from '../src/native/paneSurface';
 import { SessionModel } from '../src/native/sessionModel';
 import { codexProxyArgv } from '../src/runtime/herdrCoreKind';
@@ -144,43 +142,6 @@ describe('a managed pane in the native view (§6.1, §6.4)', () => {
 	});
 });
 
-describe('the terminal gate where the platform rule hides the binding (E9, §8.1)', () => {
-	it('stays closed while another client holds Native input, says why, and opens once this client takes the terminal', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a', { platformIssue: () => MANAGED_UNAVAILABLE });
-		const seeded = rig.seedBinding({ owner: 'native', holder: 'client-b' });
-		await settle();
-		const tui = seeded.tui ?? '';
-		expect(a.agents.pane(tui)).toBeNull();
-		expect(a.agents.terminalInputOpen(tui)).toBe(false);
-		expect(a.agents.terminalInputOpen(seeded.server)).toBe(false);
-		expect(a.agents.terminalInputClosed(tui)).toBe(TERMINAL_INPUT_ELSEWHERE);
-		// "Take over here" in the strip is Open in terminal: the input to the terminal, by a versioned write.
-		expect(await a.agents.openTerminal(tui)).toEqual({ address: tui });
-		await settle();
-		expect(rig.leaseDoc()?.leases[seeded.binding.session.bindingId]).toMatchObject({ owner: 'terminal', holder: null });
-		expect(a.agents.terminalInputOpen(tui)).toBe(true);
-		expect(a.agents.terminalInputClosed(tui)).toBeNull();
-		// A plain terminal is never gated.
-		const plain = rig.core.add({ name: 'shell', labels: {} });
-		rig.sync();
-		expect(a.agents.terminalInputOpen(plain.address)).toBe(true);
-	});
-
-	it('says why on a client that shows the binding too: this window or another holds the native view', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const seeded = rig.seedBinding({ owner: 'native', holder: 'client-a' });
-		await settle();
-		const tui = seeded.tui ?? '';
-		expect(a.agents.terminalInputOpen(tui)).toBe(false);
-		expect(a.agents.terminalInputClosed(tui)).toBe(TERMINAL_INPUT_NATIVE);
-		await rig.client('b').agents.take(tui, 'native');
-		await settle();
-		expect(a.agents.terminalInputClosed(tui)).toBe(TERMINAL_INPUT_ELSEWHERE);
-	});
-});
-
 describe('the rows (§7 rule 2, §8.3)', () => {
 	it('the App Server stands for the row while the TUI is gone, and says so; then that it stopped', async () => {
 		const rig = new ManagedRig();
@@ -203,7 +164,7 @@ describe('the rows (§7 rule 2, §8.3)', () => {
 		];
 		const a = rig.client('a', { space: { setting: 'sp1', spaces } });
 		const b = rig.client('b', { space: { setting: 'sp2', spaces } });
-		const seeded = rig.seedBinding({ holder: a.clientId, scope: 'space:sp1', space: 'sp1' });
+		const seeded = rig.seedBinding({ scope: 'space:sp1', space: 'sp1' });
 		await settle();
 		const tui = seeded.tui ?? '';
 		const listed = (client: RigClient): string[] => client.scope.list().map((pane) => pane.paneId);
@@ -234,7 +195,7 @@ describe('the rows (§7 rule 2, §8.3)', () => {
 });
 
 describe('the first message is the start (§21.1)', () => {
-	it('starts the thread and its first turn on one link, then commits, writes the lease and starts the TUI', async () => {
+	it('starts the thread and its first turn on one link, then commits and starts the TUI', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
 		const started = await a.agents.start(START, PLACEMENT);
@@ -248,8 +209,6 @@ describe('the first message is the start (§21.1)', () => {
 		await settle();
 		const labels = rig.labels(server);
 		expect(labels?.thread).toMatch(/^thread-/);
-		const bindingId = started.binding.session.bindingId;
-		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, generation: 1 });
 		const tui = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'tui');
 		expect(tui).toBeDefined();
 		expect(a.agents.pane(tui?.address ?? '')?.role).toBe('tui');
@@ -282,7 +241,6 @@ describe('the first message is the start (§21.1)', () => {
 		await expect(a.prompt.send(server, 'first words')).rejects.toThrow(NOT_CONFIRMED);
 		await settle();
 		expect(rig.core.terminals.size).toBe(0);
-		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
 	});
 
 	it('Codex refusing the first turn aborts with its words', async () => {
@@ -294,45 +252,6 @@ describe('the first message is the start (§21.1)', () => {
 		await expect(a.prompt.send(started.binding.server ?? '', 'x')).rejects.toThrow('Codex refused the first message: input too long');
 		await settle();
 		expect(rig.core.terminals.size).toBe(0);
-	});
-
-	it('the first message goes only once the core holds its permit: the lease names this client and the intent before turn/start', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const started = await a.agents.start(START, PLACEMENT);
-		if (!started.ok) throw new Error(started.reason);
-		const bindingId = started.binding.session.bindingId;
-		const app = rig.server(started.binding.socket);
-		let atTurnStart: unknown = 'not asked';
-		app.onRequest = (method) => {
-			if (method === 'turn/start') atTurnStart = rig.leaseDoc()?.leases[bindingId] ?? null;
-		};
-		await a.prompt.send(started.binding.server ?? '', 'first words');
-		await settle();
-		expect(atTurnStart).toMatchObject({
-			owner: 'native',
-			holder: a.clientId,
-			generation: 1,
-			pending: { type: 'prompt', by: a.clientId, session: 'session-a', state: 'sent', generation: 1 },
-		});
-		const intentId = String(app.requests.find((r) => r.method === 'turn/start')?.params.clientUserMessageId).split(':')[2];
-		expect((atTurnStart as { pending: { intentId: string } }).pending.intentId).toBe(intentId);
-		// Accepted: the permit is settled.
-		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, pending: null });
-	});
-
-	it('a core that cannot be asked gives no permit: no byte of the first message reaches Codex, and the start is aborted', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const started = await a.agents.start(START, PLACEMENT);
-		if (!started.ok) throw new Error(started.reason);
-		const app = rig.server(started.binding.socket);
-		rig.core.failNext.set('doc.get', Array.from({ length: 8 }, () => hcError('doc.get', 'internal')));
-		await expect(a.prompt.send(started.binding.server ?? '', 'first words')).rejects.toThrow('Nothing was started');
-		await settle();
-		expect(app.requests.map((r) => r.method)).not.toContain('turn/start');
-		expect(rig.core.terminals.size).toBe(0);
-		expect(a.agents.pane(started.binding.server ?? '')).toBeNull();
 	});
 
 	it('a turn/started already seen is proof: a lost answer and an unreachable server do not abort the start', async () => {
@@ -353,7 +272,6 @@ describe('the first message is the start (§21.1)', () => {
 		await settle();
 		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
 		expect(rig.core.terminals.has(server)).toBe(true);
-		expect(rig.leaseDoc()?.leases[started.binding.session.bindingId]?.pending).toBeNull();
 	});
 
 	it('one failed resume probe does not abort: the next one finds the turn', async () => {
@@ -403,7 +321,6 @@ describe('the first message is the start (§21.1)', () => {
 		expect(rig.core.terminals.has(server)).toBe(true);
 		expect(rig.labels(server)?.thread).toBeNull();
 		expect([...rig.core.terminals.values()].some((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toBe(false);
-		expect(rig.leaseDoc()?.leases[started.binding.session.bindingId]?.pending).toMatchObject({ state: 'unconfirmed' });
 		expect(a.agents.pane(server)?.role).toBe('start');
 		b.agents.sync();
 		expect(b.agents.pane(server)).toBeNull();
@@ -415,7 +332,6 @@ describe('the first message is the start (§21.1)', () => {
 		await settle(20);
 		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
 		expect([...rig.core.terminals.values()].some((raw) => raw.labels['gjetr.codex.role'] === 'tui')).toBe(true);
-		expect(rig.leaseDoc()?.leases[started.binding.session.bindingId]?.pending).toBeNull();
 	});
 
 	it('only Codex saying the thread has no rollout means no turn: another error on the probe is not "nothing was started"', async () => {
@@ -453,19 +369,16 @@ describe('the first message is the start (§21.1)', () => {
 		await expect(sending).rejects.toThrow(NOT_CONFIRMED);
 		await settle();
 		expect(rig.core.terminals.size).toBe(0);
-		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
 	});
 
-	it('a commit tried again after its lost answer never takes the input back from a window that took over', async () => {
+	it('a commit tried again after its lost answer is written again by the next read: the label and the TUI', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
-		const b = rig.client('b');
 		const started = await a.agents.start(START, PLACEMENT);
 		if (!started.ok) throw new Error(started.reason);
 		const server = started.binding.server ?? '';
-		const bindingId = started.binding.session.bindingId;
 		const app = rig.server(started.binding.socket);
-		// The thread label lands, and its answer is lost: A owes the commit, B already sees the agent.
+		// The thread label lands, and its answer is lost: A owes the commit.
 		app.onRequest = (method) => {
 			if (method === 'turn/start') rig.core.loseAnswer.set('terminal.label', 1);
 		};
@@ -473,17 +386,10 @@ describe('the first message is the start (§21.1)', () => {
 		await settle();
 		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
 		expect(a.agents.agent(started.binding).owesCommit).toBe(true);
-		// Only B reads the core's terminals now: it sees the agent, and takes the input.
-		b.scope.reset(1_000, [...rig.core.terminals.values()]);
-		expect(b.agents.pane(server)?.role).toBe('server');
-		await b.agents.take(server, 'native');
-		await settle();
-		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: b.clientId });
-		// A's next read writes the commit again: the label and the TUI, never the input.
 		rig.sync();
 		await settle(20);
 		expect(a.agents.agent(started.binding).owesCommit).toBe(false);
-		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: b.clientId });
+		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live')).toHaveLength(1);
 	});
 
 	it('a start whose window went before the commit is committed from the core by the next read, on the word of Codex', async () => {
@@ -628,22 +534,21 @@ describe('the first message is the start (§21.1)', () => {
 	it('a first message left unconfirmed by a passing Codex error is asked again on its own timer, with no news from the core', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
-		const { server, agent, bindingId } = await unconfirmedFirst(rig, a);
+		const { server, agent } = await unconfirmedFirst(rig, a);
 		// Codex answers this window again; herdr-core has nothing new to say.
 		a.codexRefused = false;
 		await wait(80);
 		await settle();
 		expect(agent.phase).toBe('thread');
 		expect(rig.labels(server)?.thread).toMatch(/^thread-/);
-		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
 	});
 
 	it('once a probe confirms the first message, the agent holds nothing for Send anyway, also where the TUI did not start', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
 		const { server, agent } = await unconfirmedFirst(rig, a);
-		expect(a.prompt.unconfirmed?.(server)).toMatchObject({ intentId: agent.firstIntentId });
-		const intentId = agent.firstIntentId ?? '';
+		const intentId = a.prompt.unconfirmed?.(server)?.intentId ?? '';
+		expect(intentId).not.toBe('');
 		expect(a.prompt.delivered?.(server, intentId)).toBeNull();
 		rig.core.failNext.set('terminal.run', [hcError('terminal.run', 'internal')]);
 		a.codexRefused = false;
@@ -757,7 +662,6 @@ describe('the first message is the start (§21.1)', () => {
 		// A, which Codex still does not answer, follows the published thread.
 		expect(agent.phase).toBe('thread');
 		expect(agent.binding.session.sessionId).toBe(rig.labels(server)?.thread);
-		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, pending: null });
 		const tui = [...rig.core.terminals.values()].find((raw) => raw.labels['gjetr.codex.role'] === 'tui')?.address ?? '';
 		expect(a.agents.pane(tui)?.role).toBe('tui');
 		expect(a.agents.blockedReason(tui)).toBeNull();
@@ -772,7 +676,7 @@ describe('the first message is the start (§21.1)', () => {
 		model.dispose();
 	});
 
-	it('two windows committing the same start write the same thread label harmlessly: one turn, one TUI, the input left as it was', async () => {
+	it('two windows committing the same start write the same thread label harmlessly: one turn, one TUI', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
 		const b = rig.client('b');
@@ -796,7 +700,6 @@ describe('the first message is the start (§21.1)', () => {
 		expect(b.agents.bindings().bindings.map((binding) => binding.session.bindingId)).toEqual([bindingId]);
 		expect([...rig.core.terminals.values()].filter((raw) => raw.labels['gjetr.codex.role'] === 'tui' && raw.state === 'live')).toHaveLength(1);
 		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
-		expect(rig.leaseDoc()?.leases[bindingId]).toMatchObject({ owner: 'native', holder: a.clientId, pending: null });
 	});
 
 	it('the first turn is sent only once its thread is recorded in herdr-core: a core that does not take it starts nothing', async () => {
@@ -813,7 +716,6 @@ describe('the first message is the start (§21.1)', () => {
 		await settle();
 		expect(app.requests.map((request) => request.method)).not.toContain('turn/start');
 		expect(rig.core.terminals.size).toBe(0);
-		expect(rig.leaseDoc()?.leases ?? {}).toEqual({});
 	});
 
 	it('a mark herdr-core never answers ends the start with FIRST_NOT_RECORDED, and a server a failed cleanup left is unfinished later', async () => {
@@ -847,21 +749,6 @@ describe('the first message is the start (§21.1)', () => {
 		await settle();
 		expect(a.agents.bindings().unfinished.map((start) => start.address)).toEqual([server]);
 		expect(b.agents.bindings().unfinished.map((start) => start.address)).toEqual([server]);
-	});
-
-	it('a permit write herdr-core never answers counts as a lost answer: read again, written again, and the first message goes once', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a', { callDeadlineMs: 30 });
-		const started = await a.agents.start(START, PLACEMENT);
-		if (!started.ok) throw new Error(started.reason);
-		const app = rig.server(started.binding.socket);
-		rig.core.holdNext.set('doc.set', [new Promise<void>(() => undefined)]);
-		const sending = a.prompt.send(started.binding.server ?? '', 'first words').then(
-			() => 'sent',
-			(error: unknown) => (error instanceof Error ? error.message : String(error)),
-		);
-		expect(await Promise.race([sending, wait(1_000).then(() => 'still starting')])).toBe('sent');
-		expect(app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
 	});
 
 	it('a client the platform rule refuses never recovers an unfinished start: no probe, no commit, no TUI; once the grace ends on a quiet core it lists it for Remove and tells the settings', async () => {
@@ -1070,106 +957,6 @@ describe('senders for managed panes (§10.2)', () => {
 		expect(a.plain).toEqual([]);
 		expect(textOf(model)).toContain('ok second');
 		model.dispose();
-	});
-});
-
-describe('the input lease in hc (§10.1)', () => {
-	it('a permit write answered past its deadline that lands after the read again blocks nothing: nothing went, and the next message goes', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a', { callDeadlineMs: 30 });
-		const seeded = rig.seedBinding();
-		await settle();
-		const tui = seeded.tui ?? '';
-		const bindingId = seeded.binding.session.bindingId;
-		const model = new SessionModel({ endpointId: 'local', paneId: tui, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
-		model.start();
-		await settle();
-		let land = (): void => undefined;
-		rig.core.holdNext.set('doc.set', [new Promise<void>((resolve) => (land = resolve))]);
-		await expect(a.prompt.send(tui, 'second')).rejects.toThrow();
-		expect(seeded.app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(0);
-		// The write reaches the core now, at the version it was made at.
-		land();
-		await wait(10);
-		await settle();
-		expect(rig.leaseDoc()?.leases[bindingId]?.pending).toBeNull();
-		await a.prompt.send(tui, 'third');
-		await settle();
-		expect(textOf(model)).toContain('ok third');
-		expect(seeded.app.requests.filter((request) => request.method === 'turn/start')).toHaveLength(1);
-		model.dispose();
-	});
-
-	it('maps a stale write to conflict, a missing document to version 0, and throws any other failure', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const doc = hcLeaseDoc(() => a.requester);
-		expect(await doc.get()).toEqual({ value: null, version: 0 });
-		expect(await doc.set({ v: 1, leases: {} }, 0)).toBe('ok');
-		expect(await doc.set({ v: 1, leases: {} }, 0)).toBe('conflict');
-		rig.core.failNext.set('doc.set', [hcError('doc.set', 'internal')]);
-		await expect(doc.set({ v: 1, leases: {} }, 1)).rejects.toThrow();
-		await expect(hcLeaseDoc(() => null).get()).rejects.toThrow('not connected');
-	});
-
-	it('keeps each port fresh from doc events, and forgets the owner while disconnected', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const seeded = rig.seedBinding({ owner: 'native', holder: 'client-a' });
-		await settle();
-		const lease = a.leases.lease(seeded.binding.session.bindingId);
-		await settle();
-		expect(lease.read()).toBe(true);
-		expect(lease.lease()).toMatchObject({ owner: 'native', holder: 'client-a' });
-		const heard: string[] = [];
-		a.leases.on((bindingId) => heard.push(bindingId));
-		const b = rig.client('b');
-		await b.leases.lease(seeded.binding.session.bindingId).take('terminal', 1);
-		await settle();
-		expect(lease.lease()).toMatchObject({ owner: 'terminal', holder: null });
-		expect(heard).toContain(seeded.binding.session.bindingId);
-		a.disconnect();
-		expect(lease.read()).toBe(false);
-		await a.connect();
-		expect(lease.read()).toBe(true);
-	});
-
-	it('an aborted start drops its lease only while it is still the start’s own: same generation, this holder, its intent', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const one = rig.seedBinding({ holder: 'client-a' });
-		const two = rig.seedBinding({ holder: 'client-b' });
-		const three = rig.seedBinding({ holder: 'client-a', generation: 2 });
-		await settle();
-		await a.leases.remove(two.binding, { intentId: null });
-		await a.leases.remove({ ...three.binding, session: { ...three.binding.session, generation: 1 } }, { intentId: null });
-		expect(Object.keys(rig.leaseDoc()?.leases ?? {}).sort()).toEqual([one, two, three].map((seed) => seed.binding.session.bindingId).sort());
-		await a.leases.lease(one.binding.session.bindingId).permit({ intentId: 'first', type: 'prompt', generation: 1 });
-		await a.leases.remove(one.binding, { intentId: 'another' });
-		expect(rig.leaseDoc()?.leases[one.binding.session.bindingId]).toBeDefined();
-		await a.leases.remove(one.binding, { intentId: 'first' });
-		expect(rig.leaseDoc()?.leases[one.binding.session.bindingId]).toBeUndefined();
-	});
-
-	it('create writes the native owner; remove drops only that binding', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a');
-		const one = rig.seedBinding();
-		const two = rig.seedBinding();
-		await settle();
-		await a.leases.remove(one.binding);
-		expect(Object.keys(rig.leaseDoc()?.leases ?? {})).toEqual([two.binding.session.bindingId]);
-		await a.leases.create(one.binding);
-		expect(rig.leaseDoc()?.leases[one.binding.session.bindingId]).toMatchObject({ owner: 'native', holder: 'client-a' });
-	});
-
-	it('a store on its own reads nothing until asked', async () => {
-		const store = new HcLeaseStore({ send: () => null, client: { clientId: 'x', session: 's' } });
-		expect(store.lease('b').read()).toBe(false);
-		await store.refresh();
-		expect(store.lease('b').lease()).toBeNull();
-		store.docChanged('another-doc');
-		store.docChanged(LEASE_DOC);
 	});
 });
 

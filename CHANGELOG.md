@@ -17,12 +17,12 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   Codex**, as for Claude: the models and efforts Codex offers, Codex's
   permission presets, and the context of its latest call. A change reaches
   the terminal too, and one made there shows in the view.
-- **One input owner per managed agent**, kept in Herdr Core: the native view
-  or the terminal, shown above the prompt box, with **Take over here**.
-  Typing in the terminal moves input there. Two Obsidians never both send.
+- **Shared input, as for Claude.** The native view, the terminal and any
+  other Obsidian on the agent are equal: each sends, steers, stops and
+  answers whenever it is connected, and Codex orders the turns.
 - **Nothing is sent twice on its own.** A message whose delivery is not
-  confirmed blocks new sends until it shows up in the thread or you choose
-  **Send anyway**.
+  confirmed says so in the window that sent it, with **Try again** and
+  **Send anyway**, until it shows up in the thread. It blocks nothing.
 - **Recovery.** A managed agent outlives Obsidian. A closed terminal opens
   again on the same thread; a stopped App Server is restarted only when you
   choose **Restart**, never as a new thread.

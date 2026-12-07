@@ -30,8 +30,6 @@ import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './co
 import { PromptBox, type PromptBoxOptions, type PromptDraft, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
-import { InputStrip } from './inputStrip';
-import type { InputOwnership } from './agentControls';
 import { PendingPrompts } from './pendingPrompts';
 import type { KeySender, PromptSender } from './promptSender';
 import { SessionBar } from './sessionBar';
@@ -96,12 +94,6 @@ export interface NativePaneSurfaceOptions {
 	queues?: PromptQueueSource;
 	/** How the waiting card's "Trust this folder" reaches the agent (#99). */
 	keySender: KeySender;
-	/**
-	 * Who has the pane's input, for an agent whose input has an owner (managed
-	 * Codex, spec 0.12.0 §10.1): the strip over the prompt box, read per draw.
-	 * Null, or left out, for a kind with none, which draws no strip.
-	 */
-	input?: () => InputOwnership | null;
 	/**
 	 * How the waiting card answers a request the runtime itself is waiting on
 	 * (ADR-0007): only a kind that owns its agents' dialogs has one. Without it
@@ -262,10 +254,6 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private pendingDraft: PromptDraft | null = null;
 	/** The queued prompts above the prompt box (#159); null while detached. */
 	private queueRows: QueueRows | null = null;
-	/** Who has the input, over the prompt box (spec 0.12.0 §10.1); null while detached. */
-	private inputStrip: InputStrip | null = null;
-	/** Stops listening to the input's owner while bound. */
-	private inputOff: (() => void) | null = null;
 	/** Prompts sent from this view that the transcript does not show yet. */
 	private readonly pending = new PendingPrompts({
 		onChange: () => this.queueRows?.render(),
@@ -430,12 +418,6 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			onEdit: (row) => this.promptBox?.restore(row.text, row.images),
 			pending: () => this.pending.rows,
 		});
-		this.inputStrip = new InputStrip(root, {
-			input: () => this.options.input?.() ?? null,
-			paneId: () => this.identity.paneId,
-			queue: () => this.queue,
-			notify: (message) => this.notify(message),
-		});
 		this.promptBox = new PromptBox({
 			paneId: () => this.identity.paneId,
 			...(this.options.sendIcon ? { sendIcon: this.options.sendIcon } : {}),
@@ -502,8 +484,6 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.promptBox = null;
 		this.queueRows?.destroy();
 		this.queueRows = null;
-		this.inputStrip?.destroy();
-		this.inputStrip = null;
 		this.sessionBar?.destroy();
 		this.sessionBar = null;
 		this.follower?.dispose();
@@ -784,17 +764,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			this.unsubscribe = this.handle.model.on((change) => this.applyChange(change));
 			const queue = this.options.queues?.queue(this.identity.endpointId, this.identity.paneId) ?? null;
 			this.queue = queue;
-			this.queueOff =
-				queue?.on(() => {
-					this.queueRows?.render();
-					this.inputStrip?.render();
-				}) ?? null;
-			// The lease moved: the strip, and what the prompt box may do, follow (§10.1).
-			const paneId = this.identity.paneId;
-			this.inputOff =
-				this.options.input?.()?.on((moved) => {
-					if (moved === paneId) this.updateStatus();
-				}) ?? null;
+			this.queueOff = queue?.on(() => this.queueRows?.render()) ?? null;
 		}
 		this.holdSubagents();
 		this.renderAll();
@@ -806,8 +776,6 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		// The rows stay in the plugin's queue; only this view stops drawing them.
 		this.queueOff?.();
 		this.queueOff = null;
-		this.inputOff?.();
-		this.inputOff = null;
 		this.queue = null;
 		this.subagentHold?.();
 		this.subagentHold = null;
@@ -1013,7 +981,6 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.promptBox?.setStatus(status);
 		this.promptBox?.refresh();
 		this.queueRows?.render();
-		this.inputStrip?.render();
 		this.waiting.update(root, status);
 		this.lines?.updateStatus(status);
 		this.updateSessionBar(status);

@@ -448,7 +448,7 @@ export class HcActions implements RuntimeActions {
 	async closePane(paneId: string, endpointId: string): Promise<boolean> {
 		const send: Requester =
 			this.host.connection() ?? (<T,>(method: string, params: unknown) => this.host.request<T>(method, params));
-		// A managed Codex agent ends whole (spec 0.12.0, §8.3): its turn, its TUI, its App Server, its lease.
+		// A managed Codex agent ends whole (spec 0.12.0, §8.3): its turn, its TUI, its App Server.
 		const managed = this.managed();
 		if (managed?.terminateAgent) {
 			try {

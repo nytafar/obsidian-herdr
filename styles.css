@@ -783,34 +783,13 @@ svg.svg-icon[class*='herdr-kind-'] text {
 	display: none;
 }
 
-/* Why the plugin's queued rows wait (spec 0.12.0 E7). */
+/* Why the plugin's queued rows wait (spec 0.12.0 §7 rule 8). */
 .herdr-native-queue-paused {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
-/* Who has a managed agent's input, over the prompt box (spec 0.12.0 §10.1). */
-.herdr-native-input-strip {
-	align-items: center;
-	color: var(--text-muted);
-	display: flex;
-	flex-wrap: wrap;
-	font-size: var(--font-ui-small);
-	gap: var(--size-4-2);
-	order: 4;
-	padding-top: var(--size-4-2);
-}
-
-.herdr-native-input-strip.herdr-is-hidden {
-	display: none;
-}
-
-.herdr-native-input-strip-text {
-	flex: 1 1 auto;
-	min-width: 0;
-}
-
-/* What became of the last send: "Added to the running turn", or not confirmed with "Send anyway". */
+/* What became of the last send: "Added to the running turn", or not confirmed with "Try again" and "Send anyway". */
 .herdr-native-prompt-receipt {
 	align-items: center;
 	color: var(--text-muted);

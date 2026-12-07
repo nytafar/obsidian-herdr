@@ -28,8 +28,8 @@ function senderFor(answer: (options: PromptOptions) => IntentReceipt & { intentI
 	return { sender: managedPromptSender(plain, () => agents), asked };
 }
 
-describe('a queued row (E7, §21.5)', () => {
-	it('goes as a held prompt, so the agent checks for a running turn after the permit', async () => {
+describe('a queued row (§21.5)', () => {
+	it('goes as a held prompt, so the agent checks for a running turn right before it goes', async () => {
 		const { sender, asked } = senderFor(() => ({ status: 'accepted', turnId: 't2' }));
 		await sender.send('p1', 'queued', undefined, { held: true });
 		expect(asked).toEqual([{ steer: false, held: true }]);

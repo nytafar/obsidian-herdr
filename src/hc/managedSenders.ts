@@ -1,18 +1,19 @@
 /**
  * The native view's senders for managed Codex panes on herdr-core (spec
  * 0.12.0, §10.2): every prompt, Stop and card answer becomes an intent to
- * the agent's App Server, behind the input lease, and **nothing is ever
- * typed or read on a managed agent's TUI screen** to answer it (§10.2: keys
- * and screen are refused). Every other pane goes as before.
+ * the agent's App Server, sent whenever the view is connected (nobody owns
+ * the input, ADR-0023), and **nothing is ever typed or read on a managed
+ * agent's TUI screen** to answer it (§10.2: keys and screen are refused).
+ * Every other pane goes as before.
  *
  * - `prompt.send`: a `prompt` intent (the start itself before the first
  *   message, §21.1); "Send now" while a turn runs is a `steer` of it. It
  *   resolves when the receipt is `accepted`, and otherwise rejects with the
- *   receipt's words, so the box keeps the text. A held queue row that is not
- *   permitted (another window or the terminal has input, an earlier message
- *   is not confirmed), or finds a turn running right before it goes
- *   (§21.5), is held back, not failed (E7).
- * - `prompt.interrupt`: Stop, behind the stop check (E5).
+ *   receipt's words, so the box keeps the text. A held queue row that finds
+ *   a turn running right before it goes (§21.5) is held back, not failed.
+ *   A prompt not known to have arrived is this window's own "Not
+ *   confirmed", with "Try again" (`recheck`) and "Send anyway".
+ * - `prompt.interrupt`: Stop.
  * - `responder.respond`: the card's answer, by the request's opaque id.
  * - the session bar (§17): the model, effort and mode pickers change the
  *   thread's settings as Codex's own pickers do (`ManagedAgent.updateSettings`),
@@ -42,19 +43,14 @@ export const MANAGED_NO_IMAGES = 'Images are not sent to managed Codex yet.';
 
 type Agents = () => HcManagedAgents | null;
 
-/** Codes a held queue row waits out rather than fails on (E7), and a turn that started before it went (§21.5). */
-const HOLD_CODES = new Set(['not-owner', 'owner-unknown', 'send-pending', 'turn-running']);
+/** Codes a held queue row waits out rather than fails on: a turn that started before it went (§21.5), or the first message still on its way. */
+const HOLD_CODES = new Set(['send-pending', 'turn-running']);
 
-/**
- * Resolves for a receipt that says the agent took it; throws its words
- * otherwise. A refusal for not holding input says which surface has it, as
- * the local copy last told (`reason`).
- */
-function settleReceipt(receipt: IntentReceipt, held: boolean, reason: string | null = null): void {
+/** Resolves for a receipt that says the agent took it; throws its words otherwise. */
+function settleReceipt(receipt: IntentReceipt, held: boolean): void {
 	if (receipt.status === 'accepted' || receipt.status === 'settled') return;
-	const message = receipt.status === 'rejected' && receipt.code === 'not-owner' && reason ? reason : receipt.message;
-	if (receipt.status === 'rejected' && held && HOLD_CODES.has(receipt.code)) throw new PromptHeldBack(message);
-	throw new Error(message);
+	if (receipt.status === 'rejected' && held && HOLD_CODES.has(receipt.code)) throw new PromptHeldBack(receipt.message);
+	throw new Error(receipt.message);
 }
 
 /** The prompt box's sender: a managed pane's by intent, every other pane's through `plain`. */
@@ -67,17 +63,18 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			if (images?.length) throw new Error(MANAGED_NO_IMAGES);
 			const receipt = await agent.prompt(text, {
 				steer: options === SEND_NOW,
-				...(options?.sendAnyway !== undefined ? { sendAnyway: options.sendAnyway } : {}),
-				// A queue row: its last check for a running turn comes after the permit (§21.5).
+				// A queue row: checked for a running turn right before it goes (§21.5).
 				...(options?.held ? { held: true } : {}),
+				// "Send anyway": the earlier unconfirmed prompt is decided once this one goes.
+				...(options?.sendAnyway ? { sendAnyway: options.sendAnyway } : {}),
 			});
-			// Not known to have arrived (§10.3): the box keeps the text and offers "Send anyway" (§21.2).
+			// Not known to have arrived (§10.3): the box keeps the text and offers "Try again" and "Send anyway".
 			if (receipt.status === 'unconfirmed' && receipt.intentId) {
 				// The first message's is the agent's to settle by asking Codex (§21.1): no "Send anyway" for it.
 				const record = agent.unconfirmedPrompt();
 				throw new PromptUnconfirmed(receipt.message, receipt.intentId, !(record?.intentId === receipt.intentId && !record.sendAnyway));
 			}
-			settleReceipt(receipt, options?.held === true, agents()?.blockedReason(paneId) ?? null);
+			settleReceipt(receipt, options?.held === true);
 			return receipt.status === 'accepted' && receipt.merged ? { note: ADDED_TO_RUNNING_TURN } : undefined;
 		},
 		imagesUnavailable: (paneId) => (agentAt(paneId) ? MANAGED_NO_IMAGES : (plain.imagesUnavailable?.(paneId) ?? null)),
@@ -94,9 +91,9 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 			if (agent) return agent.canInterrupt();
 			return plain.interrupt ? (plain.canInterrupt?.(paneId) ?? true) : false;
 		},
-		// The local copy's reason (§10.1): drawn only; every send still asks the core (E1, E2).
+		// Only a TUI that moved to another thread (B25); nobody owns the input.
 		blocked: (paneId) => (agentAt(paneId) ? (agents()?.blockedReason(paneId) ?? null) : (plain.blocked?.(paneId) ?? null)),
-		// "Send anyway" from the agent's own record (§21.2), whichever box asks.
+		// This window's own record of a prompt not confirmed (§10.3), whichever of its boxes asks.
 		unconfirmed: (paneId) => {
 			const agent = agentAt(paneId);
 			return agent ? agent.unconfirmedPrompt() : (plain.unconfirmed?.(paneId) ?? null);
@@ -105,6 +102,11 @@ export function managedPromptSender(plain: PromptSender, agents: Agents): Prompt
 		delivered: (paneId, intentId) => {
 			const agent = agentAt(paneId);
 			return agent ? agent.deliveredPrompt(intentId) : (plain.delivered?.(paneId, intentId) ?? null);
+		},
+		// "Try again": Codex asked whether the thread has it.
+		recheck: (paneId, intentId) => {
+			const agent = agentAt(paneId);
+			return agent ? agent.checkPrompt(intentId) : (plain.recheck?.(paneId, intentId) ?? Promise.resolve(false));
 		},
 	};
 }
@@ -193,7 +195,7 @@ export function managedSessionSettings(agents: Agents, paneId: string): SessionS
 		unavailable: (pane) => {
 			const agent = agents()?.pane(pane)?.agent;
 			if (!agent) return 'Not connected to Codex.';
-			return agent.settingsUnavailable() ?? agents()?.blockedReason(pane) ?? null;
+			return agent.settingsUnavailable();
 		},
 		choices: (pane, setting): SettingChoice[] | null => {
 			if (setting === 'mode') return null;

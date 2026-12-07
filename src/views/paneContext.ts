@@ -96,7 +96,6 @@ export type PaneSurfaceDependencies = Pick<
 	| 'sessionSettings'
 	| 'contextUsage'
 	| 'keySender'
-	| 'input'
 	| 'autoTrustFolders'
 	| 'presentation'
 	| 'composer'
@@ -347,8 +346,6 @@ export class PaneContext {
 			keySender: {
 				sendKeys: (paneId, keys) => controls()?.keys.sendKeys(paneId, keys) ?? refuse(),
 			},
-			// Who has the input, for a kind whose agents' input has an owner (spec 0.12.0 §10.1).
-			input: () => controls()?.input ?? null,
 			// Read per block, so the setting reaches an open view (#99).
 			autoTrustFolders: () => settings().nativeAutoTrustFolders === true,
 			// Read fresh on every draw, so a setting change and a vault the user

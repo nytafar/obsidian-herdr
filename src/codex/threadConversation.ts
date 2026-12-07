@@ -132,7 +132,7 @@ export interface ThreadRequest {
 /** Why a request is gone (§9.3 as §21.3 has it). */
 export type GoneReason = 'resolved' | 'item' | 'turn' | 'generation';
 
-/** What the conversation learned that may settle an intent (§10.3, §21.2) or move input (E10). */
+/** What the conversation learned that may settle an intent (§10.3, §21.2). */
 export type ThreadEvidence =
 	| {
 			type: 'userMessage';

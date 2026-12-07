@@ -1,8 +1,8 @@
 /**
- * A queued row whose send is not confirmed (spec 0.12.0, §10.3, §21.2, E7),
- * through the plugin's own queues (`PromptQueues`, as main.ts builds them)
- * over a managed agent's real session model, sender and input ownership, on
- * the fake herdr-core and App Server. The prompt box learns of a delivery
+ * A queued row whose send is not confirmed (spec 0.12.0, §10.3), through the
+ * plugin's own queues (`PromptQueues`, as main.ts builds them) over a
+ * managed agent's real session model and sender, on the fake herdr-core and
+ * App Server. The prompt box learns of a delivery
  * from the agent's ledger; so must the queue, or its "Send now" sends the
  * same text again without the warning.
  */
@@ -12,17 +12,14 @@ import { PromptQueues, type PaneQueue } from '../src/native/promptQueue';
 import { queuedRowNote } from '../src/native/queueRows';
 import { SEND_TWICE_WARNING } from '../src/native/promptBox';
 import { SessionModel, type SessionModels } from '../src/native/sessionModel';
-import { InputListeners, managedInputOwnership } from '../src/hc/managedInput';
 import { ManagedRig, settle } from './fixtures/managedRig';
 
 async function queued() {
 	const rig = new ManagedRig();
 	const a = rig.client('a');
-	const seed = rig.seedBinding({ holder: a.clientId });
+	const seed = rig.seedBinding();
 	await settle();
 	const address = seed.tui ?? '';
-	const listeners = new InputListeners();
-	a.agents.onChange((changed) => listeners.emit(changed));
 	const model = new SessionModel({ endpointId: 'local', paneId: address, watcher: () => a.watcher, source: () => null, threads: () => a.agents });
 	model.start();
 	const models: SessionModels = { acquire: () => ({ model, release: () => {} }) };
@@ -30,7 +27,6 @@ async function queued() {
 	const queues = new PromptQueues({
 		models,
 		sender: () => a.prompt,
-		input: () => managedInputOwnership(() => a.agents, listeners),
 		notify: (message) => void notices.push(message),
 		gateChanges: () => () => {},
 	});
@@ -41,7 +37,7 @@ async function queued() {
 	return { rig, a, seed, address, model, queue, queues, starts, notices };
 }
 
-describe('a queued row the agent took without saying so (§10.3, E7)', () => {
+describe('a queued row the agent took without saying so (§10.3)', () => {
 	it('leaves the queue once the conversation shows it delivered, and is never sent again', async () => {
 		const { seed, queue, queues, model, starts } = await queued();
 		seed.app.mute = true;

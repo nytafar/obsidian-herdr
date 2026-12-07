@@ -1009,7 +1009,7 @@ describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
 				open: () => Promise.resolve(opened),
 				problem: (text: string) => void calls.push(`problem:${text}`),
 				attach: (address: string) => (calls.push(`attach:${address}`), Promise.resolve()),
-				show: (moveInput: boolean) => (calls.push(`show:${moveInput ? 'moves input' : 'view only'}`), Promise.resolve()),
+				show: () => (calls.push('show'), Promise.resolve()),
 				ready: () => (calls.push('ready?'), ready),
 				back: () => (calls.push('back'), Promise.resolve()),
 				focus: () => void calls.push('focus'),
@@ -1017,10 +1017,10 @@ describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
 		};
 	}
 
-	it('moves the input once: the kind took it, so the switch to the terminal writes nothing again (E6)', async () => {
+	it('attaches to the address the kind gives, shows the terminal and takes the focus', async () => {
 		const run = steps({ address: 't21' });
 		await openInTerminalSteps(run.steps);
-		expect(run.calls).toEqual(['attach:t21', 'show:view only', 'ready?', 'focus']);
+		expect(run.calls).toEqual(['attach:t21', 'show', 'ready?', 'focus']);
 	});
 
 	it('takes the focus only once the control attach answered, and goes back to the card when it is refused', async () => {
@@ -1028,7 +1028,7 @@ describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
 		const slow = steps({ address: 't21' }, new Promise((resolve) => (answer = resolve)));
 		const opening = openInTerminalSteps(slow.steps);
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(slow.calls).toEqual(['attach:t21', 'show:view only', 'ready?']);
+		expect(slow.calls).toEqual(['attach:t21', 'show', 'ready?']);
 		answer(null);
 		await opening;
 		expect(slow.calls.at(-1)).toBe('focus');
@@ -1036,17 +1036,17 @@ describe('"Open in terminal" (spec 0.12.0, §10.1)', () => {
 		await openInTerminalSteps(refused.steps);
 		expect(refused.calls).toEqual([
 			'attach:t21',
-			'show:view only',
+			'show',
 			'ready?',
 			`problem:${terminalRefusedText('terminal t21 not found')}`,
 			'back',
 		]);
 	});
 
-	it('a pane with no input owner is only switched, as the switch does; a problem switches nothing', async () => {
+	it('any other pane is only switched, as the switch does; a problem switches nothing', async () => {
 		const plain = steps(null);
 		await openInTerminalSteps(plain.steps);
-		expect(plain.calls).toEqual(['show:moves input']);
+		expect(plain.calls).toEqual(['show']);
 		const refused = steps({ problem: 'The terminal opens when the first message is sent' });
 		await openInTerminalSteps(refused.steps);
 		expect(refused.calls).toEqual(['problem:The terminal opens when the first message is sent']);

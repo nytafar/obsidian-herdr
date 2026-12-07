@@ -26,7 +26,7 @@ export interface PluginEnv {
 	/**
 	 * This Gjetr client's id: one vault on one device, minted once and kept
 	 * on the device, never in `data.json` (spec 0.12.0, §10.1). Absent in a
-	 * host that has none (tests), which gives managed Codex no lease holder.
+	 * host that has none (tests); managed Codex's message ids then name none.
 	 */
 	clientId?(): string;
 	/** The plugin's version, for what it tells an agent's server it is. */

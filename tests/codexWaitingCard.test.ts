@@ -5,7 +5,7 @@
  *
  * ```
  * [*] --> open: delivered in this epoch
- * open --> sent: the user answers, the permit is given
+ * open --> sent: the user answers, from any window (ADR-0023)
  * open --> [*]: evidence
  * sent --> [*]: evidence
  * sent --> uncertain: 5 s without evidence, or the link broke
@@ -18,9 +18,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { InputLease } from '../src/agentSession/inputLease';
 import type { LedgerEntry } from '../src/agentSession/intent';
-import { requestKeyId, type RequestKey } from '../src/agentSession/ref';
+import type { RequestKey } from '../src/agentSession/ref';
 import { managedRequestCard, NATIVE_ANSWERS, type CardInput } from '../src/codex/requestCard';
 import type { CommandApprovalRequest } from '../src/codex/wire';
 import { SessionModel } from '../src/native/sessionModel';
@@ -49,15 +48,6 @@ const approval: CommandApprovalRequest = {
 	availableDecisions: ['accept', 'acceptForSession', 'cancel'],
 };
 
-const lease = (over: Partial<InputLease> = {}): InputLease => ({
-	owner: 'native',
-	holder: 'me',
-	term: 1,
-	generation: 1,
-	pending: null,
-	...over,
-});
-
 const answer = (epoch: number, state: LedgerEntry['state']): LedgerEntry => ({
 	intent: { type: 'answer', intentId: `i${epoch}${state}`, request: KEY, answer: { type: 'allow' } },
 	generation: 1,
@@ -72,9 +62,6 @@ function card(over: Partial<CardInput> = {}): ManagedRequestCard {
 		key: KEY,
 		held: { request: approval, state: 'open', epoch: 2 },
 		answers: [],
-		lease: lease(),
-		clientId: 'me',
-		session: 'now',
 		serverVersion: '0.174.0',
 		...over,
 	});
@@ -85,7 +72,7 @@ describe('§10.4 as a value: where the card stands', () => {
 		expect(NATIVE_ANSWERS).toBe(true);
 	});
 
-	it('[*] --> open: delivered on the open epoch, answerable by the holder', () => {
+	it('[*] --> open: delivered on the open epoch, answerable from any window', () => {
 		expect(card()).toEqual({
 			state: 'open',
 			waiting: false,
@@ -96,13 +83,7 @@ describe('§10.4 as a value: where the card stands', () => {
 		});
 	});
 
-	it('open without the input, or with a send pending, or with N1 off, or on another generation: no buttons', () => {
-		expect(card({ lease: lease({ owner: 'terminal', holder: null }) }).answers).toEqual([]);
-		expect(card({ lease: lease({ holder: 'other' }) }).answers).toEqual([]);
-		expect(card({ lease: null }).answers).toEqual([]);
-		expect(card({ lease: lease({ generation: 2 }) }).answers).toEqual([]);
-		const pending = { intentId: 'p', type: 'prompt' as const, by: 'me', session: 's', generation: 1, at: 0, state: 'sent' as const };
-		expect(card({ lease: lease({ pending }) }).answers).toEqual([]);
+	it('open with N1 off: no buttons', () => {
 		expect(card({ nativeAnswers: false }).answers).toEqual([]);
 		expect(card({ nativeAnswers: false }).state).toBe('open');
 	});
@@ -137,48 +118,12 @@ describe('§10.4 as a value: where the card stands', () => {
 		expect(card({ held: { request: approval, state: 'open', epoch: 3 } })).toMatchObject({ state: 'open', stillAsking: false });
 	});
 
-	it('uncertain --> open: delivered again after an unconfirmed answer, still asking, and a second answer to the same key may go (§21.2)', () => {
-		const pending = {
-			intentId: 'i1unconfirmed',
-			type: 'answer' as const,
-			by: 'me',
-			session: 's',
-			generation: 1,
-			at: 0,
-			state: 'unconfirmed' as const,
-			request: requestKeyId(KEY),
-		};
-		expect(card({ answers: [answer(1, 'unconfirmed')], lease: lease({ pending }) })).toMatchObject({
+	it('uncertain --> open: delivered again after an unconfirmed answer, still asking, and a second answer to the same key may go', () => {
+		expect(card({ answers: [answer(1, 'unconfirmed')] })).toMatchObject({
 			state: 'open',
 			stillAsking: true,
 			answers: ['allow', 'deny', 'allow-session'],
 		});
-		// A pending of another request still holds every answer back (E4).
-		expect(card({ answers: [answer(1, 'unconfirmed')], lease: lease({ pending: { ...pending, request: 'other' } }) }).answers).toEqual([]);
-	});
-
-	it('replayed after Obsidian restarted: the lease alone says an earlier answer may still arrive, and the same key may be answered again', () => {
-		const earlier = {
-			intentId: 'a0',
-			type: 'answer' as const,
-			by: 'me',
-			session: 'before',
-			generation: 1,
-			at: 0,
-			state: 'sent' as const,
-			request: requestKeyId(KEY),
-		};
-		// No local history: the ledger of this process holds nothing.
-		expect(card({ lease: lease({ pending: earlier }) })).toMatchObject({
-			state: 'open',
-			stillAsking: true,
-			answers: ['allow', 'deny', 'allow-session'],
-		});
-		// Marked unconfirmed by whoever: the same.
-		expect(card({ lease: lease({ pending: { ...earlier, by: 'other', state: 'unconfirmed' } }) })).toMatchObject({ stillAsking: true });
-		// This process's own answer still on its way, or another client's: no buttons.
-		expect(card({ lease: lease({ pending: { ...earlier, session: 'now' } }) }).answers).toEqual([]);
-		expect(card({ lease: lease({ pending: { ...earlier, by: 'other' } }) }).answers).toEqual([]);
 	});
 
 	it('a request the view cannot answer says what it asks, and never has buttons', () => {
@@ -205,7 +150,7 @@ function view(client: RigClient, address: string): SessionModel {
 async function seeded(agentOptions: HcManagedAgentsOptions['agentOptions'] = {}) {
 	const rig = new ManagedRig();
 	const a = rig.client('a', { agentOptions });
-	const seed = rig.seedBinding({ holder: a.clientId });
+	const seed = rig.seedBinding();
 	await settle();
 	const address = seed.tui ?? '';
 	const model = view(a, address);
@@ -276,7 +221,7 @@ describe('§10.4 end to end, against the fake App Server', () => {
 		for (const tui of [true, false]) {
 			const rig = new ManagedRig();
 			const a = rig.client('a', { agentOptions: { reconnectDelay: () => 60_000 } });
-			const seed = rig.seedBinding({ holder: a.clientId, tui });
+			const seed = rig.seedBinding({ tui });
 			await settle();
 			const address = seed.tui ?? seed.server;
 			const model = view(a, address);
@@ -311,53 +256,28 @@ describe('§10.4 end to end, against the fake App Server', () => {
 		}
 	});
 
-	it('a late permit nothing was sent for is withdrawn, and the card gets its answer buttons back (§21.2)', async () => {
-		const rig = new ManagedRig();
-		const a = rig.client('a', { callDeadlineMs: 30 });
-		const seed = rig.seedBinding({ holder: a.clientId });
-		await settle();
-		const address = seed.tui ?? '';
-		const model = view(a, address);
-		await settle();
-		seed.app.autoComplete = false;
-		seed.app.resolveOnAnswer = false;
-		seed.app.askApproval(seed.threadId);
-		await settle();
-		const request = model.request as PendingRequest;
-		expect(request.managed?.answers).toEqual(['allow', 'deny', 'allow-session']);
-		// The permit's write reaches the core only after its deadline: nothing is sent for it.
-		let land!: () => void;
-		rig.core.holdNext.set('doc.set', [new Promise<void>((resolve) => (land = resolve))]);
-		await a.responder.respond(address, request.id, { type: 'allow' }).catch(() => undefined);
-		await settle();
-		expect(seed.app.answers).toEqual([]);
-		// What the view hears: the surface draws the card again when the input moves (the
-		// connection's input listeners, which the agents' changes feed, as herdrCoreKind wires them).
-		const drawn: string[][] = [];
-		a.agents.onChange((moved) => {
-			if (moved === address) drawn.push([...(model.request?.managed?.answers ?? [])]);
-		});
-		land();
-		await settle(20);
-		const id = seed.binding.session.bindingId;
-		expect(rig.leaseDoc()?.leases[id]?.pending).toBeNull();
-		expect(drawn).toContainEqual([]);
-		expect(drawn.at(-1)).toEqual(['allow', 'deny', 'allow-session']);
-		model.dispose();
-	});
-
-	it('the terminal holds the input: the card is open, with no answer buttons', async () => {
+	it('a second window answers too: the buttons are live wherever the card shows, and a refused second answer closes the card (ADR-0023)', async () => {
 		const rig = new ManagedRig();
 		const a = rig.client('a');
-		const { tui, threadId, app } = rig.seedBinding({ owner: 'terminal' });
+		const b = rig.client('b');
+		const { tui, threadId, app } = rig.seedBinding();
 		await settle();
-		const model = view(a, tui ?? '');
+		const address = tui ?? '';
+		const inA = view(a, address);
+		const inB = view(b, address);
 		await settle();
 		app.autoComplete = false;
-		app.askApproval(threadId);
+		const id = app.askApproval(threadId);
 		await settle();
-		expect(model.request?.managed).toMatchObject({ state: 'open', answers: [] });
-		model.dispose();
+		expect(inA.request?.managed).toMatchObject({ state: 'open', answers: ['allow', 'deny', 'allow-session'] });
+		expect(inB.request?.managed).toMatchObject({ state: 'open', answers: ['allow', 'deny', 'allow-session'] });
+		await b.responder.respond(address, (inB.request as PendingRequest).id, { type: 'allow' });
+		await settle();
+		expect(app.answers).toEqual([{ id, result: { decision: 'accept' } }]);
+		expect(inA.request).toBeNull();
+		expect(inB.request).toBeNull();
+		inA.dispose();
+		inB.dispose();
 	});
 
 	it('the tab closed and opened again: the new conversation never reuses the answer\'s epoch, and the card asks again', async () => {
@@ -439,7 +359,7 @@ const buttons = (el: FakeElement): string[] => el.findAll('herdr-native-waiting-
 const hints = (el: FakeElement): string[] => el.findAll('herdr-native-waiting-hint').map((hint) => hint.textContent);
 
 describe('§11.3: the card as drawn', () => {
-	it('open with the input: Waiting for you, the command, its folder and reason, Allow · Deny · Allow for this session · Open in terminal', async () => {
+	it('open: Waiting for you, the command, its folder and reason, Allow · Deny · Allow for this session · Open in terminal', async () => {
 		const { el, respond } = cardOn({ request: pending(OPEN) });
 		expect(el.find('herdr-native-waiting-title').textContent).toBe(MANAGED_WAITING_TITLE);
 		expect(el.find('herdr-native-waiting-command').textContent).toBe('rm -rf build');
@@ -451,7 +371,7 @@ describe('§11.3: the card as drawn', () => {
 		expect(respond).toHaveBeenCalledWith('p1', 'req-1', { type: 'deny' });
 	});
 
-	it('without the input, or N1 off: Open in terminal alone', () => {
+	it('no answers offered (N1 off, or a request it cannot answer): Open in terminal alone', () => {
 		const { el, openInTerminal } = cardOn({ request: pending({ ...OPEN, answers: [] }) });
 		expect(buttons(el)).toEqual(['Open in terminal']);
 		el.find('herdr-native-waiting-terminal').dispatch('click');
