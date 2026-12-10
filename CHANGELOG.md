@@ -3,7 +3,7 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
-## Unreleased
+## 0.12.2 — 2026-12-10
 
 ### Added
 
@@ -14,13 +14,15 @@ All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
   Microphone where Steam has streamed. Gjetr plays your recording into the
   cable, and Windows sends its own dictating Claude, run from a link to
   `claude.exe` under `%LOCALAPPDATA%\Gjetr\dictation`, to record from it:
-  your own Claude Code and every other program keep the real microphone. A recording that
-  broke off is sent again, as on Linux. Obsidian on the Windows machine uses
-  the cable too when there is one, so you can speak before Claude records,
-  and keeps the microphone mode without one. A machine without a cable says
-  what to install.
+  your own Claude Code and every other program keep the real microphone. A
+  recording that broke off is sent again, as on Linux. Obsidian on the
+  Windows machine uses the cable too when there is one, so you can speak
+  before Claude records, and keeps the microphone mode without one. A
+  machine without a cable says what to install.
 
 ## 0.12.1 — 2026-12-10
+
+Not released on its own: it ships in 0.12.2.
 
 ### Fixed
 
