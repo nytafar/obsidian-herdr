@@ -3,7 +3,9 @@
  * transcription backend like any other, whose text comes back to the box.
  *
  * Each take has a Claude of its own in a hidden hc terminal on the host,
- * recording from a PipeWire pipe source made for it. The take presses its
+ * recording from a PipeWire pipe source made for it, or on Windows from a
+ * virtual audio cable that only Gjetr's Claude records from
+ * (`windowsAudio.ts`). The take presses its
  * dictation key, writes 16 kHz PCM into the pipe, and presses the key again.
  * Claude submits what it heard; a `UserPromptSubmit` hook keeps the text and
  * blocks the prompt, so no model is called (`findings/claude-voice-dictator.md`).
@@ -17,11 +19,12 @@
  * (ADR-0012): nothing here needs Node.
  */
 
-import { base64Bytes, utf8Text } from '../bytes';
+import { base64Bytes, utf8Bytes, utf8Text } from '../bytes';
 import { LABEL_DICTATION } from '../hc/model';
 import { setTimer } from '../hostTimers';
 import { floatToInt16, int16Base64, joinInt16, PCM_RATE, Resampler } from './pcm';
 import { VoiceError, type BackendTake, type FinishMode, type TakeContext, type VoiceAudio, type VoiceBackend, type VoiceResult } from './types';
+import { WIN_AUDIO_VERSION, WIN_CHECK_SCRIPT, winAudioFiles } from './windowsAudio';
 
 /** The connected hc, on this machine or through SSH or the relay. */
 export interface DictationHost {
@@ -34,6 +37,14 @@ export interface DictationHost {
 	 */
 	cwd: string;
 	request<T>(method: string, params?: unknown): Promise<T>;
+	/**
+	 * A Windows machine that Obsidian itself runs on. Without a virtual
+	 * audio cable to hand Claude the take, Claude records this machine's
+	 * microphone itself and Gjetr only starts and stops it, through
+	 * PowerShell. Set only where the person dictating sits at that machine;
+	 * any other Windows host is known by having no `sh`, and needs the cable.
+	 */
+	windows?: boolean;
 }
 
 export interface ClaudeVoiceOptions {
@@ -47,6 +58,8 @@ export interface ClaudeVoiceOptions {
 export const NO_DICTATION_HOST = 'Claude voice needs a connected herdr-core runtime.';
 export const NO_CLAUDE_AUDIO = 'No live audio reached Claude voice on this device.';
 export const NO_CLAUDE_TEXT = 'Claude gave no text back. The recording is kept; try again.';
+export const NO_CLAUDE_AGAIN = 'On Windows without an audio cable Claude voice hears the microphone as you speak, and cannot take a recording again.';
+export const NOT_FROM_CABLE = 'Claude does not record from Gjetr on that machine, so it was stopped.';
 
 /** What the hidden terminals' names start with. */
 export const DICTATION_TERMINAL = 'gjetr-dictation';
@@ -57,6 +70,12 @@ const PUSH_MS = 150;
 const IDLE_MIN = 10;
 /** How far ahead of Claude's hearing audio is written: PipeWire drops what piles up in the pipe. */
 const AHEAD_MS = 300;
+/**
+ * How much later than written a cable plays: the feeder's look for files,
+ * Windows' buffers and the cable's own. Stopped before its last word
+ * arrives, Claude keeps the text in its input instead of sending it.
+ */
+const CABLE_LAG_MS = 600;
 /** How long a take with sound in it waits for its text: Claude asks once more by itself when its service is slow. */
 const TEXT_WAIT_MS = 8000;
 /** How long a silent one does. */
@@ -71,6 +90,7 @@ const DIR = 'run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; dir="$run/gjetr-dicta
 
 /** Says what the host lacks, one word, or nothing. Only PipeWire routes one program's recording to the pipe. */
 const CHECK_SCRIPT = `${DIR}
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo windows; exit 0;; esac
 command -v pactl >/dev/null && LC_ALL=C pactl info 2>/dev/null | grep -q PipeWire || { echo pipewire; exit 0; }
 command -v claude >/dev/null || { echo claude; exit 0; }`;
 
@@ -84,7 +104,41 @@ const LACKS: Readonly<Record<string, string>> = {
 	claude: 'Claude Code was not found on the machine the agents run on.',
 	sound: 'Claude voice needs a sound card on the machine the agents run on.',
 	signin: 'Claude Code is not signed in with a claude.ai account on the machine the agents run on.',
+	cable: 'Claude voice from another device to Windows needs a virtual audio cable on the machine the agents run on: install VB-CABLE (vb-audio.com/Cable) there once.',
+	native: 'Claude voice from another device to Windows needs Claude Code’s native install (claude.exe) on the machine the agents run on.',
 };
+
+/**
+ * How a take reaches Claude: `pipe`, a PipeWire pipe source on Linux;
+ * `cable`, a virtual audio cable on Windows; `mic`, Windows without one,
+ * where Claude hears the microphone of the machine Obsidian runs on.
+ */
+export type DictationMode = 'pipe' | 'cable' | 'mic';
+
+/** What the Windows check's first line says, for a host that can dictate or why not. */
+function windowsLacks(state: string, local: boolean): string | null {
+	if (state === 'cable') return null;
+	// Without a cable, only the machine's own Obsidian can dictate, from its microphone.
+	if (state === 'nocable' || state === 'native') return local ? null : (LACKS[state === 'native' ? 'native' : 'cable'] ?? null);
+	return LACKS[state] ?? null;
+}
+
+/** What a Windows host's check found, kept a while: PowerShell takes a second or two to ask. */
+interface WindowsCheck {
+	state: string;
+	local: string;
+	temp: string;
+	at: number;
+}
+const windowsChecks = new Map<string, WindowsCheck>();
+const WINDOWS_CHECK_MS = 10 * 60_000;
+
+/** Text as base64, for `file.write`. */
+function textBase64(text: string): string {
+	let binary = '';
+	for (const byte of utf8Bytes(text)) binary += String.fromCharCode(byte);
+	return btoa(binary);
+}
 
 /**
  * The hidden terminal's program: the pipe source, Claude on it, and both
@@ -140,17 +194,119 @@ cd "$dir" || exit 3
 i=0; while [ ! -s text ] && [ $i -lt 10 ]; do sleep 0.05; i=$((i+1)); done
 cat text 2>/dev/null; exit 0`;
 
+/**
+ * PowerShell's argv for a script, passed as `-EncodedCommand` (UTF-16LE in
+ * base64): no quoting on the way through hc and Windows can break it.
+ */
+export function powershellArgv(script: string): string[] {
+	const full = `$ProgressPreference = 'SilentlyContinue'\n${script}`;
+	let binary = '';
+	for (let index = 0; index < full.length; index++) {
+		const code = full.charCodeAt(index);
+		binary += String.fromCharCode(code & 0xff, code >> 8);
+	}
+	return ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', btoa(binary)];
+}
+
+/** The take's folder on Windows; the id is `[a-z0-9]`, safe in quotes. */
+const winDir = (id: string): string => `$dir = Join-Path $env:TEMP 'gjetr-dictation-${id}'`;
+
+/**
+ * On Windows, what the machine lacks, or what it has: the sign-in first,
+ * then {@link WIN_CHECK_SCRIPT}'s first line. Claude says itself when there
+ * is no microphone.
+ */
+const WIN_PROBE_SCRIPT = `$ErrorActionPreference = 'SilentlyContinue'
+if (-not (Get-Command claude)) { 'claude'; exit 0 }
+if (-not ((claude auth status 2>$null | Out-String) -match '"authMethod":\\s*"claude\\.ai"')) { 'signin'; exit 0 }
+${WIN_CHECK_SCRIPT}`;
+
+/**
+ * The hidden terminal's program on Windows: the take's folder, its hook and
+ * settings, and Claude, recording from the default microphone. The folder
+ * goes with Claude; what a killed one left behind is taken down by the next.
+ * The user's own Claude settings are not touched.
+ */
+function winRunScript(id: string, language: string): string {
+	return `${winDir(id)}
+Get-ChildItem $env:TEMP -Directory -Filter 'gjetr-dictation-*' | ForEach-Object {
+	$old = [int](Get-Content (Join-Path $_.FullName 'pid') -ErrorAction SilentlyContinue | Select-Object -First 1)
+	if ($_.LastWriteTime -lt (Get-Date).AddMinutes(-1) -and -not ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue))) { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
+}
+New-Item -ItemType Directory -Force $dir | Out-Null
+Set-Content (Join-Path $dir 'pid') $PID
+Set-Content -Encoding UTF8 (Join-Path $dir 'hook.ps1') @'
+$reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText((Join-Path $args[0] 'text.new'), $reader.ReadToEnd())
+Move-Item -Force (Join-Path $args[0] 'text.new') (Join-Path $args[0] 'text')
+exit 2
+'@
+$slash = $dir -replace '\\\\', '/'
+$hook = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \`"$slash/hook.ps1\`" \`"$slash\`""
+$settings = @{ voice = @{ enabled = $true; mode = 'tap' }; hooks = @{ UserPromptSubmit = @(@{ hooks = @(@{ type = 'command'; command = $hook }) }) } }
+${language ? `$settings.language = '${language}'` : ''}
+[IO.File]::WriteAllText((Join-Path $dir 'settings.json'), (ConvertTo-Json $settings -Depth 8))
+New-Item -ItemType File -Force (Join-Path $dir 'used') | Out-Null
+$claude = Start-Process -FilePath claude -ArgumentList @('--settings', "\`"$dir\\settings.json\`"", '--setting-sources', '""', '--strict-mcp-config', '--tools', '""') -NoNewWindow -PassThru
+try {
+	while (-not $claude.HasExited) {
+		Start-Sleep -Seconds 2
+		if (((Get-Date) - (Get-Item (Join-Path $dir 'used')).LastWriteTime).TotalMinutes -gt ${IDLE_MIN}) { break }
+	}
+} finally {
+	if (-not $claude.HasExited) { taskkill /T /F /PID $claude.Id | Out-Null }
+	Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+}`;
+}
+
+/** Keeps a recording Claude from ending as unused. */
+const winUsedScript = (id: string): string => `${winDir(id)}
+(Get-Item (Join-Path $dir 'used')).LastWriteTime = Get-Date`;
+
+/** The hook's text in base64, once it is there; nothing after half a second. */
+const winTextScript = (id: string): string => `${winDir(id)}
+$file = Join-Path $dir 'text'
+for ($i = 0; $i -lt 10 -and -not (Test-Path $file); $i++) { Start-Sleep -Milliseconds 50 }
+if (Test-Path $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) }`;
+
+/** What a killed Claude left behind. */
+const winCleanScript = (id: string): string => `${winDir(id)}
+Start-Sleep -Milliseconds 500
+Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue`;
+
 interface ExecResult {
 	code?: number | null;
 	stdout?: string;
 	timed_out?: boolean;
 }
 
+/**
+ * Whether hc could not start `sh` at all: a Windows machine has none. hc
+ * says so with `spawn_failed`; that is an answer, not a machine that did not
+ * reply.
+ */
+function hasNoShell(error: unknown): boolean {
+	return typeof error === 'object' && error !== null && (error as { kind?: unknown }).kind === 'spawn_failed';
+}
+
 /** Why the connected machine cannot dictate through Claude; null when it can. Rejects when it did not answer. */
 export async function claudeVoiceLacks(host: DictationHost): Promise<string | null> {
-	const result = await host.request<ExecResult>('machine.exec', { argv: ['sh', '-c', PROBE_SCRIPT, 'sh', 'probe'], timeout: 20 });
-	if (result.timed_out) throw new Error('timed out');
-	return LACKS[utf8Text(base64Bytes(result.stdout ?? '')).trim()] ?? null;
+	const ask = async (argv: string[]): Promise<string> => {
+		const result = await host.request<ExecResult>('machine.exec', { argv, timeout: 20 });
+		if (result.timed_out) throw new Error('timed out');
+		return utf8Text(base64Bytes(result.stdout ?? '')).trim();
+	};
+	if (!host.windows) {
+		try {
+			const lacks = await ask(['sh', '-c', PROBE_SCRIPT, 'sh', 'probe']);
+			// Git's or MSYS2's sh on a Windows machine: asked as Windows.
+			if (lacks !== 'windows') return LACKS[lacks] ?? null;
+		} catch (error) {
+			if (!hasNoShell(error)) throw error;
+		}
+	}
+	const state = (await ask(powershellArgv(WIN_PROBE_SCRIPT))).split(/\r?\n/)[0]?.trim() ?? '';
+	return windowsLacks(state, host.windows === true);
 }
 
 /** The languages Claude Code's dictation knows; any other is heard as English. */
@@ -282,6 +438,15 @@ class Dictation {
 		this.terminal = `${prefix}-${this.id}`;
 	}
 
+	/** How the take reaches Claude; known once {@link check} has run. */
+	mode: DictationMode | null = null;
+	/** `%LOCALAPPDATA%` on a Windows host with a cable. */
+	private local = '';
+	/** The take's folder on a Windows host with a cable. */
+	private folder = '';
+	/** The next piece of audio's number in the folder. */
+	private piece = 0;
+
 	private async exec(script: string, input?: string, timeout = 10): Promise<{ code: number; out: string }> {
 		const result = await this.host.request<ExecResult>('machine.exec', {
 			argv: ['sh', '-c', script, 'sh', this.id],
@@ -290,6 +455,39 @@ class Dictation {
 		});
 		if (result.timed_out) throw failure('Claude voice stopped taking audio.');
 		return { code: result.code ?? 0, out: utf8Text(base64Bytes(result.stdout ?? '')) };
+	}
+
+	/** A PowerShell script on a Windows host; what it printed. */
+	private async execWindows(script: string, timeout = 10): Promise<string> {
+		const result = await this.host.request<ExecResult>('machine.exec', { argv: powershellArgv(script), timeout });
+		if (result.timed_out) throw failure('Claude voice on Windows did not answer.');
+		return utf8Text(base64Bytes(result.stdout ?? ''));
+	}
+
+	/** A file in the take's folder on a Windows host with a cable; '' while there is none. */
+	private async readFile(name: string): Promise<string> {
+		const read = await this.host.request<{ text?: unknown } | null>('file.read', { path: `${this.folder}\\${name}` }).catch(() => null);
+		return typeof read?.text === 'string' ? read.text : '';
+	}
+
+	private writeFile(path: string, text: string): Promise<unknown> {
+		return this.host.request('file.write', { path, data: textBase64(text) });
+	}
+
+	/** The hook's text, on any kind of host; '' while there is none. */
+	private async heard(): Promise<string> {
+		if (this.mode === 'pipe') return (await this.exec(TEXT_SCRIPT)).out;
+		if (this.mode === 'cable') {
+			// Half a second at most, as the scripts wait: the caller counts its rounds as that.
+			const until = Date.now() + 500;
+			for (;;) {
+				const text = (await this.readFile('text')).trim();
+				if (text || Date.now() + 50 >= until || this.dropped) return text;
+				await this.sleep(50);
+			}
+		}
+		const encoded = (await this.execWindows(winTextScript(this.id))).trim();
+		return encoded ? utf8Text(base64Bytes(encoded)) : '';
 	}
 
 	private key(key: string): Promise<unknown> {
@@ -317,13 +515,69 @@ class Dictation {
 		return this.started && this.language === language && atPrompt(await this.screen().catch(() => ''));
 	}
 
+	/**
+	 * Finds how the take can reach Claude, or says what is in the way. A
+	 * machine without `sh` is Windows; there the cable's helper is put in
+	 * place the first time this version of it is needed.
+	 */
+	async check(): Promise<void> {
+		if (this.mode) return;
+		if (!this.host.windows) {
+			let lacks: string | null = null;
+			try {
+				lacks = (await this.exec(CHECK_SCRIPT)).out.trim();
+			} catch (error) {
+				if (!hasNoShell(error)) throw error;
+			}
+			if (lacks !== null && lacks !== 'windows') {
+				const why = LACKS[lacks];
+				if (why) throw failure(why);
+				this.mode = 'pipe';
+				return;
+			}
+		}
+		let known = windowsChecks.get(this.host.id);
+		if (!known || Date.now() - known.at > WINDOWS_CHECK_MS) {
+			const [state = '', local = '', temp = '', installed = ''] = (await this.execWindows(WIN_CHECK_SCRIPT, 20)).split(/\r?\n/).map((line) => line.trim());
+			if (state === 'cable' && installed !== 'installed') {
+				for (const [name, text] of Object.entries(winAudioFiles(IDLE_MIN))) await this.writeFile(`${local}\\Gjetr\\dictation\\${name}`, text);
+			}
+			known = { state, local, temp, at: Date.now() };
+			windowsChecks.set(this.host.id, known);
+		}
+		const lacks = windowsLacks(known.state, this.host.windows === true);
+		if (lacks) {
+			this.forget();
+			throw failure(lacks);
+		}
+		if (known.state !== 'cable') {
+			this.mode = 'mic';
+			return;
+		}
+		this.local = known.local;
+		this.folder = `${known.temp}\\gjetr-dictation-${this.id}`;
+		this.mode = 'cable';
+	}
+
+	/** Has the next take ask a Windows host again, after something went wrong there. */
+	private forget(): void {
+		windowsChecks.delete(this.host.id);
+	}
+
+	/** The hidden terminal's program for the mode. */
+	private program(): string[] {
+		if (this.mode === 'pipe') return ['sh', '-c', RUN_SCRIPT, 'sh', this.id, this.language];
+		if (this.mode === 'mic') return powershellArgv(winRunScript(this.id, this.language));
+		const script = `${this.local}\\Gjetr\\dictation\\run-${WIN_AUDIO_VERSION}.ps1`;
+		return ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, this.id, this.language || '-'];
+	}
+
 	/** Starts Claude, or says what is in the way. */
 	async prepare(): Promise<void> {
-		const lacks = (await this.exec(CHECK_SCRIPT)).out.trim();
-		if (LACKS[lacks]) throw failure(LACKS[lacks]);
+		await this.check();
 		this.started = true;
 		await this.host.request('terminal.run', {
-			argv: ['sh', '-c', RUN_SCRIPT, 'sh', this.id, this.language],
+			argv: this.program(),
 			name: this.terminal,
 			labels: { [LABEL_DICTATION]: this.language || 'auto' },
 			...(this.host.cwd ? { cwd: this.host.cwd } : {}),
@@ -332,7 +586,14 @@ class Dictation {
 			rm: true,
 		});
 		const asksTrust = (screen: string): boolean => screen.includes('trust this folder');
-		const up = await this.until((screen) => atPrompt(screen) || asksTrust(screen), 15_000);
+		// What the cable's script found in the way, which it says on a line of its own.
+		const blocked = (screen: string): string => (/^Gjetr: ([\s\S]+)/m.exec(screen)?.[1] ?? '').replace(/\s+/g, ' ').trim();
+		// Linking and routing Claude the first time takes a few seconds more.
+		const up = await this.until((screen) => atPrompt(screen) || asksTrust(screen) || blocked(screen) !== '', this.mode === 'cable' ? 30_000 : 15_000);
+		if (blocked(up)) {
+			this.forget();
+			throw failure(`Claude voice could not start on that machine: ${blocked(up)}`);
+		}
 		if (asksTrust(up)) {
 			throw failure(
 				this.host.cwd
@@ -340,33 +601,64 @@ class Dictation {
 					: 'Claude voice does not know the vault’s folder on that machine. Set “Vault folder on the host” in Gjetr’s connection settings, then try again.',
 			);
 		}
-		if (!atPrompt(up)) throw failure('Claude did not start for dictation. Open Claude in a terminal there once, and check that it is signed in.');
+		if (!atPrompt(up)) {
+			this.forget();
+			throw failure('Claude did not start for dictation. Open Claude in a terminal there once, and check that it is signed in.');
+		}
 	}
 
 	/** Starts its recording. Audio written before it hears is lost, and the first word with it. */
 	async begin(): Promise<void> {
 		await this.key('space');
 		if (!records(await this.until(records, 3000))) throw failure('Claude did not start recording. Check that /voice works in Claude Code on the machine the agents run on.');
-		if ((await this.exec(LISTENS_SCRIPT)).out.trim() !== 'yes') throw failure('Claude does not record from Gjetr on that machine, so it was stopped.');
+		// Without a cable Claude hears the microphone itself: nothing to check.
+		if (this.mode === 'mic') return;
+		if (this.mode === 'pipe') {
+			if ((await this.exec(LISTENS_SCRIPT)).out.trim() !== 'yes') throw failure(NOT_FROM_CABLE);
+			return;
+		}
+		// Used now, so the script's watch does not end a Claude that was ready a while.
+		await this.writeFile(`${this.folder}\\used`, '');
+		// The feeder looks for Claude's recording on the cable once this is there.
+		await this.writeFile(`${this.folder}\\begun`, '');
+		let listens = '';
+		// By the clock: over the relay each read takes a while, and until this says yes Claude may hear the wrong microphone.
+		const until = Date.now() + 1500;
+		while (!listens && !this.dropped && Date.now() < until) {
+			listens = (await this.readFile('listens')).trim();
+			if (!listens) await this.sleep(100);
+		}
+		if (listens === 'yes') return;
+		// Cancelled: nothing is known about the route.
+		if (this.dropped) throw new VoiceError('Cancelled.', false);
+		// Windows forgot the route, say: the next take sets it again.
+		this.forget();
+		await this.writeFile(`${this.local}\\Gjetr\\dictation\\routed`, '').catch(() => undefined);
+		throw failure(listens.startsWith('error: ') ? `Claude voice on Windows could not play into the cable: ${listens.slice(7)}` : NOT_FROM_CABLE);
 	}
 
 	async push(samples: Int16Array): Promise<void> {
 		const ahead = this.playedAt - Date.now() - AHEAD_MS;
 		if (ahead > 0) await this.sleep(ahead);
 		this.playedAt = Math.max(this.playedAt, Date.now()) + (samples.length / PCM_RATE) * 1000;
+		if (this.mode === 'cable') {
+			// A file per piece, written whole: no program starts for it.
+			await this.host.request('file.write', { path: `${this.folder}\\in\\${this.piece++}.pcm`, data: int16Base64(samples) });
+			return;
+		}
 		const { code } = await this.exec(PUSH_SCRIPT, int16Base64(samples), 5);
 		if (code !== 0) throw failure('Claude voice stopped taking audio.');
 	}
 
 	/** Stops the recording and waits for its text; '' only for a take that was silent. */
 	async end(quiet: boolean): Promise<string> {
-		await this.sleep(Math.max(0, this.playedAt - Date.now()) + 50);
+		await this.sleep(Math.max(0, this.playedAt - Date.now()) + (this.mode === 'cable' ? CABLE_LAG_MS : 50));
 		// Claude stops by itself after a minute without words; the key would start it again.
 		if (!records(await this.screen())) throw failure('Claude stopped listening before the recording ended.');
 		await this.key('space');
 		let before = '';
 		for (let waited = 0; waited < (quiet ? QUIET_WAIT_MS : TEXT_WAIT_MS); waited += 500) {
-			const heard = (await this.exec(TEXT_SCRIPT)).out;
+			const heard = await this.heard();
 			if (heard) {
 				const prompt = (JSON.parse(heard) as { prompt?: unknown }).prompt;
 				return typeof prompt === 'string' ? prompt.trim() : '';
@@ -386,6 +678,12 @@ class Dictation {
 		if (!this.started) return;
 		this.started = false;
 		await this.host.request('terminal.kill', { terminal: this.terminal }).catch(() => undefined);
+		if (this.mode === 'mic' || this.mode === 'cable') await this.execWindows(winCleanScript(this.id)).catch(() => undefined);
+	}
+
+	/** Keeps a Claude on the microphone from ending as unused; the audio's writes do it elsewhere. */
+	async touch(): Promise<void> {
+		if (this.mode === 'mic') await this.execWindows(winUsedScript(this.id)).catch(() => undefined);
 	}
 }
 
@@ -447,11 +745,23 @@ class ClaudeVoiceTake implements BackendTake {
 			dictation.dropped = this.cancelled;
 			let recording = true;
 			try {
+				// On the microphone what is said before Claude records is lost: the bar says to
+				// wait from the start, while asking which way the take goes.
+				const local = host.windows === true && !again && dictation.mode !== 'cable' && dictation.mode !== 'pipe';
+				if (local) this.context.report.readiness('waiting');
+				await dictation.check();
+				const mic = dictation.mode === 'mic';
+				// Claude heard the microphone itself: there is nothing of the take to play it again.
+				if (again && mic) throw failure(NO_CLAUDE_AGAIN);
+				// The cable keeps what is said before Claude records.
+				if (local && !mic) this.context.report.readiness('ready');
 				if (!prepared) await dictation.prepare();
 				await dictation.begin();
 				begun = true;
+				if (mic) this.context.report.readiness('ready');
 				void this.watch(dictation, sleep, () => recording);
-				await this.pump(dictation, kept, sleep);
+				if (mic) await this.hold(dictation, sleep);
+				else await this.pump(dictation, kept, sleep);
 				recording = false;
 				if (this.cancelled) return '';
 				const all = joinInt16(this.samples);
@@ -476,7 +786,7 @@ class ClaudeVoiceTake implements BackendTake {
 		} catch (error) {
 			const cause = error instanceof VoiceError ? error : failure(`Claude voice failed: ${error instanceof Error ? error.message : String(error)}`);
 			// Claude heard all of it and gave nothing: playing it again unasked would only take longer.
-			if (begun) this.broke = cause.message !== NO_CLAUDE_TEXT;
+			if (begun) this.broke = cause.message !== NO_CLAUDE_TEXT && this.dictation?.mode !== 'mic';
 			// Nothing is listening: say so now, not once the user has spoken.
 			else if (!again && !this.stopped && !this.cancelled) this.context.report.failed?.(cause.message);
 			throw cause;
@@ -524,6 +834,14 @@ class ClaudeVoiceTake implements BackendTake {
 		}
 		// So the last word is not cut where the pipe ends.
 		if (!dictation.dropped) await dictation.push(silence);
+	}
+
+	/** On the microphone, which Claude hears itself: waits for the stop. */
+	private async hold(dictation: Dictation, sleep: (ms: number) => Promise<void>): Promise<void> {
+		for (let waited = 0; !dictation.dropped && !this.stopped; waited += PUSH_MS) {
+			if (waited % 60_000 < PUSH_MS) void dictation.touch();
+			await sleep(PUSH_MS);
+		}
 	}
 
 	/** Reports the words as Claude shows them, while recording runs. */

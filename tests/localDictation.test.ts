@@ -42,7 +42,16 @@ describe('dictation on this machine', () => {
 		expect(state.disposed).toBe(1);
 	});
 
-	it('starts nothing without hc, or off Linux', async () => {
+	it('records the microphone itself on Windows', async () => {
+		const { local } = setup({ platform: 'win32' });
+		await local.start();
+		expect(local.host()).toMatchObject({ id: 'this-machine', windows: true });
+		const linux = setup();
+		await linux.local.start();
+		expect(linux.local.host()?.windows).toBeUndefined();
+	});
+
+	it('starts nothing without hc, or off Linux and Windows', async () => {
 		for (const options of [{ hc: null }, { platform: 'darwin' }]) {
 			const { local, state } = setup(options);
 			await local.start();

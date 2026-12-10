@@ -102,7 +102,7 @@ function startChain(sources: readonly VoiceSource[], context: TakeContext): Back
 			report: {
 				readiness: (state) => {
 					if (state === 'ready') member.warmed = true;
-					else member.warming = true;
+					else if (state === 'warming') member.warming = true;
 					// The bar's word for warming follows the preferred member.
 					if (index === 0) context.report.readiness(state);
 				},

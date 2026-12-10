@@ -109,9 +109,15 @@ export type VoiceResult =
 	| { kind: 'delivered' };
 
 /** What a backend reports while a take runs, besides its result. */
+export type Readiness = 'warming' | 'waiting' | 'ready';
+
 export interface TakeReport {
-	/** The endpoint is starting (`warming`) or has answered that it is up (`ready`). */
-	readiness(state: 'warming' | 'ready'): void;
+	/**
+	 * The endpoint is starting (`warming`) or has answered that it is up
+	 * (`ready`). `waiting`: what is said now is lost, so the user waits
+	 * (Claude voice on Windows, until Claude records).
+	 */
+	readiness(state: Readiness): void;
 	/**
 	 * The whole take's text so far, for a backend that has it: pause-split
 	 * pieces, a realtime session's words, Claude voice's partials. Each call

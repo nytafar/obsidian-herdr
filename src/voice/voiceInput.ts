@@ -538,6 +538,7 @@ export class VoiceInput {
 				const meter = barEl.createSpan({ cls: 'herdr-voice-meter', attr: { 'aria-hidden': 'true' } });
 				for (let index = 0; index < METER_BARS; index++) this.meterBars.push(meter.createSpan({ cls: 'herdr-voice-meter-bar' }));
 				if (state.readiness === 'warming') words('Waking the endpoint', 'herdr-voice-note');
+				if (state.readiness === 'waiting') words('Wait, Claude is not listening yet', 'herdr-voice-note');
 				this.partialEl = barEl.createSpan({ cls: 'herdr-voice-partial' });
 				button('Stop', 'check', () => void controller.stop('insert'), true, true);
 				break;

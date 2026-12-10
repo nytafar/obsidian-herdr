@@ -39,6 +39,7 @@ import {
 	type BackendTake,
 	type FinalTextStage,
 	type ProfileReader,
+	type Readiness,
 	type StageDestination,
 	type VoiceAudio,
 	type VoiceBackend,
@@ -58,7 +59,7 @@ export interface VoiceState {
 	/** 0 to 1, while recording. */
 	level: number;
 	/** Whether the endpoint is still starting; null when the backend does not say. */
-	readiness: 'warming' | 'ready' | null;
+	readiness: Readiness | null;
 	/** Text so far, from a backend that streams it. */
 	partial: string;
 	/** What `held`, `failed` and an empty `done` say. */
