@@ -113,6 +113,7 @@ function windowsHost(heard: string) {
 	};
 }
 
+let cableHosts = 0;
 const NO_SHELL = new HcError('machine.exec', { code: -32000, message: 'cannot start sh: program not found', data: { kind: 'spawn_failed' } });
 
 /**
@@ -130,7 +131,8 @@ function cableHost(heard: string, { state = 'cable', listens = 'yes', installed 
 	let pcm = 0;
 	let runs0 = 0;
 	const host: DictationHost = {
-		id: 'w',
+		// Its own, so what one host's check found is not another's.
+		id: `cable-${cableHosts++}`,
 		cwd: 'C:\\vault',
 		request: async <T>(method: string, params?: unknown): Promise<T> => {
 			const given = params as { argv?: string[]; keys?: string[]; path?: string; data?: string; input?: string };

@@ -395,6 +395,8 @@ Get-ChildItem $env:TEMP -Directory -Filter 'gjetr-dictation-*' | ForEach-Object 
 }
 New-Item -ItemType Directory -Force $dir | Out-Null
 Set-Content (Join-Path $dir 'pid') $PID
+# Helpers of other versions, once a day has passed: a device with another Gjetr puts its own back.
+Get-ChildItem $base | Where-Object { $_.Name -match '^(audio|prime|run)-[0-9a-f]{8}\.' -and -not $_.Name.Contains('@VERSION@') -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Force -ErrorAction SilentlyContinue
 $dll = Join-Path $base 'audio-@VERSION@.dll'
 if (-not (Test-Path $dll)) {
 	$made = "$dll.$id"

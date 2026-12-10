@@ -82,7 +82,7 @@ voice input off.
 **It needs a machine with:**
 
 - Linux with PipeWire, its `pactl` command, and a sound card, or Windows
-  with a microphone (see below)
+  with a virtual audio cable (see below)
 - Claude Code, signed in with a claude.ai account
 - herdr-core (`hc`)
 
@@ -92,19 +92,44 @@ herdr-core runtime. Gjetr asks the machine once when it connects. macOS machines
 cannot do this yet. Your phone can be any phone, paired through
 [the relay](mobile.md).
 
-**On Windows** it works in Obsidian on the same machine as herdr-core: Claude
-records that machine's microphone itself, and Gjetr starts and stops it. Wait
-until the bar stops saying "Wait, Claude is not listening yet" before you speak;
-what you say before that is not heard. A take cannot be sent again, so set a
-fallback profile if you want one. From a phone, or from Obsidian on another
-machine, a Windows machine cannot dictate yet.
+**On Windows** Claude Code only records from the default microphone, so the
+take reaches it through a virtual audio cable: Gjetr plays your recording into
+the cable, and only Gjetr's dictating Claude hears the cable. Your own Claude
+Code, and every other program, keep your real microphone. This is the way to
+dictate from your phone, or from Obsidian on another machine, to a Windows
+machine. Set it up once, on the Windows machine:
+
+1. Install [VB-CABLE](https://vb-audio.com/Cable/) (free, donationware) and
+   restart Windows if it asks. Its installer may make the cable your default
+   microphone and speakers: set your own back under **Settings → System →
+   Sound**. Gjetr does not need the cable to be the default.
+2. Claude Code must be its native install (`claude.exe`), signed in with a
+   claude.ai account.
+
+If Steam has streamed a game on that machine, its "Steam Streaming
+Microphone" works as a cable too, and nothing needs installing.
+
+The first recording takes a few seconds more: Gjetr puts a small helper in
+`%LOCALAPPDATA%\Gjetr\dictation`, links `claude.exe` there, and asks Windows
+to give that link the cable as its microphone. Windows remembers this for that
+program, as it does for a device you choose per app under
+**Settings → System → Sound → Volume mixer**. If you reset the devices there,
+the next recording sets it again.
+
+Without a cable, Claude voice still works in Obsidian on the Windows machine
+itself: Claude records that machine's microphone, and Gjetr starts and stops
+it. Wait until the bar stops saying "Wait, Claude is not listening yet" before
+you speak; what you say before that is not heard, and a take cannot be sent
+again.
 
 If you have never opened Claude in your vault's folder, do that once and answer
 whether you trust it: Gjetr does not answer that for you.
 
 **How it works.** Each recording has a separate Claude in a hidden
 terminal named `gjetr-dictation-…`. It listens to a virtual microphone that only
-Gjetr writes to, so your real microphone settings are not touched. Gjetr takes
+Gjetr writes to (a PipeWire source on Linux, the cable on Windows), so your
+real microphone settings are not touched. Before any of your recording is sent,
+Gjetr checks that this Claude records from Gjetr, and stops it if not. Gjetr takes
 the text before it is sent to a model. One is kept ready for the next recording and ends
 after 10 minutes without use.
 
@@ -147,7 +172,10 @@ Gjetr's settings. Press **Set key** on the provider once on the phone.
 | It says to check the key | Set the provider's key on this device. |
 | "Claude voice needs a connected herdr-core runtime." | This machine cannot dictate by itself. Switch to your herdr-core runtime, or wait until it has connected. |
 | "Claude voice needs Linux with PipeWire …" | The machine your agents run on must be Linux with PipeWire and `pactl`. |
-| "Claude voice on Windows works in Obsidian on the machine the agents run on …" | Dictate in Obsidian on that Windows machine, and check that `claude auth status` there says claude.ai. |
+| "Claude voice from another device to Windows needs a virtual audio cable …" | Install VB-CABLE on the Windows machine, as above. |
+| "… needs Claude Code's native install (claude.exe) …" | Install Claude Code on the Windows machine with its native installer. |
+| "Claude voice could not start on that machine: …" | The rest of the message says what the Windows machine found in the way, such as a muted cable. |
+| "Claude does not record from Gjetr on that machine …" | Windows did not give Gjetr's Claude the cable. Try again: the next recording sets it once more. |
 | "Claude asks whether to trust …" | Open Claude in that folder once and answer. |
 | "Claude voice does not know the vault's folder …" | On the phone, set **Vault folder on the host** in Gjetr's connection settings. |
 | "Claude did not start recording." | Run `/voice` in Claude Code on that machine and see what it says. |

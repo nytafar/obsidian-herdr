@@ -70,6 +70,12 @@ const PUSH_MS = 150;
 const IDLE_MIN = 10;
 /** How far ahead of Claude's hearing audio is written: PipeWire drops what piles up in the pipe. */
 const AHEAD_MS = 300;
+/**
+ * How much later than written a cable plays: the feeder's look for files,
+ * Windows' buffers and the cable's own. Stopped before its last word
+ * arrives, Claude keeps the text in its input instead of sending it.
+ */
+const CABLE_LAG_MS = 600;
 /** How long a take with sound in it waits for its text: Claude asks once more by itself when its service is slow. */
 const TEXT_WAIT_MS = 8000;
 /** How long a silent one does. */
@@ -115,6 +121,16 @@ function windowsLacks(state: string, local: boolean): string | null {
 	if (state === 'nocable' || state === 'native') return local ? null : (LACKS[state === 'native' ? 'native' : 'cable'] ?? null);
 	return LACKS[state] ?? null;
 }
+
+/** What a Windows host's check found, kept a while: PowerShell takes a second or two to ask. */
+interface WindowsCheck {
+	state: string;
+	local: string;
+	temp: string;
+	at: number;
+}
+const windowsChecks = new Map<string, WindowsCheck>();
+const WINDOWS_CHECK_MS = 10 * 60_000;
 
 /** Text as base64, for `file.write`. */
 function textBase64(text: string): string {
@@ -458,7 +474,14 @@ class Dictation {
 	/** The hook's text, on any kind of host; '' while there is none. */
 	private async heard(): Promise<string> {
 		if (this.mode === 'pipe') return (await this.exec(TEXT_SCRIPT)).out;
-		if (this.mode === 'cable') return (await this.readFile('text')).trim();
+		if (this.mode === 'cable') {
+			// Half a second at most, as the scripts wait: the caller counts its rounds as that.
+			for (let waited = 0; ; waited += 50) {
+				const text = (await this.readFile('text')).trim();
+				if (text || waited >= 450 || this.dropped) return text;
+				await this.sleep(50);
+			}
+		}
 		const encoded = (await this.execWindows(winTextScript(this.id))).trim();
 		return encoded ? utf8Text(base64Bytes(encoded)) : '';
 	}
@@ -509,19 +532,32 @@ class Dictation {
 				return;
 			}
 		}
-		const [state = '', local = '', temp = '', installed = ''] = (await this.execWindows(WIN_CHECK_SCRIPT, 20)).split(/\r?\n/).map((line) => line.trim());
-		const lacks = windowsLacks(state, this.host.windows === true);
-		if (lacks) throw failure(lacks);
-		if (state !== 'cable') {
+		let known = windowsChecks.get(this.host.id);
+		if (!known || Date.now() - known.at > WINDOWS_CHECK_MS) {
+			const [state = '', local = '', temp = '', installed = ''] = (await this.execWindows(WIN_CHECK_SCRIPT, 20)).split(/\r?\n/).map((line) => line.trim());
+			if (state === 'cable' && installed !== 'installed') {
+				for (const [name, text] of Object.entries(winAudioFiles(IDLE_MIN))) await this.writeFile(`${local}\\Gjetr\\dictation\\${name}`, text);
+			}
+			known = { state, local, temp, at: Date.now() };
+			windowsChecks.set(this.host.id, known);
+		}
+		const lacks = windowsLacks(known.state, this.host.windows === true);
+		if (lacks) {
+			this.forget();
+			throw failure(lacks);
+		}
+		if (known.state !== 'cable') {
 			this.mode = 'mic';
 			return;
 		}
-		this.local = local;
-		this.folder = `${temp}\\gjetr-dictation-${this.id}`;
-		if (installed !== 'installed') {
-			for (const [name, text] of Object.entries(winAudioFiles(IDLE_MIN))) await this.writeFile(`${local}\\Gjetr\\dictation\\${name}`, text);
-		}
+		this.local = known.local;
+		this.folder = `${known.temp}\\gjetr-dictation-${this.id}`;
 		this.mode = 'cable';
+	}
+
+	/** Has the next take ask a Windows host again, after something went wrong there. */
+	private forget(): void {
+		windowsChecks.delete(this.host.id);
 	}
 
 	/** The hidden terminal's program for the mode. */
@@ -550,7 +586,10 @@ class Dictation {
 		const blocked = (screen: string): string => /^Gjetr: (.+)$/m.exec(screen)?.[1]?.trim() ?? '';
 		// Linking and routing Claude the first time takes a few seconds more.
 		const up = await this.until((screen) => atPrompt(screen) || asksTrust(screen) || blocked(screen) !== '', this.mode === 'cable' ? 30_000 : 15_000);
-		if (blocked(up)) throw failure(`Claude voice could not start on that machine: ${blocked(up)}`);
+		if (blocked(up)) {
+			this.forget();
+			throw failure(`Claude voice could not start on that machine: ${blocked(up)}`);
+		}
 		if (asksTrust(up)) {
 			throw failure(
 				this.host.cwd
@@ -558,7 +597,10 @@ class Dictation {
 					: 'Claude voice does not know the vault’s folder on that machine. Set “Vault folder on the host” in Gjetr’s connection settings, then try again.',
 			);
 		}
-		if (!atPrompt(up)) throw failure('Claude did not start for dictation. Open Claude in a terminal there once, and check that it is signed in.');
+		if (!atPrompt(up)) {
+			this.forget();
+			throw failure('Claude did not start for dictation. Open Claude in a terminal there once, and check that it is signed in.');
+		}
 	}
 
 	/** Starts its recording. Audio written before it hears is lost, and the first word with it. */
@@ -580,6 +622,7 @@ class Dictation {
 		}
 		if (listens === 'yes') return;
 		// Windows forgot the route, say: the next take sets it again.
+		this.forget();
 		await this.writeFile(`${this.local}\\Gjetr\\dictation\\routed`, '').catch(() => undefined);
 		throw failure(listens.startsWith('error: ') ? `Claude voice on Windows could not play into the cable: ${listens.slice(7)}` : NOT_FROM_CABLE);
 	}
@@ -599,7 +642,7 @@ class Dictation {
 
 	/** Stops the recording and waits for its text; '' only for a take that was silent. */
 	async end(quiet: boolean): Promise<string> {
-		await this.sleep(Math.max(0, this.playedAt - Date.now()) + 50);
+		await this.sleep(Math.max(0, this.playedAt - Date.now()) + (this.mode === 'cable' ? CABLE_LAG_MS : 50));
 		// Claude stops by itself after a minute without words; the key would start it again.
 		if (!records(await this.screen())) throw failure('Claude stopped listening before the recording ended.');
 		await this.key('space');

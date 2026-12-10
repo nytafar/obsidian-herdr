@@ -3,6 +3,23 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## Unreleased
+
+### Added
+
+- **Claude voice from your phone to Windows.** A Windows machine running
+  herdr-core can now take Claude voice from the phone over the relay, or
+  from Obsidian on another machine, as Linux with PipeWire does. It needs a
+  virtual audio cable there, installed once: VB-CABLE, or Steam's Streaming
+  Microphone where Steam has streamed. Gjetr plays your recording into the
+  cable, and only its own dictating Claude, run from a link to `claude.exe`
+  under `%LOCALAPPDATA%\Gjetr\dictation`, records from it: your own Claude
+  Code and every other program keep the real microphone. A recording that
+  broke off is sent again, as on Linux. Obsidian on the Windows machine uses
+  the cable too when there is one, so you can speak before Claude records,
+  and keeps the microphone mode without one. A machine without a cable says
+  what to install.
+
 ## 0.12.1 — 2026-12-10
 
 ### Fixed
