@@ -94,8 +94,8 @@ cannot do this yet. Your phone can be any phone, paired through
 
 **On Windows** Claude Code only records from the default microphone, so the
 take reaches it through a virtual audio cable: Gjetr plays your recording into
-the cable, and only Gjetr's dictating Claude hears the cable. Your own Claude
-Code, and every other program, keep your real microphone. This is the way to
+the cable, and Gjetr's dictating Claude is the only program Gjetr sends to it.
+Your own Claude Code, and every other program, keep your real microphone. This is the way to
 dictate from your phone, or from Obsidian on another machine, to a Windows
 machine. Set it up once, on the Windows machine:
 

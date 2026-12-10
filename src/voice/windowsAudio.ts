@@ -395,8 +395,14 @@ Get-ChildItem $env:TEMP -Directory -Filter 'gjetr-dictation-*' | ForEach-Object 
 }
 New-Item -ItemType Directory -Force $dir | Out-Null
 Set-Content (Join-Path $dir 'pid') $PID
-# Helpers of other versions, once a day has passed: a device with another Gjetr puts its own back.
-Get-ChildItem $base | Where-Object { $_.Name -match '^(audio|prime|run)-[0-9a-f]{8}\.' -and -not $_.Name.Contains('@VERSION@') -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Force -ErrorAction SilentlyContinue
+# Helpers of other versions, a day after a take last used them; this version's are marked used now.
+# A device with another Gjetr puts its own back.
+Get-ChildItem $base | Where-Object { $_.Name -match '^(audio|prime|run)-[0-9a-f]{8}\.' } | ForEach-Object {
+	if ($_.Name.Contains('@VERSION@')) { if ($_.Name -notmatch '\.dll\.') { $_.LastWriteTime = Get-Date } }
+	elseif ($_.LastWriteTime -lt (Get-Date).AddDays(-1)) { Remove-Item -Force $_.FullName -ErrorAction SilentlyContinue }
+}
+# What a compile that lost the race left.
+Get-ChildItem $base | Where-Object { $_.Name -match '\.dll\.' -and $_.LastWriteTime -lt (Get-Date).AddHours(-1) } | Remove-Item -Force -ErrorAction SilentlyContinue
 $dll = Join-Path $base 'audio-@VERSION@.dll'
 if (-not (Test-Path $dll)) {
 	$made = "$dll.$id"
@@ -411,10 +417,14 @@ if ($cable.Muted) { Stop-Take "the cable ($($cable.Name)) is muted in Windows' s
 $exe = Join-Path $base 'claude.exe'
 $routed = Join-Path $base 'routed'
 $lock = New-Object Threading.Mutex($false, 'Local\gjetr-dictation-setup')
-[void]$lock.WaitOne(60000)
+$owned = $false
+$blocked = $null
 try {
+	# Shorter than the take waits; a holder that was killed leaves the lock to the next.
+	try { $owned = $lock.WaitOne(20000) } catch [Threading.AbandonedMutexException] { $owned = $true }
+	if (-not $owned) { throw 'another take is still setting up' }
 	$real = (Get-Command claude -CommandType Application | Select-Object -First 1).Source
-	if (-not $real -or -not $real.EndsWith('.exe')) { Stop-Take "Claude Code's native install (claude.exe) was not found." }
+	if (-not $real -or -not $real.EndsWith('.exe')) { throw "Claude Code's native install (claude.exe) was not found." }
 	# Asides a killed take left; -Filter would match claude.exe itself.
 	Get-ChildItem $base | Where-Object { $_.Name -like 'claude.exe.*' } | Remove-Item -Force -ErrorAction SilentlyContinue
 	$want = Get-Item $real
@@ -424,7 +434,7 @@ try {
 		try {
 			if ($have) { Remove-Item -Force $exe }
 			try { New-Item -ItemType HardLink -Path $exe -Target $real | Out-Null } catch { Copy-Item $real $exe }
-		} catch { if (-not (Test-Path $exe)) { Stop-Take "Claude Code could not be linked into $($base): $_" } }
+		} catch { if (-not (Test-Path $exe)) { throw "Claude Code could not be linked into $($base): $_" } }
 	}
 	if ((Get-Content $routed -ErrorAction SilentlyContinue | Select-Object -First 1) -ne $cable.Capture) {
 		$aside = "$exe.$id"
@@ -440,9 +450,13 @@ try {
 			Remove-Item -Force $exe -ErrorAction SilentlyContinue
 			Move-Item $aside $exe
 		}
-		if ($failed) { Stop-Take "Windows would not send Gjetr's Claude to the cable: $failed" }
+		if ($failed) { throw "Windows would not send Gjetr's Claude to the cable: $failed" }
 	}
-} finally { $lock.ReleaseMutex() }
+} catch {
+	$blocked = "$_"
+} finally { if ($owned) { $lock.ReleaseMutex() } }
+# Said outside the lock, which the next take may need meanwhile.
+if ($blocked) { Stop-Take $blocked }
 Set-Content -Encoding UTF8 (Join-Path $dir 'hook.ps1') @'
 $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Text.UTF8Encoding $false))
 [IO.File]::WriteAllText((Join-Path $args[0] 'text.new'), $reader.ReadToEnd())

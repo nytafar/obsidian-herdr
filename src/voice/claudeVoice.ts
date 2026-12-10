@@ -90,6 +90,7 @@ const DIR = 'run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; dir="$run/gjetr-dicta
 
 /** Says what the host lacks, one word, or nothing. Only PipeWire routes one program's recording to the pipe. */
 const CHECK_SCRIPT = `${DIR}
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo windows; exit 0;; esac
 command -v pactl >/dev/null && LC_ALL=C pactl info 2>/dev/null | grep -q PipeWire || { echo pipewire; exit 0; }
 command -v claude >/dev/null || { echo claude; exit 0; }`;
 
@@ -297,7 +298,9 @@ export async function claudeVoiceLacks(host: DictationHost): Promise<string | nu
 	};
 	if (!host.windows) {
 		try {
-			return LACKS[await ask(['sh', '-c', PROBE_SCRIPT, 'sh', 'probe'])] ?? null;
+			const lacks = await ask(['sh', '-c', PROBE_SCRIPT, 'sh', 'probe']);
+			// Git's or MSYS2's sh on a Windows machine: asked as Windows.
+			if (lacks !== 'windows') return LACKS[lacks] ?? null;
 		} catch (error) {
 			if (!hasNoShell(error)) throw error;
 		}
@@ -476,9 +479,10 @@ class Dictation {
 		if (this.mode === 'pipe') return (await this.exec(TEXT_SCRIPT)).out;
 		if (this.mode === 'cable') {
 			// Half a second at most, as the scripts wait: the caller counts its rounds as that.
-			for (let waited = 0; ; waited += 50) {
+			const until = Date.now() + 500;
+			for (;;) {
 				const text = (await this.readFile('text')).trim();
-				if (text || waited >= 450 || this.dropped) return text;
+				if (text || Date.now() + 50 >= until || this.dropped) return text;
 				await this.sleep(50);
 			}
 		}
@@ -525,7 +529,7 @@ class Dictation {
 			} catch (error) {
 				if (!hasNoShell(error)) throw error;
 			}
-			if (lacks !== null) {
+			if (lacks !== null && lacks !== 'windows') {
 				const why = LACKS[lacks];
 				if (why) throw failure(why);
 				this.mode = 'pipe';
@@ -583,7 +587,7 @@ class Dictation {
 		});
 		const asksTrust = (screen: string): boolean => screen.includes('trust this folder');
 		// What the cable's script found in the way, which it says on a line of its own.
-		const blocked = (screen: string): string => /^Gjetr: (.+)$/m.exec(screen)?.[1]?.trim() ?? '';
+		const blocked = (screen: string): string => (/^Gjetr: ([\s\S]+)/m.exec(screen)?.[1] ?? '').replace(/\s+/g, ' ').trim();
 		// Linking and routing Claude the first time takes a few seconds more.
 		const up = await this.until((screen) => atPrompt(screen) || asksTrust(screen) || blocked(screen) !== '', this.mode === 'cable' ? 30_000 : 15_000);
 		if (blocked(up)) {
@@ -613,14 +617,20 @@ class Dictation {
 			if ((await this.exec(LISTENS_SCRIPT)).out.trim() !== 'yes') throw failure(NOT_FROM_CABLE);
 			return;
 		}
+		// Used now, so the script's watch does not end a Claude that was ready a while.
+		await this.writeFile(`${this.folder}\\used`, '');
 		// The feeder looks for Claude's recording on the cable once this is there.
 		await this.writeFile(`${this.folder}\\begun`, '');
 		let listens = '';
-		for (let waited = 0; waited < 1500 && !listens && !this.dropped; waited += 100) {
+		// By the clock: over the relay each read takes a while, and until this says yes Claude may hear the wrong microphone.
+		const until = Date.now() + 1500;
+		while (!listens && !this.dropped && Date.now() < until) {
 			listens = (await this.readFile('listens')).trim();
 			if (!listens) await this.sleep(100);
 		}
 		if (listens === 'yes') return;
+		// Cancelled: nothing is known about the route.
+		if (this.dropped) throw new VoiceError('Cancelled.', false);
 		// Windows forgot the route, say: the next take sets it again.
 		this.forget();
 		await this.writeFile(`${this.local}\\Gjetr\\dictation\\routed`, '').catch(() => undefined);
@@ -735,12 +745,16 @@ class ClaudeVoiceTake implements BackendTake {
 			dictation.dropped = this.cancelled;
 			let recording = true;
 			try {
+				// On the microphone what is said before Claude records is lost: the bar says to
+				// wait from the start, while asking which way the take goes.
+				const local = host.windows === true && !again && dictation.mode !== 'cable' && dictation.mode !== 'pipe';
+				if (local) this.context.report.readiness('waiting');
 				await dictation.check();
 				const mic = dictation.mode === 'mic';
 				// Claude heard the microphone itself: there is nothing of the take to play it again.
 				if (again && mic) throw failure(NO_CLAUDE_AGAIN);
-				// On the microphone what is said before Claude records is lost: the bar says to wait.
-				if (mic) this.context.report.readiness('waiting');
+				// The cable keeps what is said before Claude records.
+				if (local && !mic) this.context.report.readiness('ready');
 				if (!prepared) await dictation.prepare();
 				await dictation.begin();
 				begun = true;

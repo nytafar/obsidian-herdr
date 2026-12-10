@@ -121,7 +121,7 @@ const NO_SHELL = new HcError('machine.exec', { code: -32000, message: 'cannot st
  * finds it), with a virtual audio cable `state` names; its Claude hears
  * what is written into the take's folder. `listens` is what the feeder says.
  */
-function cableHost(heard: string, { state = 'cable', listens = 'yes', installed = false, blocked = '', breaks = false } = {}) {
+function cableHost(heard: string, { state = 'cable', listens = 'yes', installed = false, blocked = '', breaks = false, gitBash = false } = {}) {
 	const keys: string[] = [];
 	const files = new Map<string, string>();
 	const pieces: string[] = [];
@@ -138,7 +138,11 @@ function cableHost(heard: string, { state = 'cable', listens = 'yes', installed 
 			const given = params as { argv?: string[]; keys?: string[]; path?: string; data?: string; input?: string };
 			let result: unknown = {};
 			if (method === 'machine.exec') {
-				if (given.argv?.[0] === 'sh') throw NO_SHELL;
+				if (given.argv?.[0] === 'sh') {
+					// Git's sh says what it runs on.
+					if (gitBash) return { code: 0, stdout: btoa('windows\n') } as T;
+					throw NO_SHELL;
+				}
 				const script = decodePowershell(given.argv ?? []);
 				execs.push(script);
 				const said = script.includes("'Gjetr\\dictation\\run-") ? `${state}\r\nC:\\Local\r\nC:\\Temp\r\n${installed ? 'installed\r\n' : ''}` : '';
@@ -303,6 +307,16 @@ describe('Claude voice (#199)', () => {
 		expect(fake.execs.filter((script) => script.includes('Start-Process'))).toEqual([]);
 		// Speech before Claude records is kept, so nobody is told to wait.
 		expect(states).toEqual([]);
+		// Marked used at the start, so a Claude made ready a while ago is not ended as idle.
+		expect(fake.files.has('C:\\Temp\\used')).toBe(true);
+	});
+
+	it('knows a Windows machine whose sh is Git’s', async () => {
+		await expect(claudeVoiceLacks(cableHost('x', { gitBash: true, state: 'nocable' }).host)).resolves.toMatch('virtual audio cable');
+		const fake = cableHost('Fra Git Bash', { gitBash: true });
+		const take = start(fake.host);
+		take.pcm?.(new Float32Array(16_000).fill(0.1), 16_000);
+		expect(await take.finish(null)).toEqual({ kind: 'text', text: 'Fra Git Bash' });
 	});
 
 	it('on Windows with a cable installed, starts at once, and plays a broken-off take again', async () => {
