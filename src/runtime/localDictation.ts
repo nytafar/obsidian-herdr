@@ -4,7 +4,9 @@
  * Offered once this machine has said it can dictate; until then, and where it
  * cannot, the connected runtime is asked instead (`main.ts`).
  *
- * Linux only, as Claude voice itself is. Desktop only: it starts `hc`.
+ * Linux, where Claude hears the take through PipeWire, and Windows, where
+ * Claude records this machine's microphone itself. Desktop only: it starts
+ * `hc`.
  */
 
 import { HcClient } from '../hc/client';
@@ -37,7 +39,7 @@ export class LocalDictation {
 	/** Looks for `hc`, and asks this machine whether it can dictate. */
 	async start(): Promise<void> {
 		const { options } = this;
-		if (options.platform !== 'linux' || this.client) return;
+		if ((options.platform !== 'linux' && options.platform !== 'win32') || this.client) return;
 		const path = await options.findHc();
 		if (!path || this.disposed) return;
 		const client = (options.connect ?? connectHc)(path, options.env());
@@ -62,6 +64,7 @@ export class LocalDictation {
 		return {
 			id: 'this-machine',
 			cwd: this.options.cwd(),
+			...(this.options.platform === 'win32' ? { windows: true } : {}),
 			request: async <T>(method: string, params?: unknown): Promise<T> => {
 				// Opens it again where `hc` was restarted since.
 				await client.ping();

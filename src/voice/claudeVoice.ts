@@ -34,6 +34,13 @@ export interface DictationHost {
 	 */
 	cwd: string;
 	request<T>(method: string, params?: unknown): Promise<T>;
+	/**
+	 * A Windows machine that Obsidian itself runs on. It has no PipeWire
+	 * to hand Claude the take, so Claude records this machine's microphone
+	 * itself and Gjetr only starts and stops it, through PowerShell. Set
+	 * only where the person dictating sits at that machine.
+	 */
+	windows?: boolean;
 }
 
 export interface ClaudeVoiceOptions {
@@ -47,6 +54,7 @@ export interface ClaudeVoiceOptions {
 export const NO_DICTATION_HOST = 'Claude voice needs a connected herdr-core runtime.';
 export const NO_CLAUDE_AUDIO = 'No live audio reached Claude voice on this device.';
 export const NO_CLAUDE_TEXT = 'Claude gave no text back. The recording is kept; try again.';
+export const NO_CLAUDE_AGAIN = 'On Windows Claude voice hears the microphone as you speak, and cannot take a recording again.';
 
 /** What the hidden terminals' names start with. */
 export const DICTATION_TERMINAL = 'gjetr-dictation';
@@ -84,6 +92,7 @@ const LACKS: Readonly<Record<string, string>> = {
 	claude: 'Claude Code was not found on the machine the agents run on.',
 	sound: 'Claude voice needs a sound card on the machine the agents run on.',
 	signin: 'Claude Code is not signed in with a claude.ai account on the machine the agents run on.',
+	windows: 'Claude voice on Windows works in Obsidian on the machine the agents run on, with Claude Code signed in with a claude.ai account.',
 };
 
 /**
@@ -140,15 +149,106 @@ cd "$dir" || exit 3
 i=0; while [ ! -s text ] && [ $i -lt 10 ]; do sleep 0.05; i=$((i+1)); done
 cat text 2>/dev/null; exit 0`;
 
+/**
+ * PowerShell's argv for a script, passed as `-EncodedCommand` (UTF-16LE in
+ * base64): no quoting on the way through hc and Windows can break it.
+ */
+export function powershellArgv(script: string): string[] {
+	const full = `$ProgressPreference = 'SilentlyContinue'\n${script}`;
+	let binary = '';
+	for (let index = 0; index < full.length; index++) {
+		const code = full.charCodeAt(index);
+		binary += String.fromCharCode(code & 0xff, code >> 8);
+	}
+	return ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', btoa(binary)];
+}
+
+/** The take's folder on Windows; the id is `[a-z0-9]`, safe in quotes. */
+const winDir = (id: string): string => `$dir = Join-Path $env:TEMP 'gjetr-dictation-${id}'`;
+
+/** On Windows, what the machine lacks, one word, or nothing. Claude says itself when there is no microphone. */
+const WIN_PROBE_SCRIPT = `$ErrorActionPreference = 'SilentlyContinue'
+if (-not (Get-Command claude)) { 'claude'; exit 0 }
+if (-not ((claude auth status 2>$null | Out-String) -match '"authMethod":\\s*"claude\\.ai"')) { 'signin'; exit 0 }`;
+
+/**
+ * The hidden terminal's program on Windows: the take's folder, its hook and
+ * settings, and Claude, recording from the default microphone. The folder
+ * goes with Claude; what a killed one left behind is taken down by the next.
+ * The user's own Claude settings are not touched.
+ */
+function winRunScript(id: string, language: string): string {
+	return `${winDir(id)}
+Get-ChildItem $env:TEMP -Directory -Filter 'gjetr-dictation-*' | ForEach-Object {
+	$old = [int](Get-Content (Join-Path $_.FullName 'pid') -ErrorAction SilentlyContinue | Select-Object -First 1)
+	if ($_.LastWriteTime -lt (Get-Date).AddMinutes(-1) -and -not ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue))) { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
+}
+New-Item -ItemType Directory -Force $dir | Out-Null
+Set-Content (Join-Path $dir 'pid') $PID
+Set-Content -Encoding UTF8 (Join-Path $dir 'hook.ps1') @'
+$reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText((Join-Path $args[0] 'text.new'), $reader.ReadToEnd())
+Move-Item -Force (Join-Path $args[0] 'text.new') (Join-Path $args[0] 'text')
+exit 2
+'@
+$slash = $dir -replace '\\\\', '/'
+$hook = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \`"$slash/hook.ps1\`" \`"$slash\`""
+$settings = @{ voice = @{ enabled = $true; mode = 'tap' }; hooks = @{ UserPromptSubmit = @(@{ hooks = @(@{ type = 'command'; command = $hook }) }) } }
+${language ? `$settings.language = '${language}'` : ''}
+[IO.File]::WriteAllText((Join-Path $dir 'settings.json'), (ConvertTo-Json $settings -Depth 8))
+New-Item -ItemType File -Force (Join-Path $dir 'used') | Out-Null
+$claude = Start-Process -FilePath claude -ArgumentList @('--settings', "\`"$dir\\settings.json\`"", '--setting-sources', '""', '--strict-mcp-config', '--tools', '""') -NoNewWindow -PassThru
+try {
+	while (-not $claude.HasExited) {
+		Start-Sleep -Seconds 2
+		if (((Get-Date) - (Get-Item (Join-Path $dir 'used')).LastWriteTime).TotalMinutes -gt ${IDLE_MIN}) { break }
+	}
+} finally {
+	if (-not $claude.HasExited) { taskkill /T /F /PID $claude.Id | Out-Null }
+	Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+}`;
+}
+
+/** Keeps a recording Claude from ending as unused. */
+const winUsedScript = (id: string): string => `${winDir(id)}
+(Get-Item (Join-Path $dir 'used')).LastWriteTime = Get-Date`;
+
+/** The hook's text in base64, once it is there; nothing after half a second. */
+const winTextScript = (id: string): string => `${winDir(id)}
+$file = Join-Path $dir 'text'
+for ($i = 0; $i -lt 10 -and -not (Test-Path $file); $i++) { Start-Sleep -Milliseconds 50 }
+if (Test-Path $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) }`;
+
+/** What a killed Claude left behind. */
+const winCleanScript = (id: string): string => `${winDir(id)}
+Start-Sleep -Milliseconds 500
+Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue`;
+
 interface ExecResult {
 	code?: number | null;
 	stdout?: string;
 	timed_out?: boolean;
 }
 
+/**
+ * Whether hc could not start `sh` at all: a Windows machine has none, and
+ * cannot dictate through Claude. hc says so with `spawn_failed`; that is an
+ * answer, not a machine that did not reply.
+ */
+function hasNoShell(error: unknown): boolean {
+	return typeof error === 'object' && error !== null && (error as { kind?: unknown }).kind === 'spawn_failed';
+}
+
 /** Why the connected machine cannot dictate through Claude; null when it can. Rejects when it did not answer. */
 export async function claudeVoiceLacks(host: DictationHost): Promise<string | null> {
-	const result = await host.request<ExecResult>('machine.exec', { argv: ['sh', '-c', PROBE_SCRIPT, 'sh', 'probe'], timeout: 20 });
+	const argv = host.windows ? powershellArgv(WIN_PROBE_SCRIPT) : ['sh', '-c', PROBE_SCRIPT, 'sh', 'probe'];
+	let result: ExecResult;
+	try {
+		result = await host.request<ExecResult>('machine.exec', { argv, timeout: 20 });
+	} catch (error) {
+		if (hasNoShell(error)) return LACKS.windows ?? null;
+		throw error;
+	}
 	if (result.timed_out) throw new Error('timed out');
 	return LACKS[utf8Text(base64Bytes(result.stdout ?? '')).trim()] ?? null;
 }
@@ -283,13 +383,31 @@ class Dictation {
 	}
 
 	private async exec(script: string, input?: string, timeout = 10): Promise<{ code: number; out: string }> {
-		const result = await this.host.request<ExecResult>('machine.exec', {
-			argv: ['sh', '-c', script, 'sh', this.id],
-			...(input === undefined ? {} : { input }),
-			timeout,
-		});
+		const result = await this.host
+			.request<ExecResult>('machine.exec', {
+				argv: ['sh', '-c', script, 'sh', this.id],
+				...(input === undefined ? {} : { input }),
+				timeout,
+			})
+			.catch((error: unknown) => {
+				throw hasNoShell(error) ? failure(LACKS.windows ?? '') : error;
+			});
 		if (result.timed_out) throw failure('Claude voice stopped taking audio.');
 		return { code: result.code ?? 0, out: utf8Text(base64Bytes(result.stdout ?? '')) };
+	}
+
+	/** A PowerShell script on a Windows host; what it printed. */
+	private async execWindows(script: string, timeout = 10): Promise<string> {
+		const result = await this.host.request<ExecResult>('machine.exec', { argv: powershellArgv(script), timeout });
+		if (result.timed_out) throw failure('Claude voice on Windows did not answer.');
+		return utf8Text(base64Bytes(result.stdout ?? ''));
+	}
+
+	/** The hook's text, on either kind of host; '' while there is none. */
+	private async heard(): Promise<string> {
+		if (!this.host.windows) return (await this.exec(TEXT_SCRIPT)).out;
+		const encoded = (await this.execWindows(winTextScript(this.id))).trim();
+		return encoded ? utf8Text(base64Bytes(encoded)) : '';
 	}
 
 	private key(key: string): Promise<unknown> {
@@ -319,11 +437,13 @@ class Dictation {
 
 	/** Starts Claude, or says what is in the way. */
 	async prepare(): Promise<void> {
-		const lacks = (await this.exec(CHECK_SCRIPT)).out.trim();
-		if (LACKS[lacks]) throw failure(LACKS[lacks]);
+		if (!this.host.windows) {
+			const lacks = (await this.exec(CHECK_SCRIPT)).out.trim();
+			if (LACKS[lacks]) throw failure(LACKS[lacks]);
+		}
 		this.started = true;
 		await this.host.request('terminal.run', {
-			argv: ['sh', '-c', RUN_SCRIPT, 'sh', this.id, this.language],
+			argv: this.host.windows ? powershellArgv(winRunScript(this.id, this.language)) : ['sh', '-c', RUN_SCRIPT, 'sh', this.id, this.language],
 			name: this.terminal,
 			labels: { [LABEL_DICTATION]: this.language || 'auto' },
 			...(this.host.cwd ? { cwd: this.host.cwd } : {}),
@@ -347,6 +467,8 @@ class Dictation {
 	async begin(): Promise<void> {
 		await this.key('space');
 		if (!records(await this.until(records, 3000))) throw failure('Claude did not start recording. Check that /voice works in Claude Code on the machine the agents run on.');
+		// On Windows Claude hears the microphone itself: nothing to check.
+		if (this.host.windows) return;
 		if ((await this.exec(LISTENS_SCRIPT)).out.trim() !== 'yes') throw failure('Claude does not record from Gjetr on that machine, so it was stopped.');
 	}
 
@@ -366,7 +488,7 @@ class Dictation {
 		await this.key('space');
 		let before = '';
 		for (let waited = 0; waited < (quiet ? QUIET_WAIT_MS : TEXT_WAIT_MS); waited += 500) {
-			const heard = (await this.exec(TEXT_SCRIPT)).out;
+			const heard = await this.heard();
 			if (heard) {
 				const prompt = (JSON.parse(heard) as { prompt?: unknown }).prompt;
 				return typeof prompt === 'string' ? prompt.trim() : '';
@@ -386,6 +508,12 @@ class Dictation {
 		if (!this.started) return;
 		this.started = false;
 		await this.host.request('terminal.kill', { terminal: this.terminal }).catch(() => undefined);
+		if (this.host.windows) await this.execWindows(winCleanScript(this.id)).catch(() => undefined);
+	}
+
+	/** Keeps a Windows Claude that records from ending as unused; the pipe's writes do it elsewhere. */
+	async touch(): Promise<void> {
+		if (this.host.windows) await this.execWindows(winUsedScript(this.id)).catch(() => undefined);
 	}
 }
 
@@ -432,6 +560,8 @@ class ClaudeVoiceTake implements BackendTake {
 			host = this.options.host?.() ?? null;
 		}
 		if (!host) throw failure(NO_DICTATION_HOST);
+		// On Windows Claude heard the microphone itself: there is nothing of the take to play it again.
+		if (again && host.windows) throw failure(NO_CLAUDE_AGAIN);
 		const kept = again ? withoutPauses(joinInt16(this.samples)) : null;
 		if (kept?.length === 0) throw failure(NO_CLAUDE_AUDIO);
 		const language = claudeLanguage(this.context.profile.language);
@@ -447,11 +577,15 @@ class ClaudeVoiceTake implements BackendTake {
 			dictation.dropped = this.cancelled;
 			let recording = true;
 			try {
+				// On Windows what is said before Claude records is lost: the bar says to wait.
+				if (host.windows) this.context.report.readiness('waiting');
 				if (!prepared) await dictation.prepare();
 				await dictation.begin();
 				begun = true;
+				if (host.windows) this.context.report.readiness('ready');
 				void this.watch(dictation, sleep, () => recording);
-				await this.pump(dictation, kept, sleep);
+				if (host.windows) await this.hold(dictation, sleep);
+				else await this.pump(dictation, kept, sleep);
 				recording = false;
 				if (this.cancelled) return '';
 				const all = joinInt16(this.samples);
@@ -476,7 +610,7 @@ class ClaudeVoiceTake implements BackendTake {
 		} catch (error) {
 			const cause = error instanceof VoiceError ? error : failure(`Claude voice failed: ${error instanceof Error ? error.message : String(error)}`);
 			// Claude heard all of it and gave nothing: playing it again unasked would only take longer.
-			if (begun) this.broke = cause.message !== NO_CLAUDE_TEXT;
+			if (begun) this.broke = cause.message !== NO_CLAUDE_TEXT && !host.windows;
 			// Nothing is listening: say so now, not once the user has spoken.
 			else if (!again && !this.stopped && !this.cancelled) this.context.report.failed?.(cause.message);
 			throw cause;
@@ -524,6 +658,14 @@ class ClaudeVoiceTake implements BackendTake {
 		}
 		// So the last word is not cut where the pipe ends.
 		if (!dictation.dropped) await dictation.push(silence);
+	}
+
+	/** On Windows, where Claude hears the microphone itself: waits for the stop. */
+	private async hold(dictation: Dictation, sleep: (ms: number) => Promise<void>): Promise<void> {
+		for (let waited = 0; !dictation.dropped && !this.stopped; waited += PUSH_MS) {
+			if (waited % 60_000 < PUSH_MS) void dictation.touch();
+			await sleep(PUSH_MS);
+		}
 	}
 
 	/** Reports the words as Claude shows them, while recording runs. */

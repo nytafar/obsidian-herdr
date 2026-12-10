@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { atPrompt, claudeLanguage, claudeVoiceBackend, dictatedText, NO_DICTATION_HOST, type DictationHost } from '../src/voice/claudeVoice';
+import { atPrompt, claudeLanguage, claudeVoiceBackend, claudeVoiceLacks, dictatedText, NO_CLAUDE_AGAIN, NO_DICTATION_HOST, type DictationHost } from '../src/voice/claudeVoice';
+import { HcError } from '../src/hc/connection';
 import { inHcScope, LABEL_DICTATION, LABEL_SPACE, type HcTerminal } from '../src/hc/model';
 import { pasteBytes } from '../src/voice/terminalDictation';
 import type { VoiceProfile } from '../src/voice/types';
@@ -54,6 +55,63 @@ function fakeHost(heard: string, { submits = true, trust = false, lacks = '' } =
 	return { host, keys, pushed: () => pushed, running: () => running };
 }
 
+/** The script a PowerShell argv carries. */
+function decodePowershell(argv: string[]): string {
+	const bytes = atob(argv[argv.length - 1] ?? '');
+	let text = '';
+	for (let index = 0; index < bytes.length; index += 2) text += String.fromCharCode(bytes.charCodeAt(index) | (bytes.charCodeAt(index + 1) << 8));
+	return text;
+}
+
+/** A Windows host whose Claude records the microphone and hears `heard`. */
+function windowsHost(heard: string) {
+	const keys: string[] = [];
+	const scripts: string[] = [];
+	const argv0 = new Set<string>();
+	let recording = false;
+	let hook = '';
+	const host: DictationHost = {
+		id: 'windows',
+		cwd: 'C:\\vault',
+		windows: true,
+		request: async <T>(method: string, params?: unknown): Promise<T> => {
+			const given = params as { argv?: string[]; keys?: string[] };
+			let result: unknown = {};
+			if (given.argv) {
+				argv0.add(given.argv[0] ?? '');
+				scripts.push(decodePowershell(given.argv));
+			}
+			if (method === 'terminal.read') result = { text: recording ? REC : IDLE };
+			else if (method === 'terminal.keys') {
+				for (const key of given.keys ?? []) {
+					keys.push(key);
+					if (key === 'space') {
+						recording = !recording;
+						if (!recording) hook = JSON.stringify({ prompt: heard });
+					}
+				}
+			} else if (method === 'machine.exec') {
+				const script = scripts[scripts.length - 1] ?? '';
+				const text = script.includes("Join-Path $dir 'text'") && hook ? Buffer.from(hook).toString('base64') : '';
+				result = { code: 0, stdout: Buffer.from(text).toString('base64') };
+			}
+			return result as T;
+		},
+	};
+	return {
+		host,
+		keys,
+		scripts,
+		get argv0() {
+			return [...argv0];
+		},
+		/** Claude stops listening by itself, as after a minute without words. */
+		stopListening: () => {
+			recording = false;
+		},
+	};
+}
+
 const profile = { language: 'no' } as VoiceProfile;
 const quick = async (): Promise<void> => {
 	await new Promise((resolve) => setTimeout(resolve, 0));
@@ -94,6 +152,73 @@ describe('Claude voice (#199)', () => {
 	it('fails so that a fallback can take over when the host lacks PipeWire, or nothing is connected', async () => {
 		await expect(start(fakeHost('x', { lacks: 'pipewire' }).host).finish(null)).rejects.toMatchObject({ transient: true });
 		await expect(start(null).finish(null)).rejects.toMatchObject({ transient: true, message: NO_DICTATION_HOST });
+	});
+
+	it('on Windows, starts and stops Claude on the microphone, and reads the hook’s text', async () => {
+		const fake = windowsHost('Hei fra Windows, æøå');
+		const states: string[] = [];
+		const take = claudeVoiceBackend({ host: () => fake.host, sleep: quick }).start({
+			takeId: 1,
+			profile,
+			secret: null,
+			report: { readiness: (state) => void states.push(state), partial: () => undefined },
+		});
+		take.pcm?.(new Float32Array(16_000).fill(0.1), 16_000);
+		expect(await take.finish(null)).toEqual({ kind: 'text', text: 'Hei fra Windows, æøå' });
+		expect(fake.keys).toEqual(['space', 'space']);
+		// Started through PowerShell, never sh; nothing was sent as audio.
+		expect(fake.argv0).toEqual(['powershell']);
+		expect(fake.scripts.some((script) => script.includes('Start-Process -FilePath claude') && script.includes("language = 'norwegian'"))).toBe(true);
+		expect(fake.scripts.every((script) => !script.includes('cat > pipe'))).toBe(true);
+		expect(states).toEqual(['waiting', 'ready']);
+	});
+
+	it('on Windows, says why a take broke off instead of playing it again', async () => {
+		const fake = windowsHost('x');
+		const take = claudeVoiceBackend({ host: () => fake.host, sleep: quick }).start({
+			takeId: 1,
+			profile,
+			secret: null,
+			report: { readiness: () => undefined, partial: () => undefined },
+		});
+		take.pcm?.(new Float32Array(16_000).fill(0.1), 16_000);
+		while (fake.keys.length === 0) await quick();
+		fake.stopListening();
+		const finished = take.finish(null);
+		await expect(finished).rejects.toThrow('stopped listening');
+		await expect(finished).rejects.not.toThrow(NO_CLAUDE_AGAIN);
+		expect(fake.keys).toEqual(['space']);
+	});
+
+	it('asks a Windows machine through PowerShell whether it can', async () => {
+		const asked: string[] = [];
+		const host: DictationHost = {
+			id: 'w',
+			cwd: 'C:\\v',
+			windows: true,
+			request: async <T>(_method: string, params?: unknown): Promise<T> => {
+				const argv = (params as { argv: string[] }).argv;
+				asked.push(decodePowershell(argv));
+				return { code: 0, stdout: btoa('signin\r\n') } as T;
+			},
+		};
+		await expect(claudeVoiceLacks(host)).resolves.toMatch('not signed in');
+		expect(asked[0]).toContain('claude auth status');
+	});
+
+	it('says a machine without sh, as Windows is, cannot dictate, instead of waiting for an answer', async () => {
+		const failing = (error: Error): DictationHost => ({
+			id: 'windows',
+			cwd: 'C:\\vault',
+			request: () => Promise.reject(error),
+		});
+		const noShell = new HcError('machine.exec', { code: -32000, message: 'cannot start sh: program not found', data: { kind: 'spawn_failed' } });
+		await expect(claudeVoiceLacks(failing(noShell))).resolves.toMatch('Obsidian on the machine the agents run on');
+		const take = start(failing(noShell)).finish(null);
+		await expect(take).rejects.toThrow('Claude voice on Windows');
+		await expect(take).rejects.toMatchObject({ transient: true });
+		// A machine that did not answer is still asked again.
+		await expect(claudeVoiceLacks(failing(new Error('timed out')))).rejects.toThrow('timed out');
 	});
 
 	it('reads the words so far from the input, wrapped or not, without the level meter', () => {

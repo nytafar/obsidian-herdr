@@ -81,15 +81,23 @@ voice input off.
 
 **It needs a machine with:**
 
-- Linux with PipeWire, its `pactl` command, and a sound card
+- Linux with PipeWire, its `pactl` command, and a sound card, or Windows
+  with a microphone (see below)
 - Claude Code, signed in with a claude.ai account
 - herdr-core (`hc`)
 
 On desktop, that is the machine Obsidian runs on, whatever runtime you are
 connected to. If it cannot, and on a phone, it is the machine of the connected
-herdr-core runtime. Gjetr asks the machine once when it connects. macOS and
-Windows machines cannot do this yet. Your phone can be any phone, paired through
+herdr-core runtime. Gjetr asks the machine once when it connects. macOS machines
+cannot do this yet. Your phone can be any phone, paired through
 [the relay](mobile.md).
+
+**On Windows** it works in Obsidian on the same machine as herdr-core: Claude
+records that machine's microphone itself, and Gjetr starts and stops it. Wait
+until the bar stops saying "Wait, Claude is not listening yet" before you speak;
+what you say before that is not heard. A take cannot be sent again, so set a
+fallback profile if you want one. From a phone, or from Obsidian on another
+machine, a Windows machine cannot dictate yet.
 
 If you have never opened Claude in your vault's folder, do that once and answer
 whether you trust it: Gjetr does not answer that for you.
@@ -139,6 +147,7 @@ Gjetr's settings. Press **Set key** on the provider once on the phone.
 | It says to check the key | Set the provider's key on this device. |
 | "Claude voice needs a connected herdr-core runtime." | This machine cannot dictate by itself. Switch to your herdr-core runtime, or wait until it has connected. |
 | "Claude voice needs Linux with PipeWire …" | The machine your agents run on must be Linux with PipeWire and `pactl`. |
+| "Claude voice on Windows works in Obsidian on the machine the agents run on …" | Dictate in Obsidian on that Windows machine, and check that `claude auth status` there says claude.ai. |
 | "Claude asks whether to trust …" | Open Claude in that folder once and answer. |
 | "Claude voice does not know the vault's folder …" | On the phone, set **Vault folder on the host** in Gjetr's connection settings. |
 | "Claude did not start recording." | Run `/voice` in Claude Code on that machine and see what it says. |

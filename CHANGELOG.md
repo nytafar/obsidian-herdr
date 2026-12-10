@@ -3,6 +3,20 @@
 All notable changes to Gjetr (Herdr for Obsidian). Versions are the bare
 `manifest.json` version, which is also the release tag.
 
+## 0.12.1 — 2026-12-10
+
+### Fixed
+
+- **Claude voice works on Windows.** In Obsidian on the Windows machine that
+  runs herdr-core, Claude voice now dictates: the hidden Claude records the
+  microphone itself, and Gjetr starts and stops it and takes the text, with
+  æøå and other letters intact. The bar says "Wait, Claude is not listening
+  yet" until Claude records. Before, Claude voice stayed "not available" on
+  Windows, saying Gjetr was still asking the machine whether it could: the
+  question was asked with `sh`, which Windows does not have, and that answer
+  was taken for no answer. A Windows machine that cannot dictate, such as
+  one reached from a phone or from Obsidian on another machine, now says so.
+
 ## 0.12.0 — 2026-12-07 — "the Codex release"
 
 Codex gets first-class treatment. On herdr-core Gjetr runs Codex's App
