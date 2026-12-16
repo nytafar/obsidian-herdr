@@ -4,6 +4,30 @@ import { globalIgnores, defineConfig } from 'eslint/config';
 import { DEFAULT_BRANDS } from 'eslint-plugin-obsidianmd/dist/lib/rules/ui/brands.js';
 import { builtinModules } from 'node:module';
 import globals from 'globals';
+import { PACKAGE_FILES } from './eslint.packages.mjs';
+
+/** Syntax older iOS lacks; see the block that applies it to all of `src/`. */
+const IOS_SYNTAX = [
+	{
+		selector: 'Literal[regex.flags=/v/]',
+		message: 'No RegExp v flag: WebKit has it from iOS 17.',
+	},
+	{
+		selector: 'NewExpression[callee.name=/^(De)?[Cc]ompressionStream$/]',
+		message: 'CompressionStream is missing on iOS before 16.4.',
+	},
+];
+
+/** Obsidian's DOM helpers: globals, and methods it adds to every node. */
+const OBSIDIAN_DOM = ['createDiv', 'createEl', 'createSpan', 'createSvg', 'createFragment'];
+const PACKAGE_GLOBALS = [...OBSIDIAN_DOM, 'activeDocument', 'activeWindow'].map((name) => ({
+	name,
+	message: 'A package runs outside Obsidian (src/packages/README.md): no Obsidian DOM helpers.',
+}));
+const NODE_GLOBALS_FOR_CODEX = ['Buffer', 'process', 'require', '__dirname', '__filename'].map((name) => ({
+	name,
+	message: 'Only src/codex/duplex.ts reaches Node (spec 0.12.0, §6.0).',
+}));
 
 // Setup follows https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md.
 // The recommended config already brings @eslint/js, typescript-eslint
@@ -17,6 +41,7 @@ export default defineConfig(
 		// Agent worktrees: whole checkouts of this repo, not ours to lint.
 		'.claude/**',
 		'esbuild.config.mjs',
+		'eslint.packages.mjs',
 		'version-bump.mjs',
 		// Build-time scripts (the screenshot harness too), not plugin code,
 		// and not in tsconfig's project.
@@ -83,17 +108,7 @@ export default defineConfig(
 		// too, but a newer `lib` would let them through silently.
 		files: ['src/**/*.ts'],
 		rules: {
-			'no-restricted-syntax': [
-				'error',
-				{
-					selector: 'Literal[regex.flags=/v/]',
-					message: 'No RegExp v flag: WebKit has it from iOS 17.',
-				},
-				{
-					selector: 'NewExpression[callee.name=/^(De)?[Cc]ompressionStream$/]',
-					message: 'CompressionStream is missing on iOS before 16.4.',
-				},
-			],
+			'no-restricted-syntax': ['error', ...IOS_SYNTAX],
 			'no-restricted-properties': [
 				'error',
 				...['toSorted', 'toReversed', 'toSpliced', 'with'].map((property) => ({
@@ -237,6 +252,41 @@ export default defineConfig(
 				})),
 			],
 		},
+	},
+	{
+		// The packages (`src/packages/README.md`, issue #223): the layers that
+		// also run outside Obsidian. Their files import no `obsidian`, no
+		// `electron` and no Node module (Node is reached on first use through
+		// `src/nodeOnDemand.ts`, from the installed host), and use none of
+		// Obsidian's DOM helpers. `tests/packages.test.ts` keeps the list
+		// whole and loads each entry where those are missing. After the Codex
+		// blocks above, which this repeats for the one Codex file in a package.
+		files: [...(PACKAGE_FILES as string[]), 'src/packages/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [...builtinModules, 'electron', 'obsidian'].map((name) => ({
+						name,
+						message: 'A package runs outside Obsidian and reaches Node only through src/nodeOnDemand.ts (src/packages/README.md).',
+					})),
+					patterns: [{ group: ['node:*'], message: 'A package reaches Node only through src/nodeOnDemand.ts.' }],
+				},
+			],
+			'no-restricted-globals': ['error', ...PACKAGE_GLOBALS],
+			'no-restricted-syntax': [
+				'error',
+				...IOS_SYNTAX,
+				{
+					selector: `CallExpression[callee.type="MemberExpression"][callee.property.name=/^(${OBSIDIAN_DOM.join('|')})$/]`,
+					message: 'A package runs outside Obsidian (src/packages/README.md): no Obsidian DOM helpers.',
+				},
+			],
+		},
+	},
+	{
+		files: ['src/codex/threadReducer.ts'],
+		rules: { 'no-restricted-globals': ['error', ...PACKAGE_GLOBALS, ...NODE_GLOBALS_FOR_CODEX] },
 	},
 	{
 		// Tests run in node under vitest, not in an Obsidian window, and the

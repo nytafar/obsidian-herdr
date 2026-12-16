@@ -54,6 +54,13 @@ plugin) holds general plugin conventions.
   top-level `node:*` import. `nodeOnDemand.ts` imports neither Node nor
   `obsidian`: it asks the host `src/obsidianNode.ts` installs from the entry,
   so the modules on it also run outside Obsidian.
+- The packages (`src/packages/README.md`): the turn model and reducers, the
+  transcript sources, the hc client, the prompt queue and the session model
+  also run outside Obsidian, each behind an entry in `src/packages/`. Their
+  files (`PACKAGE_FILES` in `eslint.packages.mjs`) import no `obsidian`,
+  `electron` or Node module and use no Obsidian DOM helpers; a lint rule and
+  `tests/packages.test.ts` hold it. A file an entry starts to pull in goes on
+  that list, or the dependency goes behind a seam.
 - No code from Whip (KaminariOS/whip, AGPL). Read it for behaviour only.
 - Obsidian guidelines are rules: `this.app` never global `app`; `registerEvent`,
   `registerDomEvent`, `registerInterval` for everything that must be torn down;

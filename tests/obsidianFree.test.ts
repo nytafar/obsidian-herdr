@@ -9,37 +9,9 @@
  * Node is reached through `src/nodeOnDemand.ts`, on first use, from the host
  * the embedder installs.
  */
-import { builtinModules } from 'node:module';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import esbuild from 'esbuild';
 import { useNodeHost, nodeOs, type NodeHost } from '../src/nodeOnDemand';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-const FORBIDDEN = new Set(['obsidian', 'electron', ...builtinModules, ...builtinModules.map((name) => `node:${name}`)]);
-
-/** Every forbidden module the runtime import graph of `entry` reaches, as `importer -> module`. */
-export async function forbiddenImports(entry: string, allowed: (name: string) => boolean = () => false): Promise<string[]> {
-	const result = await esbuild.build({
-		absWorkingDir: ROOT,
-		entryPoints: [entry],
-		bundle: true,
-		write: false,
-		metafile: true,
-		format: 'esm',
-		logLevel: 'silent',
-		external: [...FORBIDDEN],
-	});
-	const found: string[] = [];
-	for (const [file, input] of Object.entries(result.metafile.inputs)) {
-		for (const imported of input.imports) {
-			if (imported.external && FORBIDDEN.has(imported.path) && !allowed(imported.path)) found.push(`${file} -> ${imported.path}`);
-		}
-	}
-	return found.sort();
-}
+import { forbiddenImports } from './fixtures/importGraph';
 
 describe('modules that run outside Obsidian', () => {
 	for (const entry of [
