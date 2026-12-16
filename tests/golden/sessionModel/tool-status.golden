@@ -1,6 +1,6 @@
 ## whole
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -77,6 +77,7 @@
     "endTs": "2026-09-15T12:00:06.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -88,7 +89,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      },
      {
       "id": "toolu_e2",
@@ -101,6 +103,7 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-09-15T12:00:06.000Z",
       "status": "pending"
      }
     ],
@@ -128,8 +131,8 @@
 }
 ## chunks
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"96ba02b98926a246","status":"working","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"03d282bafc15a506","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -206,6 +209,7 @@
     "endTs": "2026-09-15T12:00:06.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -217,7 +221,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      },
      {
       "id": "toolu_e2",
@@ -230,6 +235,7 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-09-15T12:00:06.000Z",
       "status": "pending"
      }
     ],
@@ -257,13 +263,13 @@
 }
 ## restart
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"55e31189f7c58729","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df3623107691b601","status":"working","turns":["u1"]}
 # replaced
-{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"55e31189f7c58729","status":"working","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df3623107691b601","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
 # replaced with nothing yet
 {"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -340,6 +346,7 @@
     "endTs": "2026-09-15T12:00:06.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -351,7 +358,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      },
      {
       "id": "toolu_e2",
@@ -364,6 +372,7 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-09-15T12:00:06.000Z",
       "status": "pending"
      }
     ],
@@ -391,10 +400,10 @@
 }
 ## nearEnd
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["msg_2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6de68b3fa1b94164","status":"working","turns":["msg_2"]}
+{"change":{"changedTurnIds":["msg_2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4c632300f79d92e2","status":"working","turns":["msg_2"]}
 # load earlier, pass 0
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6de68b3fa1b94164","status":"working","turns":["msg_2"]}
-{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8899bff4c1b37515","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4c632300f79d92e2","status":"working","turns":["msg_2"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c46e354823770a4e","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -471,6 +480,7 @@
     "endTs": "2026-09-15T12:00:06.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -482,7 +492,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      },
      {
       "id": "toolu_e2",
@@ -495,6 +506,7 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-09-15T12:00:06.000Z",
       "status": "pending"
      }
     ],
@@ -522,7 +534,7 @@
 }
 ## pages
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8899bff4c1b37515","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c46e354823770a4e","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -599,6 +611,7 @@
     "endTs": "2026-09-15T12:00:06.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -610,7 +623,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      },
      {
       "id": "toolu_e2",
@@ -623,6 +637,7 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-09-15T12:00:06.000Z",
       "status": "pending"
      }
     ],
@@ -650,13 +665,13 @@
 }
 ## stopped
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"55e31189f7c58729","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df3623107691b601","status":"working","turns":["u1"]}
 # stopped
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"55e31189f7c58729","status":"idle","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0fcb2230581e2395","status":"idle","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"idle","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"df3623107691b601","status":"idle","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8a49ad478333c74b","status":"idle","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"idle","turns":["u1"]}
 # working
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -733,6 +748,7 @@
     "endTs": "2026-09-15T12:00:06.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -744,7 +760,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      },
      {
       "id": "toolu_e2",
@@ -757,6 +774,7 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-09-15T12:00:06.000Z",
       "status": "pending"
      }
     ],
@@ -784,14 +802,14 @@
 }
 ## resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
 # another session
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"55e31189f7c58729","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"df3623107691b601","status":"working","turns":["u1"]}
 # resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"16336c61f60bda3e","status":"working","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e152203012152342","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9e24c7a6033d3ee1","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2b7d177179827c1c","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -868,6 +886,7 @@
     "endTs": "2026-09-15T12:00:01.000Z",
     "entries": [
      {
+      "endTs": "2026-09-15T12:00:05.000Z",
       "id": "toolu_e1",
       "input": {
        "file_path": "/home/lasse/hvelv/notes/b.md",
@@ -879,7 +898,8 @@
       "notification": null,
       "report": null,
       "result": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-      "status": "error"
+      "startTs": "2026-09-15T12:00:01.000Z",
+      "status": "declined"
      }
     ],
     "headings": [],

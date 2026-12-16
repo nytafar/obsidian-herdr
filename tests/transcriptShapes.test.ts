@@ -141,8 +141,9 @@ describe('a compaction (#130)', () => {
 
 		expect(state.turns.map((turn) => turn.prompt)).toEqual(['', 'now let us address font matching']);
 		const kinds = state.turns[0]?.entries.map((entry) => entry.kind);
-		// The "Compacted while idle" notice after it is the runtime's (#133).
-		expect(kinds).toEqual(['thinking', 'text', 'compaction', 'notice']);
+		// The "Compacted while idle" notice after it is the runtime's (#133),
+		// and so is the recap of the time away before it.
+		expect(kinds).toEqual(['thinking', 'text', 'notice', 'compaction', 'notice']);
 	});
 
 	it('keeps the summary readable, without the reminders meant for the model', () => {
@@ -353,6 +354,8 @@ describe('the runtime’s notices and bash mode (#133)', () => {
 		const state = cold(lines);
 
 		expect(notices(state)).toEqual([
+			// Written as an assistant line marked an API error: the runtime's words, not the agent's.
+			"You've hit your session limit · resets 3:10am (Europe/Oslo)",
 			'Usage limit reached · continuing automatically at 3:10am · esc to cancel',
 			'Usage limit reset · continuing automatically',
 		]);

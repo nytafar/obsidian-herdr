@@ -1,6 +1,6 @@
 ## whole
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -149,6 +149,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -159,12 +160,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -189,6 +192,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],
@@ -210,11 +216,11 @@
 }
 ## chunks
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"972ec78fb48c4ef7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8c6498e91b718ec6","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"035dd3f0a8446e0b","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6ed7ccefc8b2e2fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bf42d52237eece1b","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"63a6f4c8569ce5bf","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"38d89a001c656db2","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7764e27c189bc391","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -363,6 +369,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -373,12 +380,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -403,6 +412,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],
@@ -424,13 +436,13 @@
 }
 ## restart
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dee59d550e517c88","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"efd78447736dda02","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # replaced
-{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f718fdff5390bdf6","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"44f09233553fc33c","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # replaced with nothing yet
 {"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -579,6 +591,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -589,12 +602,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -619,6 +634,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],
@@ -643,7 +661,7 @@
 {"change":{"changedTurnIds":["msg_011Cgn52vdcKwqUcc4vCEfTN"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d07ae184cdc6a4bf","status":"working","turns":["msg_011Cgn52vdcKwqUcc4vCEfTN"]}
 # load earlier, pass 0
 {"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d07ae184cdc6a4bf","status":"working","turns":["msg_011Cgn52vdcKwqUcc4vCEfTN"]}
-{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0f247c0d4a376c23","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"87581d57a4e772b1","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -792,6 +810,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -802,12 +821,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -832,6 +853,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],
@@ -853,9 +877,9 @@
 }
 ## pages
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"78cf0cbbd8b76f86","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"24c746e34987cb5e","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0f247c0d4a376c23","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dab38ced4fec9f2f","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6a796da7d79799d3","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"87581d57a4e772b1","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -1004,6 +1028,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -1014,12 +1039,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -1044,6 +1071,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],
@@ -1065,17 +1095,17 @@
 }
 ## stopped
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"dee59d550e517c88","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"efd78447736dda02","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # stopped
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3029e46108482063","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"aeedb28ce008b69e","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"035dd3f0a8446e0b","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"580f95d38e377f2b","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fbbc4c7959535f81","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6ed7ccefc8b2e2fb","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"71752998ae022769","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"273c284a7bdb1bec","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"38d89a001c656db2","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7042957c4cc05763","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"494296f491bca5ba","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7764e27c189bc391","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"idle","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # working
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -1224,6 +1254,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -1234,12 +1265,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -1264,6 +1297,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],
@@ -1285,14 +1321,14 @@
 }
 ## resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # another session
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
 {"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"26ec2b5e6beaa1ab","status":"working","turns":[]}
 # resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"49918ff94bf5f0fb","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
-{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5462ac1a6ab2c747","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74","8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8268553e22c7dd7","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
+{"change":{"changedTurnIds":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7dca82f09c83420c","status":"working","turns":["8d59b7c5-123a-4bcf-938b-9ae19c97eb74","8d59b7c5-123a-4bcf-938b-9ae19c97eb74"]}
 # final
 {
  "agentSession": "session-1",
@@ -1441,6 +1477,7 @@
     "endTs": "2026-11-06T17:29:31.090Z",
     "entries": [
      {
+      "endTs": "2026-11-06T17:29:30.468Z",
       "id": "toolu_01LccoRh94FLz9uwqefdDQ66",
       "input": {
        "command": "sleep 4 && echo finished",
@@ -1451,12 +1488,14 @@
       "name": "Bash",
       "notification": {
        "at": "2026-11-06T17:29:34.468Z",
+       "exitCode": 0,
        "kind": "command",
        "outputFile": "/tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output",
        "taskId": "blggxrwkh"
       },
       "report": null,
       "result": "Command running in background with ID: blggxrwkh. Output is being written to: /tmp/claude-1000/-home-user-project/de168508-43ec-480b-973e-473d078033a0/tasks/blggxrwkh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "startTs": "2026-11-06T17:29:30.414Z",
       "status": "done"
      },
      {
@@ -1481,6 +1520,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    },
    {
@@ -1488,6 +1530,9 @@
     "headings": [],
     "id": "8d59b7c5-123a-4bcf-938b-9ae19c97eb74",
     "prompt": "Use the Bash tool with run_in_background true to run: sleep 4 && echo finished. Then reply with the single word: started. When the background command later reports, reply with one line saying what it printed.",
+    "promptFacts": {
+     "mode": "default"
+    },
     "ts": "2026-11-06T17:29:29.304Z"
    }
   ],

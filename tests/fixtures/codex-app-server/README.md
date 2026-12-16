@@ -122,3 +122,6 @@ The findings and decisions drawn from these are in the vault docs root,
     `permissions` itself, and an effort only as a config override
     (`config: {model_reasoning_effort}`); its answer carries them, with no
     `thread/settings/updated`.
+- `delegation-0.174.0/item-completed.json`: one `item/completed` notification's params, taken from
+  gjetr-live's `fixtures/codex-0.174/s4-mediated.jsonl` (a voice call handing a thread its prompt,
+  recorded on 0.174): the user message Codex's realtime delegation wraps the spoken words in.

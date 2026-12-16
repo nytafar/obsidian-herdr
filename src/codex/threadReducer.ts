@@ -143,11 +143,37 @@ function toolStatus(status: WireItemStatus): ToolStatus {
 	return 'unknown';
 }
 
-function promptText(item: Extract<WireItem, { type: 'userMessage' }>): string {
-	return item.content
+/**
+ * What a voice session hands a thread: the envelope Codex's realtime
+ * delegation wraps the spoken words in (0.174). The words are the prompt.
+ */
+const DELEGATION = /<realtime_delegation>[\s\S]*?<input>([\s\S]*?)<\/input>[\s\S]*?<\/realtime_delegation>/;
+
+/** A user message's words, and whether they were spoken to a voice session rather than typed. */
+function promptOf(item: Extract<WireItem, { type: 'userMessage' }>): { text: string; spoken: boolean } {
+	const text = item.content
 		.filter((input): input is { type: 'text'; text: string } => input.type === 'text')
 		.map((input) => input.text)
 		.join('\n');
+	const delegated = DELEGATION.exec(text);
+	return delegated ? { text: (delegated[1] ?? '').trim(), spoken: true } : { text, spoken: false };
+}
+
+/** A time in milliseconds since the epoch as an ISO timestamp, or undefined for none. */
+function isoOf(ms: number | undefined): string | undefined {
+	if (ms === undefined) return undefined;
+	const date = new Date(ms);
+	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** An item's times on the tool call it is shown as, where the server gave them. */
+function timed(entry: ToolEntry, item: WireItem): ToolEntry {
+	const startTs = isoOf(item.startedAtMs);
+	const endTs = isoOf(item.completedAtMs);
+	if (startTs) entry.startTs = startTs;
+	if (endTs) entry.endTs = endTs;
+	if (item.durationMs !== undefined) entry.durationMs = item.durationMs;
+	return entry;
 }
 
 /** Whether an item is over by its own word: a tool's final status, or a kind that never changes. */
@@ -221,10 +247,13 @@ function entryOf(item: Exclude<WireItem, { type: 'userMessage' }>, ended: boolea
 			const input: Record<string, unknown> = { command: item.command };
 			if (item.cwd !== null) input.cwd = item.cwd;
 			if (item.exitCode !== null) input.exitCode = item.exitCode;
-			return tool(item.id, CODEX_TOOL_NAMES.command, input, item.aggregatedOutput, toolStatus(item.status), {
-				kind: 'command',
-				exitCode: item.exitCode,
-			});
+			return timed(
+				tool(item.id, CODEX_TOOL_NAMES.command, input, item.aggregatedOutput, toolStatus(item.status), {
+					kind: 'command',
+					exitCode: item.exitCode,
+				}),
+				item,
+			);
 		}
 		case 'fileChange': {
 			const input: Record<string, unknown> = {
@@ -233,29 +262,32 @@ function entryOf(item: Exclude<WireItem, { type: 'userMessage' }>, ended: boolea
 			const first = item.changes[0]?.path;
 			if (first !== undefined) input.path = first;
 			const result = item.status === 'inProgress' ? null : item.changes.map((change) => change.diff).join('\n');
-			return tool(item.id, CODEX_TOOL_NAMES.fileChange, input, result, toolStatus(item.status));
+			return timed(tool(item.id, CODEX_TOOL_NAMES.fileChange, input, result, toolStatus(item.status)), item);
 		}
 		case 'mcpToolCall':
-			return tool(item.id, CODEX_TOOL_NAMES.mcp, { server: item.server, tool: item.tool }, null, toolStatus(item.status));
+			return timed(tool(item.id, CODEX_TOOL_NAMES.mcp, { server: item.server, tool: item.tool }, null, toolStatus(item.status)), item);
 		case 'webSearch':
-			return tool(item.id, CODEX_TOOL_NAMES.webSearch, { query: item.query }, null, ended ? 'done' : 'running');
+			return timed(tool(item.id, CODEX_TOOL_NAMES.webSearch, { query: item.query }, null, ended ? 'done' : 'running'), item);
 		case 'contextCompaction': {
 			const entry: CompactionEntry = { kind: 'compaction', summary: '' };
 			return entry;
 		}
 		// As Codex's TUI says them; the review itself is the agent message that follows.
 		case 'enteredReviewMode': {
-			const entry: NoticeEntry = { kind: 'notice', text: item.review ? `Code review started: ${item.review}` : 'Code review started', at: '' };
+			const entry: NoticeEntry = { kind: 'notice', text: item.review ? `Code review started: ${item.review}` : 'Code review started', at: isoOf(item.startedAtMs) ?? '' };
 			return entry;
 		}
 		case 'exitedReviewMode': {
-			const entry: NoticeEntry = { kind: 'notice', text: 'Code review finished', at: '' };
+			const entry: NoticeEntry = { kind: 'notice', text: 'Code review finished', at: isoOf(item.startedAtMs) ?? '' };
 			return entry;
 		}
 		case 'other':
-			return tool(item.id, item.itemType || 'item', { type: item.itemType }, rawJson(item.raw), ended ? 'unknown' : 'running', {
-				kind: 'item',
-			});
+			return timed(
+				tool(item.id, item.itemType || 'item', { type: item.itemType }, rawJson(item.raw), ended ? 'unknown' : 'running', {
+					kind: 'item',
+				}),
+				item,
+			);
 	}
 }
 
@@ -310,16 +342,29 @@ class Fold {
 		return turn;
 	}
 
-	/** Sets a turn's outcome, once; a failure says its message once, as a notice. */
+	/** A turn's start, once, where the server says when. */
+	started(turn: Turn, wire: WireTurn): void {
+		if (turn.ts || !wire.startedAt) return;
+		turn.ts = wire.startedAt;
+		this.draft.touch(turn.id);
+	}
+
+	/**
+	 * Sets a turn's outcome, once, with when it ended and how long it ran; a
+	 * failure says its message once, as a notice.
+	 */
 	outcome(turn: Turn, wire: WireTurn): void {
 		const outcome = turnOutcome(wire.status);
 		if (!outcome || turn.outcome) return;
 		turn.outcome = outcome;
+		if (wire.completedAt) turn.endedTs = wire.completedAt;
+		if (wire.durationMs !== undefined) turn.workedMs = wire.durationMs;
+		else if (turn.ts && turn.endedTs) turn.workedMs = Date.parse(turn.endedTs) - Date.parse(turn.ts);
 		this.draft.touch(turn.id);
 		this.endedTurns.push(turn.id);
 		if (outcome === 'failed' && wire.error && !this.state.failures.has(turn.id)) {
 			this.state.failures.add(turn.id);
-			turn.entries.push({ kind: 'notice', text: wire.error, at: '' });
+			turn.entries.push({ kind: 'notice', text: wire.error, at: turn.endedTs ?? '', tone: 'warn' });
 		}
 	}
 
@@ -330,12 +375,15 @@ class Fold {
 	add(turn: Turn, item: WireItem, ended: boolean, liveEpoch: number | null, live: boolean, at?: number): ThreadItemRecord {
 		let entry: TurnEntry | null;
 		if (item.type === 'userMessage') {
+			const said = promptOf(item);
 			if (!this.state.prompts.has(turn.id) && turn.prompt === '') {
 				this.state.prompts.set(turn.id, item.id);
-				turn.prompt = promptText(item);
+				turn.prompt = said.text;
+				if (said.spoken) turn.promptFacts = { ...turn.promptFacts, spoken: true };
 				entry = null;
 			} else {
-				const steer: SteerEntry = { kind: 'steer', text: promptText(item) };
+				const steer: SteerEntry = { kind: 'steer', text: said.text };
+				if (said.spoken) steer.spoken = true;
 				entry = steer;
 			}
 			this.messages.push({ itemId: item.id, turnId: turn.id, clientId: item.clientId, live });
@@ -376,8 +424,14 @@ class Fold {
 		const turn = this.draft.turn(record.turnId);
 		if (!turn) return;
 		if (item.type === 'userMessage') {
-			if (record.entry === null) turn.prompt = promptText(item);
-			else if (record.entry.kind === 'steer') record.entry.text = promptText(item);
+			const said = promptOf(item);
+			if (record.entry === null) {
+				turn.prompt = said.text;
+				if (said.spoken) turn.promptFacts = { ...turn.promptFacts, spoken: true };
+			} else if (record.entry.kind === 'steer') {
+				record.entry.text = said.text;
+				if (said.spoken) record.entry.spoken = true;
+			}
 		} else {
 			const next = entryOf(item, ended);
 			const at = record.entry ? turn.entries.indexOf(record.entry) : -1;
@@ -427,6 +481,7 @@ class Fold {
 	mergeTurn(wire: WireTurn, place: { at: number } | 'last'): void {
 		const inner = wire.rootTurnId !== undefined;
 		const turn = this.turn(turnIdOf(wire), place);
+		if (!inner) this.started(turn, wire);
 		const over = !inner && turnOutcome(wire.status) !== null;
 		let cursor = -1;
 		wire.items.forEach((item, index) => {
@@ -507,13 +562,18 @@ export function reduceEvent(state: ThreadState, epoch: number, event: CodexEvent
 	const fold = new Fold(state);
 	if (epoch !== state.epoch) return fold.finish();
 	switch (event.type) {
-		case 'turnStarted':
-			fold.turn(turnIdOf(event.turn));
+		case 'turnStarted': {
+			const turn = fold.turn(turnIdOf(event.turn));
+			if (event.turn.rootTurnId === undefined) fold.started(turn, event.turn);
 			break;
+		}
 		case 'turnCompleted': {
 			const turn = fold.turn(turnIdOf(event.turn));
 			// A turn inside another ends with it: only the outer turn's outcome is the turn's.
-			if (event.turn.rootTurnId === undefined) fold.outcome(turn, event.turn);
+			if (event.turn.rootTurnId === undefined) {
+				fold.started(turn, event.turn);
+				fold.outcome(turn, event.turn);
+			}
 			break;
 		}
 		case 'itemStarted': {

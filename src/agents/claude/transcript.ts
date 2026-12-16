@@ -60,9 +60,12 @@
 import {
 	TurnDraft as Draft,
 	forkConversation,
+	WAITED_MIN_MS,
+	type CompactionEntry,
 	type ConversationParser,
 	type ImageBytes,
 	type ImageEntry,
+	type NoticeTone,
 	type ReduceResult as ConversationReduceResult,
 	type SessionInfo,
 	type ShellEntry,
@@ -316,6 +319,8 @@ function taskNotification(
 ): { toolUseId: string; completed: boolean; summary: string; notification: TaskNotification } | null {
 	if (!content.trimStart().startsWith('<task-notification>')) return null;
 	const summary = notificationField(content, 'summary');
+	// A background command that failed says how in its summary ("… failed with exit code 2").
+	const exitCode = /exit code (\d+)/.exec(summary)?.[1];
 	return {
 		toolUseId: notificationField(content, 'tool-use-id'),
 		// `completed`, `failed` and `killed` are the three values this machine's
@@ -330,6 +335,7 @@ function taskNotification(
 					? 'command'
 					: 'other',
 			outputFile: notificationField(content, 'output-file'),
+			...(exitCode !== undefined ? { exitCode: Number(exitCode) } : {}),
 		},
 	};
 }
@@ -385,6 +391,25 @@ function isBackgroundLaunch(result: string): boolean {
  * It is the runtime's bookkeeping, not anything the human typed.
  */
 const INTERRUPTED = /^\[Request interrupted by user/;
+
+/** A line that is that marker and nothing else: the human stopped the turn there. */
+const INTERRUPTED_ALONE = /^\s*\[Request interrupted by user[^\]]*\]\s*$/;
+
+/**
+ * How Claude Code answers a call the human refused, in the result that
+ * carries `is_error` like a failure: "The user doesn't want to proceed with
+ * this tool use. The tool use was rejected …" (2.1.286 to 2.1.332).
+ */
+const REFUSED_CALL = /The user doesn't want to proceed with this tool use|tool use was rejected/i;
+
+/** What Claude Code appends to an away summary, which is advice about a setting, not the summary. */
+const RECAP_TAIL = /\s*\(disable recaps in \/config\)\s*$/i;
+
+/** A finite number field, or undefined. */
+function numberField(source: Json, key: string): number | undefined {
+	const value = source[key];
+	return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
 
 /**
  * The text block Claude Code 2.1.318 writes after a prompt's images, naming
@@ -452,6 +477,15 @@ function blockPrompt(
 	const blocks = promptBlocks(content, stringField(line, 'uuid'));
 	if (!blocks.raw.trim() && blocks.images.length === 0) return null;
 	return blocks;
+}
+
+/** Every text block of a line of content blocks, joined as written. */
+function blockTexts(content: readonly unknown[]): string {
+	const texts: string[] = [];
+	for (const block of content) {
+		if (isRecord(block) && block.type === 'text') texts.push(stringField(block, 'text'));
+	}
+	return texts.join('\n');
 }
 
 /**
@@ -748,9 +782,37 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 	const openPrompt = (line: Json, prompt: string): Turn => {
 		branch.fork(line, draft);
 		const turn = draft.open(stringField(line, 'uuid') || `turn-${draft.length}`, prompt, stringField(line, 'timestamp'));
+		// The permission mode the prompt was sent in, which a typed prompt carries.
+		const mode = stringField(line, 'permissionMode');
+		if (mode) turn.promptFacts = { mode };
 		branch.prompted(turn.id, line);
 		resumes.prompted();
 		return turn;
+	};
+	/**
+	 * A runtime notice in the turn running now, or in one of its own when
+	 * none is. Lines of one tone written a moment apart are one notice; a
+	 * recap always stands alone.
+	 */
+	const notice = (line: Json, text: string, tone?: NoticeTone): void => {
+		const at = stringField(line, 'timestamp');
+		const turn = draft.current() ?? draft.open(stringField(line, 'uuid') || `notice-${draft.length}`, '', at);
+		const last = turn.entries[turn.entries.length - 1];
+		// Claude Code writes one notice as several lines a moment apart
+		// ("Unknown command" and the arguments it dropped).
+		if (tone !== 'recap' && last?.kind === 'notice' && last.tone === tone && writtenTogether(last.at, at)) {
+			last.text = plainText(`${last.text}\n${text}`);
+		} else turn.entries.push({ kind: 'notice', text, at, ...(tone ? { tone } : {}) });
+		draft.touch(turn.id);
+	};
+	/** The human stopped the turn running now: Claude's marker says so, and when. */
+	const interrupt = (line: Json): void => {
+		const turn = draft.current();
+		if (!turn) return;
+		turn.outcome = 'aborted';
+		const at = stringField(line, 'timestamp');
+		if (at) turn.endedTs = at;
+		draft.touch(turn.id);
 	};
 
 	// Each line counts to the turn that is newest once it is folded (#152),
@@ -878,7 +940,16 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					const turn =
 						draft.current() ??
 						draft.open(stringField(parsed, 'uuid') || `turn-${draft.length}`, '', stringField(parsed, 'timestamp'));
-					turn.entries.push({ kind: 'compaction', summary: compactionSummary(content) });
+					// The boundary line before it has already put the divider there,
+					// with what set the compaction off; the summary fills it.
+					const summary = compactionSummary(content);
+					let boundary: CompactionEntry | null = null;
+					for (let i = turn.entries.length - 1; i >= 0 && !boundary; i--) {
+						const entry = turn.entries[i];
+						if (entry?.kind === 'compaction') boundary = entry;
+					}
+					if (boundary && boundary.summary === '') boundary.summary = summary;
+					else turn.entries.push({ kind: 'compaction', summary });
 					draft.touch(turn.id);
 					continue;
 				}
@@ -894,13 +965,18 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 						if (!entry) continue;
 						answered = entry;
 						entry.result = resultText(block.content);
+						const answeredAt = stringField(parsed, 'timestamp');
+						if (answeredAt) entry.endTs = answeredAt;
 						// A failed call and one the user refused both arrive as
-						// `is_error`; a launch notice means the work goes on (#91).
-						// A notification that already landed has said how it ended.
+						// `is_error`, and the refusal's words tell them apart; a
+						// launch notice means the work goes on (#91). A notification
+						// that already landed has said how it ended.
 						if (!entry.notification) {
 							entry.status =
 								block.is_error === true
-									? 'error'
+									? REFUSED_CALL.test(entry.result)
+										? 'declined'
+										: 'error'
 									: isBackgroundLaunch(entry.result)
 										? 'running'
 										: 'done';
@@ -919,6 +995,12 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 						const rider = blockText(content);
 						if (answered && rider) answered.result = `${answered.result ?? ''}\n\n${rider}`.trim();
 						if (!attached) countRaw(type);
+						continue;
+					}
+					// The interruption marker alone: the turn running now ends there.
+					if (INTERRUPTED_ALONE.test(blockTexts(content))) {
+						interrupt(parsed);
+						countRaw(type);
 						continue;
 					}
 					// A prompt of content blocks — a pasted image, a pasted block —
@@ -944,6 +1026,11 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 				if (task) {
 					// Never a prompt, whether or not its enqueue was seen (#96, #135).
 					notify(task, stringField(parsed, 'timestamp'));
+					countRaw(type);
+					continue;
+				}
+				if (INTERRUPTED_ALONE.test(content)) {
+					interrupt(parsed);
 					countRaw(type);
 					continue;
 				}
@@ -1016,6 +1103,13 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					reader.origin(parsed);
 					reader.reply(message, stringField(parsed, 'effort'));
 				}
+				if (parsed.isApiErrorMessage === true) {
+					// The runtime speaking in the agent's place (a usage limit, a
+					// dropped connection): a notice, never the agent's prose.
+					const said = plainText(blockTexts(content)).trim();
+					notice(parsed, said || 'API error', 'warn');
+					continue;
+				}
 				// Content before any prompt (a transcript read from the middle) still
 				// belongs somewhere: it opens a turn with no prompt of its own.
 				const turn = draft.current() ?? draft.open(messageId || 'turn-0', '', ts);
@@ -1060,6 +1154,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 							status: 'pending',
 							notification: null,
 							report: null,
+							...(ts ? { startTs: ts } : {}),
 						});
 					}
 				}
@@ -1076,6 +1171,52 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 				// What `/model`, `/effort` and `/context` set is the session
 				// info's (#160).
 				if (subtype === 'local_command' && parsed.isSidechain !== true) reader.localCommand(parsed);
+				if (subtype === 'turn_duration') {
+					// Claude's word that the turn ended by itself, and how long it
+					// worked: the one lifecycle record it writes.
+					const turn = draft.current();
+					if (turn) {
+						const at = stringField(parsed, 'timestamp');
+						const worked = numberField(parsed, 'durationMs');
+						if (worked !== undefined) turn.workedMs = worked;
+						if (at) turn.endedTs = at;
+						// Wall time the agent did not count as work was spent waiting,
+						// on a permission or a question.
+						const wall = turn.ts && at ? Date.parse(at) - Date.parse(turn.ts) : Number.NaN;
+						if (worked !== undefined && !Number.isNaN(wall) && wall - worked > WAITED_MIN_MS) turn.waitedMs = wall - worked;
+						// A turn the human stopped stays stopped.
+						turn.outcome ??= 'completed';
+						draft.touch(turn.id);
+					}
+					countRaw(type);
+					continue;
+				}
+				if (subtype === 'away_summary') {
+					// What happened while the human was away, as Claude's TUI shows it.
+					const recap = plainText(stringField(parsed, 'content').replace(RECAP_TAIL, '')).trim();
+					if (recap) notice(parsed, recap, 'recap');
+					else countRaw(type);
+					continue;
+				}
+				if (subtype === 'compact_boundary') {
+					// Where the context was compacted, and what set it off (#130).
+					// The summary is the `user` line after it, which fills this entry.
+					const meta = isRecord(parsed.compactMetadata) ? parsed.compactMetadata : {};
+					const at = stringField(parsed, 'timestamp');
+					const turn = draft.current() ?? draft.open(stringField(parsed, 'uuid') || `turn-${draft.length}`, '', at);
+					const trigger = stringField(meta, 'trigger');
+					const preTokens = numberField(meta, 'preTokens');
+					const postTokens = numberField(meta, 'postTokens');
+					turn.entries.push({
+						kind: 'compaction',
+						summary: '',
+						...(trigger === 'auto' || trigger === 'manual' ? { trigger } : {}),
+						...(preTokens !== undefined ? { preTokens } : {}),
+						...(postTokens !== undefined ? { postTokens } : {}),
+					});
+					draft.touch(turn.id);
+					continue;
+				}
 				if (subtype !== 'informational') {
 					countRaw(type);
 					continue;
@@ -1085,15 +1226,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					countRaw(type);
 					continue;
 				}
-				const at = stringField(parsed, 'timestamp');
-				const turn = draft.current() ?? draft.open(stringField(parsed, 'uuid') || `notice-${draft.length}`, '', at);
-				const last = turn.entries[turn.entries.length - 1];
-				// Claude Code writes one notice as several lines a moment apart
-				// ("Unknown command" and the arguments it dropped).
-				if (last?.kind === 'notice' && writtenTogether(last.at, at)) {
-					last.text = plainText(`${last.text}\n${text}`);
-				} else turn.entries.push({ kind: 'notice', text, at });
-				draft.touch(turn.id);
+				notice(parsed, text);
 				continue;
 			}
 			default:

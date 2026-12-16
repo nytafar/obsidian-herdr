@@ -73,7 +73,20 @@ export interface WireFileChange {
 	diff: string;
 }
 
-export type WireItem =
+/**
+ * When an item started and ended, in milliseconds since the epoch, and how
+ * long the server says it took, where it says (0.174). Absent fields are
+ * ones the server left out or sent as null.
+ */
+export interface WireItemTimes {
+	startedAtMs?: number;
+	completedAtMs?: number;
+	durationMs?: number;
+}
+
+export type WireItem = WireItemTimes & WireItemBody;
+
+type WireItemBody =
 	| { type: 'userMessage'; id: string; clientId: string | null; content: WireUserInput[] }
 	| { type: 'agentMessage'; id: string; text: string; phase: 'final_answer' | 'commentary' | null }
 	| { type: 'reasoning'; id: string; summary: string[] }
@@ -115,6 +128,12 @@ export interface WireTurn {
 	itemsView: WireItemsView;
 	items: WireItem[];
 	error: string | null;
+	/** When the turn started, as an ISO timestamp, where the server says. */
+	startedAt?: string;
+	/** When it ended, as an ISO timestamp, where the server says. */
+	completedAt?: string;
+	/** How long it ran in milliseconds, as the server counts it. */
+	durationMs?: number;
 }
 
 export interface WireThreadStatus {
@@ -185,6 +204,26 @@ function fileChange(value: unknown): WireFileChange | null {
 	};
 }
 
+/** A time the server gives in seconds or in milliseconds since the epoch, as an ISO timestamp. */
+function isoTime(value: unknown): string | undefined {
+	const at = int(value);
+	if (at === null) return undefined;
+	const date = new Date(at > 1e12 ? at : at * 1000);
+	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** An item's times, for the kinds shown with them; `duration` for the kinds the server times itself. */
+function itemTimes(item: Json, duration: boolean): WireItemTimes {
+	const startedAtMs = int(item.startedAtMs);
+	const completedAtMs = int(item.completedAtMs);
+	const durationMs = duration ? int(item.durationMs) : null;
+	return {
+		...(startedAtMs !== null ? { startedAtMs } : {}),
+		...(completedAtMs !== null ? { completedAtMs } : {}),
+		...(durationMs !== null ? { durationMs } : {}),
+	};
+}
+
 /** One `ThreadItem`; null only when it has no id. */
 export function parseItem(value: unknown): WireItem | null {
 	const item = record(value);
@@ -222,6 +261,7 @@ export function parseItem(value: unknown): WireItem | null {
 				status: itemStatus(item.status),
 				aggregatedOutput: text(item.aggregatedOutput),
 				exitCode: int(item.exitCode),
+				...itemTimes(item, true),
 			};
 		}
 		case 'fileChange':
@@ -232,22 +272,23 @@ export function parseItem(value: unknown): WireItem | null {
 				changes: list(item.changes)
 					.map(fileChange)
 					.filter((change): change is WireFileChange => change !== null),
+				...itemTimes(item, false),
 			};
 		case 'mcpToolCall': {
 			const server = text(item.server);
 			const tool = text(item.tool);
 			if (server === null || tool === null) return other();
-			return { type, id, server, tool, status: itemStatus(item.status, ['inProgress', 'completed', 'failed']) };
+			return { type, id, server, tool, status: itemStatus(item.status, ['inProgress', 'completed', 'failed']), ...itemTimes(item, true) };
 		}
 		case 'webSearch': {
 			const query = text(item.query);
-			return query === null ? other() : { type, id, query };
+			return query === null ? other() : { type, id, query, ...itemTimes(item, false) };
 		}
 		case 'contextCompaction':
 			return { type, id };
 		case 'enteredReviewMode':
 		case 'exitedReviewMode':
-			return { type, id, review: text(item.review) ?? '' };
+			return { type, id, review: text(item.review) ?? '', ...itemTimes(item, false) };
 		default:
 			return other();
 	}
@@ -262,8 +303,14 @@ export function parseTurn(value: unknown): WireTurn | null {
 	const status = text(turn.status);
 	const view = text(turn.itemsView);
 	const root = text(turn.rootTurnId);
+	const startedAt = isoTime(turn.startedAt);
+	const completedAt = isoTime(turn.completedAt);
+	const durationMs = int(turn.durationMs);
 	return {
 		id,
+		...(startedAt ? { startedAt } : {}),
+		...(completedAt ? { completedAt } : {}),
+		...(durationMs !== null ? { durationMs } : {}),
 		...(root !== null && root !== id ? { rootTurnId: root } : {}),
 		status:
 			status === 'inProgress' || status === 'completed' || status === 'interrupted' || status === 'failed'

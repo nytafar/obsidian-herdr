@@ -95,6 +95,9 @@ const USER_INPUT = (p: string): string[] => [
 
 const STATUS4 = ['inProgress', 'completed', 'failed', 'declined'];
 
+/** When an item started and ended, on the kinds shown with their times. */
+const ITEM_TIMES = ['startedAtMs', 'completedAtMs'];
+
 /** A `ThreadItem`, as far as Gjetr reads one (§9.1). Any other type survives as its type and raw JSON. */
 const ITEM = (p: string): string[] => [
 	`${p}.type`,
@@ -112,6 +115,8 @@ const ITEM = (p: string): string[] => [
 	...STATUS4.map((status) => `${p}(type=commandExecution).status==${status}`),
 	`${p}(type=commandExecution).aggregatedOutput`,
 	`${p}(type=commandExecution).exitCode`,
+	...ITEM_TIMES.map((field) => `${p}(type=commandExecution).${field}`),
+	`${p}(type=commandExecution).durationMs`,
 	`${p}(type=fileChange).status`,
 	...STATUS4.map((status) => `${p}(type=fileChange).status==${status}`),
 	`${p}(type=fileChange).changes[].path`,
@@ -120,14 +125,20 @@ const ITEM = (p: string): string[] => [
 	`${p}(type=fileChange).changes[].kind(type=add).type`,
 	`${p}(type=fileChange).changes[].kind(type=delete).type`,
 	`${p}(type=fileChange).changes[].kind(type=update).move_path`,
+	...ITEM_TIMES.map((field) => `${p}(type=fileChange).${field}`),
 	`${p}(type=mcpToolCall).server`,
 	`${p}(type=mcpToolCall).tool`,
 	`${p}(type=mcpToolCall).status`,
 	...['inProgress', 'completed', 'failed'].map((status) => `${p}(type=mcpToolCall).status==${status}`),
+	...ITEM_TIMES.map((field) => `${p}(type=mcpToolCall).${field}`),
+	`${p}(type=mcpToolCall).durationMs`,
 	`${p}(type=webSearch).query`,
+	...ITEM_TIMES.map((field) => `${p}(type=webSearch).${field}`),
 	`${p}(type=contextCompaction).type`,
 	`${p}(type=enteredReviewMode).review`,
 	`${p}(type=exitedReviewMode).review`,
+	...ITEM_TIMES.map((field) => `${p}(type=enteredReviewMode).${field}`),
+	...ITEM_TIMES.map((field) => `${p}(type=exitedReviewMode).${field}`),
 ];
 
 const TURN = (p: string): string[] => [
@@ -138,6 +149,9 @@ const TURN = (p: string): string[] => [
 	`${p}.itemsView`,
 	...['full', 'summary', 'notLoaded'].map((view) => `${p}.itemsView==${view}`),
 	`${p}.error.message`,
+	`${p}.startedAt`,
+	`${p}.completedAt`,
+	`${p}.durationMs`,
 	...ITEM(`${p}.items[]`),
 ];
 

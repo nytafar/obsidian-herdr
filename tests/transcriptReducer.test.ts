@@ -128,6 +128,9 @@ describe('reduce: tool results', () => {
 				status: 'done',
 				notification: null,
 				report: null,
+				// When it was called and when its answer came, as the lines say.
+				startTs: '2026-09-15T09:30:02.000Z',
+				endTs: '2026-09-15T09:30:09.000Z',
 			},
 			{ kind: 'text', messageId: 'msg_6', text: 'All green.' },
 		]);
@@ -135,11 +138,9 @@ describe('reduce: tool results', () => {
 });
 
 describe('reduce: a tool call’s status (#91)', () => {
-	it('is pending until a result answers, error when the result failed', () => {
-		// The four states of the normalized model are `pending`, `running`,
-		// `done` and `error` (#91). A rejected edit carries `is_error: true` on
-		// the result block, which is how a refused or failed call looks in every
-		// transcript on this machine.
+	it('is pending until a result answers, declined when the human refused it', () => {
+		// A rejected edit carries `is_error: true` on the result block, as a
+		// failed call does; Claude's fixed words for a refusal tell the two apart.
 		const { state } = reduceFixture('tool-status');
 
 		expect(state.turns[0]?.entries).toEqual([
@@ -154,9 +155,11 @@ describe('reduce: a tool call’s status (#91)', () => {
 				},
 				result:
 					"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)",
-				status: 'error',
+				status: 'declined',
 				notification: null,
 				report: null,
+				startTs: '2026-09-15T12:00:01.000Z',
+				endTs: '2026-09-15T12:00:05.000Z',
 			},
 			{
 				kind: 'tool',
@@ -167,6 +170,7 @@ describe('reduce: a tool call’s status (#91)', () => {
 				status: 'pending',
 				notification: null,
 				report: null,
+				startTs: '2026-09-15T12:00:06.000Z',
 			},
 		]);
 	});
@@ -215,6 +219,9 @@ describe('reduce: steers and task notifications', () => {
 					at: '2026-09-15T09:40:02.000Z',
 				},
 				report: null,
+				// The call, and its launch notice: the work's own end is the notification's `at`.
+				startTs: '2026-09-15T09:40:01.500Z',
+				endTs: '2026-09-15T09:40:01.800Z',
 			},
 			{ kind: 'steer', text: 'also check the styles' },
 			{ kind: 'text', messageId: 'msg_8', text: 'Styles checked too.' },

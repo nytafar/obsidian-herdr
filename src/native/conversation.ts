@@ -75,6 +75,11 @@ export interface TaskNotification {
 	 * this is working again.
 	 */
 	at?: string;
+	/**
+	 * The exit code the notification's summary gives ("… failed with exit
+	 * code 2"), for a background command that says one. Absent otherwise.
+	 */
+	exitCode?: number;
 }
 
 /**
@@ -102,10 +107,10 @@ export interface SubagentProgress {
  * - `running` — an answer came back but the work did not: a launch notice,
  *   whose real answer arrives later.
  * - `done` — answered, and the agent's record says it went well.
- * - `error` — the record says it failed. Claude's `is_error` is this, and it
- *   also covers a call the user refused, which Claude does not tell apart.
+ * - `error` — the record says it failed. Claude's `is_error` is this.
  * - `declined` — the user refused it, where the agent says so apart from a
- *   failure.
+ *   failure: Codex's status, and Claude's fixed words for a refused call,
+ *   which arrive under `is_error` like a failure.
  * - `unknown` — answered, and no record says how it went: an agent that
  *   flags no failure (Codex's `exec`) is never guessed into `done`.
  * - `lost` — it was running when the agent went away, and nothing will ever
@@ -178,12 +183,49 @@ export interface ToolEntry {
 	 * raw JSON. Absent, the row is its one line, as Claude's are.
 	 */
 	row?: { kind: 'command'; exitCode: number | null } | { kind: 'item' };
+	/**
+	 * When the call was made, as an ISO timestamp, where the records say:
+	 * the time of the line that carries it (Claude), the item's own start
+	 * (Codex).
+	 */
+	startTs?: string;
+	/**
+	 * When its answer arrived, as an ISO timestamp, where the records say. For
+	 * work that went on in the background this is the launch notice's time,
+	 * not the work's end ({@link TaskNotification.at} is that).
+	 */
+	endTs?: string;
+	/**
+	 * How long the call took in milliseconds, where the agent reports it
+	 * itself (Codex's `durationMs`). Absent, the times above are all there is.
+	 */
+	durationMs?: number;
 }
 
 /** A human prompt consumed inside a running turn, shown where it entered. */
 export interface SteerEntry {
 	kind: 'steer';
 	text: string;
+	/** It was spoken, not typed; see {@link PromptFacts.spoken}. */
+	spoken?: boolean;
+}
+
+/**
+ * What a turn's prompt was beyond its words, where the records say. Absent
+ * fields are facts the agent did not write.
+ */
+export interface PromptFacts {
+	/**
+	 * The permission mode the session was in when the prompt was sent
+	 * (Claude's `permissionMode`: `default`, `plan`, `acceptEdits`, …), as the
+	 * agent names it.
+	 */
+	mode?: string;
+	/**
+	 * The prompt was spoken, not typed: a voice session handed it over
+	 * (Codex's realtime delegation), and {@link Turn.prompt} is what was said.
+	 */
+	spoken?: boolean;
 }
 
 /**
@@ -226,6 +268,12 @@ export interface CompactionEntry {
 	 * unfold.
 	 */
 	summary: string;
+	/** What set it off, where the agent says (Claude's `compact_boundary`): the context filling up, or `/compact`. */
+	trigger?: 'auto' | 'manual';
+	/** The context's size in tokens before the compaction, where the agent says. */
+	preTokens?: number;
+	/** The context's size in tokens after it, where the agent says. */
+	postTokens?: number;
 }
 
 /**
@@ -238,7 +286,17 @@ export interface NoticeEntry {
 	text: string;
 	/** When it was written, '' when the record did not say; lines a moment apart join. */
 	at: string;
+	/**
+	 * What kind of word it is, where the record tells: `warn` for something
+	 * that went wrong (an API error written in the agent's place, a turn's
+	 * failure), `recap` for the runtime's summary of what happened while the
+	 * human was away (Claude's `away_summary`). Absent for plain information.
+	 */
+	tone?: NoticeTone;
 }
+
+/** See {@link NoticeEntry.tone}. */
+export type NoticeTone = 'warn' | 'recap';
 
 /**
  * A command the human ran in the agent's shell (bash mode, `!` in Claude
@@ -299,10 +357,12 @@ export interface TurnHeading {
 }
 
 /**
- * How a turn ended, where the agent writes it (Codex's `task_complete` and
- * `turn_aborted`): `aborted` is the human stopping it. Absent while it runs,
- * and always for an agent that writes no lifecycle (Claude), whose turn ends
- * where the agent status says.
+ * How a turn ended, where the agent writes it: `aborted` is the human
+ * stopping it. Codex says it in the turn's status. Claude writes
+ * `completed` as a `turn_duration` record when a turn ends by itself and
+ * `aborted` as its interruption marker; a Claude turn with neither (an older
+ * version, a turn cut short by a crash) has no outcome, and ends where the
+ * agent status says. Absent while the turn runs.
  */
 export type TurnOutcome = 'completed' | 'aborted' | 'failed';
 
@@ -337,7 +397,31 @@ export interface Turn {
 	 * ({@link ResumeEntry}), so the prompt's duration is the prompt's.
 	 */
 	endTs?: string;
+	/**
+	 * When the turn ended, as an ISO timestamp, where the agent says so
+	 * itself: the time of the record that gave it its {@link outcome}. Not
+	 * {@link endTs}, which is the last reply and is there for every turn.
+	 */
+	endedTs?: string;
+	/**
+	 * How long the agent worked on the turn in milliseconds, as the agent
+	 * counts it (Claude's `turn_duration`, Codex's `durationMs`), or the time
+	 * between the turn's start and end where it gives only those.
+	 */
+	workedMs?: number;
+	/**
+	 * How long the turn stood still waiting, in milliseconds: the part of its
+	 * wall time the agent did not count as work, when that is more than
+	 * {@link WAITED_MIN_MS} (a permission left unanswered, a question). Absent
+	 * for a turn that never waited that long, or whose agent counts no work time.
+	 */
+	waitedMs?: number;
+	/** What the prompt was beyond its words; see {@link PromptFacts}. Absent when the records say none of it. */
+	promptFacts?: PromptFacts;
 }
+
+/** The least a turn's wall time must exceed its work time for {@link Turn.waitedMs} to say so. */
+export const WAITED_MIN_MS = 10_000;
 
 /**
  * The state the view reads: the turns, and the records that render nothing.
