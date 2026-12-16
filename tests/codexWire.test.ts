@@ -271,6 +271,7 @@ const SYNTHETIC_NOTES: Record<string, unknown[]> = {
 	[CODEX_METHOD.itemStarted]: RICH_ITEMS.map((item) => ({ ...T, item, startedAtMs: 1 })),
 	[CODEX_METHOD.itemCompleted]: RICH_ITEMS.map((item) => ({ ...T, item, completedAtMs: 1 })),
 	[CODEX_METHOD.agentMessageDelta]: [{ ...T, itemId: 'a1', delta: 'do' }],
+	[CODEX_METHOD.reasoningSummaryDelta]: [{ ...T, itemId: 'r1', delta: '**Plan', summaryIndex: 0 }],
 	[CODEX_METHOD.commandOutputDelta]: [{ ...T, itemId: 'c1', delta: 'a\n' }],
 	[CODEX_METHOD.serverRequestResolved]: [{ threadId: 'thread-1', requestId: 0 }],
 	// Measured on 0.174.0 (finding agent-names, run n5).

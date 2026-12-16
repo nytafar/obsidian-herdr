@@ -8,7 +8,7 @@ where they were, the plugin imports them as before, and `main.js` is unchanged.
 
 | Entry | What it gives |
 |---|---|
-| `turns.ts` | The turn model (`native/conversation.ts`), and the reducers as `claude` and `codex` |
+| `turns.ts` | The turn model (`native/conversation.ts`), the reducers as `claude` and `codex`, and what feeds the Codex one: its wire parsers as `codexWire`, the wire contract (method names) as `codexWireContract`, its vocabulary as `codexVocabulary` |
 | `transcripts.ts` | A transcript read through hc, newest lines first, with its cache |
 | `transcripts-node.ts` | A transcript read from this machine's disk, tail first. **Node only** |
 | `hc.ts` | The hc client: frames, connection, client, streams |

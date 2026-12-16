@@ -33,7 +33,7 @@ type Exports = Record<string, unknown>;
 
 /** Entry, and a few of the names a consumer imports from it. */
 const PORTABLE: Record<string, string[]> = {
-	'src/packages/turns.ts': ['turnWindow', 'TurnDraft', 'claude', 'codex'],
+	'src/packages/turns.ts': ['turnWindow', 'TurnDraft', 'claude', 'codex', 'codexWire', 'codexWireContract', 'codexVocabulary'],
 	'src/packages/transcripts.ts': ['HcTranscriptSource', 'HcTranscriptCache'],
 	'src/packages/hc.ts': ['HcClient', 'HcConnection', 'FrameDecoder', 'encodeFrame'],
 	'src/packages/queue.ts': ['PromptQueues', 'PaneQueue'],
@@ -80,6 +80,13 @@ describe('the packages', () => {
 			if (entry.endsWith('/turns.ts')) {
 				expect((loaded['claude'] as Exports)['claudeParser']).toBeDefined();
 				expect((loaded['codex'] as Exports)['reduceEvent']).toBeTypeOf('function');
+				expect((loaded['codexWire'] as Exports)['parseNotification']).toBeTypeOf('function');
+				expect((loaded['codexWire'] as Exports)['WireError']).toBeTypeOf('function');
+				expect((loaded['codexWireContract'] as Exports)['CODEX_METHOD']).toMatchObject({ reasoningSummaryDelta: 'item/reasoning/summaryTextDelta' });
+				// The bundle ran in its own realm: its arrays are not this realm's `Array`.
+				expect(Array.isArray((loaded['codexWireContract'] as Exports)['WIRE_CONTRACT'])).toBe(true);
+				expect((loaded['codexVocabulary'] as Exports)['CODEX_VOCABULARY']).toBeDefined();
+				expect((loaded['codexVocabulary'] as Exports)['codexMode']).toBeTypeOf('function');
 			}
 		});
 	}

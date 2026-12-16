@@ -14,7 +14,7 @@
  * | `turn/completed` | Always applies: an outcome, never taken back. Its items are a summary (`itemsView: summary`, §21.5) and are never read as the item list. |
  * | `item/started` | An item that exists is left alone, from the snapshot or an event. |
  * | `item/completed` | Carries the whole item and replaces what is there, unless that has ended. |
- * | deltas | Only for an item this epoch saw `item/started` for, absent from the snapshot, and not ended. Every other delta is dropped. |
+ * | deltas | Only for an item this epoch saw `item/started` for, absent from the snapshot, and not ended. Every other delta is dropped. A message's text, a reasoning summary's text (its parts run together until the item completes) and a command's output each grow their own entry. |
  * | an item running in the snapshot | Frozen with the snapshot's content; replaced whole by `item/completed`. |
  * | anything of another epoch | Dropped. |
  *
@@ -594,11 +594,13 @@ export function reduceEvent(state: ThreadState, epoch: number, event: CodexEvent
 			break;
 		}
 		case 'agentMessageDelta':
+		case 'reasoningSummaryDelta':
 		case 'commandOutputDelta': {
 			const held = state.items.get(event.itemId);
 			if (!held || held.ended || held.liveEpoch !== epoch || !held.entry) break;
 			const entry = held.entry;
 			if (event.type === 'agentMessageDelta' && entry.kind === 'text') entry.text += event.delta;
+			else if (event.type === 'reasoningSummaryDelta' && entry.kind === 'thinking') entry.text += event.delta;
 			else if (event.type === 'commandOutputDelta' && entry.kind === 'tool') {
 				const output = (entry.result ?? '') + event.delta;
 				entry.result = output.length > COMMAND_OUTPUT_TAIL ? output.slice(-COMMAND_OUTPUT_TAIL) : output;

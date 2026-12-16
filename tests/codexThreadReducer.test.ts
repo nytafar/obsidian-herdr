@@ -17,7 +17,7 @@ import {
 	reduceSnapshot,
 	type ThreadState,
 } from '../src/codex/threadReducer';
-import type { CodexEvent, WireItem, WireTurn } from '../src/codex/wire';
+import { parseNotification, type CodexEvent, type WireItem, type WireTurn } from '../src/codex/wire';
 import { RECORDED_VERSIONS, recordedConnections } from './fixtures/codexRecording';
 import { eventsOf, recordedEpoch, serverView, type RecordedEpoch } from './fixtures/codexThread';
 
@@ -253,6 +253,43 @@ describe('§9.2: the merge rule (B22)', () => {
 		expect(state.turns[0]?.entries[0]).toMatchObject({ text: 'par' });
 		reduceEvent(state, 2, itemCompleted('t1', agent('a1', 'partial and done')));
 		expect(state.turns[0]?.entries[0]).toMatchObject({ text: 'partial and done' });
+	});
+
+	it('reasoning summary deltas stream into the thinking entry under the same guard, and the completed item replaces them', () => {
+		// Raw notifications as the server sends them (schema of Codex 0.178.0), through the parser.
+		const note = (method: string, params: Record<string, unknown>): CodexEvent => {
+			const event = parseNotification(method, { threadId: T, turnId: 't1', ...params });
+			if (!event) throw new Error(`${method} did not parse`);
+			return event;
+		};
+		const thought = (itemId: string, delta: string, summaryIndex = 0): CodexEvent =>
+			note('item/reasoning/summaryTextDelta', { itemId, delta, summaryIndex });
+		const reasoning = (id: string, summary: string[]): WireItem => ({ type: 'reasoning', id, summary });
+		const state = fold([turn('t1', 'inProgress', [user('u1', 'a'), reasoning('r0', ['snap'])])], []);
+		// In the snapshot: frozen.
+		reduceEvent(state, 1, thought('r0', '+more'));
+		expect(state.turns[0]?.entries[0]).toMatchObject({ kind: 'thinking', text: 'snap' });
+		// Started in this epoch: streamed.
+		reduceEvent(state, 1, note('item/started', { item: { type: 'reasoning', id: 'r1', summary: [], content: [] } }));
+		reduceEvent(state, 1, thought('r1', '**Plan'));
+		reduceEvent(state, 1, thought('r1', 'ning**'));
+		expect(state.turns[0]?.entries[1]).toMatchObject({ kind: 'thinking', messageId: 'r1', text: '**Planning**' });
+		// A delta for an item never started is dropped, and adds nothing.
+		reduceEvent(state, 1, thought('r9', 'stray'));
+		expect(state.items.has('r9')).toBe(false);
+		// An agent-message delta does not write into a thought, nor a thought delta into a message.
+		reduceEvent(state, 1, delta('t1', 'r1', 'wrong'));
+		reduceEvent(state, 1, itemStarted('t1', agent('a1', '')));
+		reduceEvent(state, 1, thought('a1', 'wrong'));
+		expect(state.turns[0]?.entries[1]).toMatchObject({ text: '**Planning**' });
+		expect(state.turns[0]?.entries[2]).toMatchObject({ kind: 'text', text: '' });
+		// Another epoch's delta is dropped.
+		reduceEvent(state, 2, thought('r1', 'late'));
+		expect(state.turns[0]?.entries[1]).toMatchObject({ text: '**Planning**' });
+		// Completed: the item is the truth, and later deltas are dropped.
+		reduceEvent(state, 1, note('item/completed', { item: { type: 'reasoning', id: 'r1', summary: ['**Planning**', 'Then more.'], content: [] } }));
+		reduceEvent(state, 1, thought('r1', '!!', 1));
+		expect(state.turns[0]?.entries[1]).toMatchObject({ kind: 'thinking', text: '**Planning**\n\nThen more.' });
 	});
 
 	it('a running command keeps the last 64 KB of its output', () => {

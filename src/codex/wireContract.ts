@@ -56,6 +56,7 @@ export const CODEX_METHOD = {
 	itemStarted: 'item/started',
 	itemCompleted: 'item/completed',
 	agentMessageDelta: 'item/agentMessage/delta',
+	reasoningSummaryDelta: 'item/reasoning/summaryTextDelta',
 	commandOutputDelta: 'item/commandExecution/outputDelta',
 	serverRequestResolved: 'serverRequest/resolved',
 	turnPlanUpdated: 'turn/plan/updated',
@@ -389,6 +390,11 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 	{
 		kind: 'notification',
 		method: CODEX_METHOD.agentMessageDelta,
+		params: ['threadId', 'turnId', 'itemId', 'delta'],
+	},
+	{
+		kind: 'notification',
+		method: CODEX_METHOD.reasoningSummaryDelta,
 		params: ['threadId', 'turnId', 'itemId', 'delta'],
 	},
 	{

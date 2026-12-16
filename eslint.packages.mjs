@@ -22,6 +22,8 @@ export const PACKAGE_FILES = [
 	'src/agents/settingsScreen.ts',
 	'src/bytes.ts',
 	'src/codex/threadReducer.ts',
+	'src/codex/wire.ts',
+	'src/codex/wireContract.ts',
 	'src/hc/client.ts',
 	'src/hc/connection.ts',
 	'src/hc/frames.ts',
