@@ -127,7 +127,8 @@ export default defineConfig(
 		// it is only ever loaded behind the platform check in `src/entry.ts`;
 		// the tests run under node. Node's modules stay under the recommended
 		// `obsidianmd/no-nodejs-modules`, as in the community directory's review:
-		// `src/` reaches them only through `src/nodeOnDemand.ts`.
+		// `src/` reaches them only through `src/nodeOnDemand.ts`, whose host in
+		// Obsidian, `src/obsidianNode.ts`, holds the guarded requires.
 		files: ['src/**/*.ts', 'tests/**'],
 		ignores: ['src/mobile/**', 'src/entry.ts'],
 		// `NodeJS` is the type namespace (`NodeJS.ProcessEnv`), which `no-undef` reads as a global.

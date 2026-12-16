@@ -194,7 +194,7 @@ export const Keymap = {
 
 /**
  * The tests run the desktop half under node, so they are desktop: Node's
- * modules are behind `Platform.isDesktop` (`src/nodeOnDemand.ts`).
+ * modules are behind `Platform.isDesktop` (`src/obsidianNode.ts`).
  */
 export const Platform = {
 	isDesktop: true,
