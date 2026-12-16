@@ -603,6 +603,8 @@ export type CodexEvent =
 	| { type: 'itemStarted'; threadId: string; turnId: string; item: WireItem }
 	| { type: 'itemCompleted'; threadId: string; turnId: string; item: WireItem }
 	| { type: 'agentMessageDelta'; threadId: string; turnId: string; itemId: string; delta: string }
+	/** Text of a reasoning item's summary as it streams; the parts run together until the item completes. */
+	| { type: 'reasoningSummaryDelta'; threadId: string; turnId: string; itemId: string; delta: string }
 	| { type: 'commandOutputDelta'; threadId: string; turnId: string; itemId: string; delta: string }
 	| { type: 'serverRequestResolved'; threadId: string; requestId: WireId }
 	/** The turn's plan, whole: each update replaces the last (§11.4). */
@@ -674,13 +676,19 @@ export function parseNotification(method: string, params: unknown): CodexEvent |
 			return { type: method === CODEX_METHOD.itemStarted ? 'itemStarted' : 'itemCompleted', threadId, turnId, item };
 		}
 		case CODEX_METHOD.agentMessageDelta:
+		case CODEX_METHOD.reasoningSummaryDelta:
 		case CODEX_METHOD.commandOutputDelta: {
 			const turnId = text(p.turnId);
 			const itemId = text(p.itemId);
 			const delta = text(p.delta);
 			if (threadId === null || turnId === null || itemId === null || delta === null) return null;
 			return {
-				type: method === CODEX_METHOD.agentMessageDelta ? 'agentMessageDelta' : 'commandOutputDelta',
+				type:
+					method === CODEX_METHOD.agentMessageDelta
+						? 'agentMessageDelta'
+						: method === CODEX_METHOD.reasoningSummaryDelta
+							? 'reasoningSummaryDelta'
+							: 'commandOutputDelta',
 				threadId,
 				turnId,
 				itemId,
