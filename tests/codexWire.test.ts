@@ -579,6 +579,17 @@ describe('the parsers tolerate', () => {
 		expect(parseNotification(CODEX_METHOD.serverRequestResolved, { threadId: 't', requestId: { x: 1 } })).toBeNull();
 	});
 
+	it('a reasoning summary delta keeps its section index, and one without it still parses', () => {
+		const note = { threadId: 't', turnId: 'u', itemId: 'r1', delta: 'x' };
+		expect(parseNotification(CODEX_METHOD.reasoningSummaryDelta, { ...note, summaryIndex: 2 })).toEqual({
+			type: 'reasoningSummaryDelta',
+			...note,
+			summaryIndex: 2,
+		});
+		expect(parseNotification(CODEX_METHOD.reasoningSummaryDelta, note)).toMatchObject({ delta: 'x', summaryIndex: null });
+		expect(parseNotification(CODEX_METHOD.reasoningSummaryDelta, { ...note, summaryIndex: '1' })).toMatchObject({ summaryIndex: null });
+	});
+
 	it('serverRequest/resolved keeps the id type', () => {
 		expect(parseNotification(CODEX_METHOD.serverRequestResolved, { threadId: 't', requestId: 0 })).toEqual({
 			type: 'serverRequestResolved',

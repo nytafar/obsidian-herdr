@@ -292,6 +292,49 @@ describe('§9.2: the merge rule (B22)', () => {
 		expect(state.turns[0]?.entries[1]).toMatchObject({ kind: 'thinking', text: '**Planning**\n\nThen more.' });
 	});
 
+	it('a summary section streamed after another starts after a blank line, as the completed item has it', () => {
+		const note = (method: string, params: Record<string, unknown>): CodexEvent => {
+			const event = parseNotification(method, { threadId: T, turnId: 't1', ...params });
+			if (!event) throw new Error(`${method} did not parse`);
+			return event;
+		};
+		const thought = (delta: string, summaryIndex: number): CodexEvent =>
+			note('item/reasoning/summaryTextDelta', { itemId: 'r1', delta, summaryIndex });
+		const state = fold([turn('t1', 'inProgress', [user('u1', 'a')])], []);
+		reduceEvent(state, 1, note('item/started', { item: { type: 'reasoning', id: 'r1', summary: [], content: [] } }));
+		reduceEvent(state, 1, thought('**Reading**\n\nAll ', 0));
+		reduceEvent(state, 1, thought('done', 0));
+		reduceEvent(state, 1, thought('**Checking', 1));
+		reduceEvent(state, 1, thought(' tests**', 1));
+		reduceEvent(state, 1, thought('**Last**', 2));
+		const streamed = state.turns[0]?.entries[0];
+		const summary = ['**Reading**\n\nAll done', '**Checking tests**', '**Last**'];
+		reduceEvent(state, 1, note('item/completed', { item: { type: 'reasoning', id: 'r1', summary, content: [] } }));
+		const final = state.turns[0]?.entries[0];
+		expect(final).toMatchObject({ kind: 'thinking', text: summary.join('\n\n') });
+		expect(streamed?.kind === 'thinking' && streamed.text).toBe(final?.kind === 'thinking' && final.text);
+	});
+
+	it('a prompt is spoken only when the whole message is the delegation envelope', () => {
+		const said = (text: string): Turn | undefined => fold([turn('t1', 'completed', [user('u1', text)])], []).turns[0];
+		// An example inside a typed prompt stays a typed prompt, verbatim.
+		const example = 'explain this XML: <realtime_delegation>\n  <input>do it</input>\n</realtime_delegation>';
+		expect(said(example)).toMatchObject({ prompt: example });
+		expect(said(example)?.promptFacts?.spoken).toBeUndefined();
+		const trailing = '<realtime_delegation>\n  <input>do it</input>\n</realtime_delegation>\nwhat does this mean?';
+		expect(said(trailing)).toMatchObject({ prompt: trailing });
+		// Everything Codex emits: a source before the input, a transcript after it, surrounding whitespace.
+		const flushed =
+			'\n<realtime_delegation>\n  <source>transcript_tail_flush</source>\n  <input>do it</input>\n  <transcript_delta>user: do it</transcript_delta>\n</realtime_delegation>\n';
+		expect(said(flushed)).toMatchObject({ prompt: 'do it', promptFacts: { spoken: true } });
+	});
+
+	it('a spoken prompt comes back with exactly the escapes Codex’s envelope put in, each undone once', () => {
+		const said = (text: string): Turn | undefined => fold([turn('t1', 'completed', [user('u1', text)])], []).turns[0];
+		const escaped = '<realtime_delegation>\n  <input>use a &lt; b &amp;&amp; c &gt; d, &amp;lt; &quot;x&quot; &#39;</input>\n</realtime_delegation>';
+		expect(said(escaped)).toMatchObject({ prompt: 'use a < b && c > d, &lt; &quot;x&quot; &#39;', promptFacts: { spoken: true } });
+	});
+
 	it('a running command keeps the last 64 KB of its output', () => {
 		const state = fold([turn('t1', 'inProgress', [user('u1', 'a')])], [itemStarted('t1', command('c1', 'inProgress'))]);
 		reduceEvent(state, 1, output('t1', 'c1', 'x'.repeat(COMMAND_OUTPUT_TAIL)));

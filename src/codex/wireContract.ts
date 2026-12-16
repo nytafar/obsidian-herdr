@@ -395,7 +395,7 @@ export const WIRE_CONTRACT: readonly WireContractEntry[] = [
 	{
 		kind: 'notification',
 		method: CODEX_METHOD.reasoningSummaryDelta,
-		params: ['threadId', 'turnId', 'itemId', 'delta'],
+		params: ['threadId', 'turnId', 'itemId', 'delta', 'summaryIndex'],
 	},
 	{
 		kind: 'notification',

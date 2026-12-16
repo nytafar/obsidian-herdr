@@ -14,7 +14,7 @@
  * | `turn/completed` | Always applies: an outcome, never taken back. Its items are a summary (`itemsView: summary`, §21.5) and are never read as the item list. |
  * | `item/started` | An item that exists is left alone, from the snapshot or an event. |
  * | `item/completed` | Carries the whole item and replaces what is there, unless that has ended. |
- * | deltas | Only for an item this epoch saw `item/started` for, absent from the snapshot, and not ended. Every other delta is dropped. A message's text, a reasoning summary's text (its parts run together until the item completes) and a command's output each grow their own entry. |
+ * | deltas | Only for an item this epoch saw `item/started` for, absent from the snapshot, and not ended. Every other delta is dropped. A message's text, a reasoning summary's text (each new section after a blank line, as the completed item joins them) and a command's output each grow their own entry. |
  * | an item running in the snapshot | Frozen with the snapshot's content; replaced whole by `item/completed`. |
  * | anything of another epoch | Dropped. |
  *
@@ -67,6 +67,8 @@ export interface ThreadItemRecord {
 	ended: boolean;
 	/** The epoch whose `item/started` added it: the only epoch whose deltas it takes. Null otherwise. */
 	liveEpoch: number | null;
+	/** A reasoning item's: the highest summary section its deltas have brought. */
+	summaryIndex?: number;
 }
 
 /** A turn's plan as `turn/plan/updated` last said it (§11.4). */
@@ -146,8 +148,19 @@ function toolStatus(status: WireItemStatus): ToolStatus {
 /**
  * What a voice session hands a thread: the envelope Codex's realtime
  * delegation wraps the spoken words in (0.174). The words are the prompt.
+ * Only a message that is the envelope and nothing else is one: Codex renders
+ * it as the whole message (`realtime_delegation.rs`), simple child elements
+ * (`source`, `input`, `transcript_delta`) whose text is XML-escaped, so none
+ * holds a `<`. A typed prompt that merely quotes an envelope stays typed.
  */
-const DELEGATION = /<realtime_delegation>[\s\S]*?<input>([\s\S]*?)<\/input>[\s\S]*?<\/realtime_delegation>/;
+const DELEGATION = /^<realtime_delegation(?:\s[^>]*)?>((?:\s*<([a-z_]+)(?:\s[^>]*)?>[^<]*<\/\2>)*)\s*<\/realtime_delegation>$/;
+const DELEGATED_INPUT = /<input(?:\s[^>]*)?>([^<]*)<\/input>/;
+
+/** The escapes Codex's `escape_xml_text` writes, and only those, each undone once. */
+const XML_ESCAPES: Record<string, string> = { amp: '&', lt: '<', gt: '>' };
+function unescapeXmlText(text: string): string {
+	return text.replace(/&(amp|lt|gt);/g, (escape, name: string) => XML_ESCAPES[name] ?? escape);
+}
 
 /** A user message's words, and whether they were spoken to a voice session rather than typed. */
 function promptOf(item: Extract<WireItem, { type: 'userMessage' }>): { text: string; spoken: boolean } {
@@ -155,8 +168,9 @@ function promptOf(item: Extract<WireItem, { type: 'userMessage' }>): { text: str
 		.filter((input): input is { type: 'text'; text: string } => input.type === 'text')
 		.map((input) => input.text)
 		.join('\n');
-	const delegated = DELEGATION.exec(text);
-	return delegated ? { text: (delegated[1] ?? '').trim(), spoken: true } : { text, spoken: false };
+	const children = DELEGATION.exec(text.trim())?.[1];
+	const input = children === undefined ? undefined : DELEGATED_INPUT.exec(children)?.[1];
+	return input === undefined ? { text, spoken: false } : { text: unescapeXmlText(input).trim(), spoken: true };
 }
 
 /** A time in milliseconds since the epoch as an ISO timestamp, or undefined for none. */
@@ -600,7 +614,13 @@ export function reduceEvent(state: ThreadState, epoch: number, event: CodexEvent
 			if (!held || held.ended || held.liveEpoch !== epoch || !held.entry) break;
 			const entry = held.entry;
 			if (event.type === 'agentMessageDelta' && entry.kind === 'text') entry.text += event.delta;
-			else if (event.type === 'reasoningSummaryDelta' && entry.kind === 'thinking') entry.text += event.delta;
+			else if (event.type === 'reasoningSummaryDelta' && entry.kind === 'thinking') {
+				// A new section starts after a blank line, as the completed item's sections are joined.
+				const index = event.summaryIndex;
+				if (index !== null && index > (held.summaryIndex ?? 0) && entry.text !== '') entry.text += '\n\n';
+				if (index !== null && index > (held.summaryIndex ?? -1)) held.summaryIndex = index;
+				entry.text += event.delta;
+			}
 			else if (event.type === 'commandOutputDelta' && entry.kind === 'tool') {
 				const output = (entry.result ?? '') + event.delta;
 				entry.result = output.length > COMMAND_OUTPUT_TAIL ? output.slice(-COMMAND_OUTPUT_TAIL) : output;
