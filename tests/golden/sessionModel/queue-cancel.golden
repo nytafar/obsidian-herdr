@@ -1,6 +1,6 @@
 ## whole
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -102,6 +102,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -112,6 +113,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -127,6 +129,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],
@@ -148,10 +153,10 @@
 }
 ## chunks
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2c22b27f8c9b7058","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7af6512d9b088472","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a6d9feeb0b6f1ac6","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7fd2b6a8a132462e","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"06cf2e934fda52e8","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f6c8de3e26d07e9e","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -253,6 +258,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -263,6 +269,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -278,6 +285,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],
@@ -299,13 +309,13 @@
 }
 ## restart
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7af6512d9b088472","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"06cf2e934fda52e8","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # replaced
-{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"769c3b4920e8989b","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"b15ad2dee5887a03","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # replaced with nothing yet
 {"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -407,6 +417,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -417,6 +428,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -432,6 +444,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],
@@ -456,7 +471,7 @@
 {"change":{"changedTurnIds":["3619d5e6-2031-45eb-ad98-dc671cc0d9cc"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"54d4051c054a9697","status":"working","turns":["3619d5e6-2031-45eb-ad98-dc671cc0d9cc"]}
 # load earlier, pass 0
 {"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"54d4051c054a9697","status":"working","turns":["3619d5e6-2031-45eb-ad98-dc671cc0d9cc"]}
-{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"34effc84e5daa8f4","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c5170bd2973dc561","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -558,6 +573,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -568,6 +584,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -583,6 +600,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],
@@ -604,9 +624,9 @@
 }
 ## pages
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8e9cee4c7bc57e25","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"25688f424347d292","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"34effc84e5daa8f4","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"d980fa636a3fdb72","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0ab1cfbd16c1dc99","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c5170bd2973dc561","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -708,6 +728,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -718,6 +739,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -733,6 +755,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],
@@ -754,16 +779,16 @@
 }
 ## stopped
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7af6512d9b088472","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"06cf2e934fda52e8","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # stopped
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7af6512d9b088472","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"9db70d0e7166d191","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8220c3dd0c89cc3","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a6d9feeb0b6f1ac6","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3808a38b4cfea619","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"06cf2e934fda52e8","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2bd0821cfb5c7e59","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c3b05f8c9f3932f3","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f6c8de3e26d07e9e","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"deeef7e3514d91c1","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"idle","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # working
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -865,6 +890,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -875,6 +901,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -890,6 +917,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],
@@ -911,14 +941,14 @@
 }
 ## resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # another session
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
 {"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"26ec2b5e6beaa1ab","status":"working","turns":[]}
 # resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"faab1c91a8de4edd","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
-{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5e447d77929305f0","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65","f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3175c30647bd3df3","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
+{"change":{"changedTurnIds":["f0ba8196-42db-4d68-990a-5e2f43d66e65"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ffb5e39d4d3b28d9","status":"working","turns":["f0ba8196-42db-4d68-990a-5e2f43d66e65","f0ba8196-42db-4d68-990a-5e2f43d66e65"]}
 # final
 {
  "agentSession": "session-1",
@@ -1020,6 +1050,7 @@
     "endTs": "2026-11-06T16:44:18.530Z",
     "entries": [
      {
+      "endTs": "2026-11-06T16:44:17.951Z",
       "id": "toolu_01DrvZyFymvWwh26YMMEg6mn",
       "input": {
        "command": "echo scrubbed",
@@ -1030,6 +1061,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T16:43:47.872Z",
       "status": "done"
      },
      {
@@ -1045,6 +1077,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    },
    {
@@ -1052,6 +1087,9 @@
     "headings": [],
     "id": "f0ba8196-42db-4d68-990a-5e2f43d66e65",
     "prompt": "Run the long command in the foreground.",
+    "promptFacts": {
+     "mode": "bypassPermissions"
+    },
     "ts": "2026-11-06T16:43:46.861Z"
    }
   ],

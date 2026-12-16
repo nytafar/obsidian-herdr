@@ -302,7 +302,7 @@ export function findReceipt(
 			const after = t > markAt || e >= mark.entries || mark.open.has(entry.id);
 			const text = receiptText(entry, expectation, after, callKind);
 			if (text === null) continue;
-			return { receipt: { kind: 'result', text, isError: entry.status === 'error' }, turnId: turn.id };
+			return { receipt: { kind: 'result', text, isError: entry.status === 'error' || entry.status === 'declined' }, turnId: turn.id };
 		}
 	}
 	return null;

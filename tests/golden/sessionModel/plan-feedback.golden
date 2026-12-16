@@ -1,6 +1,6 @@
 ## whole
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -177,6 +177,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -184,6 +185,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -194,9 +196,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -207,9 +211,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -220,6 +226,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -228,6 +235,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -238,6 +246,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -246,6 +255,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -255,6 +265,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -265,8 +276,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    }
   ],
   "window": {
@@ -287,12 +303,12 @@
 }
 ## chunks
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1077f32a13e444c7","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c91e3055f7cebca3","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4bc9e84835eaad5e","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4faa6c9c6351423e","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"98b6f9cb38f95572","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e54026d3c2027bc0","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a877da262fbcbb43","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a77f8492e4a9d072","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"67c46cb209d4aa20","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"90a14ef29dc8b4b6","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -469,6 +485,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -476,6 +493,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -486,9 +504,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -499,9 +519,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -512,6 +534,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -520,6 +543,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -530,6 +554,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -538,6 +563,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -547,6 +573,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -557,8 +584,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    }
   ],
   "window": {
@@ -579,13 +611,13 @@
 }
 ## restart
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5ebdd729ed8af525","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f1c87e4229d60b8b","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # replaced
-{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"c91e3055f7cebca3","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a877da262fbcbb43","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # replaced with nothing yet
 {"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -762,6 +794,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -769,6 +802,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -779,9 +813,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -792,9 +828,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -805,6 +843,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -813,6 +852,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -823,6 +863,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -831,6 +872,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -840,6 +882,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -850,8 +893,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    }
   ],
   "window": {
@@ -872,10 +920,10 @@
 }
 ## nearEnd
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["msg_011CgmwF73qAR2fUL6zeTGbj"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"615373663b04b3ec","status":"working","turns":["msg_011CgmwF73qAR2fUL6zeTGbj"]}
+{"change":{"changedTurnIds":["msg_011CgmwF73qAR2fUL6zeTGbj"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"85d3a4ab579e3589","status":"working","turns":["msg_011CgmwF73qAR2fUL6zeTGbj"]}
 # load earlier, pass 0
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"615373663b04b3ec","status":"working","turns":["msg_011CgmwF73qAR2fUL6zeTGbj"]}
-{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5de1a1b0313af5fb","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"85d3a4ab579e3589","status":"working","turns":["msg_011CgmwF73qAR2fUL6zeTGbj"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5a3c666a7ab693f5","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -1052,6 +1100,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -1059,6 +1108,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -1069,9 +1119,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -1082,9 +1134,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -1095,6 +1149,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -1103,6 +1158,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -1113,6 +1169,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -1121,6 +1178,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -1130,6 +1188,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -1140,8 +1199,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    }
   ],
   "window": {
@@ -1162,10 +1226,10 @@
 }
 ## pages
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bcfc20f4c4b414bf","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2b016364de647f21","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8617d6239872a9f","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5de1a1b0313af5fb","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"42afe6351cc0bce7","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"26c04d558e544194","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"fbe6547702d9bb57","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5a3c666a7ab693f5","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -1342,6 +1406,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -1349,6 +1414,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -1359,9 +1425,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -1372,9 +1440,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -1385,6 +1455,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -1393,6 +1464,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -1403,6 +1475,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -1411,6 +1484,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -1420,6 +1494,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -1430,8 +1505,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    }
   ],
   "window": {
@@ -1452,19 +1532,19 @@
 }
 ## stopped
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5ebdd729ed8af525","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f1c87e4229d60b8b","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # stopped
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5ebdd729ed8af525","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6ae9bc88303db13b","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"6878132154f39c3f","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4d3d5887258fe66c","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4faa6c9c6351423e","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"02a92fbe78b6aa9b","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"3254345fdde723b3","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"98b6f9cb38f95572","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f1c87e4229d60b8b","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7a03be87d88ecfbb","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"5411da8af3aa7a80","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e28a06ab4fc477de","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"67c46cb209d4aa20","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8c2fe52af8314832","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ce83cdf746477810","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"522d33dd35f25a81","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"idle","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # working
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -1641,6 +1721,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -1648,6 +1729,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -1658,9 +1740,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -1671,9 +1755,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -1684,6 +1770,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -1692,6 +1779,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -1702,6 +1790,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -1710,6 +1799,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -1719,6 +1809,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -1729,8 +1820,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    }
   ],
   "window": {
@@ -1751,14 +1847,14 @@
 }
 ## resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # another session
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"20f79a2a5e49f597","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"8af418e20b7257b5","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # resumed
 {"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"7aed9279065a0537","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
-{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a87e40d510ab1cd8","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2","183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e26f76ea4b70079","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2"]}
+{"change":{"changedTurnIds":["183668fd-8b4e-4bf0-b132-7850188948d2"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"4cf51af113174f72","status":"working","turns":["183668fd-8b4e-4bf0-b132-7850188948d2","183668fd-8b4e-4bf0-b132-7850188948d2"]}
 # final
 {
  "agentSession": "session-1",
@@ -1935,6 +2031,7 @@
   "turns": [
    {
     "endTs": "2026-11-06T15:47:29.200Z",
+    "endedTs": "2026-11-06T15:47:29.232Z",
     "entries": [
      {
       "kind": "thinking",
@@ -1942,6 +2039,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:13.084Z",
       "id": "toolu_01KSHzs8noSTZEJuRBUGTiCA",
       "input": {
        "content": "scrubbed",
@@ -1952,9 +2050,11 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:13.097Z",
       "id": "toolu_016CzMn7aoJVa9MnPFDaXckj",
       "input": {
        "max_results": 1,
@@ -1965,9 +2065,11 @@
       "notification": null,
       "report": null,
       "result": "",
+      "startTs": "2026-11-06T15:47:12.951Z",
       "status": "done"
      },
      {
+      "endTs": "2026-11-06T15:47:21.035Z",
       "id": "toolu_01ABvLikPjzsNLcWz645fVPY",
       "input": {
        "plan": "Create c.txt.\n",
@@ -1978,6 +2080,7 @@
       "notification": null,
       "report": null,
       "result": "User has approved your plan. You can now start coding.\n\n## Approved Plan:\nCreate c.txt.\n\n\nalso write the word twice",
+      "startTs": "2026-11-06T15:47:13.685Z",
       "status": "done"
      },
      {
@@ -1986,6 +2089,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:24.270Z",
       "id": "toolu_01XmSJztxKhdohYZh63ryere",
       "input": {
        "content": "scrubbed",
@@ -1996,6 +2100,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:23.436Z",
       "status": "done"
      },
      {
@@ -2004,6 +2109,7 @@
       "text": ""
      },
      {
+      "endTs": "2026-11-06T15:47:27.610Z",
       "id": "toolu_01KitrnFHLe8e1x4ANMpgHkv",
       "input": {
        "file_path": "/home/user/project/c.txt"
@@ -2013,6 +2119,7 @@
       "notification": null,
       "report": null,
       "result": "scrubbed output",
+      "startTs": "2026-11-06T15:47:26.487Z",
       "status": "done"
      },
      {
@@ -2023,8 +2130,13 @@
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
+    "outcome": "completed",
     "prompt": "Plan a one-step change and ask me to approve it.",
-    "ts": "2026-11-06T15:47:10.689Z"
+    "promptFacts": {
+     "mode": "plan"
+    },
+    "ts": "2026-11-06T15:47:10.689Z",
+    "workedMs": 11244
    },
    {
     "endTs": "2026-11-06T15:47:12.662Z",
@@ -2045,12 +2157,16 @@
       "notification": null,
       "report": null,
       "result": null,
+      "startTs": "2026-11-06T15:47:12.662Z",
       "status": "pending"
      }
     ],
     "headings": [],
     "id": "183668fd-8b4e-4bf0-b132-7850188948d2",
     "prompt": "Plan a one-step change and ask me to approve it.",
+    "promptFacts": {
+     "mode": "plan"
+    },
     "ts": "2026-11-06T15:47:10.689Z"
    }
   ],

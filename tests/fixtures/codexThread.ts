@@ -131,12 +131,19 @@ export function serverView(turns: readonly WireTurn[], events: readonly CodexEve
 		if (at >= 0) turn.items[at] = clone(item);
 		else turn.items.push(clone(item));
 	};
+	// The times a turn carries, which the server keeps and shows again.
+	const times = (turn: WireTurn, from: WireTurn): void => {
+		if (from.startedAt !== undefined) turn.startedAt = from.startedAt;
+		if (from.completedAt !== undefined) turn.completedAt = from.completedAt;
+		if (from.durationMs !== undefined) turn.durationMs = from.durationMs;
+	};
 	for (const event of events) {
-		if (event.type === 'turnStarted') ensure(event.turn.id);
+		if (event.type === 'turnStarted') times(ensure(event.turn.id), event.turn);
 		else if (event.type === 'turnCompleted') {
 			const turn = ensure(event.turn.id);
 			turn.status = event.turn.status;
 			turn.error = event.turn.error;
+			times(turn, event.turn);
 		} else if (event.type === 'itemStarted') {
 			if (event.item.type !== 'agentMessage' && event.item.type !== 'reasoning') put(ensure(event.turnId), event.item);
 		} else if (event.type === 'itemCompleted') put(ensure(event.turnId), event.item);

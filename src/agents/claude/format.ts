@@ -40,12 +40,25 @@ const EXIT_PLAN_MODE = 'ExitPlanMode';
  */
 const TOOL_KINDS: Readonly<Record<string, ToolKind>> = {
 	bash: 'bash',
+	// Reading a background command's output and stopping one are work on a
+	// command, as is the Windows shell (2.1.318 to 2.1.332, and the older names).
+	bashoutput: 'bash',
+	killshell: 'bash',
+	killbash: 'bash',
+	powershell: 'bash',
 	read: 'read',
+	// Older Claude Code's reads of a folder, a file and a notebook.
+	ls: 'read',
+	view: 'read',
+	notebookread: 'read',
 	edit: 'edit',
 	multiedit: 'edit',
 	notebookedit: 'edit',
 	write: 'write',
 	grep: 'grep',
+	// A search of the tools Claude may load, by a query, and the older search.
+	toolsearch: 'grep',
+	search: 'grep',
 	glob: 'glob',
 	webfetch: 'webfetch',
 	websearch: 'websearch',

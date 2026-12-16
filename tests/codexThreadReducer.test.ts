@@ -172,7 +172,7 @@ describe('§9.1: Codex items in the neutral model', () => {
 			[completed(turn('t3', 'failed', [], 'model unavailable'))],
 		);
 		expect(state.turns.map((t) => t.outcome ?? null)).toEqual(['completed', 'aborted', 'failed', null]);
-		expect(state.turns[2]?.entries).toEqual([{ kind: 'notice', text: 'model unavailable', at: '' }]);
+		expect(state.turns[2]?.entries).toEqual([{ kind: 'notice', text: 'model unavailable', at: '', tone: 'warn' }]);
 	});
 
 	it('the vocabulary is not a format: the native view is still not offered for Codex by kind', () => {
