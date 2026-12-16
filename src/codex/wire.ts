@@ -603,8 +603,11 @@ export type CodexEvent =
 	| { type: 'itemStarted'; threadId: string; turnId: string; item: WireItem }
 	| { type: 'itemCompleted'; threadId: string; turnId: string; item: WireItem }
 	| { type: 'agentMessageDelta'; threadId: string; turnId: string; itemId: string; delta: string }
-	/** Text of a reasoning item's summary as it streams; the parts run together until the item completes. */
-	| { type: 'reasoningSummaryDelta'; threadId: string; turnId: string; itemId: string; delta: string }
+	/**
+	 * Text of a reasoning item's summary as it streams, with the section it
+	 * belongs to (`summaryIndex`, from 0); null where the server gave none.
+	 */
+	| { type: 'reasoningSummaryDelta'; threadId: string; turnId: string; itemId: string; delta: string; summaryIndex: number | null }
 	| { type: 'commandOutputDelta'; threadId: string; turnId: string; itemId: string; delta: string }
 	| { type: 'serverRequestResolved'; threadId: string; requestId: WireId }
 	/** The turn's plan, whole: each update replaces the last (§11.4). */
@@ -682,13 +685,11 @@ export function parseNotification(method: string, params: unknown): CodexEvent |
 			const itemId = text(p.itemId);
 			const delta = text(p.delta);
 			if (threadId === null || turnId === null || itemId === null || delta === null) return null;
+			if (method === CODEX_METHOD.reasoningSummaryDelta) {
+				return { type: 'reasoningSummaryDelta', threadId, turnId, itemId, delta, summaryIndex: int(p.summaryIndex) };
+			}
 			return {
-				type:
-					method === CODEX_METHOD.agentMessageDelta
-						? 'agentMessageDelta'
-						: method === CODEX_METHOD.reasoningSummaryDelta
-							? 'reasoningSummaryDelta'
-							: 'commandOutputDelta',
+				type: method === CODEX_METHOD.agentMessageDelta ? 'agentMessageDelta' : 'commandOutputDelta',
 				threadId,
 				turnId,
 				itemId,
