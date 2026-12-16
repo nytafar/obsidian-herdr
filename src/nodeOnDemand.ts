@@ -9,63 +9,16 @@
  * mobile never uses them. Anything mobile does use stays off Node altogether
  * (`./hostTimers.ts`, `./posixPath.ts`).
  *
- * Each accessor opens with the `Platform.isDesktop` guard Obsidian's community
- * review accepts around a Node `require` (`obsidianmd/no-nodejs-modules`), so
- * this file is the one place in `src/` that names a Node module at run time.
- * Types come from `import('node:x').T` queries, which load nothing.
+ * This module names no Node module and does not import `obsidian`: it asks
+ * the host that was installed for the place the code runs in. In Obsidian
+ * that is `./obsidianNode.ts`, which `src/entry.ts` loads before either half
+ * and which holds the `Platform.isDesktop` guard around each `require`.
+ * Outside Obsidian (a Node server that parses transcripts with this code) the
+ * embedder installs its own with {@link useNodeHost}. With no host, every
+ * accessor throws as it does on mobile.
  *
- * `tests/bundle.test.ts` loads the built bundle as mobile under a `require`
- * that throws, which is what holds that line.
+ * Types come from `import('node:x').T` queries, which load nothing.
  */
-
-import { Platform } from 'obsidian';
-
-/* eslint-disable @typescript-eslint/no-require-imports -- each is required on first use, as described above */
-
-function desktopOnly(name: string): Error {
-	return new Error(`${name} is only available on desktop`);
-}
-
-export function nodeOs(): typeof import('node:os') {
-	if (!Platform.isDesktop) throw desktopOnly('node:os');
-	return require('node:os') as typeof import('node:os');
-}
-
-export function nodePath(): typeof import('node:path') {
-	if (!Platform.isDesktop) throw desktopOnly('node:path');
-	return require('node:path') as typeof import('node:path');
-}
-
-export function nodeFs(): typeof import('node:fs') {
-	if (!Platform.isDesktop) throw desktopOnly('node:fs');
-	return require('node:fs') as typeof import('node:fs');
-}
-
-export function nodeFsPromises(): typeof import('node:fs/promises') {
-	if (!Platform.isDesktop) throw desktopOnly('node:fs/promises');
-	return require('node:fs/promises') as typeof import('node:fs/promises');
-}
-
-export function nodeCrypto(): typeof import('node:crypto') {
-	if (!Platform.isDesktop) throw desktopOnly('node:crypto');
-	return require('node:crypto') as typeof import('node:crypto');
-}
-
-export function nodeChildProcess(): typeof import('node:child_process') {
-	if (!Platform.isDesktop) throw desktopOnly('node:child_process');
-	return require('node:child_process') as typeof import('node:child_process');
-}
-
-export function nodeNet(): typeof import('node:net') {
-	if (!Platform.isDesktop) throw desktopOnly('node:net');
-	return require('node:net') as typeof import('node:net');
-}
-
-export function nodeTimers(): typeof import('node:timers') {
-	if (!Platform.isDesktop) throw desktopOnly('node:timers');
-	return require('node:timers') as typeof import('node:timers');
-}
-/* eslint-enable @typescript-eslint/no-require-imports -- the end of the on-demand requires */
 
 /** What macOS says about this app's use of a capture device. */
 export type MediaAccessStatus = 'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown';
@@ -77,18 +30,75 @@ export interface MicrophoneAccess {
 }
 
 /**
- * macOS's microphone access for Obsidian, through `electron.remote`, as
- * Obsidian's own audio recorder reaches it. Null off desktop, or where the
- * app does not expose it.
+ * Where Node's built-ins come from. Each accessor loads its module on first
+ * use and throws where the place has none.
+ */
+export interface NodeHost {
+	os(): typeof import('node:os');
+	path(): typeof import('node:path');
+	fs(): typeof import('node:fs');
+	fsPromises(): typeof import('node:fs/promises');
+	crypto(): typeof import('node:crypto');
+	childProcess(): typeof import('node:child_process');
+	net(): typeof import('node:net');
+	timers(): typeof import('node:timers');
+	/** macOS's microphone access for the app, or null where there is none to ask. */
+	microphoneAccess?(): MicrophoneAccess | null;
+}
+
+let installed: NodeHost | null = null;
+
+/**
+ * Makes `host` the source of Node's built-ins for every module on this seam.
+ * Returns the one it replaces, null for none.
+ */
+export function useNodeHost(host: NodeHost | null): NodeHost | null {
+	const before = installed;
+	installed = host;
+	return before;
+}
+
+function host(name: string): NodeHost {
+	if (!installed) throw new Error(`${name} is only available on desktop`);
+	return installed;
+}
+
+export function nodeOs(): typeof import('node:os') {
+	return host('node:os').os();
+}
+
+export function nodePath(): typeof import('node:path') {
+	return host('node:path').path();
+}
+
+export function nodeFs(): typeof import('node:fs') {
+	return host('node:fs').fs();
+}
+
+export function nodeFsPromises(): typeof import('node:fs/promises') {
+	return host('node:fs/promises').fsPromises();
+}
+
+export function nodeCrypto(): typeof import('node:crypto') {
+	return host('node:crypto').crypto();
+}
+
+export function nodeChildProcess(): typeof import('node:child_process') {
+	return host('node:child_process').childProcess();
+}
+
+export function nodeNet(): typeof import('node:net') {
+	return host('node:net').net();
+}
+
+export function nodeTimers(): typeof import('node:timers') {
+	return host('node:timers').timers();
+}
+
+/**
+ * macOS's microphone access for the app. Null off desktop, or where the app
+ * does not expose it.
  */
 export function electronMicrophoneAccess(): MicrophoneAccess | null {
-	if (!Platform.isDesktop) return null;
-	try {
-		// eslint-disable-next-line @typescript-eslint/no-require-imports -- required on first use, desktop only, as above
-		const electron = require('electron') as { remote?: { systemPreferences?: Partial<MicrophoneAccess> } };
-		const prefs = electron.remote?.systemPreferences;
-		return prefs?.getMediaAccessStatus && prefs.askForMediaAccess ? (prefs as MicrophoneAccess) : null;
-	} catch {
-		return null;
-	}
+	return installed?.microphoneAccess?.() ?? null;
 }

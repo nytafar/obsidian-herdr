@@ -43,7 +43,7 @@ plugin) holds general plugin conventions.
   and the only top-level code that runs on both platforms: it `require`s
   `src/mobile/plugin.ts` on mobile and `src/main.ts` (the desktop plugin) on
   desktop, and esbuild keeps each half unevaluated until then. The entry
-  imports nothing but `obsidian`. Nothing under `src/mobile/` imports `node:*`,
+  imports nothing but `obsidian` and `src/obsidianNode.ts`. Nothing under `src/mobile/` imports `node:*`,
   `electron` or the desktop plugin, and nothing it imports may need Node at
   load: a lint rule covers the folder and `tests/bundle.test.ts` loads the
   built bundle as mobile under a `require` that throws. No regex lookbehind
@@ -51,7 +51,9 @@ plugin) holds general plugin conventions.
   Code both halves share takes its timers from `src/hostTimers.ts` (the
   desktop-only `src/timers.ts` points them at Node's when it loads) and reaches
   Node-only calls on first use through `src/nodeOnDemand.ts`, never with a
-  top-level `node:*` import.
+  top-level `node:*` import. `nodeOnDemand.ts` imports neither Node nor
+  `obsidian`: it asks the host `src/obsidianNode.ts` installs from the entry,
+  so the modules on it also run outside Obsidian.
 - No code from Whip (KaminariOS/whip, AGPL). Read it for behaviour only.
 - Obsidian guidelines are rules: `this.app` never global `app`; `registerEvent`,
   `registerDomEvent`, `registerInterval` for everything that must be torn down;

@@ -9,7 +9,9 @@
  * instead: esbuild wraps a module reached through `require()` in a function
  * that runs on the first call, together with everything only it imports. The
  * choice below is therefore the only top-level code that runs on both
- * platforms, and it may import nothing but `obsidian`.
+ * platforms, and it may import nothing but `obsidian` and `./obsidianNode`.
+ * That module installs where Node's built-ins come from (`./nodeOnDemand.ts`)
+ * before either half loads, and itself loads none of them until one is used.
  *
  * `require` and not `import()`: Obsidian reads the plugin class from this
  * module's exports synchronously, and a dynamic import would resolve too late.
@@ -18,6 +20,7 @@
  * that throws on everything but `obsidian`, which is what keeps this true.
  */
 import { Platform, type Plugin } from 'obsidian';
+import './obsidianNode';
 
 type PluginClass = new (...args: ConstructorParameters<typeof Plugin>) => Plugin;
 
