@@ -119,3 +119,41 @@ describe('Claude as the built-in voice profile', () => {
 		expect(voice.active()?.profile).toMatchObject({ id: CLAUDE_PROFILE_ID, language: 'no' });
 	});
 });
+
+describe('Claude behind a server that checks for itself', () => {
+	it("asks the given check, not the machine, and shows Claude by what it says", async () => {
+		const asked: string[] = [];
+		let lacks: string | null = 'Claude Code was not found.';
+		const host: DictationHost = {
+			id: 'gjetr-live',
+			cwd: '',
+			request: async () => {
+				throw new Error('not asked');
+			},
+		};
+		const voice = new VoiceService({
+			store: { loadLocalStorage: () => null, saveLocalStorage: () => undefined },
+			secrets: null,
+			stopWhenHidden: true,
+			dictationHost: () => host,
+			claudeLacks: async (h) => (asked.push(h.id), lacks),
+		});
+		voice.changed();
+		await settle();
+		expect(asked).toEqual(['gjetr-live']);
+		expect(voice.claudeUnavailable()).toBe('Claude Code was not found.');
+		expect(voice.activeId()).toBeNull();
+		lacks = null;
+		const again = new VoiceService({
+			store: { loadLocalStorage: () => null, saveLocalStorage: () => undefined },
+			secrets: null,
+			stopWhenHidden: true,
+			dictationHost: () => host,
+			claudeLacks: async () => lacks,
+		});
+		again.changed();
+		await settle();
+		expect(again.claudeUnavailable()).toBeNull();
+		expect(again.activeId()).toBe(CLAUDE_PROFILE_ID);
+	});
+});

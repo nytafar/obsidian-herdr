@@ -79,6 +79,12 @@ export interface VoiceServiceOptions {
 	stopWhenHidden: boolean;
 	/** The connected herdr-core, where Claude Code dictates (#199); left out, or null, for none. */
 	dictationHost?: () => DictationHost | null;
+	/**
+	 * Why the connected machine cannot dictate through Claude; null when it can. Left out, Claude Code's
+	 * own check run there through {@link dictationHost}. A device whose Claude runs behind a server that
+	 * does the check itself (Gjetr Live) asks that server instead.
+	 */
+	claudeLacks?: (host: DictationHost) => Promise<string | null>;
 	backends?: VoiceBackends;
 	/** A recorder per take; left out, the microphone of the window the mic is in. */
 	recorder?: () => VoiceRecorder;
@@ -479,7 +485,7 @@ export class VoiceService {
 		if (host.id === this.claudeHost) return;
 		this.claudeHost = host.id;
 		this.claudeLacks = undefined;
-		claudeVoiceLacks(host).then(
+		(this.options.claudeLacks ?? claudeVoiceLacks)(host).then(
 			(lacks) => {
 				if (this.claudeHost !== host.id) return;
 				this.claudeLacks = lacks;
