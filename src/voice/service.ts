@@ -132,6 +132,8 @@ export const CLAUDE_PROFILE_ID = 'gjetr-claude';
 const OFF = 'off';
 /** Local storage: the language this device dictates to Claude in. */
 export const CLAUDE_LANGUAGE_KEY = 'gjetr-voice-claude-language';
+/** Claude hears which language is spoken, and settles on it as the take goes on; languages can be mixed. */
+export const CLAUDE_AUTO_LANGUAGE = 'auto';
 
 /** What a voice input shows for the active profile. */
 export interface ActiveVoice extends VoiceSource {
@@ -452,15 +454,19 @@ export class VoiceService {
 			...blankProfile(CLAUDE_PROFILE_ID),
 			label: 'Claude',
 			backend: 'claude-voice',
-			language: this.claudeLanguage(),
+			// Empty: Claude is given no language and finds it itself.
+			language: this.claudeLanguage() === CLAUDE_AUTO_LANGUAGE ? '' : this.claudeLanguage(),
 		};
 	}
 
-	/** The language this device dictates to Claude in: the one chosen, else the one of an earlier Claude profile, else the device's. */
+	/**
+	 * The language this device dictates to Claude in, or {@link CLAUDE_AUTO_LANGUAGE}: the one chosen, else the
+	 * one of an earlier Claude profile, else auto, which settles on what is spoken and lets languages be mixed.
+	 */
 	claudeLanguage(): string {
 		const chosen = this.options.store.loadLocalStorage(CLAUDE_LANGUAGE_KEY);
-		const device = typeof navigator === 'undefined' ? '' : navigator.language;
-		return [chosen, this.claudeProfiles()[0]?.language, device].map((code) => (typeof code === 'string' ? claudeLanguageCode(code) : null)).find((code) => code !== null) ?? 'en';
+		if (chosen === CLAUDE_AUTO_LANGUAGE) return CLAUDE_AUTO_LANGUAGE;
+		return [chosen, this.claudeProfiles()[0]?.language].map((code) => (typeof code === 'string' ? claudeLanguageCode(code) : null)).find((code) => code !== null) ?? CLAUDE_AUTO_LANGUAGE;
 	}
 
 	setClaudeLanguage(code: string): void {
