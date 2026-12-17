@@ -40,7 +40,7 @@ import {
 import type { ProviderVoice } from './elevenlabs';
 import { formatExtraFields, parseExtraFields } from './profiles';
 import { CLAUDE_LANGUAGES } from './claudeVoice';
-import { CLAUDE_PROFILE_ID, type VoiceService } from './service';
+import { CLAUDE_AUTO_LANGUAGE, CLAUDE_PROFILE_ID, type VoiceService } from './service';
 import { runMicrophoneTest } from './testCommand';
 import { runReadAloudTest } from './readAloudTest';
 import type { VoiceRoute } from './types';
@@ -230,6 +230,7 @@ export function renderVoiceInputSettings(containerEl: HTMLElement, host: VoiceSe
 		.setName('Language for Claude')
 		.setDesc(reason ? `What you speak when Claude transcribes on this device. Not available: ${reason}` : 'What you speak when Claude transcribes on this device.')
 		.addDropdown((dropdown) => {
+			dropdown.addOption(CLAUDE_AUTO_LANGUAGE, 'Auto (finds it, and you can mix)');
 			for (const [code, name] of Object.entries(CLAUDE_LANGUAGES)) dropdown.addOption(code, name);
 			dropdown.setValue(voice.claudeLanguage()).onChange((value) => voice.setClaudeLanguage(value));
 		});

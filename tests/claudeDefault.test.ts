@@ -157,3 +157,22 @@ describe('Claude behind a server that checks for itself', () => {
 		expect(again.activeId()).toBe(CLAUDE_PROFILE_ID);
 	});
 });
+
+describe("Claude's language", () => {
+	it('is auto with nothing chosen: Claude is given none, finds it, and languages can be mixed', async () => {
+		const { voice, changed } = setup();
+		await changed();
+		expect(voice.claudeLanguage()).toBe('auto');
+		expect(voice.active()?.profile).toMatchObject({ id: CLAUDE_PROFILE_ID, language: '' });
+	});
+
+	it('is the one chosen, and auto again when that is chosen', async () => {
+		const { voice, changed } = setup();
+		await changed();
+		voice.setClaudeLanguage('no');
+		expect(voice.active()?.profile.language).toBe('no');
+		voice.setClaudeLanguage('auto');
+		expect(voice.claudeLanguage()).toBe('auto');
+		expect(voice.active()?.profile.language).toBe('');
+	});
+});
