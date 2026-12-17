@@ -20,7 +20,7 @@
  */
 
 import { base64Bytes, utf8Bytes, utf8Text } from '../bytes';
-import { LABEL_DICTATION } from '../hc/model';
+import { LABEL_DICTATION } from '../hc/dictationLabel';
 import { setTimer } from '../hostTimers';
 import { floatToInt16, int16Base64, joinInt16, PCM_RATE, Resampler } from './pcm';
 import { VoiceError, type BackendTake, type FinishMode, type TakeContext, type VoiceAudio, type VoiceBackend, type VoiceResult } from './types';

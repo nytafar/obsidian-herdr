@@ -26,6 +26,7 @@ export const PACKAGE_FILES = [
 	'src/codex/wireContract.ts',
 	'src/hc/client.ts',
 	'src/hc/connection.ts',
+	'src/hc/dictationLabel.ts',
 	'src/hc/frames.ts',
 	'src/hc/portableTimers.ts',
 	'src/hc/streams.ts',
@@ -54,4 +55,8 @@ export const PACKAGE_FILES = [
 	'src/runtimes.ts',
 	'src/sessionHook/label.ts',
 	'src/timers.ts',
+	'src/voice/claudeVoice.ts',
+	'src/voice/pcm.ts',
+	'src/voice/types.ts',
+	'src/voice/windowsAudio.ts',
 ];
