@@ -16,6 +16,7 @@
  *   vault, then terminals whose cwd is under the vault root.
  */
 
+import { LABEL_DICTATION } from './dictationLabel';
 import { isUnder, stripTitleSpinner, type ControlledSession, type PaneState, type ResolutionMethod } from '../herdr/scope';
 import type { AgentStatus } from '../herdr/types.gen';
 import { WRAPPER_RECORD_APP, WRAPPER_RECORD_ID } from '../claude/streamWrapper';
@@ -40,12 +41,8 @@ export const LABEL_PINNED = 'herdr.pinned';
  * foreground it does not recognise never drops a row it started.
  */
 export const LABEL_AGENT = 'obsidian-herdr.agent';
-/**
- * On the hidden terminal where Claude Code dictates (#199), the dictation
- * language it was started with. It runs in the vault's folder and is no agent
- * of the user's, so no list shows it.
- */
-export const LABEL_DICTATION = 'gjetr.dictation';
+// The hidden dictation terminal's label has its own file, for the voice package.
+export { LABEL_DICTATION };
 /**
  * On a controlled Claude terminal (ADR-0021, #216), the Claude session id the
  * stream wrapper was started with. Its presence marks the terminal as
