@@ -229,12 +229,15 @@ export interface PromptFacts {
 }
 
 /**
- * A picture the human sent with a prompt (#129). The bytes stay in the
- * transcript: the entry says where they are, the record and which of its
- * images, and the view reads them through the agent's format when it shows
- * the thumbnail (#144), so a session's pictures are never all held at once.
- * Placed first in its turn's entries, so it reads under the prompt it came
- * with; a steer's follow the steer.
+ * A picture the human sent with a prompt (#129), or one the agent looked at
+ * through a call: a screenshot, an image file it read (gjetr-live ADR-0018).
+ * The bytes stay in the transcript: the entry says where they are, the
+ * record and which of its images (every image block of the record in order,
+ * those inside a tool result too), and the view reads them through the
+ * agent's format when it shows the thumbnail (#144), so a session's pictures
+ * are never all held at once. A prompt's are placed first in its turn's
+ * entries, so they read under the prompt they came with; a steer's follow the
+ * steer; a call's follow the entries there when its result came.
  */
 export interface ImageEntry {
 	kind: 'image';

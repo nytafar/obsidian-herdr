@@ -1490,9 +1490,26 @@ button.herdr-native-session-context {
 	color: var(--text-error);
 }
 
-/* A picture sent with the prompt, as a placeholder under it (#129). */
 /*
- * A prompt's image (#144): its label until the thumbnail is read, then the
+ * Pictures side by side (gjetr-live ADR-0018): a prompt's, under it, or what
+ * the agent looked at, after its calls. The row wraps on a narrow pane.
+ */
+.herdr-native-images {
+	align-items: flex-start;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin: 0 0 var(--size-4-3);
+	padding: 0 0 0 calc(var(--size-4-3) + 3px);
+}
+
+/* A prompt's pictures sit close under it, as they did before they were a row (#129). */
+.herdr-native-prompt + .herdr-native-images {
+	margin-top: calc(-1 * var(--size-4-2));
+}
+
+/*
+ * One image (#144): its label until the thumbnail is there, then the
  * thumbnail, which opens full size on a click. A button, so it takes the
  * keyboard; its own chrome is dropped so it reads as the picture.
  */
@@ -1505,9 +1522,11 @@ button.herdr-native-session-context {
 	display: inline-flex;
 	font-size: var(--font-ui-small);
 	height: auto;
-	margin: calc(-1 * var(--size-4-2)) var(--size-4-2) var(--size-4-3) 0;
-	padding: 0 0 0 calc(var(--size-4-3) + 3px);
-	vertical-align: top;
+	margin: 0;
+	/* Two to a row at the most, so two wide screenshots sit side by side on a phone. */
+	max-width: calc(50% - var(--size-4-2) / 2);
+	min-width: 0;
+	padding: 0;
 }
 
 .herdr-native-image:disabled {
@@ -1518,9 +1537,11 @@ button.herdr-native-session-context {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
 	display: block;
+	height: auto;
 	max-height: 160px;
-	max-width: min(240px, 100%);
+	max-width: 100%;
 	object-fit: contain;
+	width: auto;
 }
 
 .herdr-native-image:focus-visible .herdr-native-image-thumb {

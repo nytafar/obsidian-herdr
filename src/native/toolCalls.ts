@@ -700,7 +700,12 @@ export type MarkEntry = ImageEntry | CompactionEntry | NoticeEntry | ShellEntry 
 
 /** One {@link MarkEntry} as an item, under its own kind. */
 export type MarkItem =
-	| { kind: 'image'; entry: ImageEntry }
+	/**
+	 * Pictures side by side: images with nothing visible between them, or
+	 * those the calls of one tool group looked at. `entry` is the first, which
+	 * names the row; `entries` all of them, in order.
+	 */
+	| { kind: 'image'; entry: ImageEntry; entries: ImageEntry[] }
 	| { kind: 'compaction'; entry: CompactionEntry }
 	| { kind: 'notice'; entry: NoticeEntry }
 	| { kind: 'shell'; entry: ShellEntry }
@@ -722,7 +727,7 @@ function rendersNothing(entry: TurnEntry): boolean {
 function markItem(entry: MarkEntry): MarkItem {
 	switch (entry.kind) {
 		case 'image':
-			return { kind: 'image', entry };
+			return { kind: 'image', entry, entries: [entry] };
 		case 'compaction':
 			return { kind: 'compaction', entry };
 		case 'notice':
@@ -753,33 +758,51 @@ export function turnItems(
 ): TurnItem[] {
 	const items: TurnItem[] = [];
 	let group: { kind: 'group'; tools: ToolEntry[] } | null = null;
+	// The row images join until something visible comes between: the run's
+	// calls do not end it, so what a run of calls looked at reads as one row
+	// after its group (gjetr-live ADR-0018).
+	let row: Extract<TurnItem, { kind: 'image' }> | null = null;
 
 	for (const entry of entries) {
 		if (rendersNothing(entry)) continue;
+		if (entry.kind === 'image') {
+			if (row) row.entries.push(entry);
+			else {
+				row = { kind: 'image', entry, entries: [entry] };
+				items.push(row);
+			}
+			continue;
+		}
 		if (entry.kind === 'text') {
 			group = null;
+			row = null;
 			items.push({ kind: 'text', entry });
 			continue;
 		}
 		if (entry.kind === 'thinking') {
 			group = null;
+			row = null;
 			items.push({ kind: 'thinking', entry });
 			continue;
 		}
 		if (entry.kind === 'steer') {
 			group = null;
+			row = null;
 			items.push({ kind: 'steer', entry });
 			continue;
 		}
 		if (entry.kind === 'notice') {
 			// The runtime speaking mid-work is not the agent stopping: like a
 			// vault change, it is drawn where it was written and the run goes on.
+			// Pictures after it read after it.
+			row = null;
 			items.push(markItem(entry));
 			continue;
 		}
 		if (entry.kind !== 'tool') {
 			// Visible, so it ends the run like a steer does.
 			group = null;
+			row = null;
 			items.push(markItem(entry));
 			continue;
 		}
@@ -792,6 +815,8 @@ export function turnItems(
 		if (!group) {
 			group = { kind: 'group', tools: [] };
 			items.push(group);
+			// A new run's pictures read after it, not in the row before it.
+			row = null;
 		}
 		group.tools.push(entry);
 		// The call itself folds into the group; what the subagent reported is
@@ -800,6 +825,7 @@ export function turnItems(
 		if (subagentReport(entry, table)) {
 			items.push({ kind: 'report', entry });
 			group = null;
+			row = null;
 		}
 		// A subagent at work reads after the group that holds its call, which
 		// goes on taking the calls after it (#147); one at work again, after

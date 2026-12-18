@@ -201,8 +201,17 @@ export interface TurnRendererOptions {
 	 * view (#144). Left out, an image is its label alone.
 	 */
 	readImage?: (image: ImageEntry) => Promise<ImageBytes | null>;
-	/** Shows an image full size, on a click on its thumbnail (#144). */
-	openImage?: (image: ShownImage) => void;
+	/**
+	 * Where an image can be fetched as a URL, which the view prefers to
+	 * {@link readImage} (gjetr-live ADR-0018: the app's shell serves a
+	 * session's images on the page's origin). Null for one it cannot serve.
+	 */
+	imageUrl?: (image: ImageEntry) => string | null;
+	/**
+	 * Shows an image full size, on a click on its thumbnail (#144). `entry` is
+	 * the one clicked, so a viewer can find its place among the session's.
+	 */
+	openImage?: (image: ShownImage, entry: ImageEntry) => void;
 	/**
 	 * The tool table of the session's format, which says what each call is
 	 * shown as (ADR-0010); read on every draw. Left out, every format's.
@@ -362,8 +371,8 @@ const ITEM_KINDS: ItemKinds = {
 		render: (item, context) => renderTodo(item.entry, context.facts.latestTodo, context),
 	},
 	image: {
-		signature: (item) => JSON.stringify([item.entry.mediaType, item.entry.record, item.entry.index]),
-		render: (item, context) => renderImage(item.entry, context),
+		signature: (item) => JSON.stringify(item.entries.map((entry) => [entry.mediaType, entry.record, entry.index])),
+		render: (item, context) => renderImages(item.entries, context),
 	},
 	compaction: {
 		signature: (item) => item.entry.summary,
@@ -1342,58 +1351,79 @@ function whenVisible(el: HTMLElement, component: Component, load: () => void): v
 }
 
 /**
- * A picture sent with the prompt (#144): a thumbnail, read from the
- * transcript only when it comes into view, so a long session's pictures are
- * not all read at open and none is held by the session model; a click shows
- * it full size. Until the bytes are there, and where they cannot be read, it
- * is the label.
+ * Pictures side by side (gjetr-live ADR-0018): those sent with the prompt, or
+ * those the agent looked at, each a thumbnail of its own in one row.
  */
-function renderImage(entry: ImageEntry, context: ItemContext): ItemDraw {
+function renderImages(entries: readonly ImageEntry[], context: ItemContext): ItemDraw {
+	const el = context.parent.createDiv({ cls: 'herdr-native-images' });
+	for (const entry of entries) renderImage(entry, el, context);
+	return { el };
+}
+
+/**
+ * One picture (#144): a thumbnail, fetched only when it comes into view, so a
+ * long session's pictures are not all read at open and none is held by the
+ * session model; a click shows it full size. Fetched by URL where the view is
+ * given one, else read from the transcript. Until it is there, and where it
+ * cannot be had, it is the label.
+ */
+function renderImage(entry: ImageEntry, parent: HTMLElement, context: ItemContext): void {
 	const label = imageLabel(entry);
-	const el = context.parent.createEl('button', {
+	const el = parent.createEl('button', {
 		cls: 'herdr-native-image',
 		attr: { type: 'button', 'aria-label': `Show ${label.toLowerCase()} full size` },
 	});
 	el.createSpan({ cls: 'herdr-native-image-label', text: label });
+	const url = entry.record ? (context.options.imageUrl?.(entry) ?? null) : null;
 	const read = context.options.readImage;
-	if (!read || !entry.record) {
+	if (!url && (!read || !entry.record)) {
 		el.disabled = true;
-		return { el };
+		return;
 	}
 	let live = true;
 	context.component.register(() => {
 		live = false;
 	});
 	let shown: Promise<ShownImage | null> | null = null;
-	const load = (): Promise<ShownImage | null> => {
-		shown ??= read(entry).then(
-			(bytes) => {
-				if (!live) return null;
-				// Not there (yet): a click asks again.
-				if (!bytes) {
-					shown = null;
-					return null;
-				}
-				const image = { src: `data:${bytes.mediaType || entry.mediaType};base64,${bytes.data}`, label };
-				el.empty();
-				el.createEl('img', { cls: 'herdr-native-image-thumb', attr: { src: image.src, alt: label } });
-				el.addClass('herdr-has-thumb');
-				return image;
-			},
-			() => {
-				shown = null;
-				return null;
-			},
+	let thumb: HTMLImageElement | null = null;
+	const show = (src: string): ShownImage | null => {
+		if (!live) return null;
+		el.empty();
+		const img = el.createEl('img', { cls: 'herdr-native-image-thumb', attr: { src, alt: label } });
+		thumb = img;
+		el.addClass('herdr-has-thumb');
+		// A URL the app could not serve: the label again, and a click asks again.
+		context.component.registerDomEvent(img, 'error', () => {
+			if (!live || thumb !== img) return;
+			thumb = null;
+			el.empty();
+			el.removeClass('herdr-has-thumb');
+			el.createSpan({ cls: 'herdr-native-image-label', text: label });
+			shown = null;
+		});
+		return { src, label };
+	};
+	const fetchImage = (): Promise<ShownImage | null> => {
+		if (url) return Promise.resolve().then(() => show(url));
+		return read!(entry).then(
+			// Not there (yet): a click asks again.
+			(bytes) => (bytes ? show(`data:${bytes.mediaType || entry.mediaType};base64,${bytes.data}`) : null),
+			() => null,
 		);
+	};
+	const load = (): Promise<ShownImage | null> => {
+		shown ??= fetchImage().then((image) => {
+			if (!image) shown = null;
+			return image;
+		});
 		return shown;
 	};
 	whenVisible(el, context.component, () => void load());
 	context.component.registerDomEvent(el, 'click', () => {
 		void load().then((image) => {
-			if (image && live) context.options.openImage?.(image);
+			if (image && live) context.options.openImage?.(image, entry);
 		});
 	});
-	return { el };
 }
 
 /**
