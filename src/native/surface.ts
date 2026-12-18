@@ -26,7 +26,7 @@ import type { PaneIdentity, StatusLine } from '../views/paneTerminal';
 import type { PaneSurface } from './paneSurface';
 import { subagentLabel, TodoIndex, turnActivity, type LatestTodo, type ToolGroupPresentation } from './toolCalls';
 import { TodoChip } from './todoList';
-import { earlierTurnCount, earlierUnread, type ToolEntry, type Turn } from './conversation';
+import { earlierTurnCount, earlierUnread, type ImageEntry, type ToolEntry, type Turn } from './conversation';
 import { PromptBox, type PromptBoxOptions, type PromptDraft, type PromptInputAttachment } from './promptBox';
 import type { PaneQueue, PromptQueueSource } from './promptQueue';
 import { QueueRows } from './queueRows';
@@ -190,10 +190,15 @@ export interface NativePaneSurfaceOptions {
 	 */
 	linkSourcePath?: () => string;
 	/**
-	 * Shows a prompt's image full size (#144). Defaults to a modal; a test
-	 * passes its own.
+	 * Shows an image full size (#144); `entry` is the one clicked. Defaults to
+	 * a modal; a test, or the app's gallery, passes its own.
 	 */
-	openImage?: (image: ShownImage) => void;
+	openImage?: (image: ShownImage, entry: ImageEntry) => void;
+	/**
+	 * Where an image can be fetched as a URL (gjetr-live ADR-0018), preferred
+	 * to reading it from the transcript. Left out, images are read.
+	 */
+	imageUrl?: (image: ImageEntry) => string | null;
 	/**
 	 * Shows a subagent's transcript, held for as long as it is shown (#147).
 	 * Defaults to a modal; a test passes its own.
@@ -369,13 +374,15 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			latestTodoId: () => this.latestTodo?.entryId ?? null,
 			copier: { write: (text) => navigator.clipboard.writeText(text), notify: (message) => this.notify(message) },
 			onTurnCreated: (turnEl) => follower.watchTurn(turnEl),
-			// A prompt's images, read from the transcript as they come into view
-			// and shown full size on a click (#144).
+			// The session's images, fetched as they come into view and shown full
+			// size on a click (#144): by URL where the app serves them, else read
+			// from the transcript.
 			readImage: (image) => this.model?.readImage?.(image) ?? Promise.resolve(null),
+			...(this.options.imageUrl ? { imageUrl: this.options.imageUrl } : {}),
 			// What each call is shown as is the session's format's (ADR-0010).
 			toolTable: () => this.model?.format,
-			openImage: (image) =>
-				this.options.openImage ? this.options.openImage(image) : new ImageModal(this.options.app, image).open(),
+			openImage: (image, entry) =>
+				this.options.openImage ? this.options.openImage(image, entry) : new ImageModal(this.options.app, image).open(),
 			openSubagent: (call) => this.openSubagent(call),
 			// A play button under each answer, on both halves (#206).
 			readAloud: () => readAloudOf(this.options.app),

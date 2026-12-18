@@ -276,6 +276,24 @@ function resultText(content: unknown): string {
 }
 
 /**
+ * The images in a `tool_result` block's content, as entries addressed by the
+ * record that carries them and their place among all of that record's images,
+ * counted from `first`, as {@link transcriptImage} counts them (gjetr-live
+ * ADR-0018).
+ */
+function resultImages(content: unknown, record: string, first: number): ImageEntry[] {
+	if (!Array.isArray(content) || !record) return [];
+	const images: ImageEntry[] = [];
+	for (const block of content) {
+		if (!isRecord(block) || block.type !== 'image') continue;
+		const index = first + images.length;
+		const source = isRecord(block.source) ? block.source : {};
+		images.push({ kind: 'image', id: `${record}#${index}`, record, index, mediaType: stringField(source, 'media_type') });
+	}
+	return images;
+}
+
+/**
  * What a string `user` line is, beyond a plain prompt.
  *
  * A slash command run at the keyboard reaches the transcript as three `user`
@@ -957,14 +975,28 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					let attached = false;
 					let answers = false;
 					let answered: ToolEntry | null = null;
+					// Images are counted across the whole record, as `transcriptImage` reads them back.
+					let imageIndex = 0;
 					for (const block of content) {
-						if (!isRecord(block) || block.type !== 'tool_result') continue;
+						if (!isRecord(block)) continue;
+						if (block.type === 'image') imageIndex++;
+						if (block.type !== 'tool_result') continue;
 						answers = true;
 						const toolUseId = stringField(block, 'tool_use_id');
 						const entry = draft.toolEntry(toolUseId);
+						const shown = resultImages(block.content, stringField(parsed, 'uuid'), imageIndex);
+						imageIndex += shown.length;
 						if (!entry) continue;
 						answered = entry;
 						entry.result = resultText(block.content);
+						// What the agent looked at (a screenshot, an image file it read):
+						// drawn after its call, in the turn that holds the call (gjetr-live ADR-0018).
+						const holder = draft.turnOf(toolUseId);
+						if (holder) {
+							for (const image of shown) {
+								if (!holder.entries.some((e) => e.kind === 'image' && e.id === image.id)) holder.entries.push(image);
+							}
+						}
 						const answeredAt = stringField(parsed, 'timestamp');
 						if (answeredAt) entry.endTs = answeredAt;
 						// A failed call and one the user refused both arrive as
@@ -1308,7 +1340,16 @@ export function transcriptImage(text: string, record: string, index: number): Im
 			: Array.isArray(attachment?.prompt)
 				? (attachment.prompt as unknown[])
 				: [];
-		const block = blocks.filter((candidate) => isRecord(candidate) && candidate.type === 'image')[index];
+		// Every image of the record in order, those inside a tool result too (gjetr-live ADR-0018).
+		const images: unknown[] = [];
+		for (const candidate of blocks) {
+			if (!isRecord(candidate)) continue;
+			if (candidate.type === 'image') images.push(candidate);
+			else if (candidate.type === 'tool_result' && Array.isArray(candidate.content)) {
+				for (const inner of candidate.content as unknown[]) if (isRecord(inner) && inner.type === 'image') images.push(inner);
+			}
+		}
+		const block = images[index];
 		const source = isRecord(block) && isRecord(block.source) ? block.source : null;
 		const data = source ? stringField(source, 'data') : '';
 		if (!source || !data) return null;

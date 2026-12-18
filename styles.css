@@ -1490,9 +1490,21 @@ button.herdr-native-session-context {
 	color: var(--text-error);
 }
 
-/* A picture sent with the prompt, as a placeholder under it (#129). */
 /*
- * A prompt's image (#144): its label until the thumbnail is read, then the
+ * Pictures side by side (gjetr-live ADR-0018): a prompt's, under it, or what
+ * the agent looked at, after its calls. The row wraps on a narrow pane.
+ */
+.herdr-native-images {
+	align-items: flex-start;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin: 0 0 var(--size-4-3);
+	padding: 0 0 0 calc(var(--size-4-3) + 3px);
+}
+
+/*
+ * One image (#144): its label until the thumbnail is there, then the
  * thumbnail, which opens full size on a click. A button, so it takes the
  * keyboard; its own chrome is dropped so it reads as the picture.
  */
@@ -1505,9 +1517,8 @@ button.herdr-native-session-context {
 	display: inline-flex;
 	font-size: var(--font-ui-small);
 	height: auto;
-	margin: calc(-1 * var(--size-4-2)) var(--size-4-2) var(--size-4-3) 0;
-	padding: 0 0 0 calc(var(--size-4-3) + 3px);
-	vertical-align: top;
+	margin: 0;
+	padding: 0;
 }
 
 .herdr-native-image:disabled {

@@ -124,7 +124,7 @@ describe('a picture sent with a prompt (#129)', () => {
 		const turnEl = el.find('herdr-native-turn');
 		expect(turnEl.children.map((child) => [...child.classList][0])).toEqual([
 			'herdr-native-prompt',
-			'herdr-native-image',
+			'herdr-native-images',
 			'herdr-native-block',
 			'herdr-native-reply-actions',
 		]);
