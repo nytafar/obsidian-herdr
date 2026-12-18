@@ -1503,6 +1503,11 @@ button.herdr-native-session-context {
 	padding: 0 0 0 calc(var(--size-4-3) + 3px);
 }
 
+/* A prompt's pictures sit close under it, as they did before they were a row (#129). */
+.herdr-native-prompt + .herdr-native-images {
+	margin-top: calc(-1 * var(--size-4-2));
+}
+
 /*
  * One image (#144): its label until the thumbnail is there, then the
  * thumbnail, which opens full size on a click. A button, so it takes the
@@ -1518,6 +1523,9 @@ button.herdr-native-session-context {
 	font-size: var(--font-ui-small);
 	height: auto;
 	margin: 0;
+	/* Two to a row at the most, so two wide screenshots sit side by side on a phone. */
+	max-width: calc(50% - var(--size-4-2) / 2);
+	min-width: 0;
 	padding: 0;
 }
 
@@ -1529,9 +1537,11 @@ button.herdr-native-session-context {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
 	display: block;
+	height: auto;
 	max-height: 160px;
-	max-width: min(240px, 100%);
+	max-width: 100%;
 	object-fit: contain;
+	width: auto;
 }
 
 .herdr-native-image:focus-visible .herdr-native-image-thumb {

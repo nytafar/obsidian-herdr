@@ -1393,7 +1393,7 @@ function renderImage(entry: ImageEntry, parent: HTMLElement, context: ItemContex
 		thumb = img;
 		el.addClass('herdr-has-thumb');
 		// A URL the app could not serve: the label again, and a click asks again.
-		img.addEventListener('error', () => {
+		context.component.registerDomEvent(img, 'error', () => {
 			if (!live || thumb !== img) return;
 			thumb = null;
 			el.empty();

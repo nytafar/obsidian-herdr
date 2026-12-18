@@ -51,7 +51,7 @@ const LINES = [
 ];
 const TEXT = LINES.join('\n');
 
-function entriesOf(lines: readonly string[]): TurnEntry[] {
+function entriesOf(lines: string[]): TurnEntry[] {
 	return reduce(emptyTranscript(), lines).state.turns[0]?.entries ?? [];
 }
 
