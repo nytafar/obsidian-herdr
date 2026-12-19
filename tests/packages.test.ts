@@ -33,7 +33,7 @@ type Exports = Record<string, unknown>;
 
 /** Entry, and a few of the names a consumer imports from it. */
 const PORTABLE: Record<string, string[]> = {
-	'src/packages/turns.ts': ['turnWindow', 'TurnDraft', 'claude', 'codex', 'codexWire', 'codexWireContract', 'codexVocabulary'],
+	'src/packages/turns.ts': ['turnWindow', 'TurnDraft', 'answerEntries', 'answerMarkdown', 'claude', 'codex', 'codexWire', 'codexWireContract', 'codexVocabulary'],
 	'src/packages/transcripts.ts': ['HcTranscriptSource', 'HcTranscriptCache'],
 	'src/packages/hc.ts': ['HcClient', 'HcConnection', 'FrameDecoder', 'encodeFrame'],
 	'src/packages/queue.ts': ['PromptQueues', 'PaneQueue'],
