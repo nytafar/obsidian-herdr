@@ -441,6 +441,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			voice: this.options.voice ?? (() => voiceOf(this.options.app)),
 		});
 		this.promptBox.mount(root);
+		// Send now, Edit and Discard on a queued row leave the keyboard up and the box open, as the box's own buttons do.
+		this.promptBox.keepFocusOn(this.queueRows.element, true);
 		if (this.pendingDraft) this.promptBox.restore(this.pendingDraft.text, this.pendingDraft.images, false);
 		this.pendingDraft = null;
 		// In the box's toolbar strip (#173), which stays under the waiting card
