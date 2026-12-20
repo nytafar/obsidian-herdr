@@ -93,6 +93,7 @@
  */
 
 import { Component, Menu, Notice, Platform, setIcon } from 'obsidian';
+import { asElement } from '../views/dom';
 import {
 	DEFAULT_PROMPT_BOX_STYLE,
 	iconsOnly,
@@ -559,27 +560,7 @@ export class PromptBox {
 		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
 		// The whole toolbar: Send and Stop, the session bar's pickers in its
 		// slot, the `+` and the attach button.
-		this.component.registerDomEvent(toolbar, 'pointerdown', (event: PointerEvent) => {
-			// The rounded style lays the text area and the hint out in the strip
-			// (`placeForStyle`); a press on them is not a press on a control.
-			if (event.target === inputEl || (this.hintEl !== null && event.target === this.hintEl)) return;
-			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
-			// iOS moves the focus out on a tap all the same, and the empty rounded
-			// card folds on that (styles.css), taking the pill away before its
-			// click: the card is held open until the press is over.
-			clearTimer(this.releaseTimer);
-			this.releaseTimer = null;
-			card.addClass('herdr-is-held');
-		});
-		const release = (): void => {
-			clearTimer(this.releaseTimer);
-			this.releaseTimer = setTimer(() => {
-				this.releaseTimer = null;
-				if (!this.keptOpen) card.removeClass('herdr-is-held');
-			}, HELD_AFTER_PRESS_MS);
-		};
-		this.component.registerDomEvent(toolbar, 'pointerup', release);
-		this.component.registerDomEvent(toolbar, 'pointercancel', release);
+		this.keepFocusOn(toolbar);
 		// Anywhere in the window: a shortcut before the box is focused tells too.
 		const doc = inputEl.ownerDocument as Document | undefined;
 		if (doc) this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
@@ -1267,6 +1248,43 @@ export class PromptBox {
 	}
 
 	/** Draws the button and the hint for the status the box is in. */
+	/**
+	 * A touch press on a control in `el` leaves the focus in the text area
+	 * (`keepsTypingFocus`): the keyboard stays up, the box stays open, and the
+	 * control stays under the finger until its click lands. For the box's own
+	 * strip, and for the buttons the view puts beside it (the queue's rows:
+	 * `buttonsOnly`, so their text can still be pressed and selected).
+	 * Listens until the box goes.
+	 */
+	keepFocusOn(el: HTMLElement, buttonsOnly = false): void {
+		const inputEl = this.inputEl;
+		const card = this.cardEl;
+		if (!inputEl || !card) return;
+		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
+		this.component.registerDomEvent(el, 'pointerdown', (event: PointerEvent) => {
+			if (buttonsOnly && !asElement(event.target)?.closest('button')) return;
+			// The rounded style lays the text area and the hint out in the strip
+			// (`placeForStyle`); a press on them is not a press on a control.
+			if (event.target === inputEl || (this.hintEl !== null && event.target === this.hintEl)) return;
+			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
+			// iOS moves the focus out on a tap all the same, and the empty rounded
+			// card folds on that (styles.css), taking the pill away before its
+			// click: the card is held open until the press is over.
+			clearTimer(this.releaseTimer);
+			this.releaseTimer = null;
+			card.addClass('herdr-is-held');
+		});
+		const release = (): void => {
+			clearTimer(this.releaseTimer);
+			this.releaseTimer = setTimer(() => {
+				this.releaseTimer = null;
+				if (!this.keptOpen) card.removeClass('herdr-is-held');
+			}, HELD_AFTER_PRESS_MS);
+		};
+		this.component.registerDomEvent(el, 'pointerup', release);
+		this.component.registerDomEvent(el, 'pointercancel', release);
+	}
+
 	private render(): void {
 		const root = this.rootEl;
 		if (!root) return;
