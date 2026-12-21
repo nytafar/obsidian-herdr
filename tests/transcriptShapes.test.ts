@@ -683,3 +683,40 @@ describe('queued prompts (#157)', () => {
 		expect(prompts(state)).toEqual(['Go']);
 	});
 });
+
+describe('a paste in a prompt (Claude Code 2.1.328 to 2.1.348)', () => {
+	// The tags are the model's: the terminal shows none of them, and everything herdr-core sends is a paste.
+	const paste = (words: string, id = '3fa1'): string => `\n\n<pasted_content id="${id}">\n${words}\n</pasted_content id="${id}">\n`;
+	const prompt = (content: unknown, uuid = 'u1'): string =>
+		JSON.stringify({ type: 'user', uuid, timestamp: '2026-12-21T18:04:02.247Z', origin: { kind: 'human' }, permissionMode: 'auto', message: { role: 'user', content } });
+	const said = (content: unknown): string | undefined => cold([prompt(content)]).turns[0]?.prompt;
+
+	it('shows a prompt that was pasted whole as its words', () => {
+		expect(said(paste('First line.\n\n  indented\nlast'))).toBe('First line.\n\n  indented\nlast');
+	});
+
+	it('keeps a paste where it stood among the typed words, and more than one', () => {
+		expect(said(`before\n${paste('one')}\n\nbetween${paste('two')}`)).toBe('before\n\none\n\nbetween\n\ntwo');
+	});
+
+	it('reads a prompt of content blocks the same way', () => {
+		expect(said([{ type: 'text', text: paste('with a picture') }, { type: 'image', source: { media_type: 'image/png' } }])).toBe('with a picture');
+	});
+
+	it('leaves a tag that is only written about', () => {
+		expect(said('what is <pasted_content id="3fa1"> for?')).toBe('what is <pasted_content id="3fa1"> for?');
+		expect(said('  as typed ')).toBe('  as typed ');
+	});
+
+	it('shows a steer as its words, and still spends its enqueue', () => {
+		const text = paste('and the tests');
+		const state = cold([
+			prompt('go'),
+			JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-12-21T18:04:03Z', content: text }),
+			JSON.stringify({ type: 'attachment', uuid: 'a1', timestamp: '2026-12-21T18:04:04Z', attachment: { type: 'queued_command', prompt: text, origin: { kind: 'human' } } }),
+			prompt(text, 'u2'),
+		]);
+		expect(state.turns[0]?.entries).toEqual([{ kind: 'steer', text: 'and the tests' }]);
+		expect(state.turns.map((turn) => turn.prompt)).toEqual(['go', 'and the tests']);
+	});
+});
