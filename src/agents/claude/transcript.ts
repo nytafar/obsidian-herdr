@@ -497,6 +497,21 @@ function blockPrompt(
 	return blocks;
 }
 
+/**
+ * A longer paste in a prompt, as Claude Code writes it for the model: the words
+ * between tags with an id of their own, set apart by blank lines (2.1.328 to
+ * 2.1.348). The terminal shows none of it. Everything herdr-core sends is a
+ * paste, so a prompt typed or dictated in the prompt box gets the tags too.
+ */
+const PASTED = /\s*<pasted_content id="([0-9a-f]+)"[^>]*>\n?([\s\S]*?)\n?<\/pasted_content id="\1"[^>]*>\s*/g;
+
+/** A prompt's words as its writer left them: a paste keeps its place and loses its tags. */
+function promptWords(text: string): string {
+	if (!text.includes('<pasted_content id=')) return text;
+	const words = text.replace(PASTED, (_match, _id: string, pasted: string) => `\n\n${pasted}\n\n`);
+	return words === text ? text : words.trim();
+}
+
 /** Every text block of a line of content blocks, joined as written. */
 function blockTexts(content: readonly unknown[]): string {
 	const texts: string[] = [];
@@ -917,7 +932,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					? promptBlocks(attachment.prompt as unknown[], stringField(parsed, 'uuid'))
 					: null;
 				const enqueuedText = blocks ? blocks.raw : stringField(attachment, 'prompt');
-				const text = blocks ? blocks.text : enqueuedText;
+				const text = promptWords(blocks ? blocks.text : enqueuedText);
 				const images = blocks?.images ?? [];
 				// The steer's own enqueue is spent here: it was pushed when the
 				// prompt was accepted and no `user` line will ever pair with it.
@@ -1043,7 +1058,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 						// A prompt queued while Claude worked and sent as a prompt of its
 						// own afterwards: its enqueue, written as the text blocks, is spent.
 						spend(sent.raw, true);
-						const turn = openPrompt(parsed, sent.text);
+						const turn = openPrompt(parsed, promptWords(sent.text));
 						turn.entries.push(...sent.images);
 						continue;
 					}
@@ -1117,7 +1132,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 						continue;
 					}
 				}
-				openPrompt(parsed, commandPrompt(content) ?? content);
+				openPrompt(parsed, commandPrompt(content) ?? promptWords(content));
 				continue;
 			}
 			case 'assistant': {

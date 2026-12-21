@@ -131,6 +131,11 @@ export class QueueRows {
 		for (const row of rows) this.renderRow(root, component, queue, row, status);
 	}
 
+	/** The rows' element: the prompt box keeps the typing focus on a press of their buttons. */
+	get element(): HTMLElement {
+		return this.rootEl;
+	}
+
 	/** Takes the rows away. */
 	destroy(): void {
 		this.drawn?.unload();
