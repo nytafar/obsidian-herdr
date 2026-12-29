@@ -1,0 +1,24 @@
+▐▛███▛█   Claude Code v2.1.348
+▝▜██████▀  Opus 5.6 with high effort · Claude Max
+ ▝▝   ▝▝   ~/demo
+
+❯ hello
+
+● Hello.
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+
+    1.  Default (recommended)  Opus 5.5 · For complex work and everyday tasks
+    2.  Opus 5.5               For complex work and everyday tasks
+  ❯ 3.  Opus 5.6 ✔             For complex work and everyday tasks
+    4.  Fable 5.2              For your toughest challenges
+    5.  Sonnet 5.5             Most efficient for simpler tasks
+    6.  Sonnet 5.6             Most efficient for simpler tasks
+    7.  Haiku 5.5              Fastest for quick answers
+    ▸   More models
+
+  ● High effort ←/→ to adjust
+
+  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel

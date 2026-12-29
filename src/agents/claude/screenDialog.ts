@@ -701,6 +701,17 @@ const PICKER_LAYOUTS: readonly PickerLayout[] = [
 		},
 		true,
 	),
+	// 2.1.348 writes the keys in lower case; the rest is 2.1.337's.
+	pickerLayout(
+		'2.1.348',
+		'  ',
+		{
+			modelHint: '↑/↓ to navigate · s to use this session only · enter to save · esc to cancel',
+			effortHint: '←/→ to adjust · s to use this session only · enter to save · esc to cancel',
+			switchHint: 'enter to confirm · esc to cancel',
+		},
+		true,
+	),
 ];
 
 /** Whether `line` is one of the layout's: its indent, then a word. */
@@ -1024,9 +1035,26 @@ function newer(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
+ * The effort Claude names right above the prompt for a while after a start or
+ * a model change (`◐ medium · /effort`, 2.1.348): there also where the banner
+ * leaves out an effort that is the model's own default.
+ */
+const EFFORT_NOTE = /^\s*\S ([a-z]+) · \/effort$/;
+
+function effortNote(screen: string): string | null {
+	const lines = screen.split('\n').map((line) => line.trimEnd());
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const effort = EFFORT_NOTE.exec(lines[i] ?? '')?.[1];
+		if (effort) return effort;
+	}
+	return null;
+}
+
+/**
  * What a fresh session's screen says it runs with: the banner's version,
- * model and effort, and the footer's mode (the default mode when the prompt
- * shows none). Null when the screen shows neither the banner nor the prompt.
+ * model and effort (or the effort named above the prompt), and the footer's
+ * mode (the default mode when the prompt shows none). Null when the screen
+ * shows neither the banner nor the prompt.
  */
 export function claudeScreenStart(screen: string): SessionInfo | null {
 	const banner = parseClaudeBanner(screen);
@@ -1034,7 +1062,8 @@ export function claudeScreenStart(screen: string): SessionInfo | null {
 	const info: SessionInfo = {};
 	if (banner?.version) info.agentVersion = banner.version;
 	if (banner?.model) info.model = banner.model;
-	if (banner?.effort) info.effort = banner.effort;
+	const effort = banner?.effort ?? (banner ? effortNote(screen) : null);
+	if (effort) info.effort = effort;
 	if (shown.kind === 'prompt') info.permissionMode = shown.mode ?? 'default';
 	return Object.keys(info).length > 0 ? info : null;
 }

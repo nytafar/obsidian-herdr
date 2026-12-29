@@ -38,6 +38,7 @@ const PORTABLE: Record<string, string[]> = {
 	'src/packages/hc.ts': ['HcClient', 'HcConnection', 'FrameDecoder', 'encodeFrame'],
 	'src/packages/queue.ts': ['PromptQueues', 'PaneQueue'],
 	'src/packages/session.ts': ['TranscriptConversation', 'SessionModelRegistry', 'agentFormat'],
+	'src/packages/settings.ts': ['screenSettingsSender', 'SessionStartReads', 'withStartInfo', 'checkScreenKey', 'isCurrentModel'],
 	'src/packages/voice.ts': ['claudeVoiceBackend', 'claudeVoiceLacks', 'VoiceError', 'Resampler', 'LABEL_DICTATION'],
 };
 const NODE_ONLY = 'src/packages/transcripts-node.ts';

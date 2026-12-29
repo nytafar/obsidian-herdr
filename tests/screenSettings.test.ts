@@ -101,6 +101,8 @@ class FakeClaude implements ScreenAccess {
 	startsTurn: string | null = null;
 	/** What the input shows; null for the recorded suggestion. */
 	input: string | null = null;
+	/** What the input shows is Claude's own suggestion, whatever its words: gone at the first key. */
+	suggested = false;
 	/** Prompts that went in as text, a draft in front (what a turn would be sent with). */
 	readonly prompts: string[] = [];
 
@@ -124,7 +126,7 @@ class FakeClaude implements ScreenAccess {
 			this.wrong.push(`sent "${text}" while ${this.view} was up`);
 			return;
 		}
-		if (this.input !== null && !this.input.startsWith('Try "')) {
+		if (this.input !== null && !this.suggested && !this.input.startsWith('Try "')) {
 			this.wrong.push(`sent "${text}" after the draft "${this.input}"`);
 			this.prompts.push(`${this.input}${text}`);
 			return;
@@ -797,6 +799,22 @@ describe("a draft in Claude's input (review of #169)", () => {
 			const { claude, sender, outcome } = setup((c) => {
 				c.input = 'Try "edit <filepath> to..."';
 				(c as FakeClaude & { readStyled?: () => Promise<string> }).readStyled = () => Promise.resolve(fixture(file));
+			});
+			expect(await outcome(sender.setEffort(PANE, 'high', 'session'))).toBe(expected);
+			expect(claude.sent).toEqual(expected === 'ok' ? ['/effort'] : []);
+		}
+	});
+
+	it('takes a suggestion in words of Claude’s own for none, where the styles say it is dim', async () => {
+		const words = 'yes, run the tests too';
+		for (const [styled, expected] of [
+			[`❯\u00a0\u001b[0m\u001b[2m${words}\u001b[0m\r\n`, 'ok'],
+			[`❯\u00a0${words}\r\n`, DRAFT_REFUSAL],
+		] as const) {
+			const { claude, sender, outcome } = setup((c) => {
+				c.input = words;
+				c.suggested = expected === 'ok';
+				(c as FakeClaude & { readStyled?: () => Promise<string> }).readStyled = () => Promise.resolve(styled);
 			});
 			expect(await outcome(sender.setEffort(PANE, 'high', 'session'))).toBe(expected);
 			expect(claude.sent).toEqual(expected === 'ok' ? ['/effort'] : []);

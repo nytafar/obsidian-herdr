@@ -564,13 +564,15 @@ class SettingsDriver {
 	/**
 	 * Whether the input holds nothing a command would be sent after: empty,
 	 * or the agent's suggestion, checked dim on a styled read where the
-	 * runtime has one (herdr), taken as read where it has none (hc).
+	 * runtime has one. After a turn Claude suggests the next prompt in words
+	 * of its own, which a text read cannot tell from a draft: only the styled
+	 * read does. Without one, a `Try "…"` is taken as read and any other text
+	 * is a draft.
 	 */
 	private async inputClear(paneId: string, shown: PromptScreen): Promise<boolean> {
 		if (shown.input === 'empty') return true;
-		if (shown.input === 'draft') return false;
 		const { screen, reader } = this.deps;
-		if (!screen.readStyled || !reader.placeholderStyled) return true;
+		if (!screen.readStyled || !reader.placeholderStyled) return shown.input === 'placeholder';
 		try {
 			return reader.placeholderStyled(await screen.readStyled(paneId), shown.inputText) === true;
 		} catch {

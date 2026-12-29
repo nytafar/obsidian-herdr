@@ -108,9 +108,9 @@ export interface TailOptions {
 	budgetBytes?: number;
 	/**
 	 * Why the tail cannot read the file although it is there, in words for
-	 * the view, or null once it can again. Only a source with limits of its
-	 * own says anything (herdr-core's `file.read`, `../hc/transcriptSource.ts`);
-	 * a file that is not there yet is not a problem.
+	 * the view, or null once it can again: a source's own limits (herdr-core's
+	 * `file.read`, `../hc/transcriptSource.ts`), or this machine's refusal (no
+	 * permission). A file that is not there yet is not a problem.
 	 */
 	onProblem?: (problem: string | null) => void;
 	/**
@@ -228,6 +228,9 @@ class LocalTranscriptTail implements TranscriptStream {
 	/** The most bytes one pump reads, or Infinity for no budget. */
 	private readonly budgetBytes: number;
 	private readonly nearEnd: boolean;
+	private readonly onProblem: ((problem: string | null) => void) | undefined;
+	/** Why the last look could not read the file, as last said. */
+	private problem: string | null = null;
 
 	constructor(
 		private readonly path: string,
@@ -239,6 +242,7 @@ class LocalTranscriptTail implements TranscriptStream {
 		this.chunkBytes = Math.max(1, options.chunkBytes ?? DEFAULT_CHUNK_BYTES);
 		this.budgetBytes = options.budgetBytes ? Math.max(1, options.budgetBytes) : Infinity;
 		this.nearEnd = options.startNearEnd === true;
+		this.onProblem = options.onProblem;
 		this.watch();
 		this.schedulePoll();
 		// The file as it stands, before anything is appended to it.
@@ -354,11 +358,23 @@ class LocalTranscriptTail implements TranscriptStream {
 				this.restartPending = false;
 				this.onLines([], true);
 			}
-		} catch {
-			// No file yet, or it went away: the poll looks again.
+			this.sayProblem(null);
+		} catch (error) {
+			// The poll looks again, whatever it was. A file that is not there yet, or
+			// went away, is no problem (ADR-0003); one that is there and cannot be
+			// read (no permission, a failing disk) is, and an empty view would hide it.
+			const code = (error as { code?: unknown } | null)?.code;
+			if (code === 'ENOENT' || code === 'ENOTDIR') this.sayProblem(null);
+			else if (typeof code === 'string' && error instanceof Error) this.sayProblem(error.message);
 		} finally {
 			await handle?.close().catch(() => {});
 		}
+	}
+
+	private sayProblem(problem: string | null): void {
+		if (this.closed || problem === this.problem) return;
+		this.problem = problem;
+		this.onProblem?.(problem);
 	}
 
 	/**
