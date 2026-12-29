@@ -45,7 +45,9 @@ export function claudePlace(text: string): ClaudePlace {
 /** The most keys the way back takes: the list's rows, and the windows over them. */
 const MAX_KEYS = 24;
 /** How long one key has to show. */
-const KEY_MS = 2000;
+const KEY_MS = 1500;
+/** Keys in a row that show nothing before it gives up. */
+const MAX_DEAD = 3;
 const POLL_MS = 60;
 
 /** Said when the way back did not work out. */
@@ -59,7 +61,7 @@ export const NOT_MAIN = 'The terminal shows a subagent or a window, and its main
  */
 export async function toMainView(screen: Pick<ScreenAccess, 'read' | 'press'>, paneId: string, sleep: (ms: number) => Promise<void>): Promise<void> {
 	let text = await screen.read(paneId);
-	for (let keys = 0; keys < MAX_KEYS; keys++) {
+	for (let keys = 0, dead = 0; keys < MAX_KEYS && dead < MAX_DEAD; keys++) {
 		const place = claudePlace(text);
 		if (place === 'main') return;
 		const key = place === 'window' ? 'esc' : place.selected === 'main' ? 'enter' : place.selected === 'other' ? 'up' : 'down';
@@ -71,6 +73,7 @@ export async function toMainView(screen: Pick<ScreenAccess, 'read' | 'press'>, p
 			text = await screen.read(paneId);
 			if (typing(text) !== was) break;
 		}
+		dead = typing(text) === was ? dead + 1 : 0;
 	}
 	throw new Error(NOT_MAIN);
 }
