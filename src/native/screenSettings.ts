@@ -255,35 +255,16 @@ class SettingsDriver {
 		const choice = this.choice(model);
 		await this.ready(paneId, true);
 		const { reader } = this.deps;
-		if (scope === 'default') {
-			const command = `${reader.modelCommand} ${choice.value}`;
-			const before = await this.deps.screen.read(paneId);
-			await this.command(run, command);
-			const after = await this.until(
-				paneId,
-				(s) => s.kind === 'switch-model' || this.printed(s, command),
-				this.timing.openMs,
-				before,
-			);
-			if (after?.kind === 'switch-model') {
-				if (!reader.isModel(choice, after.target)) {
-					return this.refuse(run, `Claude asks to switch to ${after.target}, not ${choice.label}`);
-				}
-				const done = await this.confirmSwitch(run, after.target, ask);
-				if (!done) return;
-			} else if (!after) {
-				throw new Error(`Claude did not say what it made of ${command}; ${LOOK}`);
-			}
-			return this.checkModel(paneId, command, choice, 'default', before);
-		}
-
+		// The picker for a default too: `/model opus` means what Claude's alias
+		// does, which was 5.5 with 5.6 on the list (2.1.348), while a choice here
+		// is the newest of its family.
 		await this.command(run, reader.modelCommand);
 		const opened = await this.until(paneId, (s) => s.kind === 'model-picker', this.timing.openMs);
 		if (opened?.kind !== 'model-picker') return this.notOpened(run, reader.modelCommand, 'model picker');
 		const list = await this.wholeList(run, opened);
 		const target = reader.modelRow(choice, list.rows);
 		if (!target) return this.refuse(run, `Claude's model picker lists no ${choice.label} model`);
-		if (target.current) {
+		if (target.current && scope === 'session') {
 			// Already the session's model: leave the picker as it was opened.
 			if (!(await this.leave(run))) {
 				throw new Error(`${target.label} is already this session's model, but the picker did not close; ${LOOK}`);
@@ -295,7 +276,7 @@ class SettingsDriver {
 		if (shown.kind !== 'model-picker' || !onRow(shown.rows, shown.cursor, target)) {
 			return this.refuse(run, `the picker is not on ${target.label}`);
 		}
-		await this.press(run, 's');
+		await this.press(run, scope === 'default' ? 'enter' : 's');
 		const after = await this.until(
 			paneId,
 			(s) => s.kind === 'switch-model' || this.printed(s, reader.modelCommand),
@@ -306,10 +287,10 @@ class SettingsDriver {
 			const done = await this.confirmSwitch(run, after.target, ask);
 			if (!done) return;
 		} else if (!after) {
-			// `s` is never sent again; whatever is up, the user finishes it.
+			// The key is never sent again; whatever is up, the user finishes it.
 			throw new Error(`the picker did not take the key; ${LOOK}`);
 		}
-		return this.checkModel(paneId, reader.modelCommand, choice, 'session', undefined, list.rows);
+		return this.checkModel(paneId, reader.modelCommand, choice, scope, list.rows);
 	}
 
 	/**
@@ -395,15 +376,11 @@ class SettingsDriver {
 		command: string,
 		choice: SettingChoice,
 		scope: SettingScope,
-		before?: string,
-		list?: readonly PickerRow[],
+		list: readonly PickerRow[],
 	): Promise<void> {
-		const printed = await this.result(paneId, command, before);
+		const printed = await this.result(paneId, command);
 		if (printed.kind === 'model') {
-			const newest = list ? (this.deps.reader.modelRow(choice, list)?.label ?? null) : undefined;
-			const right =
-				newest === undefined ? this.deps.reader.isModel(choice, printed.label) : printed.label === newest;
-			if (!right) throw new Error(`Claude set the model to ${printed.label}`);
+			if (printed.label !== this.deps.reader.modelRow(choice, list)?.label) throw new Error(`Claude set the model to ${printed.label}`);
 			if (printed.scope !== scope) {
 				throw new Error(
 					scope === 'session'

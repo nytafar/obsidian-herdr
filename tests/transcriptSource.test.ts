@@ -601,8 +601,8 @@ describe('LocalTranscriptSource.list (#147)', () => {
 });
 
 describe('LocalTranscriptSource.open: a file that cannot be read', () => {
-	// Root reads whatever the mode says.
-	it.skipIf(process.getuid?.() === 0)('says why, and that it can again; a missing file is no problem', async () => {
+	// Root reads whatever the mode says, and Windows has no such mode.
+	it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says why, and that it can again; a missing file is no problem', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gjetr-unreadable-'));
 		const path = join(dir, 's.jsonl');
 		const problems: Array<string | null> = [];
