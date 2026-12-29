@@ -1062,7 +1062,7 @@ export function claudeScreenStart(screen: string): SessionInfo | null {
 	const info: SessionInfo = {};
 	if (banner?.version) info.agentVersion = banner.version;
 	if (banner?.model) info.model = banner.model;
-	const effort = banner?.effort ?? (banner ? effortNote(screen) : null);
+	const effort = banner?.effort ?? (shown.kind === 'prompt' ? effortNote(screen) : null);
 	if (effort) info.effort = effort;
 	if (shown.kind === 'prompt') info.permissionMode = shown.mode ?? 'default';
 	return Object.keys(info).length > 0 ? info : null;
