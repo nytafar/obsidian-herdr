@@ -74,6 +74,12 @@ describe('claudeSubagentFacts', () => {
 		expect(read(user(0, 'go'), reply(1, 10), user(2, [{ type: 'tool_result', tool_use_id: 'x' }]), reply(3, 30))).toEqual({ startedAt: at(0), at: at(3), model: 'claude-haiku-5-5', effort: 'high', tokens: 1132 });
 	});
 
+	it('counts the time anew at a message from the agent that started it', () => {
+		const sent = JSON.stringify({ type: 'user', isMeta: true, origin: { kind: 'coordinator' }, timestamp: at(5), message: { content: 'The coordinator sent a message' } });
+		const reminder = JSON.stringify({ type: 'user', isMeta: true, timestamp: at(6), message: { content: '<system-reminder>x</system-reminder>' } });
+		expect(read(user(0, 'go'), reply(1, 10), sent, reminder, reply(7, 20))).toMatchObject({ startedAt: at(5), at: at(7) });
+	});
+
 	it('counts the time anew when a message sets it to work again, and nothing from an answer no model gave', () => {
 		expect(read(user(0, 'go'), reply(1, 10), user(5, [{ type: 'text', text: 'and this' }]), reply(6, 0, '<synthetic>'))).toMatchObject({ startedAt: at(5), at: at(6), model: 'claude-haiku-5-5', tokens: 1112 });
 		expect(read('not json')).toEqual({});
@@ -99,7 +105,7 @@ describe('claudeSubagents, over a session that holds its newest turns only', () 
 
 	it('takes it to have stopped at its last word of that', () => {
 		const at = '2026-12-29T22:36:33Z';
-		const done = resumed('m1', AGENT, '2026-12-29T22:00:00Z', { notification: { kind: 'agent', taskId: AGENT, outputFile: '', at } as ToolEntry['notification'] });
+		const done = resumed('m1', AGENT, '2026-12-29T22:00:00Z', { notification: { kind: 'agent', taskId: AGENT, outputFile: '', at } });
 		expect(claudeSubagents([turn('t1', done)], '/p/s.jsonl')).toMatchObject([{ callId: 'm1', stoppedAt: Date.parse(at), resumed: false }]);
 	});
 

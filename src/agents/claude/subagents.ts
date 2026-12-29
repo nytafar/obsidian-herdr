@@ -182,13 +182,15 @@ export function claudeSubagentFacts(was: SubagentFacts, line: string): SubagentF
 		return was;
 	}
 	if (!record || typeof record !== 'object') return was;
-	const { type, timestamp, effort, message, isMeta } = record as { type?: unknown; timestamp?: unknown; effort?: unknown; message?: unknown; isMeta?: unknown };
+	const { type, timestamp, effort, message, isMeta, origin } = record as { type?: unknown; origin?: unknown; timestamp?: unknown; effort?: unknown; message?: unknown; isMeta?: unknown };
 	const next: SubagentFacts = { ...was };
 	if (typeof timestamp === 'string' && (type === 'user' || type === 'assistant')) {
 		// What it is asked is a line of words; what its tools answer is not. A message taken in while it works is another record.
 		const content = message && typeof message === 'object' ? (message as { content?: unknown }).content : undefined;
 		const words = wordsOf(content);
-		if (!next.startedAt || (type === 'user' && isMeta !== true && words && !words.startsWith('[Request interrupted'))) next.startedAt = timestamp;
+		// A subagent sent a message by the agent that started it gets it as a record of its own kind (measured 2026-12-29, 2.1.348).
+		const sent = (origin as { kind?: unknown } | null | undefined)?.kind === 'coordinator';
+		if (!next.startedAt || (type === 'user' && words && (sent || isMeta !== true) && !words.startsWith('[Request interrupted'))) next.startedAt = timestamp;
 		next.at = timestamp;
 	}
 	if (type !== 'assistant' || !message || typeof message !== 'object') return next;
