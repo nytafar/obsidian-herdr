@@ -68,6 +68,11 @@ export class TodoChip {
 		this.bodyEl = this.el.createDiv({ cls: 'herdr-native-plan-body' });
 	}
 
+	/** The whole chip: the prompt box counts a press on it as one of its own. */
+	get element(): HTMLElement {
+		return this.el;
+	}
+
 	/** Shows `items` as the current list, or hides the chip for none. */
 	update(items: readonly TodoItem[] | null): void {
 		const visible = items !== null && items.some((item) => item.status !== 'completed');

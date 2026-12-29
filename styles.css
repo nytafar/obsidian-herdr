@@ -2731,32 +2731,37 @@ button.herdr-native-job.herdr-is-openable {
 	min-width: 0;
 }
 
-.herdr-native-job-title {
-	color: var(--text-normal);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.herdr-native-job-line {
+.herdr-native-job-head {
 	align-items: baseline;
 	display: flex;
-	font-size: var(--font-ui-smaller);
 	gap: var(--size-4-2);
 	min-width: 0;
 }
 
-.herdr-native-job-activity {
+.herdr-native-job-title {
+	color: var(--text-normal);
 	flex: 1 1 auto;
-	font-family: var(--font-monospace);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.herdr-native-job-facts {
+.herdr-native-job-since,
+.herdr-native-job-facts,
+.herdr-native-job-activity {
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-native-job-since {
 	flex: 0 0 auto;
+}
+
+.herdr-native-job-activity {
+	font-family: var(--font-monospace);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* The list over the box says what each does; the turn does not say it again. */
@@ -2775,6 +2780,7 @@ button.herdr-native-job.herdr-is-openable {
 }
 
 .herdr-job-command {
+	flex: 0 0 auto;
 	border-bottom: 1px solid var(--background-modifier-border);
 	color: var(--text-muted);
 	margin-bottom: var(--size-4-2);
@@ -2784,7 +2790,8 @@ button.herdr-native-job.herdr-is-openable {
 }
 
 .herdr-job-output {
-	max-height: 60vh;
+	flex: 1 1 auto;
+	min-height: 0;
 	overflow-y: auto;
 }
 
@@ -2793,7 +2800,11 @@ button.herdr-native-job.herdr-is-openable {
 }
 
 /* Its transcript, opened on request: the turns scroll, the status stays. */
+/* As tall while it is read as once it is: nothing moves under a press as more of it comes. */
 .herdr-subagent-modal {
+	display: flex;
+	flex-direction: column;
+	height: 80vh;
 	max-width: 90vw;
 	width: var(--file-line-width);
 }
@@ -2808,8 +2819,16 @@ button.herdr-native-job.herdr-is-openable {
 	color: var(--text-accent);
 }
 
+.herdr-subagent-modal > .modal-content {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+}
+
 .herdr-subagent-turns {
-	max-height: 70vh;
+	flex: 1 1 auto;
+	min-height: 0;
 	overflow-y: auto;
 }
 

@@ -1,0 +1,16 @@
+
+● Still on the loop: three of the 20 sleeps are done, and I'm continuing with the fourth.
+
+  Running 2 shell commands · 20s…
+  ⎿  $ sleep 20 (20s)
+
+✽ Computing… (1m 48s · ↓ 23.8k tokens)
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Count slowly ─
+❯ Message @general-purpose…
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  31k   haiku ···   4%    202m    0m
+  ↑/↓ to select · enter to view
+
+❯ ◯ main
+  ● general-purpose  Sleeping between Bash runs (5/20)                                                                                                                         1m 48s · ↓ 23.8k tokens

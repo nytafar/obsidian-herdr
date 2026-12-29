@@ -11,5 +11,6 @@
  */
 export * from '../native/screenSettings';
 export * from '../native/sessionStart';
+export { claudePlace, NOT_MAIN, toMainView, type ClaudePlace } from '../agents/claude/mainView';
 export { checkScreenKey, SCREEN_KEYS, type ScreenAccess, type ScreenKey } from '../native/screenAccess';
 export { isCurrentModel, type SessionSettingsSender, type SettingChoice, type SettingQuestion } from '../native/sessionSettings';

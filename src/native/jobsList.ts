@@ -10,9 +10,11 @@
 
 import { Modal, setIcon, type App } from 'obsidian';
 import { jobsSummary, type BackgroundJob, type CommandOutput } from './backgroundJobs';
-import type { ToolEntry } from './conversation';
+import { contextTokens } from './contextBreakdown';
+import type { SubagentProgress, ToolEntry } from './conversation';
+import { claudeModelName } from './sessionSettings';
 import { subagentActivity } from './toolCalls';
-import { turnTime } from './turnTime';
+import { turnTime, workDuration } from './turnTime';
 
 /** What the list reads of a job's call, and what a tap does. */
 export interface JobsListOptions {
@@ -27,10 +29,34 @@ export interface JobRow {
 	job: BackgroundJob;
 	/** What the job did last (a subagent) or the command that runs; '' when neither is known. */
 	activity: string;
-	/** "4 calls", or ''. */
-	calls: string;
+	/** A subagent's "Haiku 5.5 · high · 26.3k tokens · 4 calls", as far as it is known. */
+	facts: string;
 	/** When it started, "22:31", or ''. */
 	since: string;
+}
+
+/** What a subagent runs with and how far it has got, in one line; '' while nothing is known. Pure. */
+export function subagentFactsText(progress: Pick<SubagentProgress, 'calls' | 'facts'> | undefined): string {
+	const facts = progress?.facts;
+	const calls = progress?.calls ?? 0;
+	return [
+		facts?.model ? claudeModelName(facts.model) : '',
+		facts?.effort ?? '',
+		facts?.tokens ? `${contextTokens(facts.tokens)} tokens` : '',
+		calls ? (calls === 1 ? '1 call' : `${calls} calls`) : '',
+	]
+		.filter(Boolean)
+		.join(' · ');
+}
+
+/** Whether a subagent works, since when, and how long it worked once it has stopped. Pure. */
+export function subagentTimeText(running: boolean, facts: SubagentProgress['facts'], now: number, locale?: string): string {
+	if (!running) {
+		const worked = workDuration(facts?.startedAt, facts?.at);
+		return worked ? `Worked ${worked}` : 'Not working';
+	}
+	const since = turnTime(facts?.startedAt, now, locale);
+	return since ? `Working since ${since.label}` : 'Working…';
 }
 
 /** The rows of `jobs`, subagents first, each kind in the order it started. Pure. */
@@ -46,7 +72,7 @@ export function jobRows(jobs: readonly BackgroundJob[], options: Pick<JobsListOp
 			return {
 				job,
 				activity: job.kind === 'agent' ? (progress ? subagentActivity(progress, options.vaultPath) : '') : command,
-				calls: progress?.calls ? (progress.calls === 1 ? '1 call' : `${progress.calls} calls`) : '',
+				facts: subagentFactsText(progress),
 				since: time?.label ?? '',
 			};
 		});
@@ -69,6 +95,11 @@ export class JobsList {
 		this.el = root.createEl('details', { cls: ['herdr-native-jobs', 'herdr-native-sizer', 'herdr-is-hidden'] });
 		this.summaryEl = this.el.createEl('summary', { cls: 'herdr-native-plan-summary' });
 		this.bodyEl = this.el.createDiv({ cls: ['herdr-native-plan-body', 'herdr-native-jobs-body'] });
+	}
+
+	/** The whole list: the prompt box counts a press on it as one of its own. */
+	get element(): HTMLElement {
+		return this.el;
 	}
 
 	/** Shows `jobs`, or hides the line for none. */
@@ -103,19 +134,20 @@ export class JobsList {
 		for (const row of rows) this.row(row, focused);
 	}
 
-	private row({ job, activity, calls, since }: JobRow, focused: string | null): void {
+	private row({ job, activity, facts, since }: JobRow, focused: string | null): void {
 		const kind = job.kind === 'agent' ? 'Subagent' : 'Command';
 		// One whose call is not held has nothing to open: a line of text, not a button.
 		const el = job.callId
 			? this.bodyEl.createEl('button', { cls: ['herdr-native-job', 'herdr-is-openable'], attr: { type: 'button' } })
 			: this.bodyEl.createDiv({ cls: 'herdr-native-job' });
-		el.setAttr('aria-label', [kind, job.title, activity, calls, since && `since ${since}`].filter(Boolean).join(', '));
+		el.setAttr('aria-label', [kind, job.title, activity, facts, since && `since ${since}`].filter(Boolean).join(', '));
 		setIcon(el.createSpan({ cls: 'herdr-native-job-icon', attr: { 'aria-hidden': 'true' } }), job.kind === 'agent' ? 'bot' : 'terminal');
 		const text = el.createSpan({ cls: 'herdr-native-job-text' });
-		text.createSpan({ cls: 'herdr-native-job-title', text: job.title || kind });
-		const line = text.createSpan({ cls: 'herdr-native-job-line' });
-		line.createSpan({ cls: 'herdr-native-job-activity', text: activity });
-		line.createSpan({ cls: 'herdr-native-job-facts', text: [calls, since].filter(Boolean).join(' · ') });
+		const head = text.createSpan({ cls: 'herdr-native-job-head' });
+		head.createSpan({ cls: 'herdr-native-job-title', text: job.title || kind });
+		if (since) head.createSpan({ cls: 'herdr-native-job-since', text: since });
+		if (facts) text.createSpan({ cls: 'herdr-native-job-facts', text: facts });
+		if (activity) text.createSpan({ cls: 'herdr-native-job-activity', text: activity });
 		if (!job.callId) return;
 		el.addEventListener('click', () => this.options.open(job));
 		el.addEventListener('focus', () => (this.focused = job.id));

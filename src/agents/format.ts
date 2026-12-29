@@ -29,6 +29,7 @@
 
 import type { CatalogEntry, CommandCatalogSource } from '../native/commandCatalog';
 import type {
+	SubagentFacts,
 	ConversationParser,
 	ConversationState,
 	ImageBytes,
@@ -109,6 +110,8 @@ export interface BackgroundReports {
 	 * it last stopped is working again.
 	 */
 	writtenAt?(line: string): number | null;
+	/** What a line of a subagent's transcript says of the subagent itself, over what the lines before it said. */
+	subagentFacts?(was: SubagentFacts, line: string): SubagentFacts;
 }
 
 /** A subagent as the session's records name it (#147). */

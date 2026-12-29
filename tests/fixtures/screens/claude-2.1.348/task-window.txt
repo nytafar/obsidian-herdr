@@ -1,0 +1,24 @@
+  Ran 1 shell command
+
+● Agent(Count slowly)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● started.
+
+✻ Waiting for 1 background agent to finish
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Count slowly
+  general-purpose · 1m 41s · 23.8k tokens · 6 tools · Haiku 5.5
+
+  Progress
+    Bash(sleep 20)
+    Bash(sleep 20)
+    Bash(sleep 20)
+    Bash(sleep 20)
+  › Bash(sleep 20)
+
+  Prompt
+  Run the Bash command `sleep 20` in the foreground, 20 times, one call at a time: wait for each call to finish before starting the next. When all 20 have finished, reply with the single word: done.
+
+  ← to go back · x to stop · f to foreground · enter/space to close · esc to close

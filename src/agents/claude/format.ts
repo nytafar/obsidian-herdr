@@ -18,7 +18,7 @@ import { builtinCatalog, LocalCommandCatalog } from './commands';
 import { subagentTranscript, transcriptPath } from './paths';
 import { PlanTracker, planFilePath } from './planFile';
 import { CLAUDE_SCREEN_SETTINGS, parseClaudeScreen } from './screenDialog';
-import { claudeSubagents, claudeWrittenAt } from './subagents';
+import { claudeSubagentFacts, claudeSubagents, claudeWrittenAt } from './subagents';
 import {
 	CLAUDE_EFFORTS,
 	CLAUDE_MODES,
@@ -173,6 +173,7 @@ export const CLAUDE_FORMAT: AgentFormat<TranscriptState> = {
 		read: lastAssistantText,
 		subagents: claudeSubagents,
 		writtenAt: claudeWrittenAt,
+		subagentFacts: claudeSubagentFacts,
 	},
 	plan: planReader,
 	toolKinds: TOOL_KINDS,

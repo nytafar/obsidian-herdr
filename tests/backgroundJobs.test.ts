@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { claudeSubagentFacts } from '../src/agents/claude/subagents';
 import { backgroundJobs, jobCalls, jobIdOf, jobsSummary } from '../src/native/backgroundJobs';
 import type { ToolEntry, Turn } from '../src/native/conversation';
-import { jobRows } from '../src/native/jobsList';
+import { jobRows, subagentTimeText } from '../src/native/jobsList';
 
 const AGENT = 'a71ba456ff3f362b8';
 const call = (id: string, name: string, over: Partial<ToolEntry> = {}): ToolEntry => ({
@@ -44,12 +45,37 @@ describe('backgroundJobs', () => {
 	it('says how many, and what each does now', () => {
 		const jobs = backgroundJobs([{ id: 'b797gop8j', title: 'Watch' }, { id: AGENT, title: 'Read the docs' }], [turn('t1', started, command)]);
 		expect(jobsSummary(jobs)).toBe('1 subagent, 1 command');
-		const busy = { ...started, subagent: { running: true, calls: 3, latest: call('s1', 'Read', { input: { file_path: '/w/a.md' } }) } };
+		const busy = { ...started, subagent: { running: true, calls: 3, facts: { model: 'claude-haiku-5-5', effort: 'high', tokens: 26263 }, latest: call('s1', 'Read', { input: { file_path: '/w/a.md' } }) } };
 		const rows = jobRows(jobs, { call: (id) => (id === 'c1' ? busy : command), vaultPath: '' }, Date.parse('2026-12-29T20:05:00Z'), 'en-GB');
-		expect(rows.map((r) => [r.job.title, r.activity, r.calls])).toEqual([
-			['Read the docs', 'Read /w/a.md', '3 calls'],
+		expect(rows.map((r) => [r.job.title, r.activity, r.facts])).toEqual([
+			['Read the docs', 'Read /w/a.md', 'Haiku 5.5 · high · 26.3k tokens · 3 calls'],
 			['Watch', 'npm run watch', ''],
 		]);
 		expect(rows[0]?.since).toMatch(/\d\d:\d\d$/);
+	});
+
+	it('says since when a subagent works, and how long it worked', () => {
+		const facts = { startedAt: '2026-12-29T20:00:00Z', at: '2026-12-29T20:02:22Z' };
+		expect(subagentTimeText(true, facts, Date.parse('2026-12-29T20:05:00Z'), 'en-GB')).toMatch(/^Working since .*\d\d:\d\d$/);
+		expect(subagentTimeText(false, facts, 0)).toBe('Worked 2m 22s');
+		expect(subagentTimeText(true, undefined, 0)).toBe('Working…');
+		expect(subagentTimeText(false, undefined, 0)).toBe('Not working');
+	});
+});
+
+describe('claudeSubagentFacts', () => {
+	const at = (s: number): string => `2026-12-29T20:00:0${s}Z`;
+	const reply = (s: number, output: number, model = 'claude-haiku-5-5'): string =>
+		JSON.stringify({ type: 'assistant', timestamp: at(s), effort: 'high', message: { model, usage: { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: output } } });
+	const user = (s: number, content: unknown): string => JSON.stringify({ type: 'user', timestamp: at(s), message: { content } });
+	const read = (...lines: string[]) => lines.reduce(claudeSubagentFacts, {});
+
+	it('takes the newest reply’s model, effort and tokens', () => {
+		expect(read(user(0, 'go'), reply(1, 10), user(2, [{ type: 'tool_result', tool_use_id: 'x' }]), reply(3, 30))).toEqual({ startedAt: at(0), at: at(3), model: 'claude-haiku-5-5', effort: 'high', tokens: 1132 });
+	});
+
+	it('counts the time anew when a message sets it to work again, and nothing from an answer no model gave', () => {
+		expect(read(user(0, 'go'), reply(1, 10), user(5, [{ type: 'text', text: 'and this' }]), reply(6, 0, '<synthetic>'))).toMatchObject({ startedAt: at(5), at: at(6), model: 'claude-haiku-5-5', tokens: 1112 });
+		expect(read('not json')).toEqual({});
 	});
 });
