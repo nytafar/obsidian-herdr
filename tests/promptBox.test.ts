@@ -17,6 +17,7 @@ import {
 	returnIsNewline,
 	type ReturnKeyMode,
 	keepsTypingFocus,
+	type PromptBoxOptions,
 	PromptBox,
 	promptBoxState,
 	sendButtonLabel,
@@ -69,6 +70,7 @@ function deferredSender(): PromptSender & {
 function boxOn(
 	status: AgentStatus,
 	sender: PromptSender,
+	options: Partial<PromptBoxOptions> = {},
 ): { box: PromptBox; el: FakeElement; notices: string[] } {
 	const { el, host } = hostEl();
 	const notices: string[] = [];
@@ -76,6 +78,7 @@ function boxOn(
 		paneId: () => 'w4:p1',
 		sender,
 		notify: (message) => notices.push(message),
+		...options,
 	});
 	box.mount(host);
 	box.setStatus(status);
@@ -201,40 +204,47 @@ describe('PromptBox: the box itself', () => {
 		expect(moves()).toBe(afterDivided);
 	});
 
-	it('marks the card empty while nothing is typed and no image waits, which the rounded box folds on (review of 0.9.0)', async () => {
+	it('is folded while nothing is typed and no image waits, however the text came and went (review of 0.9.0)', async () => {
 		const sender = fakeSender();
 		const { box, el } = boxOn('idle', sender);
-		const card = el.find('herdr-native-prompt-card');
-		expect(card.hasClass('herdr-is-empty')).toBe(true);
+		const folded = (): boolean => el.find('herdr-native-prompt-card').hasClass('herdr-is-folded');
+		expect(folded()).toBe(true);
 
 		input(el).value = 'hello';
 		input(el).dispatch('input');
-		expect(card.hasClass('herdr-is-empty')).toBe(false);
+		expect(folded()).toBe(false);
 
 		await box.send();
 		expect(input(el).value).toBe('');
-		expect(card.hasClass('herdr-is-empty')).toBe(true);
+		expect(folded()).toBe(true);
 
 		// A suggestion writes the text without an input event; the blur counts it.
 		input(el).dispatch('focus');
 		input(el).value = '/clear ';
 		input(el).dispatch('blur');
-		expect(card.hasClass('herdr-is-empty')).toBe(false);
+		expect(folded()).toBe(false);
 
 		input(el).value = '';
 		input(el).dispatch('input');
 		box.restore('again', [], false);
-		expect(card.hasClass('herdr-is-empty')).toBe(false);
+		expect(folded()).toBe(false);
 	});
 
 	it('takes a press on the text area in the rounded strip as typing, not as a press on a control', () => {
 		const { el } = boxOn('idle', fakeSender());
-		const card = el.find('herdr-native-prompt-card');
 		input(el).dispatch('focus');
 		expect(input(el).dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
-		expect(card.hasClass('herdr-is-held')).toBe(false);
 		expect(sendButton(el).dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
-		expect(card.hasClass('herdr-is-held')).toBe(true);
+	});
+
+	it('never folds with the setting off, and follows it as it changes', () => {
+		let fold = false;
+		const { box, el } = boxOn('idle', fakeSender(), { fold: () => fold });
+		const card = el.find('herdr-native-prompt-card');
+		expect(card.hasClass('herdr-is-folded')).toBe(false);
+		fold = true;
+		box.refresh();
+		expect(card.hasClass('herdr-is-folded')).toBe(true);
 	});
 
 	it('swaps its style class and nothing else (#173)', () => {
@@ -616,41 +626,22 @@ describe('PromptBox: sending', () => {
 		expect(picker.dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
 	});
 
-	it('holds the card open from a press in the toolbar until just after it ends, whatever the focus does (iPad)', () => {
-		vi.useFakeTimers();
-		try {
-			const { box, el } = boxOn('idle', fakeSender());
-			const card = el.find('herdr-native-prompt-card');
-			const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
-			picker.dispatch('pointerdown', { pointerType: 'touch' });
-			expect(card.hasClass('herdr-is-held')).toBe(true);
-			picker.dispatch('pointerup', { pointerType: 'touch' });
-			vi.advanceTimersByTime(400);
-			expect(card.hasClass('herdr-is-held')).toBe(true);
-			vi.advanceTimersByTime(200);
-			expect(card.hasClass('herdr-is-held')).toBe(false);
-		} finally {
-			vi.useRealTimers();
-		}
+	it('keeps the focus on a mouse press of a button too, and lets the strip\u2019s words be selected', () => {
+		const { box, el } = boxOn('idle', fakeSender());
+		const words = (box.barSlot as unknown as FakeElement).createDiv({ cls: 'herdr-test-words' });
+		expect(sendButton(el).dispatch('mousedown').defaultPrevented).toBe(false);
+		input(el).dispatch('focus');
+		expect(sendButton(el).dispatch('mousedown').defaultPrevented).toBe(true);
+		expect(words.dispatch('mousedown').defaultPrevented).toBe(false);
 	});
 
-	it('stays unfolded while kept open, through the end of a press, and folds once let go', () => {
-		vi.useFakeTimers();
-		try {
-			const { box, el } = boxOn('idle', fakeSender());
-			const card = el.find('herdr-native-prompt-card');
-			const picker = (box.barSlot as unknown as FakeElement).createEl('button', { cls: 'herdr-test-picker' });
-			box.keepOpen(true);
-			expect(card.hasClass('herdr-is-held')).toBe(true);
-			picker.dispatch('pointerdown', { pointerType: 'mouse' });
-			picker.dispatch('pointerup', { pointerType: 'mouse' });
-			vi.advanceTimersByTime(1000);
-			expect(card.hasClass('herdr-is-held')).toBe(true);
-			box.keepOpen(false);
-			expect(card.hasClass('herdr-is-held')).toBe(false);
-		} finally {
-			vi.useRealTimers();
-		}
+	it('is unfolded while kept open, and folds once let go', () => {
+		const { box, el } = boxOn('idle', fakeSender());
+		const card = el.find('herdr-native-prompt-card');
+		box.keepOpen(true);
+		expect(card.hasClass('herdr-is-folded')).toBe(false);
+		box.keepOpen(false);
+		expect(card.hasClass('herdr-is-folded')).toBe(true);
 	});
 
 	it('leaves the enter to the suggest while its popover is open (#98)', async () => {

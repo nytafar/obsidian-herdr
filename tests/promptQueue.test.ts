@@ -596,16 +596,33 @@ describe('NativePaneSurface: queued rows', () => {
 		const queues = new PromptQueues({ models: new FakeModels(model), sender: () => sender, timers: manualTimers() });
 		queues.queue('local', 'w1:p1').add('later');
 		const { el } = await surfaceOn(model, queues, sender);
-		const card = el.find('herdr-native-prompt-card');
 		const row = el.find('herdr-native-queue-row');
 		input(el).dispatch('focus');
 		expect(row.find('herdr-native-queue-send').dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
-		expect(card.hasClass('herdr-is-held')).toBe(true);
 		expect(row.find('herdr-native-queue-edit').dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(true);
 		// The row's words can still be pressed to select them.
 		expect(row.find('herdr-native-queue-text').dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
 		input(el).dispatch('blur');
 		expect(row.find('herdr-native-queue-send').dispatch('pointerdown', { pointerType: 'touch' }).defaultPrevented).toBe(false);
+		queues.dispose();
+	});
+
+	it('draws nothing under a press on a row until its click is over', async () => {
+		const model = new FakeModel();
+		const sender = recordingSender();
+		const queues = new PromptQueues({ models: new FakeModels(model), sender: () => sender, timers: manualTimers() });
+		const queue = queues.queue('local', 'w1:p1');
+		queue.add('one');
+		const { el } = await surfaceOn(model, queues, sender);
+		const texts = (): unknown[] => el.findAll('herdr-native-queue-text').map((each) => each.textContent);
+		const pressed = el.find('herdr-native-queue-row').find('herdr-native-queue-discard');
+		el.find('herdr-native-queue').dispatch('pointerdown', { pointerType: 'touch' });
+		queue.add('two');
+		await settle();
+		expect(texts()).toEqual(['one']);
+		pressed.dispatch('click');
+		el.find('herdr-native-queue').dispatch('click');
+		expect(texts()).toEqual(['two']);
 		queues.dispose();
 	});
 

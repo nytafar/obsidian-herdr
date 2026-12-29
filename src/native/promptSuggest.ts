@@ -38,6 +38,7 @@
 import { AbstractInputSuggest, type App, type TFile } from 'obsidian';
 import {
 	entryBadge,
+	entryGroup,
 	matchCommands,
 	type CatalogEntry,
 	type CommandCatalogSource,
@@ -240,6 +241,15 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 		body.createDiv({ cls: 'herdr-prompt-suggestion-name', text: `${typedName(entry)}${hint}` });
 		if (entry.description) body.createDiv({ cls: 'herdr-prompt-suggestion-note', text: entry.description });
 		row.createSpan({ cls: 'herdr-prompt-suggestion-chip', text: entryBadge(entry) });
+	}
+
+	/**
+	 * The group a suggestion is in, for a host whose popover can be narrowed to
+	 * one (Gjetr's app has a tab for each). Obsidian's popover has no such place
+	 * and never asks.
+	 */
+	groupOf(suggestion: PromptSuggestion): { label: string; order: number } | null {
+		return suggestion.kind === 'command' ? entryGroup(suggestion.entry) : null;
 	}
 
 	selectSuggestion(suggestion: PromptSuggestion): void {

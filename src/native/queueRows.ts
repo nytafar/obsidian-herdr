@@ -26,6 +26,10 @@ import type { AgentStatus } from '../herdr/types.gen';
 import type { PaneQueue, QueuedPrompt } from './promptQueue';
 import type { PendingPrompt } from './pendingPrompts';
 import { SEND_TWICE_WARNING } from './promptSender';
+import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+
+/** How long after a press its click may come: some WebViews wait for a second tap. */
+const CLICK_MS = 350;
 
 /** What the rows read, per draw. */
 export interface QueueRowsOptions {
@@ -74,18 +78,49 @@ export class QueueRows {
 	private drawn: Component | null = null;
 	/** What the last draw showed, so a transcript batch that moves none of it redraws nothing. */
 	private shown = '';
+	/** The listeners for a press on the rows, for as long as the rows are there. */
+	private readonly presses = new Component();
+	/** A press is down, or its click is still to come: nothing is drawn under it. */
+	private pressed = false;
+	private pressTimer: HostTimer | null = null;
 
 	constructor(parentEl: HTMLElement, options: QueueRowsOptions) {
 		this.options = options;
 		this.rootEl = parentEl.createDiv({ cls: ['herdr-native-queue', 'herdr-native-sizer', 'herdr-is-hidden'] });
+		this.presses.load();
+		const over = (): void => {
+			clearTimer(this.pressTimer);
+			this.pressTimer = null;
+			if (!this.pressed) return;
+			this.pressed = false;
+			this.render();
+		};
+		const soon = (): void => {
+			clearTimer(this.pressTimer);
+			this.pressTimer = this.pressed ? setTimer(over, CLICK_MS) : null;
+		};
+		this.presses.registerDomEvent(this.rootEl, 'pointerdown', () => {
+			clearTimer(this.pressTimer);
+			this.pressTimer = null;
+			this.pressed = true;
+		});
+		// After the button's own listener: what it did is drawn at once.
+		this.presses.registerDomEvent(this.rootEl, 'click', over);
+		const doc = this.rootEl.ownerDocument as Document | undefined;
+		if (doc) {
+			this.presses.registerDomEvent(doc, 'pointerup', soon);
+			this.presses.registerDomEvent(doc, 'pointercancel', soon);
+		}
 	}
 
 	/**
 	 * Draws every row again when what they show moved; there are few. Called
 	 * on every change of the session, which streams while the agent works, so
-	 * an unchanged draw is skipped and a button is never replaced under a click.
+	 * an unchanged draw is skipped, and one that comes during a press waits for
+	 * its click: a button is never replaced under a finger.
 	 */
 	render(): void {
+		if (this.pressed) return;
 		const status = this.options.status();
 		const held = status === 'working' || status === 'blocked' ? this.options.heldByAgent() : [];
 		const queue = this.options.queue();
@@ -138,6 +173,9 @@ export class QueueRows {
 
 	/** Takes the rows away. */
 	destroy(): void {
+		clearTimer(this.pressTimer);
+		this.pressTimer = null;
+		this.presses.unload();
 		this.drawn?.unload();
 		this.drawn = null;
 		this.rootEl.remove();

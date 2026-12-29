@@ -212,6 +212,8 @@ export interface NativePaneSurfaceOptions {
 	images?: Pick<PromptBoxOptions, 'imagePicker' | 'prepareImage'>;
 	/** What a plain Return does on a touch screen (`PromptBoxOptions.returnKey`): a phone's setting. */
 	returnKey?: PromptBoxOptions['returnKey'];
+	/** Whether the empty rounded box folds while it is not in use (`PromptBoxOptions.fold`); read again on {@link NativePaneSurface.refreshPromptBox}. */
+	foldPromptBox?: PromptBoxOptions['fold'];
 	/**
 	 * The voice input behind the prompt box's mic (#195). Left out, the
 	 * plugin's own for this app (`voiceOf`), on both halves.
@@ -438,6 +440,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			plusItems: () => this.sessionBar?.modeMenuSection() ?? Promise.resolve(null),
 			...this.options.images,
 			...(this.options.returnKey ? { returnKey: this.options.returnKey } : {}),
+			...(this.options.foldPromptBox ? { fold: this.options.foldPromptBox } : {}),
 			voice: this.options.voice ?? (() => voiceOf(this.options.app)),
 		});
 		this.promptBox.mount(root);
@@ -632,6 +635,11 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			return;
 		}
 		this.follower?.scrollTo(headingEl);
+	}
+
+	/** A setting the prompt box reads has changed. */
+	refreshPromptBox(): void {
+		this.promptBox?.refresh();
 	}
 
 	/**

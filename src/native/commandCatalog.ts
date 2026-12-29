@@ -158,6 +158,16 @@ export function scopeLabel(scope: CommandScope): string {
 }
 
 /**
+ * The group an entry is listed with where the list can be narrowed to one:
+ * what its chip says, of more than one, and the groups' order (the scopes',
+ * a scope's commands before its skills).
+ */
+export function entryGroup(entry: Pick<CatalogEntry, 'scope' | 'kind'>): { label: string; order: number } {
+	const badge = entryBadge(entry);
+	return { label: badge === 'Built-in' ? badge : `${badge}s`, order: SCOPE_ORDER.indexOf(entry.scope) * 2 + (entry.kind === 'skill' ? 1 : 0) };
+}
+
+/**
  * What an entry is, in a word or two: the chip on its row of the `/` popover.
  * A built-in command is "Built-in", a skill the agent ships is "Bundled
  * skill", and a file's is its scope and kind, "User skill" or "Project
