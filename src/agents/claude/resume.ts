@@ -44,10 +44,19 @@ export interface ResumeState {
 	ended: string | null;
 	/** The first thing since that answer that would set Claude working again. */
 	cause: { cause: ResumeCause; text: string; ts: string } | null;
+	/**
+	 * The conversation itself is at rest: its last turn ended, or was stopped,
+	 * and nothing has set Claude working since. The runtime's status does not
+	 * say so while a subagent or a background command goes on: it stays
+	 * `working` until those end too (measured 2026-12-29, 2.1.348).
+	 */
+	resting: boolean;
+	/** What {@link resting} was before a slash command that has printed nothing yet; null when none runs. */
+	beforeCommand: boolean | null;
 }
 
 export function emptyResume(): ResumeState {
-	return { ended: null, cause: null };
+	return { ended: null, cause: null, resting: false, beforeCommand: null };
 }
 
 /** A Stop hook's feedback, as Claude writes it for the model. */
@@ -77,20 +86,57 @@ function contentText(content: unknown): string {
 export class Resumes {
 	private ended: string | null;
 	private cause: ResumeState['cause'];
+	private rest: boolean;
+	private beforeCommand: boolean | null;
 
 	constructor(state: ResumeState) {
 		this.ended = state.ended;
 		this.cause = state.cause;
+		this.rest = state.resting;
+		this.beforeCommand = state.beforeCommand;
+	}
+
+	/** See {@link ResumeState.resting}. */
+	get resting(): boolean {
+		return this.rest;
+	}
+
+	/** Claude wrote how long the turn took: it is over, unless something already set it working again. */
+	over(): void {
+		if (!this.cause) this.settled();
+	}
+
+	/** The turn is over for certain: the human stopped it, or an error stands in the answer's place. */
+	settled(): void {
+		this.rest = true;
+		this.beforeCommand = null;
+	}
+
+	/** A prompt that is a slash command: one Claude runs by itself ends at what it prints, with no reply. */
+	command(): void {
+		const before = this.rest;
+		this.prompted();
+		this.beforeCommand = before;
+	}
+
+	/** What a local command printed: Claude is where it was before the command. */
+	printed(): void {
+		if (this.beforeCommand === null) return;
+		this.rest = this.beforeCommand;
+		this.beforeCommand = null;
 	}
 
 	/** A prompt, a steer or a `/clear`: what follows answers it, not resumed work. */
 	prompted(): void {
 		this.ended = null;
 		this.cause = null;
+		this.rest = false;
+		this.beforeCommand = null;
 	}
 
 	/** A task notification arrived (`summary` is what it said). */
 	notified(summary: string, ts: string): void {
+		this.rest = false;
 		this.offer('notification', summary, ts);
 	}
 
@@ -155,17 +201,21 @@ export class Resumes {
 			};
 			this.cause = null;
 		}
+		this.rest = stopReason === 'end_turn';
+		this.beforeCommand = null;
 		if (stopReason === 'end_turn') this.ended = messageId;
 		else if (resumed || messageId !== this.ended) this.ended = null;
 		return resumed;
 	}
 
 	finish(): ResumeState {
-		return { ended: this.ended, cause: this.cause };
+		return { ended: this.ended, cause: this.cause, resting: this.rest, beforeCommand: this.beforeCommand };
 	}
 
 	private offer(cause: ResumeCause, text: string, ts: string): void {
-		if (this.ended === null || this.cause) return;
+		if (this.ended === null) return;
+		this.rest = false;
+		if (this.cause) return;
 		this.cause = { cause, text, ts };
 	}
 }

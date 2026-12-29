@@ -140,6 +140,8 @@ export interface TranscriptState {
 	reading: SessionReading;
 	/** Whether the answer has ended, and what may set Claude working again (#139, `./resume.ts`). */
 	resume: ResumeState;
+	/** {@link ResumeState.resting}, for whoever reads the conversation. */
+	resting?: boolean;
 }
 
 /** Where one record landed, for a prompt that later hangs from it (#131). */
@@ -812,14 +814,15 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 		const turn = draft.turnOf(task.toolUseId);
 		if (turn) draft.touch(turn.id);
 	};
-	const openPrompt = (line: Json, prompt: string): Turn => {
+	const openPrompt = (line: Json, prompt: string, command = false): Turn => {
 		branch.fork(line, draft);
 		const turn = draft.open(stringField(line, 'uuid') || `turn-${draft.length}`, prompt, stringField(line, 'timestamp'));
 		// The permission mode the prompt was sent in, which a typed prompt carries.
 		const mode = stringField(line, 'permissionMode');
 		if (mode) turn.promptFacts = { mode };
 		branch.prompted(turn.id, line);
-		resumes.prompted();
+		if (command) resumes.command();
+		else resumes.prompted();
 		return turn;
 	};
 	/**
@@ -845,6 +848,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 		turn.outcome = 'aborted';
 		const at = stringField(line, 'timestamp');
 		if (at) turn.endedTs = at;
+		resumes.settled();
 		draft.touch(turn.id);
 	};
 
@@ -1090,6 +1094,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					continue;
 				}
 				if (isLocalCommandOutput(content)) {
+					resumes.printed();
 					countRaw(type);
 					continue;
 				}
@@ -1108,6 +1113,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					draft.dropAfter('');
 					branch.cleared();
 					resumes.prompted();
+					resumes.settled();
 					countRaw(type);
 					continue;
 				}
@@ -1132,7 +1138,8 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 						continue;
 					}
 				}
-				openPrompt(parsed, commandPrompt(content) ?? promptWords(content));
+				const command = commandPrompt(content);
+				openPrompt(parsed, command ?? promptWords(content), command !== null);
 				continue;
 			}
 			case 'assistant': {
@@ -1155,6 +1162,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 					// dropped connection): a notice, never the agent's prose.
 					const said = plainText(blockTexts(content)).trim();
 					notice(parsed, said || 'API error', 'warn');
+					if (parsed.isSidechain !== true) resumes.settled();
 					continue;
 				}
 				// Content before any prompt (a transcript read from the middle) still
@@ -1217,7 +1225,10 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 				const subtype = stringField(parsed, 'subtype');
 				// What `/model`, `/effort` and `/context` set is the session
 				// info's (#160).
-				if (subtype === 'local_command' && parsed.isSidechain !== true) reader.localCommand(parsed);
+				if (subtype === 'local_command' && parsed.isSidechain !== true) {
+					reader.localCommand(parsed);
+					resumes.printed();
+				}
 				if (subtype === 'turn_duration') {
 					// Claude's word that the turn ended by itself, and how long it
 					// worked: the one lifecycle record it writes.
@@ -1235,6 +1246,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 						turn.outcome ??= 'completed';
 						draft.touch(turn.id);
 					}
+					if (parsed.isSidechain !== true) resumes.over();
 					countRaw(type);
 					continue;
 				}
@@ -1291,6 +1303,7 @@ export function reduce(state: TranscriptState, lines: string[]): ReduceResult {
 	state.info = info;
 	state.reading = reading;
 	state.resume = resumes.finish();
+	state.resting = resumes.resting;
 	return { state, changedTurnIds, removedTurnIds };
 }
 

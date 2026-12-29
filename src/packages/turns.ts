@@ -18,6 +18,7 @@
  */
 export * from '../native/conversation';
 export * from '../native/answer';
+export * from '../native/backgroundJobs';
 export * as claude from '../agents/claude/transcript';
 export * as codex from '../codex/threadReducer';
 export * as codexWire from '../codex/wire';

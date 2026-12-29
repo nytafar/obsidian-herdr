@@ -1941,7 +1941,7 @@ button.herdr-native-session-context {
 	z-index: 1;
 }
 
-.herdr-native-view.herdr-native-overlay > :is(.herdr-native-status, .herdr-native-todo, .herdr-native-plan, .herdr-native-queue),
+.herdr-native-view.herdr-native-overlay > :is(.herdr-native-status, .herdr-native-todo, .herdr-native-plan, .herdr-native-jobs, .herdr-native-queue),
 .herdr-native-view.herdr-native-overlay > .herdr-native-prompt-box.herdr-is-standing-in {
 	background-color: var(--background-primary);
 }
@@ -2469,7 +2469,8 @@ button.herdr-native-session-context {
 	width: 1px;
 }
 
-.herdr-native-plan {
+.herdr-native-plan,
+.herdr-native-jobs {
 	border-top: 1px solid var(--background-modifier-border);
 	color: var(--text-muted);
 	flex: 0 0 auto;
@@ -2478,7 +2479,8 @@ button.herdr-native-session-context {
 	padding: var(--size-4-1) 0;
 }
 
-.herdr-native-plan.herdr-is-hidden {
+.herdr-native-plan.herdr-is-hidden,
+.herdr-native-jobs.herdr-is-hidden {
 	display: none;
 }
 
@@ -2670,6 +2672,108 @@ button.herdr-native-session-context {
 .herdr-native-subagent-open {
 	font-size: var(--font-ui-smaller);
 	margin-top: var(--size-4-1);
+}
+
+/* The running subagents and commands over the prompt box: a row for each, two lines at most. */
+.herdr-native-jobs-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+	padding-top: var(--size-4-1);
+}
+
+.herdr-native-job,
+button.herdr-native-job {
+	align-items: stretch;
+	background: none;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	box-shadow: none;
+	color: var(--text-muted);
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	font-size: var(--font-ui-small);
+	gap: var(--size-2-1);
+	height: auto;
+	justify-content: center;
+	min-width: 0;
+	padding: var(--size-4-1) var(--size-4-2);
+	text-align: start;
+	white-space: normal;
+}
+
+button.herdr-native-job.herdr-is-openable {
+	cursor: var(--cursor);
+}
+
+@media (hover: hover) {
+	button.herdr-native-job.herdr-is-openable:hover {
+		background-color: var(--background-modifier-hover);
+	}
+}
+
+@media (pointer: coarse) {
+	button.herdr-native-job {
+		min-height: 44px;
+	}
+}
+
+.herdr-native-job-head {
+	align-items: baseline;
+	display: flex;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.herdr-native-job-title {
+	color: var(--text-normal);
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-native-job-facts {
+	flex: 0 0 auto;
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-native-job-activity {
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-job-command,
+.herdr-job-output {
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	margin: 0;
+	overflow-wrap: anywhere;
+	user-select: text;
+	white-space: pre-wrap;
+}
+
+.herdr-job-command {
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	margin-bottom: var(--size-4-2);
+	max-height: 20vh;
+	overflow-y: auto;
+	padding-bottom: var(--size-4-2);
+}
+
+.herdr-job-output {
+	max-height: 60vh;
+	overflow-y: auto;
+}
+
+.herdr-job-output.herdr-is-empty {
+	color: var(--text-muted);
 }
 
 /* Its transcript, opened on request: the turns scroll, the status stays. */

@@ -56,6 +56,8 @@ import { ScrollFollower } from './scrollFollower';
 import { TurnRenderer, type ShownImage } from './turnRenderer';
 import { ImageModal } from './imageModal';
 import { SubagentModal } from './subagentModal';
+import type { BackgroundJob } from './backgroundJobs';
+import { CommandOutputModal, JobsList } from './jobsList';
 import type { SubagentTranscript } from './subagents';
 import { WaitingCardView } from './waitingCardView';
 import { SessionLines } from './sessionLines';
@@ -253,6 +255,8 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 	private lines: SessionLines | null = null;
 	/** The current to-do list under the turns (#143); null while detached. */
 	private todo: TodoChip | null = null;
+	/** The subagents and commands at work, over the prompt box. */
+	private jobs: JobsList | null = null;
 	/** The waiting card (#99), kept across attaches for its answer guards. */
 	private readonly waiting: WaitingCardView;
 	/** The prompt box under the transcript (#97); null while detached. */
@@ -390,6 +394,11 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			readAloud: () => readAloudOf(this.options.app),
 		});
 		this.todo = new TodoChip(root);
+		this.jobs = new JobsList(root, {
+			call: (callId) => this.callOf(callId),
+			vaultPath: this.options.vaultPath(),
+			open: (job) => this.openJob(job),
+		});
 		this.lines = new SessionLines(root, {
 			component: this.component,
 			onRetry: () => this.model?.retryRead?.(),
@@ -506,6 +515,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		this.turns = null;
 		this.lines = null;
 		this.todo = null;
+		this.jobs = null;
 		this.earlierBar = null;
 		this.header = null;
 	}
@@ -540,14 +550,40 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		}
 	}
 
-	/** Opens the transcript of the subagent working under `call` (#147). */
-	private openSubagent(call: ToolEntry): void {
+	/** The call of this id in the turns held, the newest first. */
+	private callOf(callId: string): ToolEntry | null {
+		const turns = this.model?.state.turns ?? [];
+		for (let i = turns.length - 1; i >= 0; i--) {
+			const entry = turns[i]?.entries.find((candidate) => candidate.kind === 'tool' && candidate.id === callId);
+			if (entry?.kind === 'tool') return entry;
+		}
+		return null;
+	}
+
+	/** Opens a running job: a subagent's transcript, or what a command has printed. */
+	private openJob(job: BackgroundJob): void {
+		const call = job.callId ? this.callOf(job.callId) : null;
+		if (job.kind === 'agent' && call) {
+			this.openSubagent(call, job.title);
+			return;
+		}
+		const output = (job.callId && this.model?.commandOutput?.(job.callId)) || null;
+		if (!output) {
+			this.notify('This job cannot be read from here.');
+			return;
+		}
+		const command = typeof call?.input.command === 'string' ? call.input.command : '';
+		new CommandOutputModal(this.options.app, job.title || 'Command', command, output).open();
+	}
+
+	/** Opens the transcript of the subagent working under `call` (#147). `named`: what it is called, for a call that only resumed it. */
+	private openSubagent(call: ToolEntry, named = ''): void {
 		const transcript = this.model?.subagentTranscript?.(call.id) ?? null;
 		if (!transcript) {
 			this.notify('This subagent’s transcript cannot be read from here.');
 			return;
 		}
-		const title = `Subagent: ${subagentLabel(call)}`;
+		const title = `Subagent: ${named || subagentLabel(call)}`;
 		if (this.options.openSubagent) {
 			this.options.openSubagent(title, transcript);
 			return;
@@ -881,6 +917,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			this.applyPendingPosition();
 			this.follower?.settle();
 		}
+		this.jobs?.update(this.model?.jobs ?? []);
 		this.updateStatus();
 		this.report();
 	}
@@ -897,6 +934,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		turns.forEach((turn, index) => this.renderTurn(turn, index === turns.length - 1));
 		this.activeTurnId = turns.at(-1)?.id ?? null;
 		this.todo?.update(this.latestTodo?.items ?? null);
+		this.jobs?.update(this.model?.jobs ?? []);
 		this.updateEmpty();
 		this.updateEarlier();
 		this.updateStatus();

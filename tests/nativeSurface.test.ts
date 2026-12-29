@@ -1116,6 +1116,34 @@ describe('NativePaneSurface: the current to-do list (#143)', () => {
 		expect(plan.hasClass('herdr-is-hidden')).toBe(true);
 	});
 
+	it('lists the subagents and commands at work over the box, and opens a subagent’s transcript', async () => {
+		const model = new FakeModel();
+		const opened: string[] = [];
+		const { surface, el, host } = surfaceOn(model, { openSubagent: (title) => opened.push(title) });
+		await surface.attach(host);
+		const list = el.find('herdr-native-jobs');
+		expect(list.hasClass('herdr-is-hidden')).toBe(true);
+		const transcript = { state: { turns: [], raw: {} }, running: true, on: () => () => undefined, release: () => undefined };
+		Object.assign(model, {
+			jobs: [
+				{ id: 'b1', kind: 'command', title: 'Watch' },
+				{ id: 'a1', kind: 'agent', title: 'Read the docs', callId: 't1' },
+			],
+			subagentTranscript: (callId: string) => (callId === 't1' ? transcript : null),
+		});
+		model.push([turn('u1', 'Go', [tool('t1', 'Agent', { description: 'Read the docs' }, null)])], { changedTurnIds: ['u1'], reset: false });
+		expect(list.hasClass('herdr-is-hidden')).toBe(false);
+		expect(list.find('herdr-native-plan-progress').textContent).toBe('1 subagent, 1 command');
+		expect(list.findAll('herdr-native-job-title').map((title) => title.textContent)).toEqual(['Read the docs', 'Watch']);
+		// Only the one whose call is held opens.
+		const [openable] = list.findAll('herdr-is-openable');
+		openable?.dispatch('click');
+		expect(opened).toEqual(['Subagent: Read the docs']);
+		Object.assign(model, { jobs: [] });
+		model.push(model.state.turns, { changedTurnIds: [], reset: false });
+		expect(list.hasClass('herdr-is-hidden')).toBe(true);
+	});
+
 	it('opens only the session’s newest list in the turns, whichever turn holds it', async () => {
 		const model = new FakeModel();
 		const { surface, el, host } = surfaceOn(model);
