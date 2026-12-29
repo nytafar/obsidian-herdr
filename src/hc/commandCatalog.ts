@@ -36,7 +36,8 @@
  * - `B`, then `R path` per readable file of the batch, then `T index text`:
  *   the frontmatter of the batch's `index`th readable file (1-based); an
  *   empty file has no `T`.
- * - `J path text`: the installed-plugins file, whole.
+ * - `J path text`: a JSON file, whole: the installed plugins, and the settings
+ *   that turn plugins and skills off.
  * - `E`: the end.
  *
  * The plugin paths are found in the installed-plugins file by `awk` on the
@@ -205,6 +206,13 @@ skills() {
 	files "$@"
 }
 
+json() {
+	[ -f "$1" ] && [ -r "$1" ] || return 1
+	printf 'J\\0%s\\0' "$1"
+	tr -d '\\000' < "$1"
+	printf '\\0'
+}
+
 scope() {
 	walk "$1/commands" ${CATALOG_MAX_DEPTH}
 	skills "$1/skills"
@@ -219,6 +227,8 @@ dir=$1 lv=0
 while [ -n "$dir" ] && [ $lv -lt ${CATALOG_MAX_LEVELS} ]; do
 	case $dir in /) base= ;; *) base=$dir ;; esac
 	(scope "$base/.claude")
+	json "$base/.claude/settings.json"
+	json "$base/.claude/settings.local.json"
 	if [ -e "$base/.git" ]; then printf 'g\\0%s\\0' "$base/.git"; break; fi
 	[ "$dir" = / ] && break
 	dir=\${dir%/*}; [ -n "$dir" ] || dir=/
@@ -227,11 +237,9 @@ done
 
 if [ -n "$cfg" ]; then
 	(scope "$cfg")
+	json "$cfg/settings.json"
 	pj=$cfg/plugins/installed_plugins.json
-	if [ -f "$pj" ] && [ -r "$pj" ]; then
-		printf 'J\\0%s\\0' "$pj"
-		tr -d '\\000' < "$pj"
-		printf '\\0'
+	if json "$pj"; then
 		awk "$ip" "$pj" 2>/dev/null | while IFS= read -r path; do
 			[ -n "$path" ] && (scope "$path")
 		done

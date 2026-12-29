@@ -89,6 +89,9 @@ beforeAll(() => {
 	write(join(plugin, 'commands', 'plugged.md'), commandFile('from a plugin'));
 	write(join(plugin, 'skills', 'plug-skill', 'SKILL.md'), commandFile('a plugin skill'));
 	write(join(root, 'plugins', 'second', 'commands', 'second.md'), commandFile('second plugin'));
+	write(join(root, 'plugins', 'off', 'commands', 'never.md'), commandFile('turned off'));
+	write(join(user, 'settings.json'), JSON.stringify({ enabledPlugins: { 'c@m': true, 'd@m': false } }));
+	write(join(repo, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'c@m': false } }));
 	write(
 		join(user, 'plugins', 'installed_plugins.json'),
 		JSON.stringify(
@@ -97,6 +100,8 @@ beforeAll(() => {
 				plugins: {
 					'a@m': [{ scope: 'user', installPath: plugin }],
 					'b@m': [{ scope: 'user', installPath: join(root, 'plugins', 'second') }],
+					'c@m': [{ scope: 'user', installPath: join(root, 'plugins', 'off') }],
+					'd@m': [{ scope: 'user', installPath: join(root, 'plugins', 'off') }],
 				},
 			},
 			null,
@@ -158,9 +163,9 @@ describe.skipIf(posixOnly)('readRemoteCatalog: one machine.exec, the local walk 
 		expect(byName.get('empty')?.description).toBe('');
 		expect(byName.get('plain')?.scope).toBe('project');
 		expect(byName.get('near')?.scope).toBe('project');
-		expect(byName.get('plugged')?.scope).toBe('plugin');
-		expect(byName.get('second')?.scope).toBe('plugin');
-		for (const absent of ['dangling', 'broken-skill', 'no-skill-file', 'above', 'notes.txt']) {
+		expect(byName.get('a:plugged')?.scope).toBe('plugin');
+		expect(byName.get('b:second')?.scope).toBe('plugin');
+		for (const absent of ['dangling', 'broken-skill', 'no-skill-file', 'above', 'notes.txt', 'c:never', 'd:never']) {
 			expect(byName.has(absent)).toBe(false);
 		}
 	});
