@@ -184,9 +184,12 @@ describe('loadCommandCatalog: what Claude takes as a command (2.1.348)', () => {
 	/** A home of its own with these files under `.claude`, and what it offers from `at`. */
 	function offered(files: Record<string, string>, at = '/nowhere'): CatalogEntry[] {
 		const own = mkdtempSync(join(tmpdir(), 'gjetr-catalog-'));
+		const real = (text: string) => text.replace(/\$HOME([\w./-]*)/g, (_, rest: string) => join(own, rest));
+		// In a JSON file, where Windows' separators are escaped.
+		const inJson = (text: string) => text.replace(/\$HOME[\w./-]*/g, (path) => JSON.stringify(real(path)).slice(1, -1));
 		try {
-			for (const [path, text] of Object.entries(files)) write(join(own, '.claude', path), text.split('$HOME').join(own));
-			return loadCommandCatalog({ home: own, cwd: at.split('$HOME').join(own) }).filter((entry) => entry.scope !== 'builtin');
+			for (const [path, text] of Object.entries(files)) write(join(own, '.claude', path), inJson(text));
+			return loadCommandCatalog({ home: own, cwd: real(at) }).filter((entry) => entry.scope !== 'builtin');
 		} finally {
 			rmSync(own, { recursive: true, force: true });
 		}
