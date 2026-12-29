@@ -156,7 +156,7 @@ interface ContextWait {
 /** What the combined picker's scope choice says for each scope. */
 const SCOPE_TITLES: Readonly<Record<SettingScope, string>> = {
 	session: 'This session',
-	default: 'Default for new sessions',
+	default: 'Default',
 };
 
 const SETTING_NAMES: Readonly<Record<SessionSetting, string>> = {
@@ -171,7 +171,7 @@ const DEFAULT_SCOPE_LABEL = 'Use for new sessions too';
 /** What the second group does, under its name (finding `native-view-session-settings` §3). */
 export function defaultScopeNote(setting: SessionSetting, agent: string): string {
 	const what = setting === 'effort' ? 'default for this model in new sessions' : 'default for new sessions';
-	return `Also becomes ${agent}'s ${what}, in and outside Obsidian.`;
+	return `Also becomes ${agent}'s ${what}, in the terminal too.`;
 }
 
 /** What a mode read from the transcript says it is, where a runtime reports the mode nowhere (#170). */
@@ -621,6 +621,8 @@ export class SessionBar {
 		if (!sender || picker.busy) return;
 		const at = { x: event.clientX, y: event.clientY };
 		if (this.isCombined(picker)) {
+			// A default outlives the session: it is chosen each time, never left on from the last.
+			this.combinedScope = 'session';
 			if (this.combinedBlock() === null) this.showCombinedMenu(picker, sender, at);
 			return;
 		}
@@ -714,6 +716,13 @@ export class SessionBar {
 				);
 			}
 		}
+		// Right under the choice it explains, not past a list that may scroll.
+		if (scope === 'default') {
+			const agent = this.state.format?.name ?? 'the agent';
+			menu.addItem((item) =>
+				item.setSection('herdr-note').setTitle(defaultScopeNote('model', agent)).setIsLabel(true),
+			);
+		}
 		for (const setting of ['model', 'effort'] as const) {
 			const blocked = this.block(setting) !== null;
 			menu.addItem((item) => item.setSection(`herdr-${setting}`).setTitle(SETTING_NAMES[setting]).setIsLabel(true));
@@ -729,12 +738,6 @@ export class SessionBar {
 						}),
 				);
 			}
-		}
-		if (scope === 'default') {
-			const agent = this.state.format?.name ?? 'the agent';
-			menu.addItem((item) =>
-				item.setSection('herdr-note').setTitle(defaultScopeNote('model', agent)).setIsLabel(true),
-			);
 		}
 		menu.showAtPosition(at);
 	}

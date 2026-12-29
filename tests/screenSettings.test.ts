@@ -101,6 +101,8 @@ class FakeClaude implements ScreenAccess {
 	startsTurn: string | null = null;
 	/** What the input shows; null for the recorded suggestion. */
 	input: string | null = null;
+	/** What the input shows is Claude's own suggestion, whatever its words: gone at the first key. */
+	suggested = false;
 	/** Prompts that went in as text, a draft in front (what a turn would be sent with). */
 	readonly prompts: string[] = [];
 
@@ -124,7 +126,7 @@ class FakeClaude implements ScreenAccess {
 			this.wrong.push(`sent "${text}" while ${this.view} was up`);
 			return;
 		}
-		if (this.input !== null && !this.input.startsWith('Try "')) {
+		if (this.input !== null && !this.suggested && !this.input.startsWith('Try "')) {
 			this.wrong.push(`sent "${text}" after the draft "${this.input}"`);
 			this.prompts.push(`${this.input}${text}`);
 			return;
@@ -143,14 +145,6 @@ class FakeClaude implements ScreenAccess {
 		} else if (command === '/effort' && !arg) {
 			this.view = 'effort';
 			this.level = LEVELS.indexOf(this.effort);
-		} else if (command === '/model' && arg) {
-			const label = ROWS.find((row) => row.toLowerCase().startsWith(`${arg} `)) ?? arg;
-			if (this.replies && label !== this.model) {
-				this.view = 'switch';
-				this.switchTo = { label, scope: 'default' };
-			} else {
-				this.setModel(text, label, 'default');
-			}
 		} else if (command === '/effort' && arg) {
 			this.effort = arg;
 			this.history.push([text, `Set effort level to ${arg} (saved as your default for new sessions): Quick`]);
@@ -184,12 +178,13 @@ class FakeClaude implements ScreenAccess {
 				} else if (key === 'esc') {
 					this.history.push(['/model', `Kept model as ${this.model}`]);
 					this.view = 'prompt';
-				} else if (key === 's') {
+				} else if (key === 's' || key === 'enter') {
 					const label = ROWS[this.cursor - 1] ?? '';
+					const scope = key === 's' ? 'session' : 'default';
 					if (this.replies && label !== this.model) {
 						this.view = 'switch';
-						this.switchTo = { label, scope: 'session' };
-					} else this.setModel('/model', label, 'session');
+						this.switchTo = { label, scope };
+					} else this.setModel('/model', label, scope);
 				} else this.wrong.push(`${key} in the model picker`);
 				return;
 			case 'effort':
@@ -207,16 +202,11 @@ class FakeClaude implements ScreenAccess {
 			case 'switch': {
 				const to = this.switchTo;
 				if (!to) return;
-				if (key === 'enter') this.setModel(to.scope === 'session' ? '/model' : `/model ${to.label.split(' ')[0]?.toLowerCase()}`, to.label, to.scope);
+				if (key === 'enter') this.setModel('/model', to.label, to.scope);
 				else if (key === 'esc') {
-					if (to.scope === 'session') {
-						this.view = 'model';
-						this.cursor = ROWS.indexOf(this.model) + 1;
-						this.top = Math.max(1, this.cursor - WINDOW + 1);
-					} else {
-						this.history.push([`/model ${to.label.split(' ')[0]?.toLowerCase()}`, `Kept model as ${this.model}`]);
-						this.view = 'prompt';
-					}
+					this.view = 'model';
+					this.cursor = ROWS.indexOf(this.model) + 1;
+					this.top = Math.max(1, this.cursor - WINDOW + 1);
 				} else this.wrong.push(`${key} on the switch confirm`);
 				return;
 			}
@@ -491,11 +481,21 @@ describe('what a change starts from', () => {
 });
 
 describe('the model, for new sessions too (#169)', () => {
-	it('sends the command with its argument and checks what Claude printed', async () => {
+	it('picks the row as for this session, and saves it with enter', async () => {
 		const { claude, sender, outcome } = setup();
 		expect(await outcome(sender.setModel(PANE, 'sonnet', 'default'))).toBe('ok');
-		expect(claude.sent).toEqual(['/model sonnet']);
-		expect(claude.keys).toEqual([]);
+		expect(claude.sent).toEqual(['/model']);
+		expect(claude.keys.at(-1)).toBe('enter');
+		expect(claude.keys).not.toContain('s');
+		expect(claude.history.at(-1)?.[1]).toMatch(/^Set model to Sonnet \S+ and saved as your default for new sessions$/);
+	});
+
+	it('saves the model the session already has', async () => {
+		const { claude, sender, outcome } = setup();
+		const now = claude.model;
+		expect(await outcome(sender.setModel(PANE, 'haiku', 'default'))).toBe('ok');
+		expect(claude.keys.at(-1)).toBe('enter');
+		expect(claude.history.at(-1)).toEqual(['/model', `Set model to ${now} and saved as your default for new sessions`]);
 	});
 
 	it('answers the confirm the same way', async () => {
@@ -503,7 +503,7 @@ describe('the model, for new sessions too (#169)', () => {
 			c.replies = true;
 		});
 		expect(await outcome(sender.setModel(PANE, 'opus', 'default', () => Promise.resolve(true)))).toBe('ok');
-		expect(claude.keys).toEqual(['enter']);
+		expect(claude.keys.slice(-2)).toEqual(['enter', 'enter']);
 		expect(claude.model).toBe('Opus 5.5');
 	});
 
@@ -512,19 +512,8 @@ describe('the model, for new sessions too (#169)', () => {
 			c.replies = true;
 		});
 		expect(await outcome(sender.setModel(PANE, 'opus', 'default', () => Promise.resolve(false)))).toBe('ok');
-		expect(claude.keys).toEqual(['esc']);
-		expect(claude.model).toBe('Haiku 5.5');
-	});
-
-	it('does not take an older line for this command\'s', async () => {
-		const { claude, sender, outcome } = setup((c) => {
-			c.history.push(['/model sonnet', 'Set model to Sonnet 5.5 and saved as your default for new sessions']);
-			c.ignore = '/model sonnet';
-		});
-		expect(await outcome(sender.setModel(PANE, 'sonnet', 'default'))).toBe(
-			'Claude did not say what it made of /model sonnet; look in the terminal',
-		);
-		expect(claude.keys).toEqual([]);
+		expect(claude.keys.slice(-3)).toEqual(['enter', 'esc', 'esc']);
+		expect([claude.model, claude.view]).toEqual(['Haiku 5.5', 'prompt']);
 	});
 });
 
@@ -797,6 +786,22 @@ describe("a draft in Claude's input (review of #169)", () => {
 			const { claude, sender, outcome } = setup((c) => {
 				c.input = 'Try "edit <filepath> to..."';
 				(c as FakeClaude & { readStyled?: () => Promise<string> }).readStyled = () => Promise.resolve(fixture(file));
+			});
+			expect(await outcome(sender.setEffort(PANE, 'high', 'session'))).toBe(expected);
+			expect(claude.sent).toEqual(expected === 'ok' ? ['/effort'] : []);
+		}
+	});
+
+	it('takes a suggestion in words of Claude’s own for none, where the styles say it is dim', async () => {
+		const words = 'yes, run the tests too';
+		for (const [styled, expected] of [
+			[`❯\u00a0\u001b[0m\u001b[2m${words}\u001b[0m\r\n`, 'ok'],
+			[`❯\u00a0${words}\r\n`, DRAFT_REFUSAL],
+		] as const) {
+			const { claude, sender, outcome } = setup((c) => {
+				c.input = words;
+				c.suggested = expected === 'ok';
+				(c as FakeClaude & { readStyled?: () => Promise<string> }).readStyled = () => Promise.resolve(styled);
 			});
 			expect(await outcome(sender.setEffort(PANE, 'high', 'session'))).toBe(expected);
 			expect(claude.sent).toEqual(expected === 'ok' ? ['/effort'] : []);

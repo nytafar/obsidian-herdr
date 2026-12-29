@@ -9,7 +9,7 @@
  * go wrong and neither shows up in a fake.
  */
 
-import { mkdtempSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -595,6 +595,31 @@ describe('LocalTranscriptSource.list (#147)', () => {
 			expect((await source.list(dir))?.sort()).toEqual(['agent-a1.jsonl', 'agent-a1.meta.json']);
 			expect(await source.list(join(dir, 'missing'))).toBeNull();
 		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('LocalTranscriptSource.open: a file that cannot be read', () => {
+	// Root reads whatever the mode says, and Windows has no such mode.
+	it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says why, and that it can again; a missing file is no problem', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gjetr-unreadable-'));
+		const path = join(dir, 's.jsonl');
+		const problems: Array<string | null> = [];
+		const got: string[] = [];
+		const stream = new LocalTranscriptSource().open(path, (lines) => got.push(...lines), { pollMs: 15, debounceMs: 5, onProblem: (p) => problems.push(p) });
+		try {
+			await new Promise((r) => setTimeout(r, 60));
+			expect(problems).toEqual([]);
+			writeFileSync(path, '{"n":1}\n', { mode: 0o000 });
+			await expect.poll(() => problems.length).toBe(1);
+			expect(problems[0]).toContain('EACCES');
+			chmodSync(path, 0o600);
+			await expect.poll(() => got).toEqual(['{"n":1}']);
+			expect(problems.at(-1)).toBeNull();
+			expect(problems).toHaveLength(2);
+		} finally {
+			stream.close();
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});

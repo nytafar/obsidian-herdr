@@ -14,6 +14,7 @@ where they were, the plugin imports them as before, and `main.js` is unchanged.
 | `hc.ts` | The hc client: frames, connection, client, streams |
 | `queue.ts` | The prompt queue, with its `QueueStore` seam |
 | `session.ts` | Source and parser joined into a conversation that pages; the session model |
+| `settings.ts` | A session's model, effort and mode in a terminal: the driver of Claude's own pickers (`screenSettingsSender`), over a screen and a prompt path passed in, and what a session runs with before its transcript says (`SessionStartReads`) |
 | `voice.ts` | Claude Code dictation through hc (`claudeVoiceBackend`, `claudeVoiceLacks`), the backend contract and the PCM helpers, for a server that records for a device |
 
 Rules, held by `eslint.config.mts` and `tests/packages.test.ts`:

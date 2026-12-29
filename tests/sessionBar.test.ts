@@ -408,7 +408,7 @@ describe('the session bar in the native surface (#161)', () => {
 		picker(el, 'model').dispatch('click', { clientX: 1, clientY: 2 });
 		const menu = Menu.shown[0];
 		const titles = menu?.items.map((item) => (item.isLabel ? `#${item.title}` : item.title));
-		expect(titles?.slice(0, 4)).toEqual(['This session', 'Default for new sessions', '#Model', 'Opus']);
+		expect(titles?.slice(0, 4)).toEqual(['This session', 'Default', '#Model', 'Opus']);
 		expect(titles).toContain('#Effort');
 		expect(menu?.items.filter((item) => item.checked).map((item) => item.title)).toEqual([
 			'This session',
@@ -432,7 +432,7 @@ describe('the session bar in the native surface (#161)', () => {
 		expect(items.map((item) => item.title)).toEqual([
 			'Opus', 'Sonnet', 'Haiku', 'Fable',
 			'Use for new sessions too',
-			"Also becomes Claude's default for new sessions, in and outside Obsidian.",
+			"Also becomes Claude's default for new sessions, in the terminal too.",
 			'Opus', 'Sonnet', 'Haiku', 'Fable',
 		]);
 		expect(items[4]?.isLabel).toBe(true);
@@ -444,7 +444,7 @@ describe('the session bar in the native surface (#161)', () => {
 		// The effort's default is per model.
 		picker(el, 'effort').dispatch('click', {});
 		expect(Menu.shown[1]?.items.map((item) => item.title)).toContain(
-			"Also becomes Claude's default for this model in new sessions, in and outside Obsidian.",
+			"Also becomes Claude's default for this model in new sessions, in the terminal too.",
 		);
 	});
 

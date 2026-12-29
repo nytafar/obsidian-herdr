@@ -1,0 +1,16 @@
+▐▛███▛█   Claude Code v2.1.348
+▝▜██████▀  Opus 5.6 with high effort · Claude Max
+ ▝▝   ▝▝   ~/demo
+
+❯ hello
+
+● Hello.
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Effort
+
+                                                                               Faster                             Smarter
+                                                                               ────────────────────▲─────────────────────
+                                                                               low     medium     high     xhigh      max
+
+  ←/→ to adjust · s to use this session only · enter to save · esc to cancel

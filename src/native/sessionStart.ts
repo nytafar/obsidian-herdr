@@ -25,15 +25,21 @@
 import type { AgentStatus } from '../herdr/types.gen';
 import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
 import { mergeSessionInfo, type SessionInfo } from './conversation';
+import { claudeModelName } from './sessionSettings';
 
 /** The fields the start values fill. */
 export type StartField = 'model' | 'effort' | 'permissionMode' | 'agentVersion';
 
 const START_FIELDS: readonly StartField[] = ['model', 'effort', 'permissionMode', 'agentVersion'];
 
-/** An id as the effort default is kept for it: without a window suffix or a date. */
+/**
+ * A model as the effort default is kept for it, by its name and without a
+ * window suffix or a date: a `/model` line gives the name alone, the banner
+ * and a reply the id.
+ */
 function modelKey(model: SessionInfo['model']): string {
-	return (model?.id || model?.label || '').replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '').toLowerCase();
+	const said = (model?.id || model?.label || '').replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '');
+	return claudeModelName(said).toLowerCase();
 }
 
 /**
@@ -159,8 +165,13 @@ export class SessionStartReads {
 					return;
 				}
 				const read = info !== null && Object.keys(info).length > 0;
-				// A later read is newer: its fields replace what an earlier one said.
-				if (read) this.start = { ...(this.start ?? {}), ...info };
+				// A later read is newer: its fields replace what an earlier one said,
+				// and another model's effort is not this one's.
+				if (read) {
+					const before: SessionInfo = { ...(this.start ?? {}) };
+					if (info.model && before.model && modelKey(info.model) !== modelKey(before.model)) delete before.effort;
+					this.start = { ...before, ...info };
+				}
 				const now = this.subject;
 				// The next read is timed before the view hears, so its redraw starts none.
 				if (now && !complete(withStartInfo(now.info, this.start))) {

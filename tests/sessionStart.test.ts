@@ -90,6 +90,14 @@ describe('what a fresh screen says the session starts with', () => {
 		expect(claudeScreenStart(plain)?.permissionMode).toBe('default');
 	});
 
+	it('takes the effort named above the prompt where the banner leaves out the model’s own default (2.1.348)', () => {
+		// After `/model` to Sonnet in a session started with Opus; the note goes after some seconds.
+		const done = screen('2.1.348', 'hc-model-done.txt');
+		expect(claudeScreenStart(done)).toEqual({ agentVersion: '2.1.348', model: { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' }, permissionMode: 'auto' });
+		const noted = done.replace(/\n(─{10,})/, `\n${' '.repeat(60)}◐ medium · /effort\n$1`);
+		expect(claudeScreenStart(noted)?.effort).toBe('medium');
+	});
+
 	it('says no mode while a dialog stands over the prompt', () => {
 		const start = claudeScreenStart(screen('2.1.332', 'hc-renderer-choice.txt'));
 		expect(start?.model?.label).toBe('Opus 5.5');
@@ -296,7 +304,9 @@ describe('the herdr and herdr-core sender’s start read', () => {
 
 	it('reads the screen and lays it over the settings’ effort for the model it names, pressing nothing', async () => {
 		const asked: unknown[] = [];
-		const { sender, keys } = senderOn(screen('2.1.318', 'hc-60-footer-manual.txt'), async (model) => {
+		// Without the note above the prompt: what the screen says of the effort would win.
+		const quiet = screen('2.1.318', 'hc-60-footer-manual.txt').replace('◐ medium · /effort', '');
+		const { sender, keys } = senderOn(quiet, async (model) => {
 			asked.push(model);
 			return { effort: 'low', model: { id: 'opus', label: 'Opus' } };
 		});
@@ -343,5 +353,26 @@ describe('the herdr and herdr-core sender’s start read', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(reader).toHaveBeenCalledTimes(2);
 		expect(watch.current('p1', 's2')).toEqual({ model: SONNET, effort: 'medium', permissionMode: 'default' });
+	});
+});
+
+describe('another model than the one it started with', () => {
+	const start = { model: { id: 'claude-opus-5-6', label: 'Opus 5.6' }, effort: 'high', permissionMode: 'auto' };
+
+	it('knows a model by its name, as a /model line gives it, and by its id', () => {
+		expect(withStartInfo({ model: { id: '', label: 'Opus 5.6' } }, start).effort).toBe('high');
+		expect(withStartInfo({ model: { id: '', label: 'Sonnet 5.6' } }, start).effort).toBeUndefined();
+	});
+
+	it('does not carry the effort of the model read before', async () => {
+		const reads: SessionInfo[] = [start, { model: { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' } }];
+		const session = new SessionStartReads({ reader: () => async () => reads.shift() ?? null, onChange: () => {}, retryMs: 1 });
+		const subject: StartSubject = { paneId: 'p', session: 's', status: 'idle', info: {} };
+		session.update(subject);
+		await expect.poll(() => session.current('p', 's')?.effort).toBe('high');
+		session.update({ ...subject, info: { model: { id: '', label: 'Sonnet 5.6' } } });
+		await expect.poll(() => session.current('p', 's')?.model?.label).toBe('Sonnet 5.6');
+		expect(session.current('p', 's')?.effort).toBeUndefined();
+		session.stop();
 	});
 });

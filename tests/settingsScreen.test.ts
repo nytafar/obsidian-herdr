@@ -384,3 +384,30 @@ describe('Claude 2.1.337’s pickers', () => {
 		});
 	});
 });
+
+/**
+ * Claude Code 2.1.348 (recorded 2026-12-29 over hc 0.1.23): the key hints are
+ * in lower case (`enter to save · esc to cancel`). Without this layout every
+ * picker read as unknown, so nothing could be changed.
+ */
+describe('Claude 2.1.348’s pickers', () => {
+	const DIR_348 = join(__dirname, 'fixtures', 'screens', 'claude-2.1.348');
+	const parse348 = (name: string): SettingsScreen => parseClaudeSettingsScreen(readFileSync(join(DIR_348, name), 'utf8'));
+
+	it('model-picker: two models of one family, and the newest is the one a choice means', () => {
+		const picker = parse348('hc-model-picker.txt') as ModelPickerScreen;
+		expect(rowsOf(picker)).toEqual(['1 Default (recommended)', '2 Opus 5.5', '3 Opus 5.6 *', '4 Fable 5.2', '5 Sonnet 5.5', '6 Sonnet 5.6', '7 Haiku 5.5']);
+		expect([picker.cursor, picker.above, picker.below]).toEqual([3, false, false]);
+		expect(CLAUDE_SCREEN_SETTINGS.modelRow({ value: 'sonnet', label: 'Sonnet' }, picker.rows)?.label).toBe('Sonnet 5.6');
+		expect((parse348('hc-model-picker-moved.txt') as ModelPickerScreen).cursor).toBe(5);
+	});
+
+	it('effort-picker and switch-model', () => {
+		expect(parse348('hc-effort-picker.txt')).toEqual<EffortPickerScreen>({
+			kind: 'effort-picker',
+			levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+			selected: 'high',
+		});
+		expect(parse348('hc-switch-model.txt')).toMatchObject({ kind: 'switch-model', target: 'Sonnet 5.5', cursor: 'yes' });
+	});
+});
