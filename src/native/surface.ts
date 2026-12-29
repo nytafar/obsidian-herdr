@@ -550,6 +550,13 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		}
 	}
 
+	/** The jobs at work, over the box; the turns then leave their own lines about them out. */
+	private updateJobs(): void {
+		const jobs = this.model?.jobs ?? [];
+		this.jobs?.update(jobs);
+		this.rootEl?.toggleClass('herdr-lists-jobs', jobs.some((job) => job.kind === 'agent' && job.callId !== undefined));
+	}
+
 	/** The call of this id in the turns held, the newest first. */
 	private callOf(callId: string): ToolEntry | null {
 		const turns = this.model?.state.turns ?? [];
@@ -917,7 +924,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 			this.applyPendingPosition();
 			this.follower?.settle();
 		}
-		this.jobs?.update(this.model?.jobs ?? []);
+		this.updateJobs();
 		this.updateStatus();
 		this.report();
 	}
@@ -934,7 +941,7 @@ export class NativePaneSurface implements PaneSurface, HoverParent {
 		turns.forEach((turn, index) => this.renderTurn(turn, index === turns.length - 1));
 		this.activeTurnId = turns.at(-1)?.id ?? null;
 		this.todo?.update(this.latestTodo?.items ?? null);
-		this.jobs?.update(this.model?.jobs ?? []);
+		this.updateJobs();
 		this.updateEmpty();
 		this.updateEarlier();
 		this.updateStatus();

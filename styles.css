@@ -2684,7 +2684,7 @@ button.herdr-native-session-context {
 
 .herdr-native-job,
 button.herdr-native-job {
-	align-items: stretch;
+	align-items: center;
 	background: none;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
@@ -2692,11 +2692,10 @@ button.herdr-native-job {
 	color: var(--text-muted);
 	display: flex;
 	flex: 0 0 auto;
-	flex-direction: column;
 	font-size: var(--font-ui-small);
-	gap: var(--size-2-1);
+	gap: var(--size-4-2);
 	height: auto;
-	justify-content: center;
+	justify-content: flex-start;
 	min-width: 0;
 	padding: var(--size-4-1) var(--size-4-2);
 	text-align: start;
@@ -2719,16 +2718,37 @@ button.herdr-native-job.herdr-is-openable {
 	}
 }
 
-.herdr-native-job-head {
-	align-items: baseline;
+.herdr-native-job-icon {
 	display: flex;
-	gap: var(--size-4-2);
+	flex: 0 0 auto;
+}
+
+.herdr-native-job-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--size-2-1);
 	min-width: 0;
 }
 
 .herdr-native-job-title {
 	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.herdr-native-job-line {
+	align-items: baseline;
+	display: flex;
+	font-size: var(--font-ui-smaller);
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.herdr-native-job-activity {
 	flex: 1 1 auto;
+	font-family: var(--font-monospace);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -2737,15 +2757,11 @@ button.herdr-native-job.herdr-is-openable {
 
 .herdr-native-job-facts {
 	flex: 0 0 auto;
-	font-size: var(--font-ui-smaller);
 }
 
-.herdr-native-job-activity {
-	font-family: var(--font-monospace);
-	font-size: var(--font-ui-smaller);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+/* The list over the box says what each does; the turn does not say it again. */
+.herdr-native-view.herdr-lists-jobs .herdr-native-turns .herdr-native-subagent {
+	display: none;
 }
 
 .herdr-job-command,

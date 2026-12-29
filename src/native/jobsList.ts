@@ -8,7 +8,7 @@
  * while nothing happens.
  */
 
-import { Modal, type App } from 'obsidian';
+import { Modal, setIcon, type App } from 'obsidian';
 import { jobsSummary, type BackgroundJob, type CommandOutput } from './backgroundJobs';
 import type { ToolEntry } from './conversation';
 import { subagentActivity } from './toolCalls';
@@ -29,7 +29,7 @@ export interface JobRow {
 	activity: string;
 	/** "4 calls", or ''. */
 	calls: string;
-	/** "since 22:31", or ''. */
+	/** When it started, "22:31", or ''. */
 	since: string;
 }
 
@@ -47,7 +47,7 @@ export function jobRows(jobs: readonly BackgroundJob[], options: Pick<JobsListOp
 				job,
 				activity: job.kind === 'agent' ? (progress ? subagentActivity(progress, options.vaultPath) : '') : command,
 				calls: progress?.calls ? (progress.calls === 1 ? '1 call' : `${progress.calls} calls`) : '',
-				since: time ? `since ${time.label}` : '',
+				since: time?.label ?? '',
 			};
 		});
 }
@@ -105,15 +105,17 @@ export class JobsList {
 
 	private row({ job, activity, calls, since }: JobRow, focused: string | null): void {
 		const kind = job.kind === 'agent' ? 'Subagent' : 'Command';
-		const facts = [kind, calls, since].filter(Boolean).join(' · ');
 		// One whose call is not held has nothing to open: a line of text, not a button.
 		const el = job.callId
 			? this.bodyEl.createEl('button', { cls: ['herdr-native-job', 'herdr-is-openable'], attr: { type: 'button' } })
 			: this.bodyEl.createDiv({ cls: 'herdr-native-job' });
-		const head = el.createSpan({ cls: 'herdr-native-job-head' });
-		head.createSpan({ cls: 'herdr-native-job-title', text: job.title || kind });
-		head.createSpan({ cls: 'herdr-native-job-facts', text: facts });
-		if (activity) el.createSpan({ cls: 'herdr-native-job-activity', text: activity });
+		el.setAttr('aria-label', [kind, job.title, activity, calls, since && `since ${since}`].filter(Boolean).join(', '));
+		setIcon(el.createSpan({ cls: 'herdr-native-job-icon', attr: { 'aria-hidden': 'true' } }), job.kind === 'agent' ? 'bot' : 'terminal');
+		const text = el.createSpan({ cls: 'herdr-native-job-text' });
+		text.createSpan({ cls: 'herdr-native-job-title', text: job.title || kind });
+		const line = text.createSpan({ cls: 'herdr-native-job-line' });
+		line.createSpan({ cls: 'herdr-native-job-activity', text: activity });
+		line.createSpan({ cls: 'herdr-native-job-facts', text: [calls, since].filter(Boolean).join(' · ') });
 		if (!job.callId) return;
 		el.addEventListener('click', () => this.options.open(job));
 		el.addEventListener('focus', () => (this.focused = job.id));

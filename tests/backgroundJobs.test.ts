@@ -50,6 +50,6 @@ describe('backgroundJobs', () => {
 			['Read the docs', 'Read /w/a.md', '3 calls'],
 			['Watch', 'npm run watch', ''],
 		]);
-		expect(rows[0]?.since).toMatch(/^since /);
+		expect(rows[0]?.since).toMatch(/\d\d:\d\d$/);
 	});
 });
