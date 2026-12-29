@@ -10,6 +10,7 @@
  */
 
 import { Modal, type App } from 'obsidian';
+import { subagentFactsText, subagentTimeText } from './jobsList';
 import type { SubagentTranscript } from './subagents';
 import { TurnRenderer, type TurnRendererOptions } from './turnRenderer';
 
@@ -41,7 +42,8 @@ export class SubagentTranscriptView {
 		if (this.destroyed) return;
 		const turns = this.transcript.state.turns;
 		const running = this.transcript.running;
-		this.statusEl.setText(running ? 'Working…' : 'Not working');
+		const { progress } = this.transcript;
+		this.statusEl.setText([subagentTimeText(running, progress?.facts, Date.now()), subagentFactsText(progress)].filter(Boolean).join(' · '));
 		this.statusEl.toggleClass('is-live', running);
 		const ids = turns.map((turn) => turn.id);
 		// Fewer turns, or others, is the file read again from its start.

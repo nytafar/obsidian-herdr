@@ -21,7 +21,7 @@
  */
 
 import type { SubagentRef, SubagentSearch } from '../format';
-import type { ToolEntry, Turn } from '../../native/conversation';
+import type { SubagentFacts, ToolEntry, Turn } from '../../native/conversation';
 import { subagentTranscript } from './paths';
 
 /** Tool names of a subagent call. */
@@ -147,4 +147,46 @@ export function claudeWrittenAt(line: string): number | null {
 	const at = record && typeof record === 'object' ? (record as { timestamp?: unknown }).timestamp : undefined;
 	const ms = typeof at === 'string' ? Date.parse(at) : NaN;
 	return Number.isNaN(ms) ? null : ms;
+}
+
+/** The words of a `user` line, or '' for one that carries anything else. */
+function wordsOf(content: unknown): string {
+	if (typeof content === 'string') return content;
+	if (!Array.isArray(content)) return '';
+	const blocks = content as ({ type?: unknown; text?: unknown } | null)[];
+	const first = blocks[0]?.text;
+	return typeof first === 'string' && blocks.every((block) => block?.type === 'text') ? first : '';
+}
+
+/** What a line of a subagent's transcript says of its model, effort, tokens and time. An answer no model gave says nothing. */
+export function claudeSubagentFacts(was: SubagentFacts, line: string): SubagentFacts {
+	let record: unknown;
+	try {
+		record = JSON.parse(line);
+	} catch {
+		return was;
+	}
+	if (!record || typeof record !== 'object') return was;
+	const { type, timestamp, effort, message, isMeta } = record as { type?: unknown; timestamp?: unknown; effort?: unknown; message?: unknown; isMeta?: unknown };
+	const next: SubagentFacts = { ...was };
+	if (typeof timestamp === 'string' && (type === 'user' || type === 'assistant')) {
+		// What it is asked is a line of words; what its tools answer is not. A message taken in while it works is another record.
+		const content = message && typeof message === 'object' ? (message as { content?: unknown }).content : undefined;
+		const words = wordsOf(content);
+		if (!next.startedAt || (type === 'user' && isMeta !== true && words && !words.startsWith('[Request interrupted'))) next.startedAt = timestamp;
+		next.at = timestamp;
+	}
+	if (type !== 'assistant' || !message || typeof message !== 'object') return next;
+	const { model, usage } = message as { model?: unknown; usage?: unknown };
+	if (typeof model !== 'string' || model === '<synthetic>') return next;
+	next.model = model;
+	if (typeof effort === 'string' && effort) next.effort = effort;
+	if (usage && typeof usage === 'object') {
+		const counts = usage as Record<string, unknown>;
+		const tokens = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']
+			.map((key) => counts[key])
+			.reduce((sum: number, value) => sum + (typeof value === 'number' && Number.isFinite(value) ? value : 0), 0);
+		if (tokens > 0) next.tokens = tokens;
+	}
+	return next;
 }

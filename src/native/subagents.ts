@@ -54,6 +54,8 @@ export interface SubagentTranscript {
 	readonly state: ConversationState;
 	/** Whether it is working now. */
 	readonly running: boolean;
+	/** How many calls it has made, its model, effort, tokens and time, where they are known. */
+	readonly progress?: Pick<SubagentProgress, 'calls' | 'facts'>;
 	/** Called whenever more of it was read or it stopped or started. */
 	on(listener: () => void): () => void;
 	/** Lets it go; the follower stops reading it unless a view still shows it. */
@@ -205,6 +207,9 @@ export class SubagentFollower {
 			get running() {
 				return held.progress.running;
 			},
+			get progress() {
+				return held.progress;
+			},
 			on: (listener) => {
 				held.listeners.add(listener);
 				return () => held.listeners.delete(listener);
@@ -339,7 +344,9 @@ export class SubagentFollower {
 			if (at !== null && (item.writtenAt === null || at > item.writtenAt)) item.writtenAt = at;
 		}
 		const { latest, calls } = latestOf(item.state);
-		item.progress = { running: isRunning(item.ref, item.writtenAt), latest, calls };
+		const before = restart ? undefined : item.progress.facts;
+		const facts = reports?.subagentFacts ? lines.reduce((was, line) => reports.subagentFacts?.(was, line) ?? was, before ?? {}) : undefined;
+		item.progress = { running: isRunning(item.ref, item.writtenAt), latest, calls, ...(facts ? { facts } : {}) };
 		this.changed(item);
 	}
 

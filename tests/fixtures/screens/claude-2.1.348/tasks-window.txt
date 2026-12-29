@@ -1,0 +1,22 @@
+  Ran 1 shell command
+
+● Agent(Count slowly)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● started.
+
+✻ Waiting for 1 background agent to finish
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Background
+  2 background tasks
+
+    Shells
+  ❯ ● while true; do date; sleep 3; done   running
+
+    Background agents
+    ● Count slowly                         running · Haiku 5.5
+
+      Earlier in this session (0)
+
+  ↑/↓ to navigate · x to stop · enter to view · esc to close

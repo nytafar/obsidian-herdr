@@ -35,6 +35,7 @@ export const PACKAGE_FILES = [
 	'src/herdr/lineSplitter.ts',
 	'src/herdr/version.ts',
 	'src/hostTimers.ts',
+	'src/agents/claude/mainView.ts',
 	'src/native/answer.ts',
 	'src/native/backgroundJobs.ts',
 	'src/native/commandCatalog.ts',

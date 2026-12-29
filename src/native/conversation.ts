@@ -82,6 +82,18 @@ export interface TaskNotification {
 	exitCode?: number;
 }
 
+/** What a subagent's own transcript says of it beside its turns. */
+export interface SubagentFacts {
+	/** The model's id, from its newest reply. */
+	model?: string;
+	effort?: string;
+	/** Tokens in its context after its newest reply, what it wrote there included: what Claude itself counts for it. */
+	tokens?: number;
+	/** When it was last set to work, at its start or by a message once it had stopped, and its newest record (ISO). */
+	startedAt?: string;
+	at?: string;
+}
+
 /**
  * How far a subagent has got (#147), read out of its own transcript while a
  * view shows it. Written by the session model, never by a record, onto the
@@ -98,6 +110,8 @@ export interface SubagentProgress {
 	latest: ToolEntry | TextEntry | null;
 	/** How many tool calls it has made so far. */
 	calls: number;
+	/** What it runs with and what it holds, as its own transcript says; absent where the format reads none. */
+	facts?: SubagentFacts;
 }
 
 /**

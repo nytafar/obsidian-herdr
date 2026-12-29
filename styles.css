@@ -2731,32 +2731,37 @@ button.herdr-native-job.herdr-is-openable {
 	min-width: 0;
 }
 
-.herdr-native-job-title {
-	color: var(--text-normal);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.herdr-native-job-line {
+.herdr-native-job-head {
 	align-items: baseline;
 	display: flex;
-	font-size: var(--font-ui-smaller);
 	gap: var(--size-4-2);
 	min-width: 0;
 }
 
-.herdr-native-job-activity {
+.herdr-native-job-title {
+	color: var(--text-normal);
 	flex: 1 1 auto;
-	font-family: var(--font-monospace);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.herdr-native-job-facts {
+.herdr-native-job-since,
+.herdr-native-job-facts,
+.herdr-native-job-activity {
+	font-size: var(--font-ui-smaller);
+}
+
+.herdr-native-job-since {
 	flex: 0 0 auto;
+}
+
+.herdr-native-job-activity {
+	font-family: var(--font-monospace);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* The list over the box says what each does; the turn does not say it again. */
