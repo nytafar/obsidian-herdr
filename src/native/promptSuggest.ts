@@ -3,7 +3,7 @@
  *
  * Obsidian's **input suggest**, not its editor suggest: the prompt box is a
  * plain text area, not a Markdown editor, and `AbstractInputSuggest` is the
- * popover the app already draws for text fields. Two triggers:
+ * popover the app already draws for text fields. Three triggers:
  *
  * - **`/` at the very start of the prompt** offers the command catalog
  *   (`./commandCatalog.ts`) of the pane's own machine, read here for a local
@@ -11,6 +11,9 @@
  *   (`../hc/commandCatalog.ts`), because that is where the agent reads a command
  *   from: a leading `/command` is executed, a slash anywhere else is text
  *   (`docs/architecture.md`, "Agent prompts and session identity").
+ * - **`$` at a word boundary** offers the catalog's entries that are typed
+ *   after a `$` (`CatalogEntry.trigger`): Codex's skills, which are named
+ *   inside a prompt. A catalog with none of them offers nothing for it.
  * - **`@` at a word boundary** offers vault files, and what goes into the
  *   prompt is the path the agent can open (`./promptMentions.ts`).
  *
@@ -54,10 +57,12 @@ const NO_COMMANDS: CommandCatalogSource = { catalog: () => [] };
 /** What is being completed, and the text it replaces. */
 export interface PromptTrigger {
 	kind: 'command' | 'file';
-	/** What has been typed after the `/` or the `@`. */
+	/** What has been typed after the `/`, the `$` or the `@`. */
 	query: string;
-	/** Index of the `/` or `@` in the prompt. */
+	/** Index of the `/`, `$` or `@` in the prompt. */
 	start: number;
+	/** The command was asked for with a `$`, not a `/`. */
+	dollar?: true;
 }
 
 /** One row of the popover. */
@@ -69,23 +74,24 @@ export type PromptSuggestion =
  * What the cursor is completing, or null for ordinary typing.
  *
  * A command trigger is the first character of the prompt and nothing else: a
- * `/` further in is a path, not a command. A file trigger is an `@` at the
- * start or after whitespace. Neither survives a space, so a finished mention
- * stops offering.
+ * `/` further in is a path, not a command. A `$` and a file's `@` are triggers
+ * at the start or after whitespace. None survives a space, so a finished
+ * mention stops offering.
  */
 export function activeTrigger(text: string, cursor: number): PromptTrigger | null {
 	const before = text.slice(0, cursor);
 	if (before.startsWith('/') && !/\s/.test(before)) {
 		return { kind: 'command', query: before.slice(1), start: 0 };
 	}
-	const at = before.lastIndexOf('@');
-	if (at === -1) return null;
-	const previous = at === 0 ? '' : (before[at - 1] ?? '');
-	if (previous !== '' && !/\s/.test(previous)) return null;
-	const query = before.slice(at + 1);
-	if (/\s/.test(query)) return null;
-	return { kind: 'file', query, start: at };
+	const word = /(?:^|\s)([$@])([^\s@]*)$/.exec(before);
+	if (!word) return null;
+	const query = word[2] ?? '';
+	const start = cursor - query.length - 1;
+	return word[1] === '$' ? { kind: 'command', query, start, dollar: true } : { kind: 'file', query, start };
 }
+
+/** An entry as it is typed: `/name`, or `$name`. */
+const typedName = (entry: CatalogEntry): string => `${entry.trigger ?? '/'}${entry.name}`;
 
 /** The prompt with the trigger replaced, and where the cursor lands after it. */
 export function withSuggestion(
@@ -213,7 +219,7 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 		if (!trigger) return [];
 		if (trigger.kind === 'command') {
 			const offer = (entries: CatalogEntry[]): PromptSuggestion[] =>
-				matchCommands(entries, trigger.query, this.options.usage?.()).map((entry) => ({ kind: 'command' as const, entry }));
+				matchCommands(entries.filter((entry) => (entry.trigger === '$') === (trigger.dollar === true)), trigger.query, this.options.usage?.()).map((entry) => ({ kind: 'command' as const, entry }));
 			const entries = this.catalogSource().catalog(this.options.cwd(), this.options.paneId?.());
 			return Array.isArray(entries) ? offer(entries) : entries.then(offer);
 		}
@@ -231,7 +237,7 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 		}
 		const { entry } = suggestion;
 		const hint = entry.argumentHint ? ` ${entry.argumentHint}` : '';
-		body.createDiv({ cls: 'herdr-prompt-suggestion-name', text: `/${entry.name}${hint}` });
+		body.createDiv({ cls: 'herdr-prompt-suggestion-name', text: `${typedName(entry)}${hint}` });
 		if (entry.description) body.createDiv({ cls: 'herdr-prompt-suggestion-note', text: entry.description });
 		row.createSpan({ cls: 'herdr-prompt-suggestion-chip', text: entryBadge(entry) });
 	}
@@ -245,7 +251,7 @@ export class PromptSuggest extends AbstractInputSuggest<PromptSuggestion> {
 		if (suggestion.kind === 'command') this.options.onCommandUsed?.(suggestion.entry.name);
 		const cursor = this.textEl.selectionStart ?? this.textEl.value.length;
 		const replacement =
-			suggestion.kind === 'command' ? `/${suggestion.entry.name}` : this.mention(suggestion.file);
+			suggestion.kind === 'command' ? typedName(suggestion.entry) : this.mention(suggestion.file);
 		const next = withSuggestion(this.textEl.value, trigger, replacement, cursor);
 		this.setValue(next.text);
 		this.textEl.setSelectionRange(next.cursor, next.cursor);

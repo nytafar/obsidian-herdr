@@ -105,3 +105,42 @@ export function codexSlash(prompt: string, entries: readonly CatalogEntry[]): Co
 	if (name === 'rename') return { type: 'rename', name: rest };
 	return null;
 }
+
+/**
+ * The list as Codex's own composer has it: the enabled skills after a `$`, and
+ * the commands after a `/`. The two never share a name's place, so a skill
+ * named `review` is `$review` beside the command `/review`.
+ */
+export function codexDollarCatalog(skills: readonly WireSkill[]): CatalogEntry[] {
+	const entries = byPrecedence(skills.filter((skill) => skill.enabled).map(skillEntry));
+	return [...entries.map((entry): CatalogEntry => ({ ...entry, trigger: '$' })), ...CODEX_BUILTIN_COMMANDS];
+}
+
+/** Which of Codex's own commands a prompt is, whatever skills there are; null for one that goes to the model. */
+export function codexCommand(prompt: string): Exclude<CodexSlash, { type: 'skill' }> | null {
+	const slash = codexSlash(prompt, CODEX_BUILTIN_COMMANDS);
+	return slash?.type === 'skill' ? null : slash;
+}
+
+/** A name after a `$` that starts a word, without the punctuation a sentence puts after it. No lookbehind (older iOS). */
+const MENTION = /(?:^|[^\w$])\$([\w:.-]*\w)/g;
+
+/** Whether a prompt may name a skill: only then is the list needed to send it. */
+export function mayNameSkill(prompt: string): boolean {
+	return /^\s*\/\S/.test(prompt) || prompt.search(MENTION) !== -1;
+}
+
+/**
+ * The skills a prompt names, each once, to be sent beside it, and the prompt as
+ * it is sent: one that starts with `/` and a skill's name has it made `$name`.
+ */
+export function codexSkillsNamed(prompt: string, entries: readonly CatalogEntry[]): { text: string; skills: { name: string; path: string }[] } {
+	const slash = codexSlash(prompt, entries.filter((entry) => entry.kind === 'skill'));
+	const text = slash?.type === 'skill' ? slash.text : prompt;
+	const skills = new Map<string, { name: string; path: string }>();
+	for (const [, name = ''] of text.matchAll(MENTION)) {
+		const path = entries.find((entry) => entry.kind === 'skill' && entry.name === name)?.path;
+		if (path) skills.set(name, { name, path });
+	}
+	return { text, skills: [...skills.values()] };
+}

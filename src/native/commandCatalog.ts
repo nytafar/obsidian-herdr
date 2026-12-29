@@ -20,7 +20,7 @@ export type CommandScope = 'project' | 'user' | 'plugin' | 'builtin';
 
 /** A command, a skill or a built-in: one thing a `/` can offer. */
 export interface CatalogEntry {
-	/** What is typed after the slash, namespaces included: `ns:deep`. */
+	/** What is typed after the slash (or its {@link CatalogEntry.trigger}), namespaces included: `ns:deep`. */
 	name: string;
 	scope: CommandScope;
 	kind: 'command' | 'skill' | 'builtin';
@@ -36,6 +36,11 @@ export interface CatalogEntry {
 	 * {@link CatalogEntry.name}.
 	 */
 	aliases?: readonly string[];
+	/**
+	 * What it is typed after, where that is not `/`: Codex names a skill with
+	 * `$`, anywhere in a prompt. A `/` does not offer such an entry.
+	 */
+	trigger?: '$';
 }
 
 /** Scope order, strongest first. A name is taken by the first scope that has it. */

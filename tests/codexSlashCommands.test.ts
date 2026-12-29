@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { codexCatalog, codexSlash } from '../src/codex/slashCommands';
+import { codexCatalog, codexCommand, codexDollarCatalog, codexSkillsNamed, codexSlash, mayNameSkill } from '../src/codex/slashCommands';
 import type { WireSkill } from '../src/codex/wire';
 
 const skill = (name: string, scope: WireSkill['scope'], extra: Partial<WireSkill> = {}): WireSkill => ({
@@ -71,5 +71,35 @@ describe('a prompt read against it', () => {
 		expect(codexSlash('/model', entries)).toBeNull();
 		expect(codexSlash('/tmp/x is empty', entries)).toBeNull();
 		expect(codexSlash('compact', entries)).toBeNull();
+	});
+});
+
+describe('the list with skills after a `$`, as Codex’s composer has it', () => {
+	const entries = codexDollarCatalog([skill('rig', 'repo'), skill('rig', 'user'), skill('review', 'user'), skill('p:tidy', 'user', { pluginId: 'p' }), skill('off', 'user', { enabled: false })]);
+	const path = (name: string) => ({ name, path: `/w/.agents/skills/${name}/SKILL.md` });
+
+	it('has a skill and a command of the same name, each after its own sign', () => {
+		expect(entries.map((entry) => `${entry.trigger ?? '/'}${entry.name}`)).toEqual(['$p:tidy', '$review', '$rig', '/compact', '/rename', '/review']);
+	});
+
+	it('takes a command for one whatever skills there are, and nothing else', () => {
+		expect(codexCommand('/review the parser')).toEqual({ type: 'review', target: { type: 'custom', instructions: 'the parser' } });
+		expect(codexCommand('/rename Plan')).toEqual({ type: 'rename', name: 'Plan' });
+		expect([codexCommand('/rig'), codexCommand('$review'), codexCommand('see /compact'), codexCommand('/compact please')]).toEqual([null, null, null, null]);
+	});
+
+	it('finds the skills a prompt names, each once, wherever they stand', () => {
+		const prompt = 'Use $rig, then ($p:tidy) and $rig.';
+		expect(codexSkillsNamed(prompt, entries)).toEqual({ text: prompt, skills: [path('rig'), path('p:tidy')] });
+		expect(codexSkillsNamed('/rig it with $review', entries)).toEqual({ text: '$rig it with $review', skills: [path('rig'), path('review')] });
+	});
+
+	it('leaves money, variables and what is not listed as they are', () => {
+		for (const prompt of ['it costs $5', 'echo $HOME a$rig $$rig', '$off', '/tmp/x is full']) expect(codexSkillsNamed(prompt, entries)).toEqual({ text: prompt, skills: [] });
+	});
+
+	it('is needed only for a prompt that may name one', () => {
+		expect(['$rig', 'a $rig', '/rig'].map(mayNameSkill)).toEqual([true, true, true]);
+		expect(['hello', 'a/b', 'US$ 5', 'a / b'].map(mayNameSkill)).toEqual([false, false, false, false]);
 	});
 });
