@@ -1,6 +1,6 @@
 ## whole
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -58,9 +58,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {
@@ -95,8 +98,8 @@
  }
 }
 ## chunks
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -154,9 +157,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {
@@ -191,14 +197,14 @@
  }
 }
 ## restart
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"782cb7480a9361f1","status":"working","turns":["u1"]}
 # replaced
-{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"working","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"782cb7480a9361f1","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # replaced with nothing yet
-{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"2bd3f4ee268425cf","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -256,9 +262,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {
@@ -293,11 +302,11 @@
  }
 }
 ## nearEnd
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["msg_1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8a9c8e2d54a582c","status":"working","turns":["msg_1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e083144a1799ac5","status":"working","turns":[]}
+{"change":{"changedTurnIds":["msg_1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"07202064909bc3e2","status":"working","turns":["msg_1"]}
 # load earlier, pass 0
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"f8a9c8e2d54a582c","status":"working","turns":["msg_1"]}
-{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"18deb1afeb8fdd5d","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":true,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"07202064909bc3e2","status":"working","turns":["msg_1"]}
+{"change":{"changedTurnIds":[],"earlier":true,"reset":true},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bd5c2b24c7b06c1c","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -355,9 +364,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {
@@ -392,8 +404,8 @@
  }
 }
 ## pages
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"0623db37ecd12fbb","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"18deb1afeb8fdd5d","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"1e083144a1799ac5","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"bd5c2b24c7b06c1c","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -451,9 +463,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {
@@ -488,13 +503,13 @@
  }
 }
 ## stopped
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"782cb7480a9361f1","status":"working","turns":["u1"]}
 # stopped
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"a25defd7a10e6c2a","status":"idle","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"idle","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"782cb7480a9361f1","status":"idle","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"idle","turns":["u1"]}
 # working
-{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -552,9 +567,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {
@@ -589,15 +607,15 @@
  }
 }
 ## resumed
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # another session
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-2.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
 # resumed
-{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"591a710d1c8f705d","status":"working","turns":[]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"8f2070aff9f16d38","status":"working","turns":["u1"]}
-{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"e3f463a0032da0ec","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":[],"reset":true},"loaded":false,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"375a42167dde5bc1","status":"working","turns":[]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"ea00ce4775d9ec1b","status":"working","turns":["u1"]}
+{"change":{"changedTurnIds":["u1"],"reset":false},"loaded":true,"loadingEarlier":false,"path":"/home/lasse/.claude/projects/-home-lasse-hvelv/session-1.jsonl","state":"230dba170f8e1223","status":"working","turns":["u1"]}
 # final
 {
  "agentSession": "session-1",
@@ -655,9 +673,12 @@
    "labels": {},
    "window": null
   },
+  "resting": false,
   "resume": {
+   "beforeCommand": null,
    "cause": null,
-   "ended": null
+   "ended": null,
+   "resting": false
   },
   "turns": [
    {

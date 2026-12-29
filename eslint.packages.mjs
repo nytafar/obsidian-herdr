@@ -36,6 +36,7 @@ export const PACKAGE_FILES = [
 	'src/herdr/version.ts',
 	'src/hostTimers.ts',
 	'src/native/answer.ts',
+	'src/native/backgroundJobs.ts',
 	'src/native/commandCatalog.ts',
 	'src/native/conversation.ts',
 	'src/native/paneGate.ts',

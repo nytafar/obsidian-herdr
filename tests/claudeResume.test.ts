@@ -220,3 +220,56 @@ describe('what counts as resumed work (#139)', () => {
 		expect(turn?.endTs).toBe('2026-11-06T10:00:05Z');
 	});
 });
+
+describe('whether the conversation is at rest', () => {
+	const at = '2026-12-29T20:00:00Z';
+	const prompt = (uuid: string, content: string): string =>
+		JSON.stringify({ type: 'user', uuid, parentUuid: null, origin: { kind: 'human' }, message: { role: 'user', content }, timestamp: at });
+	const reply = (id: string, stop: string | null, block: object = { type: 'text', text: id }): string =>
+		JSON.stringify({ type: 'assistant', uuid: `r-${id}`, message: { id, role: 'assistant', content: [block], stop_reason: stop }, timestamp: at });
+	const over = JSON.stringify({ type: 'system', subtype: 'turn_duration', durationMs: 5, timestamp: at });
+	const notified = JSON.stringify({
+		type: 'queue-operation',
+		operation: 'enqueue',
+		timestamp: at,
+		content: '<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>c1</tool-use-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>',
+	});
+	const call = { type: 'tool_use', id: 'c2', name: 'Bash', input: { command: 'ls' } };
+	const resting = (...lines: string[]): boolean => {
+		const whole = cold(lines).resting === true;
+		// A line at a time says the same as all at once.
+		expect(live(lines).resting === true).toBe(whole);
+		return whole;
+	};
+
+	it('works from the prompt until its turn ends', () => {
+		expect(resting(prompt('p1', 'go'))).toBe(false);
+		expect(resting(prompt('p1', 'go'), reply('m1', 'tool_use', call))).toBe(false);
+		expect(resting(prompt('p1', 'go'), reply('m1', 'end_turn'))).toBe(true);
+		expect(resting(prompt('p1', 'go'), reply('m1', 'end_turn'), over)).toBe(true);
+	});
+
+	it('works again once a notification or a new prompt has come, and rests after that answer', () => {
+		const first = [prompt('p1', 'go'), reply('m1', 'end_turn'), over];
+		expect(resting(...first, notified)).toBe(false);
+		expect(resting(...first, notified, reply('m2', 'tool_use', call))).toBe(false);
+		expect(resting(...first, notified, reply('m2', 'end_turn'), over)).toBe(true);
+		expect(resting(...first, prompt('p2', 'more'))).toBe(false);
+	});
+
+	it('does not rest at the end of a turn a notification came just before the end of', () => {
+		expect(resting(prompt('p1', 'go'), reply('m1', 'end_turn'), notified, over)).toBe(false);
+	});
+
+	it('rests after a stop', () => {
+		expect(resting(prompt('p1', 'go'), reply('m1', 'tool_use', call), prompt('i1', '[Request interrupted by user]'))).toBe(true);
+	});
+
+	it('is where it was once a command Claude runs by itself has printed', () => {
+		const model = prompt('p2', '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>');
+		const printed = prompt('p3', '<local-command-stdout>Set model to `Opus`</local-command-stdout>');
+		expect(resting(prompt('p1', 'go'), reply('m1', 'end_turn'), over, model)).toBe(false);
+		expect(resting(prompt('p1', 'go'), reply('m1', 'end_turn'), over, model, printed)).toBe(true);
+		expect(resting(prompt('p1', 'go'), reply('m1', 'tool_use', call), model, printed)).toBe(false);
+	});
+});

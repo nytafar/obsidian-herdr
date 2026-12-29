@@ -451,6 +451,13 @@ export interface ConversationState {
 	 * Absent for a format that reads no queue.
 	 */
 	readonly pendingQueue?: readonly string[];
+	/**
+	 * The records say the agent's own turn is over and nothing has set it
+	 * working since, whatever it left running: a runtime calls Claude
+	 * `working` until its last subagent and background command have ended.
+	 * Absent for a format whose records do not say.
+	 */
+	readonly resting?: boolean;
 }
 
 /**

@@ -63,6 +63,7 @@ import { TranscriptConversation, transcriptPathOf, type TranscriptPane } from '.
 import type { BlockKind, PaneSnapshot, SessionWatcher, Unsubscribe } from './sessionWatcher';
 import type { PendingRequest } from './pendingRequest';
 import type { SubagentTimers, SubagentTranscript } from './subagents';
+import type { BackgroundJob, CommandOutput } from './backgroundJobs';
 import { agentFormat, type AgentFormat, type AgentVocabulary } from '../agents/format';
 import { DEFAULT_AGENT_KIND } from '../agents/catalog';
 import { clearTimer, setTimer } from '../hostTimers';
@@ -204,6 +205,13 @@ export interface SessionModelView {
 	 * need not have any.
 	 */
 	subagentTranscript?(callId: string): SubagentTranscript | null;
+	/**
+	 * The subagents and background commands at work now, where the runtime
+	 * names them. Optional: a model without them shows no list.
+	 */
+	readonly jobs?: readonly BackgroundJob[];
+	/** What the background command started by a call has printed, followed while it is held; null when it cannot be read. */
+	commandOutput?(callId: string): CommandOutput | null;
 	/**
 	 * Holds one more page of the session's turns (#152): the transcript is
 	 * read again from its start beside the tail, and once it has caught up the
