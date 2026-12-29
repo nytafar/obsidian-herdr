@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { hostEl } from './fixtures/dom';
-import { PromptSuggest, type PromptSuggestion } from '../src/native/promptSuggest';
+import { activeTrigger, PromptSuggest, type PromptSuggestion } from '../src/native/promptSuggest';
 import type { CatalogEntry, CommandCatalogSource } from '../src/native/commandCatalog';
 import type { AgentFormat } from '../src/agents/format';
 import type { App } from 'obsidian';
@@ -299,5 +299,40 @@ describe('PromptSuggest: one command row', () => {
 
 		suggest.selectSuggestion(first as PromptSuggestion);
 		expect(area.value).toBe('/remote-control ');
+	});
+});
+
+describe('PromptSuggest: entries typed after a `$`', () => {
+	const entry = (name: string, trigger?: '$'): CatalogEntry => ({ name, scope: 'user', kind: trigger ? 'skill' : 'command', description: '', argumentHint: '', path: null, ...(trigger ? { trigger } : {}) });
+	function box(text: string, entries: CatalogEntry[], cursor = text.length) {
+		const area = { value: text, selectionStart: cursor, setSelectionRange: () => {}, focus: () => {} } as unknown as HTMLTextAreaElement;
+		const suggest = new PromptSuggest(area, { app: { vault: { getFiles: () => [] } } as unknown as App, cwd: () => '/repo', vaultPath: () => '', catalog: () => ({ catalog: () => entries }) });
+		const offered = (suggest as unknown as { getSuggestions(): PromptSuggestion[] }).getSuggestions();
+		return { area, suggest, offered, names: offered.map((s) => (s.kind === 'command' ? s.entry.name : '')) };
+	}
+	const both = [entry('review', '$'), entry('rig', '$'), entry('review'), entry('compact')];
+
+	it('are offered for a `$`, and the rest for a `/`', () => {
+		expect(box('$', both).names).toEqual(['review', 'rig']);
+		expect(box('/', both).names).toEqual(['compact', 'review']);
+		expect(box('$', [entry('review')]).names).toEqual([]);
+	});
+
+	it('are named inside a prompt, where the word stands', () => {
+		const { area, suggest, offered } = box('use $ri on it', both, 7);
+		suggest.selectSuggestion(offered[0] as PromptSuggestion);
+		expect(area.value).toBe('use $rig  on it');
+	});
+
+	it('start a word, as a file does', () => {
+		expect(activeTrigger('a $x', 4)).toEqual({ kind: 'command', query: 'x', start: 2, dollar: true });
+		expect(activeTrigger('a @x$y', 6)).toEqual({ kind: 'file', query: 'x$y', start: 2 });
+		expect(['a$x', '$x ', 'me@x', '@a@b'].map((text) => activeTrigger(text, text.length))).toEqual([null, null, null, null]);
+	});
+
+	it('show the `$` on their row', () => {
+		const { el, host } = hostEl();
+		suggestOn().renderSuggestion({ kind: 'command', entry: entry('rig', '$') }, host);
+		expect(el.find('herdr-prompt-suggestion-name').textContent).toBe('$rig');
 	});
 });
