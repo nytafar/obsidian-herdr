@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeSubagentFacts } from '../src/agents/claude/subagents';
+import { claudeSubagentFacts, claudeSubagents } from '../src/agents/claude/subagents';
 import { backgroundJobs, jobCalls, jobIdOf, jobsSummary } from '../src/native/backgroundJobs';
 import type { ToolEntry, Turn } from '../src/native/conversation';
 import { jobRows, subagentTimeText } from '../src/native/jobsList';
@@ -74,8 +74,42 @@ describe('claudeSubagentFacts', () => {
 		expect(read(user(0, 'go'), reply(1, 10), user(2, [{ type: 'tool_result', tool_use_id: 'x' }]), reply(3, 30))).toEqual({ startedAt: at(0), at: at(3), model: 'claude-haiku-5-5', effort: 'high', tokens: 1132 });
 	});
 
+	it('counts the time anew at a message from the agent that started it', () => {
+		const sent = JSON.stringify({ type: 'user', isMeta: true, origin: { kind: 'coordinator' }, timestamp: at(5), message: { content: 'The coordinator sent a message' } });
+		const reminder = JSON.stringify({ type: 'user', isMeta: true, timestamp: at(6), message: { content: '<system-reminder>x</system-reminder>' } });
+		expect(read(user(0, 'go'), reply(1, 10), sent, reminder, reply(7, 20))).toMatchObject({ startedAt: at(5), at: at(7) });
+	});
+
 	it('counts the time anew when a message sets it to work again, and nothing from an answer no model gave', () => {
 		expect(read(user(0, 'go'), reply(1, 10), user(5, [{ type: 'text', text: 'and this' }]), reply(6, 0, '<synthetic>'))).toMatchObject({ startedAt: at(5), at: at(6), model: 'claude-haiku-5-5', tokens: 1112 });
 		expect(read('not json')).toEqual({});
+	});
+});
+
+describe('claudeSubagents, over a session that holds its newest turns only', () => {
+	const resumed = (id: string, agent: string, startTs: string, more: Partial<ToolEntry> = {}): ToolEntry =>
+		call(id, 'SendMessage', { input: { to: agent }, status: 'done', result: `{"success":true,"resumedAgentId":"${agent}"}`, startTs, ...more });
+
+	it('finds a subagent by the message that set it working again', () => {
+		const other = 'ac43507f3fc297504';
+		const turns = [turn('t1', resumed('m1', AGENT, '2026-12-29T22:00:00Z')), turn('t2', started, resumed('m2', other, '2026-12-29T22:30:00Z'))];
+		// One that started among the turns held keeps its own line.
+		expect(claudeSubagents(turns.slice(1), '/p/s.jsonl').map((r) => [r.callId, r.path])).toEqual([
+			['c1', `/p/s/subagents/agent-${AGENT}.jsonl`],
+			['m2', `/p/s/subagents/agent-${other}.jsonl`],
+		]);
+		expect(claudeSubagents(turns.slice(0, 1), '/p/s.jsonl')).toEqual([
+			{ callId: 'm1', path: `/p/s/subagents/agent-${AGENT}.jsonl`, search: null, running: false, stoppedAt: Date.parse('2026-12-29T22:00:00Z'), resumed: true },
+		]);
+	});
+
+	it('takes it to have stopped at its last word of that', () => {
+		const at = '2026-12-29T22:36:33Z';
+		const done = resumed('m1', AGENT, '2026-12-29T22:00:00Z', { notification: { kind: 'agent', taskId: AGENT, outputFile: '', at } });
+		expect(claudeSubagents([turn('t1', done)], '/p/s.jsonl')).toMatchObject([{ callId: 'm1', stoppedAt: Date.parse(at), resumed: false }]);
+	});
+
+	it('leaves a message that names none alone', () => {
+		expect(claudeSubagents([turn('t1', call('m1', 'SendMessage', { input: { to: 'someone' }, status: 'done', result: 'Sent.' }))], '/p/s.jsonl')).toEqual([]);
 	});
 });
