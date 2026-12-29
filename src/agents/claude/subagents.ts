@@ -22,6 +22,7 @@
 
 import type { SubagentRef, SubagentSearch } from '../format';
 import type { SubagentFacts, ToolEntry, Turn } from '../../native/conversation';
+import { jobIdOf } from '../../native/backgroundJobs';
 import { subagentTranscript } from './paths';
 
 /** Tool names of a subagent call. */
@@ -76,6 +77,19 @@ function searchFor(callId: string, transcript: string): SubagentSearch {
 }
 
 /**
+ * A subagent whose first call is not among the turns held (a long session holds
+ * its newest): the message that set it working again names it by id too. It is
+ * taken to have stopped when the message went, so what it wrote since says that
+ * it works.
+ */
+function startedEarlier(message: ToolEntry, transcript: string): SubagentRef | undefined {
+	const id = jobIdOf(message);
+	if (!id || !AGENT_ID.test(id) || message.notification?.kind === 'command') return undefined;
+	const sent = message.startTs ? Date.parse(message.startTs) : NaN;
+	return { callId: message.id, path: subagentTranscript(transcript, id), search: null, running: false, stoppedAt: Number.isNaN(sent) ? null : sent, resumed: true };
+}
+
+/**
  * The session's subagents, oldest first, each under the newest call that
  * started or resumed it.
  */
@@ -107,7 +121,7 @@ export function claudeSubagents(turns: readonly Turn[], transcript: string): Sub
 			}
 			if (!SEND_MESSAGE.test(name)) continue;
 			const to = typeof entry.input.to === 'string' ? entry.input.to.trim() : '';
-			const before = byAgent.get(to);
+			const before = byAgent.get(to) ?? startedEarlier(entry, transcript);
 			// A message to a subagent still at work is taken in by it; the call
 			// that started it goes on showing it.
 			if (!before || before.running) continue;
@@ -128,7 +142,8 @@ export function claudeSubagents(turns: readonly Turn[], transcript: string): Sub
 				// the call that started it, and nothing says which came first.
 				resumed: !notified && turn === turns[turns.length - 1],
 			};
-			refs.splice(refs.indexOf(before), 1);
+			const at = refs.indexOf(before);
+			if (at >= 0) refs.splice(at, 1);
 			refs.push(ref);
 			byAgent.set(to, ref);
 		}
