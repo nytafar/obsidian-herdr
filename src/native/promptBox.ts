@@ -55,10 +55,13 @@
  * A keystroke with key code 229 is an input method's too: WebKit and Android
  * keyboards can send the committing enter after `compositionend`.
  *
- * **A tap on Send or Stop keeps the text area's focus**: a touch press that
- * moved the focus to the button would put the soft keyboard away, the view
- * would grow under the finger and the button move before the click lands.
- * Only a touch or pen press is held back; a mouse behaves as it always did.
+ * **A press on Send, Stop or a picker keeps the text area's focus**: a touch
+ * press that moved the focus to the button would put the soft keyboard away,
+ * the view would grow under the finger and the button move before the click
+ * lands. With a mouse the next key would go nowhere.
+ *
+ * **The empty rounded box folds to one row** while it is not in use, which is
+ * not the same as not having the focus: `./boxFold.ts` has the rules.
  *
  * The box grows with what is typed through CSS alone (`field-sizing: content`
  * between a min and a max height in `styles.css`): no height is ever measured
@@ -103,7 +106,7 @@ import {
 } from './composerLook';
 import { imagesUnavailable, PromptUnconfirmed, SEND_TWICE_WARNING, type PromptSender } from './promptSender';
 import { imageFileProblem, MAX_PROMPT_IMAGES, type PromptImage } from './promptImages';
-import { clearTimer, setTimer, type HostTimer } from '../hostTimers';
+import { BoxFold } from './boxFold';
 import type { PaneQueue } from './promptQueue';
 import type { PendingHandle } from './pendingPrompts';
 import type { AgentStatus } from '../herdr/types.gen';
@@ -207,13 +210,12 @@ export interface PromptBoxOptions {
 	 * active on this device. Left out, or null, no mic.
 	 */
 	voice?: () => VoiceService | null;
+	/** Whether the empty rounded box folds while it is not in use (`./boxFold.ts`); left out, it does. */
+	fold?: () => boolean;
 }
 
-/**
- * How long the card stays open after a press in its toolbar ends: the click
- * comes after the pointerup, and a menu it opens is placed by then.
- */
-const HELD_AFTER_PRESS_MS = 500;
+/** What opens over the view for the box or its controls, in Obsidian's own classes: a press there is not one elsewhere. */
+const OVERLAYS = '.menu, .menu-backdrop, .suggestion-container, .modal-container, .notice';
 
 /** What a plain Return does on a touch screen (a phone setting). */
 export type ReturnKeyMode = 'auto' | 'send' | 'newline';
@@ -367,10 +369,9 @@ export function isSendKey(
  * Whether a press on one of the box's controls (Send, Stop, the pickers, the
  * `+`) should leave the focus where it is: a touch or pen press while the
  * text area has it, so the soft keyboard (or an iPad's hardware keyboard
- * bar) stays, the empty rounded box does not fold under the finger, and the
- * control is still there when the click lands. On a touch screen a
- * trackpad's press too (`coarse`): iOS gives a pressed button no focus, so
- * the box would fold as well. A desktop mouse is left as it always was.
+ * bar) stays and the control is still there when the click lands. On a touch
+ * screen a trackpad's press too (`coarse`). A desktop mouse moves the focus on
+ * its `mousedown`, which {@link PromptBox.keepFocusOn} holds back for a button.
  */
 export function keepsTypingFocus(pointerType: string | undefined, inputFocused: boolean, coarse = false): boolean {
 	if (!inputFocused || pointerType === undefined || pointerType === '') return false;
@@ -448,10 +449,17 @@ export class PromptBox {
 	private controlsEl: HTMLElement | null = null;
 	/** Whether the text area and the `+` sit as the rounded style has them; null before the first placing. */
 	private placedRounded: boolean | null = null;
-	/** Lets the card fold again after a press in the toolbar ({@link HELD_AFTER_PRESS_MS}). */
-	private releaseTimer: HostTimer | null = null;
-	/** Held unfolded by the session bar while its context breakdown is asked for or open ({@link keepOpen}). */
-	private keptOpen = false;
+	/** Whether the empty rounded box is folded. */
+	private readonly fold = new BoxFold({
+		enabled: () => this.options.fold?.() ?? true,
+		focused: () => {
+			const active = this.cardEl?.ownerDocument?.activeElement;
+			return active ? Boolean(this.cardEl?.contains(active)) : this.inputFocused;
+		},
+		draw: (folded) => this.cardEl?.toggleClass('herdr-is-folded', folded),
+	});
+	/** What belongs to the box though it sits outside it ({@link keepFocusOn}). */
+	private beside: HTMLElement[] = [];
 	/** Where the session bar goes in the strip, before Stop and Send (#173). */
 	private barSlotEl: HTMLElement | null = null;
 	/** True while the waiting card stands in for the box. */
@@ -551,6 +559,7 @@ export class PromptBox {
 		this.component.registerDomEvent(inputEl, 'focus', () => {
 			this.inputFocused = true;
 			this.markEmpty();
+			this.fold.entered(true);
 		});
 		this.component.registerDomEvent(inputEl, 'blur', () => {
 			this.inputFocused = false;
@@ -558,12 +567,24 @@ export class PromptBox {
 			this.markEmpty();
 		});
 		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
+		this.component.registerDomEvent(card, 'focusin', () => this.fold.entered(false));
+		this.component.registerDomEvent(card, 'focusout', (event: FocusEvent) => {
+			const to = asElement(event.relatedTarget);
+			if (to && card.contains(to)) return;
+			this.fold.left(inputEl.ownerDocument?.hasFocus?.() === false);
+		});
 		// The whole toolbar: Send and Stop, the session bar's pickers in its
 		// slot, the `+` and the attach button.
 		this.keepFocusOn(toolbar);
 		// Anywhere in the window: a shortcut before the box is focused tells too.
 		const doc = inputEl.ownerDocument as Document | undefined;
-		if (doc) this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
+		if (doc) {
+			this.component.registerDomEvent(doc, 'keydown', (event: KeyboardEvent) => void noteKeyboardKey(event));
+			// Seen on the way down, before what is pressed can take itself away.
+			this.component.registerDomEvent(doc, 'pointerdown', (event: PointerEvent) => this.fold.pressed(this.belongs(event.target)), { capture: true });
+			this.component.registerDomEvent(doc, 'pointerup', () => this.fold.released(false), { capture: true });
+			this.component.registerDomEvent(doc, 'pointercancel', () => this.fold.released(true), { capture: true });
+		}
 		this.component.registerDomEvent(inputEl, 'keydown', (event: KeyboardEvent) => {
 			const keyboardSeen = noteKeyboardKey(event);
 			// The popover owns the enter while it is open: it picks a suggestion
@@ -744,20 +765,24 @@ export class PromptBox {
 	}
 
 	/**
-	 * Keeps the rounded box unfolded while `open`, as a press in its toolbar
-	 * does: the session bar's context breakdown sits in the box and would fold
-	 * away with it once the focus leaves (styles.css, `herdr-is-held`).
+	 * Keeps the rounded box unfolded while `open`: the session bar's context
+	 * breakdown sits in the box and would fold away with it.
 	 */
 	keepOpen(open: boolean): void {
-		this.keptOpen = open;
-		if (open) this.cardEl?.addClass('herdr-is-held');
-		else if (this.releaseTimer === null) this.cardEl?.removeClass('herdr-is-held');
+		this.fold.keep(open);
+	}
+
+	/** Whether a press on `target` is one in the box, or in what belongs to it. */
+	private belongs(target: EventTarget | null): boolean {
+		const el = asElement(target);
+		if (!el) return false;
+		return Boolean(this.rootEl?.contains(el)) || this.beside.some((each) => each.contains(el)) || el.closest(OVERLAYS) !== null;
 	}
 
 	/** Drops the box and every listener on it. Idempotent. */
 	destroy(): void {
-		clearTimer(this.releaseTimer);
-		this.releaseTimer = null;
+		this.fold.destroy();
+		this.beside = [];
 		this.voiceInput?.destroy();
 		this.voiceInput = null;
 		this.attachEl = null;
@@ -849,16 +874,14 @@ export class PromptBox {
 	}
 
 	/**
-	 * `herdr-is-empty` on the card while nothing is typed and no image waits:
-	 * the rounded box folds on it while nothing in it has the focus or is held
-	 * (styles.css). A class the box sets, not `:has`, which Obsidian's
-	 * community review flags.
+	 * Whether nothing is typed, no image waits and no take runs: only then may
+	 * the rounded box fold.
 	 */
 	private markEmpty(): void {
 		const inputEl = this.inputEl;
 		if (!inputEl) return;
 		const dictating = this.voiceInput?.active ?? false;
-		this.cardEl?.toggleClass('herdr-is-empty', inputEl.value === '' && this.images.length === 0 && !dictating);
+		this.fold.setEmpty(inputEl.value === '' && this.images.length === 0 && !dictating);
 	}
 
 	/** The box style setting changed (#173): one class swapped, nothing drawn again. */
@@ -900,6 +923,7 @@ export class PromptBox {
 	 */
 	setHidden(hidden: boolean): void {
 		this.standingIn = hidden;
+		this.fold.cover(hidden);
 		this.rootEl?.toggleClass(STANDING_IN_CLASS, hidden);
 		if (hidden) this.rootEl?.removeClass('herdr-is-drop-target');
 	}
@@ -1249,17 +1273,17 @@ export class PromptBox {
 
 	/** Draws the button and the hint for the status the box is in. */
 	/**
-	 * A touch press on a control in `el` leaves the focus in the text area
-	 * (`keepsTypingFocus`): the keyboard stays up, the box stays open, and the
-	 * control stays under the finger until its click lands. For the box's own
-	 * strip, and for the buttons the view puts beside it (the queue's rows:
-	 * `buttonsOnly`, so their text can still be pressed and selected).
-	 * Listens until the box goes.
+	 * A press on a control in `el` leaves the focus in the text area
+	 * (`keepsTypingFocus`): the keyboard stays up, and the control stays under
+	 * the finger until its click lands. For the box's own strip, and for the
+	 * buttons the view puts beside it (the queue's rows: `buttonsOnly`, so
+	 * their text can still be pressed and selected), which belong to the box
+	 * from then on: using them does not fold it. Listens until the box goes.
 	 */
 	keepFocusOn(el: HTMLElement, buttonsOnly = false): void {
 		const inputEl = this.inputEl;
-		const card = this.cardEl;
-		if (!inputEl || !card) return;
+		if (!inputEl) return;
+		this.beside.push(el);
 		const coarse = this.options.coarsePointer ?? (() => coarsePointerAt(inputEl));
 		this.component.registerDomEvent(el, 'pointerdown', (event: PointerEvent) => {
 			if (buttonsOnly && !asElement(event.target)?.closest('button')) return;
@@ -1267,27 +1291,17 @@ export class PromptBox {
 			// (`placeForStyle`); a press on them is not a press on a control.
 			if (event.target === inputEl || (this.hintEl !== null && event.target === this.hintEl)) return;
 			if (keepsTypingFocus(event.pointerType, this.inputFocused, coarse())) event.preventDefault();
-			// iOS moves the focus out on a tap all the same, and the empty rounded
-			// card folds on that (styles.css), taking the pill away before its
-			// click: the card is held open until the press is over.
-			clearTimer(this.releaseTimer);
-			this.releaseTimer = null;
-			card.addClass('herdr-is-held');
 		});
-		const release = (): void => {
-			clearTimer(this.releaseTimer);
-			this.releaseTimer = setTimer(() => {
-				this.releaseTimer = null;
-				if (!this.keptOpen) card.removeClass('herdr-is-held');
-			}, HELD_AFTER_PRESS_MS);
-		};
-		this.component.registerDomEvent(el, 'pointerup', release);
-		this.component.registerDomEvent(el, 'pointercancel', release);
+		// A mouse, and WebKit after a tap: a button only, so what is drawn in the strip can be selected.
+		this.component.registerDomEvent(el, 'mousedown', (event: MouseEvent) => {
+			if (this.inputFocused && asElement(event.target)?.closest('button')) event.preventDefault();
+		});
 	}
 
 	private render(): void {
 		const root = this.rootEl;
 		if (!root) return;
+		this.fold.sync();
 		const state = promptBoxState(this.status);
 		this.syncUnconfirmed();
 		// Only a running turn has anything to stop.

@@ -976,18 +976,18 @@ describe('the context breakdown from the readout (#171)', () => {
 		await surface.attach(host);
 		model.read(LINES.slice(0, 4));
 		const card = el.find('herdr-native-prompt-card');
-		expect(card.hasClass('herdr-is-held')).toBe(false);
+		expect(card.hasClass('herdr-is-folded')).toBe(true);
 
 		readout(el).dispatch('click');
 		await settle();
-		expect(card.hasClass('herdr-is-held')).toBe(true);
+		expect(card.hasClass('herdr-is-folded')).toBe(false);
 		model.read(LINES.slice(4, 7));
 		await settle();
 		expect(el.findAll('herdr-native-context-popover')).toHaveLength(1);
-		expect(card.hasClass('herdr-is-held')).toBe(true);
+		expect(card.hasClass('herdr-is-folded')).toBe(false);
 
 		el.find('herdr-native-context-close').dispatch('click');
-		expect(card.hasClass('herdr-is-held')).toBe(false);
+		expect(card.hasClass('herdr-is-folded')).toBe(true);
 	});
 
 	it('lets the box fold again when the breakdown fails', async () => {
@@ -1000,7 +1000,7 @@ describe('the context breakdown from the readout (#171)', () => {
 		readout(el).dispatch('click');
 		await settle();
 		expect(el.findAll('herdr-native-context-popover')).toEqual([]);
-		expect(card.hasClass('herdr-is-held')).toBe(false);
+		expect(card.hasClass('herdr-is-folded')).toBe(true);
 	});
 
 	it('waits for a report newer than the one the session already had', async () => {

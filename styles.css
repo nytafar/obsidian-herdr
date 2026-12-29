@@ -1868,30 +1868,30 @@ button.herdr-native-session-context {
 }
 
 /*
- * Collapsed (Lasse, 2026-11-28, from Claude's app): with nothing typed, no
- * image and no focus inside it, the card is one round row: +, the
- * placeholder, Stop and Send. The pickers and the readout step out. Focus
- * anywhere in the card (the text, the +) brings the full box back, which
- * grows upwards from the bottom, so + and Send stay where the finger is.
- * Not while folded under the waiting card, which shows only the strip.
- * `herdr-is-empty` is the box's own word for nothing typed and no image
- * (`markEmpty`); the strip stops wrapping, so the text joins the row.
+ * Folded (Lasse, 2026-11-28, from Claude's app): with nothing typed, no
+ * image and the box not in use, the card is one round row: +, the
+ * placeholder, Stop and Send. The pickers and the readout step out. The full
+ * box grows upwards from the bottom, so + and Send stay where the finger is.
+ * `herdr-is-folded` is the box's own word (`src/native/boxFold.ts`), not
+ * `:focus-within`: the focus is gone at times while the box is in use.
+ * Never while the waiting card stands in, which shows only the strip. The
+ * strip stops wrapping, so the text joins the row.
  */
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-folded {
 	padding: var(--herdr-round-inset);
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) > .herdr-native-prompt-toolbar {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-folded > .herdr-native-prompt-toolbar {
 	flex-wrap: nowrap;
 	padding: 0;
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-bar-slot {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-folded .herdr-native-prompt-bar-slot {
 	display: none;
 }
 
 /* The + leads the row, before the text, as it leads the strip when open. */
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-attach {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-folded .herdr-native-prompt-attach {
 	order: -1;
 }
 
@@ -1901,7 +1901,7 @@ button.herdr-native-session-context {
  * half, as the pills' words are (Lasse, 2026-12-07: "litt off"; measured on
  * the Mac's system font against the + glyph).
  */
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-toolbar > .herdr-native-prompt-input {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-folded .herdr-native-prompt-toolbar > .herdr-native-prompt-input {
 	flex: 1 1 auto;
 	height: var(--herdr-round-button);
 	line-height: calc(var(--herdr-round-button) - 3px);
@@ -1914,7 +1914,7 @@ button.herdr-native-session-context {
 	width: 100%;
 }
 
-.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-empty:not(:focus-within):not(.herdr-is-held) .herdr-native-prompt-toolbar > .herdr-native-prompt-hint {
+.herdr-native-prompt-box.herdr-prompt-style-rounded:not(.herdr-is-standing-in) .herdr-native-prompt-card.herdr-is-folded .herdr-native-prompt-toolbar > .herdr-native-prompt-hint {
 	flex: 0 1 auto;
 	margin: 0;
 	width: auto;

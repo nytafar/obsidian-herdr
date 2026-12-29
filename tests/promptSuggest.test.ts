@@ -264,6 +264,18 @@ describe('PromptSuggest: one command row', () => {
 		expect(host.findAll('herdr-prompt-suggestion-note')).toEqual([]);
 	});
 
+	it('says which group it is listed with: its chip, of more than one', () => {
+		const suggest = suggestOn();
+		const groups = [
+			command({ scope: 'builtin', kind: 'skill' }),
+			command({ scope: 'builtin', kind: 'builtin' }),
+			command({ scope: 'user', kind: 'skill' }),
+			command({ scope: 'project', kind: 'command' }),
+		].map((each) => suggest.groupOf(each));
+		expect(groups.sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0)).map((each) => each?.label)).toEqual(['Project commands', 'User skills', 'Built-in', 'Bundled skills']);
+		expect(suggest.groupOf({ kind: 'file', file: { path: 'a.md' } as never })).toBeNull();
+	});
+
 	it('gives a file no chip', () => {
 		const host = rendered({ kind: 'file', file: { basename: 'a', path: 'notes/a.md' } as never });
 
