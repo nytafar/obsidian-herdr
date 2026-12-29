@@ -160,8 +160,8 @@ describe('loadCommandCatalog: the three scopes', () => {
 		expect(named('user-only').kind).toBe('command');
 		expect(named('user-skill').kind).toBe('skill');
 		expect(named('user-skill').scope).toBe('user');
-		expect(named('plugin-only').scope).toBe('plugin');
-		expect(named('plugin-skill').scope).toBe('plugin');
+		expect(named('demo:plugin-only').scope).toBe('plugin');
+		expect(named('demo:plugin-skill').scope).toBe('plugin');
 		expect(named('project-only').scope).toBe('project');
 	});
 
@@ -180,11 +180,87 @@ describe('loadCommandCatalog: the three scopes', () => {
 	});
 });
 
+describe('loadCommandCatalog: what Claude takes as a command (2.1.348)', () => {
+	/** A home of its own with these files under `.claude`, and what it offers from `at`. */
+	function offered(files: Record<string, string>, at = '/nowhere'): CatalogEntry[] {
+		const own = mkdtempSync(join(tmpdir(), 'gjetr-catalog-'));
+		const real = (text: string) => text.replace(/\$HOME([\w./-]*)/g, (_, rest: string) => join(own, rest));
+		// In a JSON file, where Windows' separators are escaped.
+		const inJson = (text: string) => text.replace(/\$HOME[\w./-]*/g, (path) => JSON.stringify(real(path)).slice(1, -1));
+		try {
+			for (const [path, text] of Object.entries(files)) write(join(own, '.claude', path), inJson(text));
+			return loadCommandCatalog({ home: own, cwd: real(at) }).filter((entry) => entry.scope !== 'builtin');
+		} finally {
+			rmSync(own, { recursive: true, force: true });
+		}
+	}
+	const plugins = (installs: Record<string, object>) => JSON.stringify({ plugins: Object.fromEntries(Object.entries(installs).map(([id, install]) => [id, [install]])) });
+	const names = (entries: CatalogEntry[]) => entries.map((entry) => entry.name);
+
+	it('leaves out a skill only the model may use, and one the settings turn off', () => {
+		const got = offered({
+			'skills/mine/SKILL.md': '---\ndescription: x\nuser-invocable: true\n---\n',
+			'skills/hidden/SKILL.md': '---\ndescription: x\nuser-invocable: false\n---\n',
+			'skills/off/SKILL.md': commandFile('x'),
+			'skills/quiet/SKILL.md': commandFile('x'),
+			'settings.json': JSON.stringify({ skillOverrides: { off: 'off', quiet: 'user-invocable-only' } }),
+		});
+		expect(names(got)).toEqual(['mine', 'quiet']);
+	});
+
+	it('leaves out a plugin that is turned off, and one for another project', () => {
+		const files = {
+			'p/on/skills/a/SKILL.md': commandFile('x'),
+			'p/off/skills/b/SKILL.md': commandFile('x'),
+			'p/there/skills/c/SKILL.md': commandFile('x'),
+			'settings.json': JSON.stringify({ enabledPlugins: { 'on@m': true, 'off@m': false } }),
+			'plugins/installed_plugins.json': plugins({
+				'on@m': { installPath: '$HOME/.claude/p/on' },
+				'off@m': { installPath: '$HOME/.claude/p/off' },
+				'there@m': { installPath: '$HOME/.claude/p/there', projectPath: '$HOME/work' },
+			}),
+		};
+		expect(names(offered(files))).toEqual(['on:a']);
+		expect(names(offered(files, '$HOME/work/src'))).toEqual(['on:a', 'there:c']);
+		expect(names(offered(files, '$HOME/workshop'))).toEqual(['on:a']);
+	});
+
+	it('calls the user’s own the user’s also from a folder under home that is in no repository', () => {
+		expect(offered({ 'skills/a/SKILL.md': commandFile('x') }, '$HOME/work').map((entry) => entry.scope)).toEqual(['user']);
+	});
+
+	it('lets a project turn a plugin on that the user has off', () => {
+		const got = offered(
+			{
+				'p/skills/a/SKILL.md': commandFile('x'),
+				'settings.json': JSON.stringify({ enabledPlugins: { 'one@m': false } }),
+				'plugins/installed_plugins.json': plugins({ 'one@m': { installPath: '$HOME/.claude/p' } }),
+				'repo/.git': '',
+				'repo/.claude/settings.local.json': JSON.stringify({ enabledPlugins: { 'one@m': true } }),
+			},
+			'$HOME/.claude/repo',
+		);
+		expect(names(got)).toEqual(['one:a']);
+	});
+
+	it('reads a description folded over several lines, and no key nested under another', () => {
+		const text = (body: string) => `---\n${body}\n---\n`;
+		const got = offered({
+			'skills/a/SKILL.md': text('description: >-\n  First line\n  and the second.\nargument-hint: <x>'),
+			'skills/b/SKILL.md': text('description: Starts here\n  and goes on.\nmetadata:\n  description: not this'),
+			'skills/c/SKILL.md': text('description: "in quotes: yes"'),
+		});
+		expect(got.map((entry) => entry.description)).toEqual(['First line and the second.', 'Starts here and goes on.', 'in quotes: yes']);
+		expect(got[0]?.argumentHint).toBe('<x>');
+	});
+});
+
 describe('loadCommandCatalog: precedence', () => {
-	it('gives a name to the project, then the user, then the plugin', () => {
+	it('gives a name to the project, then the user; a plugin’s has its own', () => {
 		const shared = named('shared');
 		expect(shared.scope).toBe('project');
 		expect(shared.description).toBe('the project copy');
+		expect(named('demo:shared').description).toBe('the plugin copy');
 	});
 
 	it('gives a name to the nearer project directory', () => {

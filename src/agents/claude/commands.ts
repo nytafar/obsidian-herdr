@@ -18,7 +18,9 @@
  *      sibling checkout's commands are not this project's.
  *   2. **user** — `~/.claude/commands` and `~/.claude/skills`.
  *   3. **plugin** — the `commands` and `skills` of every plugin named in
- *      `~/.claude/plugins/installed_plugins.json`, at its `installPath`.
+ *      `~/.claude/plugins/installed_plugins.json`, at its `installPath`,
+ *      under the plugin's name: `norsk:korrektur`. A plugin the settings turn
+ *      off is left out, and so is one installed for another project.
  *   4. **builtin** — {@link BUILTIN_COMMANDS}, a static list.
  *
  * **Symlinks are followed and resolved.** `~/.claude/skills` on this machine is
@@ -29,7 +31,11 @@
  * A command's name is its file name without `.md`, namespaced by the folders
  * under the scope root with `:` — `commands/ns/deep.md` is `/ns:deep` — and a
  * skill's name is its directory's. The description and the argument hint come
- * from the file's frontmatter.
+ * from the file's frontmatter. What only the model may use (`user-invocable:
+ * false`) and what the user has turned off (`skillOverrides`) is left out:
+ * Claude does not take it as a command. Checked against the list Claude Code
+ * 2.1.348 gives of itself (`slash_commands` in the `init` message of
+ * `claude -p /context --output-format stream-json --verbose`).
  *
  * **One walk, two filesystems.** Everything above runs over a
  * {@link CatalogFs}: this machine's files for a local runtime, and for a
@@ -213,37 +219,64 @@ export function projectCommandRoots(cwd: string, fs: CatalogFs = localCatalogFs)
 	return roots;
 }
 
-/**
- * The install paths of the plugins Claude Code has installed for this home, in
- * the order the file lists them. An unreadable or unexpected file is no
- * plugins, never a failure: the catalog is a convenience and a broken file
- * must not stop a prompt being typed.
- */
-export function pluginInstallPaths(home: string): string[] {
-	return pluginInstallPathsIn(localCatalogFs.path.join(home, '.claude'), localCatalogFs);
+/** One plugin Claude Code has installed: `norsk@market`, the project it is for (null for every one), and its folder. */
+export interface InstalledPlugin {
+	id: string;
+	projectPath: string | null;
+	path: string;
 }
 
-/** {@link pluginInstallPaths} for a config directory on a filesystem. */
-export function pluginInstallPathsIn(configDir: string, fs: CatalogFs): string[] {
-	const file = fs.path.join(configDir, 'plugins', 'installed_plugins.json');
-	const raw = fs.readFile(file);
-	if (raw === null) return [];
-	let parsed: unknown;
+/** A JSON file's object, or an empty one where it is missing, broken or something else. */
+function jsonObject(fs: CatalogFs, path: string): Record<string, unknown> {
+	const raw = fs.readFile(path);
+	if (raw === null) return {};
 	try {
-		parsed = JSON.parse(raw);
+		const parsed: unknown = JSON.parse(raw);
+		return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
 	} catch {
-		return [];
+		return {};
 	}
-	const plugins = (parsed as { plugins?: unknown } | null)?.plugins;
+}
+
+/**
+ * The plugins Claude Code has installed for a config directory, in the order
+ * the file lists them. An unreadable or unexpected file is no plugins, never a
+ * failure: the catalog is a convenience and a broken file must not stop a
+ * prompt being typed.
+ */
+export function installedPlugins(configDir: string, fs: CatalogFs): InstalledPlugin[] {
+	const { plugins } = jsonObject(fs, fs.path.join(configDir, 'plugins', 'installed_plugins.json'));
 	if (typeof plugins !== 'object' || plugins === null) return [];
-	const paths: string[] = [];
-	for (const installs of Object.values(plugins as Record<string, unknown>)) {
+	const found: InstalledPlugin[] = [];
+	for (const [id, installs] of Object.entries(plugins as Record<string, unknown>)) {
 		for (const install of Array.isArray(installs) ? installs : []) {
-			const path = (install as { installPath?: unknown }).installPath;
-			if (typeof path === 'string' && path !== '') paths.push(path);
+			const { installPath, projectPath } = (install ?? {}) as { installPath?: unknown; projectPath?: unknown };
+			if (typeof installPath !== 'string' || installPath === '') continue;
+			found.push({ id, projectPath: typeof projectPath === 'string' && projectPath !== '' ? projectPath : null, path: installPath });
 		}
 	}
-	return paths;
+	return found;
+}
+
+/** What Claude's settings say of plugins and skills, by name; a nearer file's word wins. */
+interface CatalogSettings {
+	plugins: Record<string, unknown>;
+	skills: Record<string, unknown>;
+}
+
+/** The settings files that count for `roots` (nearest first), the user's first and the nearest project's last. */
+function catalogSettings(configDir: string, roots: readonly string[], fs: CatalogFs): CatalogSettings {
+	const files = [
+		...(configDir === '' ? [] : [fs.path.join(configDir, 'settings.json')]),
+		...[...roots].reverse().flatMap((root) => [fs.path.join(root, 'settings.json'), fs.path.join(root, 'settings.local.json')]),
+	];
+	const settings: CatalogSettings = { plugins: {}, skills: {} };
+	for (const file of files) {
+		const { enabledPlugins, skillOverrides } = jsonObject(fs, file);
+		if (typeof enabledPlugins === 'object') Object.assign(settings.plugins, enabledPlugins);
+		if (typeof skillOverrides === 'object') Object.assign(settings.skills, skillOverrides);
+	}
+	return settings;
 }
 
 /**
@@ -253,14 +286,22 @@ export function pluginInstallPathsIn(configDir: string, fs: CatalogFs): string[]
 export function loadCommandCatalog(options: CommandCatalogOptions): CatalogEntry[] {
 	const fs = options.fs ?? localCatalogFs;
 	const configDir = options.configDir ?? fs.path.join(options.home ?? nodeOs().homedir(), '.claude');
+	// Outside a repository the walk may come by the user's own folder, which is no project's.
+	const roots = projectCommandRoots(options.cwd, fs).filter((root) => root !== configDir);
+	const settings = catalogSettings(configDir, roots, fs);
 	const found: CatalogEntry[] = [];
-	for (const root of projectCommandRoots(options.cwd, fs)) found.push(...entriesUnder(root, 'project', fs));
+	for (const root of roots) found.push(...entriesUnder(root, 'project', fs));
 	if (configDir !== '') {
 		found.push(...entriesUnder(configDir, 'user', fs));
-		for (const path of pluginInstallPathsIn(configDir, fs)) found.push(...entriesUnder(path, 'plugin', fs));
+		for (const { id, projectPath, path } of installedPlugins(configDir, fs)) {
+			if (settings.plugins[id] === false) continue;
+			if (projectPath !== null && options.cwd !== projectPath && !options.cwd.startsWith(`${projectPath}${fs.path.sep}`)) continue;
+			const plugin = id.split('@')[0] ?? id;
+			for (const entry of entriesUnder(path, 'plugin', fs)) found.push({ ...entry, name: `${plugin}:${entry.name}` });
+		}
 	}
 	found.push(...BUILTIN_COMMANDS);
-	return byPrecedence(found);
+	return byPrecedence(found).filter((entry) => settings.skills[entry.name] !== 'off');
 }
 
 /** The built-ins alone, in catalog order: what a remote that cannot be read offers. */
@@ -283,7 +324,8 @@ function commandsUnder(dir: string, scope: CommandScope, fs: CatalogFs): Catalog
 	const entries: CatalogEntry[] = [];
 	for (const file of markdownFilesUnder(fs, dir, MAX_DEPTH, new Set())) {
 		const name = file.relative.slice(0, -'.md'.length).split(fs.path.sep).join(':');
-		entries.push(entryFor(fs, name, scope, 'command', file.path));
+		const entry = entryFor(fs, name, scope, 'command', file.path);
+		if (entry) entries.push(entry);
 	}
 	return entries;
 }
@@ -295,20 +337,22 @@ function skillsUnder(dir: string, scope: CommandScope, fs: CatalogFs): CatalogEn
 		const skillFile = fs.path.join(dir, child, 'SKILL.md');
 		const real = fs.realpath(skillFile);
 		if (real === null) continue;
-		entries.push(entryFor(fs, child, scope, 'skill', real));
+		const entry = entryFor(fs, child, scope, 'skill', real);
+		if (entry) entries.push(entry);
 	}
 	return entries;
 }
 
-/** One entry, with whatever its frontmatter says. */
+/** One entry, with whatever its frontmatter says; null for one the user cannot call. */
 function entryFor(
 	fs: CatalogFs,
 	name: string,
 	scope: CommandScope,
 	kind: 'command' | 'skill',
 	path: string,
-): CatalogEntry {
+): CatalogEntry | null {
 	const front = frontmatter(fs.readFile(path) ?? '');
+	if (front['user-invocable'] === 'false') return null;
 	return {
 		name,
 		scope,
@@ -351,19 +395,29 @@ function markdownFilesUnder(
 	return found;
 }
 
-/** The `key: value` lines of a leading `---` block; nothing else is read. */
+/**
+ * The `key: value` lines of a leading `---` block. A value that goes on over
+ * indented lines (a folded `>` or `|`, or plain text) is one line, joined by
+ * spaces; what is nested under a key is part of its value, never a key.
+ */
 export function frontmatter(text: string): Record<string, string> {
 	const lines = text.split('\n');
 	if (lines[0]?.trim() !== '---') return {};
-	const values: Record<string, string> = {};
+	const values: Record<string, string[]> = {};
+	let last: string[] | null = null;
 	for (const line of lines.slice(1)) {
 		if (line.trim() === '---') break;
+		if (/^\s/.test(line)) {
+			if (line.trim() !== '') last?.push(line.trim());
+			continue;
+		}
 		const at = line.indexOf(':');
 		if (at <= 0) continue;
-		const key = line.slice(0, at).trim();
-		values[key] = unquote(line.slice(at + 1).trim());
+		const value = line.slice(at + 1).trim();
+		last = /^[>|][-+\d]*$/.test(value) || value === '' ? [] : [value];
+		values[line.slice(0, at).trim()] = last;
 	}
-	return values;
+	return Object.fromEntries(Object.entries(values).map(([key, parts]) => [key, unquote(parts.join(' '))]));
 }
 
 /** A YAML scalar as these files write them: bare, or in quotes of either kind. */

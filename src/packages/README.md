@@ -15,6 +15,7 @@ where they were, the plugin imports them as before, and `main.js` is unchanged.
 | `queue.ts` | The prompt queue, with its `QueueStore` seam |
 | `session.ts` | Source and parser joined into a conversation that pages; the session model |
 | `settings.ts` | A session's model, effort and mode in a terminal: the driver of Claude's own pickers (`screenSettingsSender`), over a screen and a prompt path passed in, and what a session runs with before its transcript says (`SessionStartReads`) |
+| `commands.ts` | What a `/` may offer: Claude's commands and skills read from its machine's files through hc, Codex's from its App Server, matching what is typed, and what a Codex prompt that names a skill is sent as |
 | `voice.ts` | Claude Code dictation through hc (`claudeVoiceBackend`, `claudeVoiceLacks`), the backend contract and the PCM helpers, for a server that records for a device |
 
 Rules, held by `eslint.config.mts` and `tests/packages.test.ts`:
